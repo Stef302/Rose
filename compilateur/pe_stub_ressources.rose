@@ -241,7 +241,10 @@ fn setentry($off: entier) -> entier { joindre($entry, $off); retour 0 }
 # GetModuleHandleW(NULL), PostQuitMessage(0), GetMessageW(...,NULL,...) et
 # ExitProcess(0) recevaient des arguments arbitraires -> échec au lancement.
 fn cxor($reg: entier) -> entier {
-  si ($reg >= 8) { c8(75); c8(192 + 9 * ($reg % 8)) }
+  # ⚠ CORRECTION 28/11 : pour reg >= 8 il faut 4D 31 /r (REX.WBR + opcode
+  # 31 = xor) ; l'ancien `c8(75); c8(192+9*r)` émettait `4B C9` = LEAVE,
+  # ce qui détruisait le cadre de pile (découvert sur CreateFileW du setup).
+  si ($reg >= 8) { c8(77); c8(49); c8(192 + 9 * ($reg % 8)) }
   sinon { c8(49); c8(192 + 9 * $reg) }
   retour 0
 }
@@ -288,6 +291,18 @@ fn cjmpback32($start: entier) -> entier {
 fn cjz($skip: entier) -> entier { c8(116); c8($skip % 256); retour 0 }
 fn cjnz($skip: entier) -> entier { c8(117); c8($skip % 256); retour 0 }
 fn cjmpfwd($skip: entier) -> entier { c8(235); c8($skip % 256); retour 0 }
+# Sauts PROCHES (0F 84 / 0F 85 / E9) : nécessaires dès qu'un bloc à sauter
+# dépasse 127 octets (le téléchargement + repli RCDATA d'un exe fait ~210 o).
+fn cjz32($skip: entier) -> entier { c8(15); c8(132); c32($skip); retour 0 }
+fn cjnz32($skip: entier) -> entier { c8(15); c8(133); c32($skip); retour 0 }
+fn cjmpfwd32($skip: entier) -> entier { c8(233); c32($skip); retour 0 }
+# mov r8/r9, rax : cmovrr() n'encode PAS un registre de destination >= 8.
+# 89 /r : reg = SOURCE, r/m = DESTINATION ; REX.B (0x49) pour une cible r8+.
+fn cmovrr2($dst: entier, $src: entier) -> entier {
+  si ($dst >= 8) { c8(73); c8(137); c8(192 + ($dst % 8) + 8 * ($src % 8)) }
+  sinon { cmovrrx($dst, $src) }
+  retour 0
+}
 fn ctestrax() -> entier { c8(133); c8(192); retour 0 }
 fn cret() -> entier { c8(195); retour 0 }
 
@@ -747,6 +762,108 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   wp_paint($ps, $rect, $txt, $hdc)
   retour 0
 }
+# ── Utilitaires de l'INSTALLATEUR AUTONOME (site → disque → lancement) ──
+# cstat() : copie un texte UTF-16 dans le tampon affiché par wp_paint(), puis
+# force un WM_PAINT SYNCHRONE. La fenêtre est donc repeinte AVANT chaque appel
+# réseau bloquant : c'est ce qui la garde visible et bavarde pendant le
+# téléchargement (correctif du clignotement signalé par l'utilisateur).
+fn cstat($txt: entier, $hwnd: entier, $msg: entier) -> entier {
+  # ⚠ lstrcpyW(DEST, SOURCE) : RCX = tampon, RDX = message. Inverser les
+  # deux écraserait les chaînes de .data au lieu de remplir le tampon.
+  clea(1, $txt)
+  clea(2, $msg)
+  ccall(29)                       # lstrcpyW(tampon, message)
+  cmovld(1, $hwnd)                # RCX = hwnd
+  cxor(2)                         # RDX = NULL (zone clientière entière)
+  cmovimm32r(8, 1)                # R8 = TRUE (efface l'arrière-plan)
+  ccall(30)                       # InvalidateRect
+  cmovld(1, $hwnd)
+  ccall(9)                        # UpdateWindow -> WM_PAINT synchrone
+  retour 0
+}
+# cdownload() : URLDownloadToFileW gère HTTPS/TLS et ÉCRIT le fichier.
+# Retour laisse ZF posé (EAX == 0 ⇔ S_OK) pour l'appelant.
+fn cdownload($url: entier, $path: entier) -> entier {
+  cxor(1)                         # pCaller = NULL
+  clea(2, $url)                   # szURL
+  clea(8, $path)                  # szFileName (chemin ABSOLU)
+  cmovimm32r(9, 0)                # dwReserved = 0
+  cmovstk32(32, 0)                # lpfnCB = NULL
+  ccall(21)                       # URLDownloadToFileW (URLMON.DLL)
+  ctestrax()
+  retour 0
+}
+# cdownload2() : site d'abord, miroir GitHub ensuite. Le bloc du 2e essai
+# est mesuré en mode sonde et sauté par un jz near si le 1er a réussi.
+fn cdownload2($url1: entier, $url2: entier, $path: entier) -> entier {
+  cdownload($url1, $path)
+  setdry(1)
+  $m = probe_mark()
+  cdownload($url2, $path)
+  $l = probe_delta($m)
+  setdry(0)
+  cjz32($l)
+  cdownload($url2, $path)
+  ctestrax()
+  retour 0
+}
+# cextract() : repli HORS-LIGNE. Écrit une ressource RCDATA déjà embarquée
+# dans le setup (rose.exe=3, shell=5, tray=9, icônes=6/7/8) avec
+# CreateFileW + WriteFile + CloseHandle. Aucune branche : la taille du bloc
+# est donc la même en mode sonde et en mode réel (voir cdl_or_extract).
+fn cextract($rid: entier, $path: entier, $hinst: entier, $hres: entier,
+            $hgbl: entier, $ptr: entier, $sz: entier, $wr: entier,
+            $hf: entier) -> entier {
+  cmovld(1, $hinst)
+  cmovimm32r(2, $rid)             # MAKEINTRESOURCE(id)
+  cmovimm32r(8, 10)               # RT_RCDATA
+  ccall(25)                       # FindResourceW
+  cmovst($hres, 0)
+  cmovld(1, $hinst); cmovld(2, $hres)
+  ccall(26)                       # LoadResource
+  cmovst($hgbl, 0)
+  cmovld(1, $hinst); cmovld(2, $hres)
+  ccall(28)                       # SizeofResource
+  cmovst($sz, 0)
+  cmovld(1, $hgbl)
+  ccall(27)                       # LockResource
+  cmovst($ptr, 0)
+  clea(1, $path)                  # lpFileName
+  cmovimm32r(2, 1073741824)       # GENERIC_WRITE 0x40000000
+  cmovimm32r(8, 0)                # dwShareMode = 0
+  cxor(9)                         # lpSecurityAttributes = NULL
+  cmovstk32(32, 2)                # CREATE_ALWAYS
+  cmovstk32(40, 128)              # FILE_ATTRIBUTE_NORMAL
+  cmovstk32(48, 0)                # hTemplateFile = NULL
+  ccall(22)                       # CreateFileW
+  cmovst($hf, 0)
+  cmovld(1, $hf)                  # hFile
+  cmovld(2, $ptr)                 # lpBuffer
+  cmovld(0, $sz); cmovrr2(8, 0)   # nNumberOfBytesToWrite (R8)
+  cmovld(0, $wr); cmovrr2(9, 0)   # lpNumberOfBytesWritten (R9)
+  cmovstk32(32, 0)                # lpOverlapped = NULL
+  ccall(23)                       # WriteFile
+  cmovld(0, $hf)
+  ccall(24)                       # CloseHandle
+  retour 0
+}
+# cdl_or_extract() : site → miroir → ressource RCDATA embarquée. La taille
+# du repli est MESURÉE en mode sonde, puis sautée par un jz near dès qu'un
+# téléchargement a réussi (EAX = 0).
+fn cdl_or_extract($url1: entier, $url2: entier, $path: entier, $rid: entier,
+                  $hinst: entier, $hres: entier, $hgbl: entier,
+                  $ptr: entier, $sz: entier, $wr: entier, $hf: entier) -> entier {
+  cdownload2($url1, $url2, $path)
+  setdry(1)
+  $m = probe_mark()
+  cextract($rid, $path, $hinst, $hres, $hgbl, $ptr, $sz, $wr, $hf)
+  $l = probe_delta($m)
+  setdry(0)
+  cjz32($l)
+  cextract($rid, $path, $hinst, $hres, $hgbl, $ptr, $sz, $wr, $hf)
+  retour 0
+}
+
 fn setup_gui() -> entier {
   lire_protos()
   joindre($dlls, "USER32.DLL")
@@ -770,25 +887,41 @@ fn setup_gui() -> entier {
   joindre($impnoms, "DrawTextW"); joindre($impdll, 1)
   joindre($impnoms, "GetClientRect"); joindre($impdll, 1)
   joindre($impnoms, "ExitProcess"); joindre($impdll, 2)
-  # ── DOWNLOADER (option a du doc SETUP_DOWNLOADER) ────────────────────
-  # Le stub machine nu ne sait PAS faire de HTTPS : on invoque le binaire
-  # Rose installé (`rose.exe update --velopack --setup`), qui fait lui-même
-  # l'appel API GitHub, le téléchargement du .nupkg et le SHA-256.
-  # GetModuleFileNameW + PathRemoveFileSpecW + lstrcatW construisent le
-  # chemin ABSOLU de rose.exe à côté du setup (fiable même si le répertoire
-  # courant est différent). ShellExecuteW lance le downloader.
+  # ── ANCIEN DOWNLOADER (remplacé par l'installation autonome) ──────────
+  # GetModuleFileNameW + PathRemoveFileSpecW + lstrcatW construisent
+  # aujourd'hui le dossier d'installation et les chemins ABSOLUS des six
+  # fichiers à poser. ShellExecuteW ne lance plus un rose.exe voisin (plus
+  # requis) : il lance le rose.exe téléchargé/sorti du RCDATA en fin de flux.
   joindre($impnoms, "GetModuleFileNameW"); joindre($impdll, 2)   # IAT 17
   joindre($impnoms, "lstrcatW"); joindre($impdll, 2)             # IAT 18
   joindre($dlls, "SHLWAPI.DLL")
   joindre($impnoms, "PathRemoveFileSpecW"); joindre($impdll, 3)  # IAT 19
   joindre($dlls, "SHELL32.DLL")
   joindre($impnoms, "ShellExecuteW"); joindre($impdll, 4)        # IAT 20
+  # ── INSTALLATION AUTONOME (nouvelle installation complète) ───────────
+  # URLDownloadToFileW (urlmon) fait le HTTPS/TLS et ÉCRIT le fichier : le
+  # stub n'a aucun runtime TLS à émettre lui-même. CreateFileW/WriteFile
+  # servent au repli RCDATA (hors-ligne) et aux icônes embarquées.
+  joindre($dlls, "URLMON.DLL")
+  joindre($impnoms, "URLDownloadToFileW"); joindre($impdll, 5)    # IAT 21
+  joindre($impnoms, "CreateFileW"); joindre($impdll, 2)           # IAT 22
+  joindre($impnoms, "WriteFile"); joindre($impdll, 2)             # IAT 23
+  joindre($impnoms, "CloseHandle"); joindre($impdll, 2)           # IAT 24
+  joindre($impnoms, "FindResourceW"); joindre($impdll, 2)         # IAT 25
+  joindre($impnoms, "LoadResource"); joindre($impdll, 2)          # IAT 26
+  joindre($impnoms, "LockResource"); joindre($impdll, 2)          # IAT 27
+  joindre($impnoms, "SizeofResource"); joindre($impdll, 2)        # IAT 28
+  joindre($impnoms, "lstrcpyW"); joindre($impdll, 2)              # IAT 29
+  joindre($impnoms, "InvalidateRect"); joindre($impdll, 1)        # IAT 30
+  joindre($impnoms, "Sleep"); joindre($impdll, 2)                 # IAT 31
   gimports()
 
   $wc = dzero(80)               # WNDCLASSEXW
   $cls = dstrw("RoseSetup")
   $titre = dstrw("Rose Setup")
-  $txt = dstrw("ROSE - telechargement de la derniere version...")
+  # Le texte affiché est un TAMPON que cstat() réécrit avant chaque étape :
+  # c'est la fenêtre visible pendant le téléchargement (plus un texte figé).
+  $txt = dzero(512)             # 256 WCHAR : tampon DrawTextW
   $msg = dzero(48)              # MSG
   $ps = dzero(72)               # PAINTSTRUCT
   $rect = dzero(16)             # RECT
@@ -796,11 +929,50 @@ fn setup_gui() -> entier {
   $hicon = dzero(8)
   $hwnd = dzero(8)
   $hdc = dzero(8)
-  # Chaînes UTF-16 du downloader + tampon du chemin (260 WCHAR).
+  $hres = dzero(8); $hgbl = dzero(8); $ptr = dzero(8)
+  $szres = dzero(8)
+  $wr = dzero(8); $hf = dzero(8)
+  $dir = dzero(520)             # dossier d'installation (260 WCHAR)
+  $path_rose = dzero(520)
+  $path_shell = dzero(520)
+  $path_tray = dzero(520)
+  $path_ico1 = dzero(520)
+  $path_ico2 = dzero(520)
+  $path_ico3 = dzero(520)
+  # ── Sources RÉSEAU ────────────────────────────────────────────────────
+  # Source primaire = le site Rose. CONSTAT MESURÉ le 28/11/2026 : les
+  # exécutables et les .ico listés dans SHA256SUMS renvoient 404 sur
+  # stef302.github.io/Rose/telechargements/ (seuls Rose-win-Setup.exe, le
+  # nupkg, releases.json, VERSION et SHA256SUMS y sont présents). Les URLs
+  # GitHub `releases/latest/download/<asset>` servent donc de 2e source,
+  # puis la ressource RCDATA embarquée sert de repli hors-ligne.
+  $url_rose_site = dstrw("https://stef302.github.io/Rose/telechargements/rose.exe")
+  $url_shell_site = dstrw("https://stef302.github.io/Rose/telechargements/rose-shell.exe")
+  $url_tray_site = dstrw("https://stef302.github.io/Rose/telechargements/rose-tray.exe")
+  $url_ico1_site = dstrw("https://stef302.github.io/Rose/telechargements/rose.ico")
+  $url_ico2_site = dstrw("https://stef302.github.io/Rose/telechargements/rose_app.ico")
+  $url_ico3_site = dstrw("https://stef302.github.io/Rose/telechargements/rose_shell.ico")
+  $url_rose_gh = dstrw("https://github.com/Stef302/Rose/releases/latest/download/rose.exe")
+  $url_shell_gh = dstrw("https://github.com/Stef302/Rose/releases/latest/download/rose-shell.exe")
+  $url_tray_gh = dstrw("https://github.com/Stef302/Rose/releases/latest/download/rose-tray.exe")
+  $url_ico1_gh = dstrw("https://raw.githubusercontent.com/Stef302/Rose/main/installateur/assets/rose.ico")
+  $url_ico2_gh = dstrw("https://raw.githubusercontent.com/Stef302/Rose/main/rose/rose.ico")
+  $url_ico3_gh = dstrw("https://raw.githubusercontent.com/Stef302/Rose/main/rose/rose_shell.ico")
+  # ── Libellés de statut (UTF-16) ───────────────────────────────────────
+  $txt_initial = dstrw("ROSE - installation complete en cours...")
+  $txt_rose = dstrw("Telechargement de rose.exe depuis le site Rose...")
+  $txt_shell = dstrw("Telechargement de rose-shell.exe...")
+  $txt_tray = dstrw("Telechargement de rose-tray.exe...")
+  $txt_icons = dstrw("Installation des icones et du raccourci...")
+  $txt_fini = dstrw("Termine - lancement de Rose...")
   $rose_rel = dstrw("\\rose.exe")
-  $args_update = dstrw("update --velopack --setup")
+  $shell_rel = dstrw("\\rose-shell.exe")
+  $tray_rel = dstrw("\\rose-tray.exe")
+  $ico1_rel = dstrw("\\rose.ico")
+  $ico2_rel = dstrw("\\rose_app.ico")
+  $ico3_rel = dstrw("\\rose_shell.ico")
+  $args_update = dstrw("")       # aucune option : nouvelle installation
   $verbe_open = dstrw("open")
-  $chemin = dzero(520)
 
   # Sondes : on AJOUTE toujours dans la même liste global $probe (C0 ne
   # remplace pas une variable globale depuis une fonction) et on mesure des
@@ -879,29 +1051,65 @@ fn setup_gui() -> entier {
   cmovrr(1, 0); cmovimm32(2, 1); ccall(8)   # ShowWindow(SW_SHOWNORMAL)
   clea(2, $hwnd); cldmem(1, 2, 0); ccall(9) # UpdateWindow
 
-  # ── LANCEMENT DU DOWNLOADER ──────────────────────────────────────────
-  # Le clic sur Rose-win-Setup.exe déclenche IMMÉDIATEMENT la synchronisation
-  # des versions : rose.exe interroge l'API GitHub, télécharge le .nupkg de la
-  # dernière version, vérifie son SHA-256 et le pose dans current\. AUCUNE
-  # copie de fichier local n'est faite ici : tout vient du réseau.
-  # Le cadre de 96 octets réservé plus haut couvre les 5 arguments de
-  # ShellExecuteW passés sur la pile ([rsp+0x20] et [rsp+0x28]).
-  cxor(1)                       # RCX = NULL : module = l'exécutable courant
-  clea(2, $chemin)              # RDX = tampon
-  cmovimm32r(8, 260)            # R8 = 260 WCHAR
-  ccall(17)                     # GetModuleFileNameW(NULL, buf, 260)
-  clea(1, $chemin)
-  ccall(19)                     # PathRemoveFileSpecW(buf) -> dossier du setup
-  clea(1, $chemin)
-  clea(2, $rose_rel)
-  ccall(18)                     # lstrcatW(buf, L"\\rose.exe")
+  # ── FENÊTRE VISIBLE PENDANT TOUTE L'INSTALLATION ────────────────────
+  # CORRECTIF DU CLIGNOTEMENT : plus aucun appel réseau avant le premier
+  # WM_PAINT. Chaque étape écrit son statut puis force un repaint SYNCHRONE
+  # (cstat = lstrcpyW + InvalidateRect + UpdateWindow) avant de bloquer sur
+  # URLDownloadToFileW. La fenêtre reste donc affichée et raconte son travail.
+  cstat($txt, $hwnd, $txt_initial)
+
+  # Dossier d'installation = dossier du setup lui-même. Aucune dépendance à
+  # un rose.exe voisin : c'est LE setup qui le télécharge et le pose ici.
+  cxor(1)                       # RCX = NULL : module = exécutable courant
+  clea(2, $dir)                 # RDX = tampon 260 WCHAR
+  cmovimm32r(8, 260)
+  ccall(17)                     # GetModuleFileNameW
+  clea(1, $dir)
+  ccall(19)                     # PathRemoveFileSpecW -> dossier du setup
+  clea(1, $path_rose); clea(2, $dir); ccall(29)
+  clea(1, $path_rose); clea(2, $rose_rel); ccall(18)
+  clea(1, $path_shell); clea(2, $dir); ccall(29)
+  clea(1, $path_shell); clea(2, $shell_rel); ccall(18)
+  clea(1, $path_tray); clea(2, $dir); ccall(29)
+  clea(1, $path_tray); clea(2, $tray_rel); ccall(18)
+  clea(1, $path_ico1); clea(2, $dir); ccall(29)
+  clea(1, $path_ico1); clea(2, $ico1_rel); ccall(18)
+  clea(1, $path_ico2); clea(2, $dir); ccall(29)
+  clea(1, $path_ico2); clea(2, $ico2_rel); ccall(18)
+  clea(1, $path_ico3); clea(2, $dir); ccall(29)
+  clea(1, $path_ico3); clea(2, $ico3_rel); ccall(18)
+
+  # site Rose → miroir GitHub releases → RCDATA embarqué (hors-ligne).
+  cstat($txt, $hwnd, $txt_rose)
+  cdl_or_extract($url_rose_site, $url_rose_gh, $path_rose, 3,
+                 $hinst, $hres, $hgbl, $ptr, $szres, $wr, $hf)
+  cstat($txt, $hwnd, $txt_shell)
+  cdl_or_extract($url_shell_site, $url_shell_gh, $path_shell, 5,
+                 $hinst, $hres, $hgbl, $ptr, $szres, $wr, $hf)
+  cstat($txt, $hwnd, $txt_tray)
+  cdl_or_extract($url_tray_site, $url_tray_gh, $path_tray, 9,
+                 $hinst, $hres, $hgbl, $ptr, $szres, $wr, $hf)
+  cstat($txt, $hwnd, $txt_icons)
+  cdl_or_extract($url_ico1_site, $url_ico1_gh, $path_ico1, 6,
+                 $hinst, $hres, $hgbl, $ptr, $szres, $wr, $hf)
+  cdl_or_extract($url_ico2_site, $url_ico2_gh, $path_ico2, 7,
+                 $hinst, $hres, $hgbl, $ptr, $szres, $wr, $hf)
+  cdl_or_extract($url_ico3_site, $url_ico3_gh, $path_ico3, 8,
+                 $hinst, $hres, $hgbl, $ptr, $szres, $wr, $hf)
+
+  # "Terminé" reste affiché 2,5 s puis le setup se ferme après avoir lancé
+  # le moteur fraîchement installé. Le cadre de 96 octets couvre les args
+  # de ShellExecuteW passés sur la pile ([rsp+0x20] et [rsp+0x28]).
+  cstat($txt, $hwnd, $txt_fini)
+  cmovimm32r(1, 2500); ccall(31)  # Sleep(2500)
   cxor(1)                       # hwnd = NULL
   clea(2, $verbe_open)          # verb = L"open"
-  clea(8, $chemin)              # file = <dossier>\rose.exe
-  clea(9, $args_update)         # params = L"update --velopack --setup"
+  clea(8, $path_rose)           # file = <dossier>\rose.exe (téléchargé)
+  clea(9, $args_update)         # params = L"" (nouvelle installation)
   cmovstk32(32, 0)              # lpDirectory = NULL
-  cmovstk32(40, 1)              # nShowCmd = SW_SHOWNORMAL (console visible)
-  ccall(20)                     # ShellExecuteW : lance le downloader Rose
+  cmovstk32(40, 1)              # nShowCmd = SW_SHOWNORMAL
+  ccall(20)                     # ShellExecuteW : lance le moteur installé
+  cxor(1); ccall(7)             # PostQuitMessage(0) -> fermeture propre
 
   $boucle = clen()
   clea(1, $msg)                 # GetMessageW(&msg, 0, 0, 0)
