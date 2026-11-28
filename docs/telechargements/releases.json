@@ -3,6 +3,23 @@
   "genere": "2026-11-28",
   "versions": [
     {
+      "version": "0.1.91",
+      "tag": "v0.1.91",
+      "titre": "Rose v0.1.91 — interface graphique restaurée",
+      "date": "2026-11-28",
+      "changelog": [
+        "CORRECTION: les releases v0.1.88-90 contenaient des stubs C0 (2-3 Mo) sans interface. Retour aux vrais binaires Windows cargo: Rose-win-Setup.exe 12,2 Mo (interface LANCEUR/Mises a jour visible dans la capture), rose.exe 9,8 Mo, shell 463 Ko, tray 529 Ko. Le moteur self-hoste reste dans le chemin --selfhost (sans cargo) mais n'est PAS le binaire utilisateur Windows. Parite 141/141, bench Rose 136/140."
+      ],
+      "assets": [
+        {
+          "nom": "Rose-0.1.91-full.nupkg",
+          "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.91-full.nupkg",
+          "sha256": "35db4ce564158db7f25f337f97b333e3e0de2d31f9abfbeaf015ec34bc958682",
+          "taille": 11781990
+        }
+      ]
+    },
+    {
       "version": "0.1.90",
       "tag": "v0.1.90",
       "titre": "Rose v0.1.90 — setup corrigé",
@@ -10,14 +27,7 @@
       "changelog": [
         "Correction du setup Windows: v0.1.89 avait un PE incomplet (13 appels au lieu de 106) produit par un generateur different, d'ou l'erreur Windows et l'absence de fenetre. Retour au generateur conforme (md5 6f78bdd1), setup 681 instructions/106 appels, imports URLDownloadToFileW/CreateFileW/FindResourceW, RESSOURCES VALIDES."
       ],
-      "assets": [
-        {
-          "nom": "Rose-0.1.90-full.nupkg",
-          "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.90-full.nupkg",
-          "sha256": "0c9ae05a4ebde9d334d2ef15cbf85199cc602749875b0272840c5ea9fe1f9985",
-          "taille": 1957123
-        }
-      ]
+      "assets": []
     },
     {
       "version": "0.1.89",
@@ -258,8 +268,8 @@
         {
           "nom": "releases.win.json",
           "url": "https://stef302.github.io/Rose/telechargements/releases.win.json",
-          "sha256": "69d79a68dfa50b96310f211ca52cd77d40316404bf81a04db43a806a4f8156c5",
-          "taille": 8866
+          "sha256": "970063643df0d9c22d5f53b333693c2aedad282bd4897b27192ff7ac59612a4c",
+          "taille": 9270
         },
         {
           "nom": "rose-aarch64-linux",
