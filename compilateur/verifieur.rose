@@ -194,6 +194,8 @@ fn BASE($v: chaine) -> chaine {
 }
 
 fn tyb($b: chaine) -> chaine {
+  # lire_octets : le TYPE de l'element est necessaire pour indexer.
+  si ($b == "liste_entier") { retour "liste|entier" }
   retour $b + "|vide"
 }
 
@@ -1723,6 +1725,7 @@ fn std_sig($nom: chaine) -> chaine {
   si ($nom == "ecrire_bytes") { retour "vide|chaine,chaine" }
   si ($nom == "ecrire_binaire") { retour "vide|chaine,liste" }
   si ($nom == "lire_texte") { retour "chaine|chaine" }
+  si ($nom == "lire_octets") { retour "liste_entier|chaine" }
   si ($nom == "ecrire_texte") { retour "vide|chaine,chaine" }
   si ($nom == "nb_arguments") { retour "entier|" }
   si ($nom == "argument") { retour "chaine|entier" }

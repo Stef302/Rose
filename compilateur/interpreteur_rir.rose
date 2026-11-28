@@ -1107,6 +1107,22 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
   # Rust, lui, lève `erreur_runtime` (rc=1, message sur stderr). On détecte
   # ici l'échec et on rend exactement le même diagnostic. Les chemins /dev/
   # sont exclus de la vérification (lecture/écriture de flux, pas de fichier).
+  si ($name == "lire_octets") {
+    # Primitive BINAIRE : neither `lire_texte` nor `octets()` (UTF-8 lossy).
+    # Le moteur Rust expose `lire_octets(chemin) -> liste<entier>` ; le backend
+    # G5 émet la même routine en syscalls openat/fstat/read/close. On convertit
+    # ici le résultat en valeur RIR (liste d'entiers tagués 'i').
+    si ($n < 1) { retour lst_empty() }
+    $p = vpay($a[1])
+    $oct = lire_octets($p)
+    $lr = lst_empty()
+    $li = 0
+    tant_que ($li < longueur($oct)) {
+      $lr = lst_append($lr, vi(chaine($oct[$li])))
+      $li = $li + 1
+    }
+    retour $lr
+  }
   si ($name == "lire_texte") {
     si ($n < 1) { retour vs("") }
     $p = vpay($a[1])
