@@ -3,6 +3,23 @@
   "genere": "2026-11-28",
   "versions": [
     {
+      "version": "0.1.90",
+      "tag": "v0.1.90",
+      "titre": "Rose v0.1.90 — setup corrigé",
+      "date": "2026-11-28",
+      "changelog": [
+        "Correction du setup Windows: v0.1.89 avait un PE incomplet (13 appels au lieu de 106) produit par un generateur different, d'ou l'erreur Windows et l'absence de fenetre. Retour au generateur conforme (md5 6f78bdd1), setup 681 instructions/106 appels, imports URLDownloadToFileW/CreateFileW/FindResourceW, RESSOURCES VALIDES."
+      ],
+      "assets": [
+        {
+          "nom": "Rose-0.1.90-full.nupkg",
+          "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.90-full.nupkg",
+          "sha256": "0c9ae05a4ebde9d334d2ef15cbf85199cc602749875b0272840c5ea9fe1f9985",
+          "taille": 1957123
+        }
+      ]
+    },
+    {
       "version": "0.1.89",
       "tag": "v0.1.89",
       "titre": "Rose v0.1.89 — 7 briques + setup",
@@ -241,8 +258,8 @@
         {
           "nom": "releases.win.json",
           "url": "https://stef302.github.io/Rose/telechargements/releases.win.json",
-          "sha256": "c7afc13bb0f0a98877a8cd4e8cae3cd37680b470b6ebd66198940f2bf09f56ce",
-          "taille": 8463
+          "sha256": "69d79a68dfa50b96310f211ca52cd77d40316404bf81a04db43a806a4f8156c5",
+          "taille": 8866
         },
         {
           "nom": "rose-aarch64-linux",
