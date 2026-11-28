@@ -3,6 +3,23 @@
   "genere": "2026-11-28",
   "versions": [
     {
+      "version": "0.1.92",
+      "tag": "v0.1.92",
+      "titre": "Rose v0.1.92 — version commande corrigée",
+      "date": "2026-11-28",
+      "changelog": [
+        "CORRECTION DEFINITIVE du rose --version = 0.1.73: Cargo.toml etait reste a 0.1.73, tous les exes compilaient avec cette version en dur. Version portee a 0.1.92, exes recompiles (setup 12 Mo, rose 9,7 Mo, shell, tray). Correctif update: appliquer paquet meme avec launcher, synchroniser binaire PATH. Correctif tray: lancement immediate en mode Automatique. 336 tests verts."
+      ],
+      "assets": [
+        {
+          "nom": "Rose-0.1.92-full.nupkg",
+          "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.92-full.nupkg",
+          "sha256": "db77d2f604204c0ddba3a3ba76fd158317b70213b1d2dd77b474d47fc7a70766",
+          "taille": 11576955
+        }
+      ]
+    },
+    {
       "version": "0.1.91",
       "tag": "v0.1.91",
       "titre": "Rose v0.1.91 — interface graphique restaurée",
@@ -268,8 +285,8 @@
         {
           "nom": "releases.win.json",
           "url": "https://stef302.github.io/Rose/telechargements/releases.win.json",
-          "sha256": "970063643df0d9c22d5f53b333693c2aedad282bd4897b27192ff7ac59612a4c",
-          "taille": 9270
+          "sha256": "b6db45e5e04ffa53117ce1a5c3ae32e6b25bf79a2c01d8e284a5620aa47b2c18",
+          "taille": 9674
         },
         {
           "nom": "rose-aarch64-linux",
