@@ -1,5 +1,15 @@
 [
   {
+    "PackageId": "Rose-0.1.94-full.nupkg",
+    "Version": "0.1.94",
+    "Type": "Full",
+    "FileName": "Rose-0.1.94-full.nupkg",
+    "SHA1": "9c0feed307924b704b5d35f38765bff8c664389d",
+    "SHA256": "eda542b56b06d3fc9bef24a19d9374e62bd93a19703b9b8ac9ca70a3fee6e71c",
+    "SHA512": "0Rx6/+cJbYUBhoPST8C0+EW9OHjPZRPy1dgv1Tf+1E+aTAbMKSnbioztL8cw5hAwLiXYnpDreoQt7M0enoCbtA==",
+    "Size": 11577361
+  },
+  {
     "PackageId": "Rose-0.1.93-full.nupkg",
     "Version": "0.1.93",
     "Type": "Full",
