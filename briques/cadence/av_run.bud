@@ -1,0 +1,24 @@
+nom: cadence-bloc-calculatoire
+version: 1
+cible:
+  architecture: GENERIQUE
+  boutisme: sans_objet
+  largeur_mot: 0
+  abi: aucun
+profil: utilisateur
+briques:
+  - briques/temps/horloge.rose
+  - briques/cadence/av_run.rose
+options:
+  freestanding: vrai
+  flottants: faux
+  precision_cadence: division_entiere_plancher
+  latence_max: 0
+sortie:
+  format: brut
+  entree: av_executer
+  adresse_charge: 0
+  alignement: 1
+dependances:
+  - chemin: briques/temps/horloge
+    empreinte: 0

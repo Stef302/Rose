@@ -1,0 +1,62 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# horloge.rose — HORLOGE MICROSECONDE, NATIVE + SIMULÉE (ROSE PUR)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Brique universelle de mesure du temps. Aucun appareil, aucun événement
+# matériel, aucun format de date : une horloge est un compteur monotone
+# d'unités de 1 microseconde, exprimé en entier exact.
+#
+# Deux sources, une même interface :
+#   * `clk_sim_*`  : horloge SIMULÉE, purement fonctionnelle et déterministe.
+#     C'est la source à utiliser dans les tests, les bancs et les rejeux.
+#   * `clk_native_us()` : horloge réelle de l'hôte, en microsecondes depuis
+#     l'époque Unix. PRÉCISION DOCUMENTÉE : elle est dérivée de
+#     `millisecondes()`, donc la résolution réelle est de 1 ms (x 1000).
+#     Quand le backend ne fournit pas d'horloge (stub G5/C0), la fonction
+#     rend 0 et `clk_native_disponible()` rend faux : aucun résultat
+#     trompeur n'est renvoyé comme « temps écoulé ».
+#
+# L'horloge simulée est une `liste<entier>` d'une case : les avancées rendent
+# une NOUVELLE valeur (pas de mutation cachée), ce qui rend tout calcul
+# reproductible — même sous un JIT optimiseur.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# Crée une horloge simulée à $debut_us microsecondes.
+fn clk_sim_creer(debut_us: entier) -> liste<entier> {
+  $h = [debut_us]
+  retour $h
+}
+
+# Avance de $delta microsecondes ($delta >= 0) et rend la NOUVELLE horloge.
+fn clk_sim_avancer(hor: liste<entier>, delta: entier) -> liste<entier> {
+  $r = [hor[0] + delta]
+  retour $r
+}
+
+fn clk_sim_us(hor: liste<entier>) -> entier {
+  retour hor[0]
+}
+
+# Différence entre deux instants simulés (toujours >= 0 si l'horloge est
+# monotone ; l'appelant décide de la politique en cas d'ordre inversé).
+fn clk_sim_ecart(a: liste<entier>, b: liste<entier>) -> entier {
+  retour clk_sim_us(b) - clk_sim_us(a)
+}
+
+# Horloge native. Résolution : 1 milliseconde, convertie en microsecondes.
+# 0 signifie « horloge indisponible sur ce backend » (jamais « epoch »).
+fn clk_native_us() -> entier {
+  $ms = millisecondes()
+  si ($ms <= 0) { retour 0 }
+  retour $ms * 1000
+}
+
+fn clk_native_disponible() -> booleen {
+  si (clk_native_us() == 0) { retour faux }
+  retour vrai
+}
+
+fn clk_native_ecart_us(debut: entier, fin: entier) -> entier {
+  si (fin < debut) { retour 0 }
+  retour fin - debut
+}

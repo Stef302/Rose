@@ -1,0 +1,21 @@
+nom: selecteur-mode-execution
+version: 1
+cible:
+  architecture: GENERIQUE
+  boutisme: sans_objet
+  largeur_mot: 0
+  abi: aucun
+profil: utilisateur
+briques:
+  - briques/execution/mode.rose
+options:
+  freestanding: vrai
+  mode_canonique: interprete
+  jit_canonique: faux
+  latence_max: 0
+sortie:
+  format: brut
+  entree: mode_pour_parite
+  adresse_charge: 0
+  alignement: 1
+dependances: []

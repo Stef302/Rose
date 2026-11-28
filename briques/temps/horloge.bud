@@ -1,0 +1,21 @@
+nom: horloge-microseconde
+version: 1
+cible:
+  architecture: GENERIQUE
+  boutisme: sans_objet
+  largeur_mot: 0
+  abi: aucun
+profil: utilisateur
+briques:
+  - briques/temps/horloge.rose
+options:
+  freestanding: vrai
+  deterministe: vrai
+  resolution_native_us: 1000
+  latence_max: 0
+sortie:
+  format: brut
+  entree: clk_sim_us
+  adresse_charge: 0
+  alignement: 1
+dependances: []

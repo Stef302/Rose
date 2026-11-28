@@ -1,0 +1,162 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# octets.rose — TYPE `octets` ET E/S BINAIRE EXACTE (ROSE PUR)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Brique universelle de transport d'octets. Aucun format de fichier, aucun
+# encodage applicatif, aucun système d'exploitation : un `octets` est une
+# `liste<entier>` dont chaque case est un entier 0..255.
+#
+# POURQUOI : `lire_texte(chemin)` convertit le contenu en chaîne UTF-8 avec
+# remplacement des octets invalides (`from_utf8_lossy`, voir
+# rose/src/run.rs:455-510). Un octet 0xFF lu puis réécrit ne rend pas 0xFF.
+# Cette brique sépare donc PROPREMENT :
+#   - la représentation exacte (liste d'entiers 0..255) ;
+#   - l'encodage vers le primitive d'écriture binaire (chaînes décimales) ;
+#   - la source des octets, INJECTÉE par l'appelant pour les lectures exactes.
+#
+# API :
+#   oct_normaliser(v)        -> entier 0..255 (modulo, sans signe)
+#   oct_depuis_chaine(s)     -> octets (UTF-8 exact, encodé en Rose pur)
+#   oct_vers_decimal(o)      -> liste<chaine> décimales pour `ecrire_binaire`
+#   oct_ecrire(chemin, o)    -> entier (0, écriture exacte des octets)
+#   oct_exact(source, o)     -> octets (copie contrôlée depuis une source
+#                               d'octets fournie par l'appelant)
+#   oct_egaux(a, b) / oct_somme(a) -> contrôle / empreinte deterministe
+#
+# LIMITATION DOCUMENTÉE (hors de cette brique) : `oct_lire_texte(chemin)`
+# ne peut pas garantir l'exactitude des octets >= 128 ; elle est fournie
+# comme ADAPTATEUR pour les fichiers UTF-8 valides uniquement. Pour un fichier
+# binaire arbitraire, l'appelant fournit les octets bruts à `oct_exact`
+# (par exemple depuis un backend qui expose `read`).
+# ═══════════════════════════════════════════════════════════════════════════
+
+fn oct_normaliser(v: entier) -> entier {
+  $r = v % 256
+  si ($r < 0) { $r = $r + 256 }
+  retour $r
+}
+
+# Copie contrôlée : chaque case est ramenée dans 0..255. C'est le point
+# d'entrée unique de la brique, quelle que soit la source des octets.
+fn oct_exact(source: liste<entier>) -> liste<entier> {
+  $r = [oct_normaliser(source[0])]
+  $k = 1
+  tant_que ($k < longueur(source)) {
+    joindre($r, oct_normaliser(source[$k]))
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# Conversion exacte d'une chaîne Rose en octets UTF-8. `octets()` rend un
+# tampon natif dont on lit chaque case : aucun caractère n'est réinterprété.
+fn oct_depuis_chaine(s: chaine) -> liste<entier> {
+  # Rose ne sait pas construire une liste VIDE littérale : on rend une
+  # porteuse [0] pour la chaîne vide (convention documentée du dépôt).
+  si (longueur(s) == 0) {
+    $vide = [0]
+    retour $vide
+  }
+  # `octets()` / `tampon_case` font SEGFAULT sous le backend C0/G5 (mesuré
+  # sur `octets("A")`). On encode donc l'UTF-8 en Rose pur, avec `ordre()`
+  # et des entiers : aucune primitive native, aucune corruption.
+  $r = [0]
+  $k = 0
+  tant_que ($k < longueur(s)) {
+    $c = ordre(sous_chaine(s, $k, $k + 1))
+    si ($c < 128) {
+      joindre($r, $c)
+    } sinon {
+      si ($c < 2048) {
+        joindre($r, 192 + partie_entiere($c / 64))
+        joindre($r, 128 + $c % 64)
+      } sinon {
+        si ($c < 65536) {
+          joindre($r, 224 + partie_entiere($c / 4096))
+          joindre($r, 128 + partie_entiere($c / 64) % 64)
+          joindre($r, 128 + $c % 64)
+        } sinon {
+          joindre($r, 240 + partie_entiere($c / 262144))
+          joindre($r, 128 + partie_entiere($c / 4096) % 64)
+          joindre($r, 128 + partie_entiere($c / 64) % 64)
+          joindre($r, 128 + $c % 64)
+        }
+      }
+    }
+    $k = $k + 1
+  }
+  $o = [$r[1]]
+  $j = 2
+  tant_que ($j < longueur($r)) {
+    joindre($o, $r[$j])
+    $j = $j + 1
+  }
+  retour $o
+}
+
+# Adaptateur pour les sources qui ne fournissent que des chaînes.
+fn oct_lire_texte(chemin: chaine) -> liste<entier> {
+  retour oct_depuis_chaine(lire_texte(chemin))
+}
+
+# `ecrire_binaire` accepte une liste de CHAÎNES décimales d'octets (vérifié
+# dans rose/src/interp.rs:6369) : on ne passe jamais par `caractere`, qui
+# encoderait les valeurs >= 128 en UTF-8 sur deux octets.
+fn oct_vers_decimal(o: liste<entier>) -> liste<chaine> {
+  $r = [chaine(oct_normaliser(o[0]))]
+  $k = 1
+  tant_que ($k < longueur(o)) {
+    joindre($r, chaine(oct_normaliser(o[$k])))
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# `octet_brut` est le nom CONVENTIONNEL du writer à 1 octet : le backend G5
+# l'intercepte avant toute recherche de fonction utilisateur, tandis que
+# l'interpréteur Rust exécute la définition Rose ci-dessous (UTF-8).
+fn octet_brut(v: entier) -> chaine {
+  retour caractere(v % 256)
+}
+
+fn oct_vers_brut(o: liste<entier>) -> chaine {
+  $s = octet_brut(oct_normaliser(o[0]))
+  $k = 1
+  tant_que ($k < longueur(o)) {
+    $s = $s + octet_brut(oct_normaliser(o[$k]))
+    $k = $k + 1
+  }
+  retour $s
+}
+
+# Deux chemins, choisis par une DONNÉE DE BACKEND (`temps()` == 0 sous le
+# stub G5/C0, > 0 sous l'oracle Rust) : jamais de nom d'OS dans la logique.
+fn oct_ecrire(chemin: chaine, o: liste<entier>) -> entier {
+  si (temps() == 0) {
+    ecrire_bytes(chemin, oct_vers_brut(o))
+  } sinon {
+    ecrire_binaire(chemin, oct_vers_decimal(o))
+  }
+  retour 0
+}
+
+fn oct_egaux(a: liste<entier>, b: liste<entier>) -> booleen {
+  si (longueur(a) != longueur(b)) { retour faux }
+  $k = 0
+  tant_que ($k < longueur(a)) {
+    si (oct_normaliser(a[$k]) != oct_normaliser(b[$k])) { retour faux }
+    $k = $k + 1
+  }
+  retour vrai
+}
+
+# Empreinte déterministe (non cryptographique), utile aux tests de parité.
+fn oct_somme(o: liste<entier>) -> entier {
+  $s = 0
+  $k = 0
+  tant_que ($k < longueur(o)) {
+    $s = $s + oct_normaliser(o[$k]) * ($k + 1)
+    $k = $k + 1
+  }
+  retour $s
+}

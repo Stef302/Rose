@@ -1,0 +1,23 @@
+nom: simd-backend-universel
+version: 1
+cible:
+  architecture: GENERIQUE
+  boutisme: petit
+  largeur_mot: 4
+  abi: vecteur_abstrait
+profil: utilisateur
+briques:
+  - compilateur/backend_universel.rose
+  - briques/io/octets.rose
+options:
+  freestanding: vrai
+  largeur_vecteur: 4
+  type_lane: i32
+  cible_simd: wasm
+  latence_max: 0
+sortie:
+  format: brut
+  entree: bu_traduire
+  adresse_charge: 0
+  alignement: 1
+dependances: []

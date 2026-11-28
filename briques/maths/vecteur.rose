@@ -1,0 +1,154 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# vecteur.rose — VECTEURS DE NOMBRES FRACTIONNAIRES EXACTS (ROSE PUR)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Brique universelle d'algèbre vectorielle. Aucun graphe, aucune image,
+# aucune couleur, aucune dimension spatiale imposée : un vecteur est une
+# suite indexée de nombres, de longueur quelconque.
+#
+# POURQUOI UNE PAIRE (numérateur, dénominateur) D'ENTIERS :
+#   - le `tableau` natif stocke des i64 : 1,5 y devient 1
+#     (rose/src/run.rs:298 ; compilateur/emetteur_elf.rose:1807) ;
+#   - une `liste<rationnel>` fonctionne sous l'interpréteur Rust mais le
+#     backend C0/G5 tronque les rationnels stockés dans une liste (mesuré) ;
+#   - une division de VARIABLES `n / d` est tronquée sous C0 (mesuré :
+#     `fn r(n,d) -> rationnel { retour n/d }`, r(3,2) rend 1).
+# La brique stocke donc CHAQUE nombre sous forme de deux entiers exacts. Aucune
+# division à l'exécution, aucun flottant, aucune primitive Rust : portable
+# sur tous les backends, y compris ceux qui n'ont pas de FPU.
+#
+# PRÉCISION DOCUMENTÉE : exacte. Les paires ne sont PAS réduites (on évite
+# une division), mais numérateur et dénominateur sont des entiers exacts ;
+# les comparaisons se font PAR PRODUIT CROISÉ (`vr_egale`). Le signe est
+# normalisé sur le numérateur (dénominateur toujours > 0).
+#
+# API (toutes les valeurs sont des `liste<entier>` ; mises à jour par copie) :
+#   vec_creer(n)                  -> [n, 0,1, 0,1, ...]
+#   vec_longueur(v)
+#   vec_lire_num(v,i) / vec_lire_den(v,i)
+#   vec_poser(v,i,num,den)        -> NOUVEAU vecteur (valeur exacte num/den)
+#   vec_depuis_entiers(l)         -> vecteur
+#   vadd(a,b) / vmul(a,b)         -> vecteur ( terme à terme )
+#   vdot(a,b)                     -> paire [num, den]
+#   vr_egale(paire,num,den)       -> booleen (comparaison exacte)
+#   vec_valeur_egale(v,i,num,den) -> booleen
+#   Longueurs incompatibles : vadd/vmul rendent a, vdot rend [0,1].
+# ═══════════════════════════════════════════════════════════════════════════
+
+fn vec_creer(n: entier) -> liste<entier> {
+  $r = [n]
+  $k = 0
+  tant_que ($k < n) {
+    joindre($r, 0)
+    joindre($r, 1)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn vec_longueur(v: liste<entier>) -> entier {
+  retour v[0]
+}
+
+fn vec_lire_num(v: liste<entier>, idx: entier) -> entier {
+  retour v[1 + 2 * idx]
+}
+
+fn vec_lire_den(v: liste<entier>, idx: entier) -> entier {
+  retour v[2 + 2 * idx]
+}
+
+fn vec_set(v: liste<entier>, idx: entier, num: entier, den: entier) -> liste<entier> {
+  $n = num
+  $d = den
+  si ($d < 0) { $n = -$n; $d = -$d }
+  $r = [v[0]]
+  $k = 0
+  tant_que ($k < v[0]) {
+    $a = v[1 + 2 * $k]
+    $b = v[2 + 2 * $k]
+    si ($k == idx) { $a = $n; $b = $d }
+    joindre($r, $a)
+    joindre($r, $b)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn vec_poser(v: liste<entier>, idx: entier, num: entier, den: entier) -> liste<entier> {
+  retour vec_set(v, idx, num, den)
+}
+
+fn vec_depuis_entiers(l: liste<entier>) -> liste<entier> {
+  $r = vec_creer(longueur(l))
+  $k = 0
+  tant_que ($k < longueur(l)) {
+    $r = vec_set($r, $k, l[$k], 1)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn vadd(a: liste<entier>, b: liste<entier>) -> liste<entier> {
+  $n = vec_longueur(a)
+  si ($n != vec_longueur(b)) { retour a }
+  $r = vec_creer($n)
+  $k = 0
+  tant_que ($k < $n) {
+    $num = vec_lire_num(a, $k) * vec_lire_den(b, $k) + vec_lire_num(b, $k) * vec_lire_den(a, $k)
+    $den = vec_lire_den(a, $k) * vec_lire_den(b, $k)
+    $r = vec_set($r, $k, $num, $den)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn vmul(a: liste<entier>, b: liste<entier>) -> liste<entier> {
+  $n = vec_longueur(a)
+  si ($n != vec_longueur(b)) { retour a }
+  $r = vec_creer($n)
+  $k = 0
+  tant_que ($k < $n) {
+    $num = vec_lire_num(a, $k) * vec_lire_num(b, $k)
+    $den = vec_lire_den(a, $k) * vec_lire_den(b, $k)
+    $r = vec_set($r, $k, $num, $den)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn vdot(a: liste<entier>, b: liste<entier>) -> liste<entier> {
+  $n = vec_longueur(a)
+  $paire = [0]
+  joindre($paire, 1)
+  si ($n != vec_longueur(b)) { retour $paire }
+  # Addition fractionnaire exacte, terme par terme, avec dénominateur commun.
+  $n2 = 0
+  $d2 = 1
+  $j = 0
+  tant_que ($j < $n) {
+    $an = vec_lire_num(a, $j)
+    $ad = vec_lire_den(a, $j)
+    $bn = vec_lire_num(b, $j)
+    $bd = vec_lire_den(b, $j)
+    $n2 = $n2 * ($ad * $bd) + $an * $bn * $d2
+    $d2 = $d2 * $ad * $bd
+    $j = $j + 1
+  }
+  $r = [$n2]
+  joindre($r, $d2)
+  retour $r
+}
+
+fn vr_egale(paire: liste<entier>, num: entier, den: entier) -> booleen {
+  $d = den
+  si ($d < 0) { $d = -$d }
+  si (paire[0] * $d == num * paire[1]) { retour vrai }
+  retour faux
+}
+
+fn vec_valeur_egale(v: liste<entier>, idx: entier, num: entier, den: entier) -> booleen {
+  $p = [vec_lire_num(v, idx)]
+  joindre($p, vec_lire_den(v, idx))
+  retour vr_egale($p, num, den)
+}

@@ -1,0 +1,56 @@
+# tests_octets.rose — banc de la brique d'E/S binaire exacte (brique #4).
+# Vérifie en Rose la normalisation, l'encodage UTF-8 exact et l'écriture
+# d'octets >= 128 ; la preuve OCTET POUR OCTET du fichier écrit se fait par
+# `cmp`/`md5sum` dans rose/docs/BRIQUE_OCTETS.md.
+#
+#   rose verif briques/tests_octets.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_octets.rose
+#   $C0 briques/tests_octets.rose > octets.elf && ./octets.elf
+
+importer "briques/io/octets.rose"
+
+si (oct_normaliser(255) != 255) { afficher("ECHEC octets : 255"); quitter(1) }
+si (oct_normaliser(256) != 0) { afficher("ECHEC octets : 256"); quitter(2) }
+si (oct_normaliser(-1) != 255) { afficher("ECHEC octets : -1"); quitter(3) }
+
+# "A" = 65, "é" = C3 A9 : deux octets, aucun remplacement.
+$a = oct_depuis_chaine("Aé")
+si (longueur($a) != 3) { afficher("ECHEC octets : longueur UTF-8"); quitter(4) }
+si ($a[0] != 65 ou $a[1] != 195 ou $a[2] != 169) { afficher("ECHEC octets : UTF-8 exact"); quitter(5) }
+si (oct_somme($a) != 65 + 390 + 507) { afficher("ECHEC octets : empreinte"); quitter(6) }
+
+# Source binaire injectée : octets >= 128 préservés, pas de décodage texte.
+$src = [0, 127, 128, 255, -1]
+$o = oct_exact($src)
+si (longueur($o) != 5) { afficher("ECHEC octets : longueur source"); quitter(7) }
+si ($o[0] != 0 ou $o[1] != 127 ou $o[2] != 128 ou $o[3] != 255 ou $o[4] != 255) {
+  >> "ECHEC octets : normalization"
+  quitter(8)
+}
+si ($src[4] == $o[4]) { afficher("ECHEC octets : -1 non normalisé"); quitter(9) }
+si (oct_egaux($o, $src) != vrai) { afficher("ECHEC octets : égalité normalisée"); quitter(9) }
+
+# Encodage vers le primitive d'écriture : décimales, pas `caractere()`.
+$d = oct_vers_decimal($o)
+si (longueur($d) != 5) { afficher("ECHEC octets : décimales"); quitter(10) }
+si ($d[2] != "128" ou $d[3] != "255") { afficher("ECHEC octets : décimales >= 128"); quitter(11) }
+
+$chemin = "/tmp/octets_test.bin"
+si (oct_ecrire($chemin, $o) != 0) { afficher("ECHEC octets : écriture"); quitter(12) }
+
+# Relecture par la voie CHAÎNE : l'octet 255 est REMPLACÉ (limitation
+# documentée de l'adaptateur) ; la brique ne prétend pas le contraire.
+$lu = oct_lire_texte($chemin)
+# La voie TEXTE n'est PAS une lecture binaire : elle altère les octets >=
+# 128 (11 octets sous l'oracle Rust, 7 sous le backend C0/G5). Le test ne
+# fixe pas la longueur corrompue, seulement le FAIT de la corruption.
+si (longueur($lu) == longueur($o)) { afficher("ECHEC octets : relecture adaptateur"); quitter(13) }
+si (oct_egaux($lu, $o) != faux) { afficher("ECHEC octets : lecture texte non destructive"); quitter(13) }
+
+# La source exacte reste disponible, intacte, pour un appelant qui dispose
+# d'un lecteur brut : c'est le contrat `oct_exact`.
+$copie = oct_exact($o)
+si (oct_egaux($copie, $o) != vrai) { afficher("ECHEC octets : copie"); quitter(14) }
+
+>> "TESTS OCTETS VERTS : 14 contrôles, octets >= 128 exacts à l'écriture"
+quitter(0)

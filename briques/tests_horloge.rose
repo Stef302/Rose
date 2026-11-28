@@ -1,0 +1,35 @@
+# tests_horloge.rose — banc de la brique horloge (brique #6).
+# L'horloge simulée est DÉTERMINISTE : les valeurs sont vérifiées à l'octet
+# près, indépendamment de la machine, du JIT et de l'heure réelle.
+#
+#   rose verif briques/tests_horloge.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_horloge.rose
+#   $C0 briques/tests_horloge.rose > horloge.elf && ./horloge.elf
+
+importer "briques/temps/horloge.rose"
+
+$h0 = clk_sim_creer(1000000)
+si (clk_sim_us($h0) != 1000000) { afficher("ECHEC horloge : init"); quitter(1) }
+
+$h1 = clk_sim_avancer($h0, 250)
+si (clk_sim_us($h1) != 1000250) { afficher("ECHEC horloge : avance"); quitter(2) }
+si (clk_sim_us($h0) != 1000000) { afficher("ECHEC horloge : alias mutable"); quitter(3) }
+
+$h2 = clk_sim_avancer($h1, 1750)
+si (clk_sim_us($h2) != 1002000) { afficher("ECHEC horloge : cumul"); quitter(4) }
+si (clk_sim_ecart($h0, $h2) != 2000) { afficher("ECHEC horloge : écart"); quitter(5) }
+
+$h3 = clk_sim_avancer($h2, 0)
+si (clk_sim_ecart($h2, $h3) != 0) { afficher("ECHEC horloge : pas nul"); quitter(6) }
+
+# La source native est signalée indisponible plutôt que falsifiée quand le
+# backend ne l'émet pas (C0/G5) : on vérifie seulement la cohérence du couple.
+$u = clk_native_us()
+$d = clk_native_disponible()
+si ($u == 0 et $d == vrai) { afficher("ECHEC horloge : disponibilité"); quitter(7) }
+si ($u > 0 et $d == faux) { afficher("ECHEC horloge : disponibilité 2"); quitter(8) }
+si (clk_native_ecart_us(100, 90) != 0) { afficher("ECHEC horloge : écart négatif"); quitter(9) }
+si (clk_native_ecart_us(100, 340) != 240) { afficher("ECHEC horloge : écart natif"); quitter(10) }
+
+>> "TESTS HORLOGE VERTS : 10 contrôles, horloge simulée déterministe"
+quitter(0)

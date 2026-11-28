@@ -1,0 +1,58 @@
+# tests_file.rose — banc de la file d'événements abstraite (brique #7).
+#
+# Vérifie le contrat NON BLOQUANT : une file vide rend immédiatement la
+# sentinelle, la file circulaire tourne, le sondage ne consomme pas et
+# l'ordre des événements est préservé. Aucun périphérique n'est nommé.
+#
+#   rose verif briques/tests_file.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_file.rose
+#   $C0 briques/tests_file.rose > file.elf && ./file.elf
+
+importer "briques/evenements/file.rose"
+
+$q = eve_creer(3)
+
+# Une file neuve est immédiatement sondable (pas d'attente).
+$a = eve_essayer($q)
+si ($a[0] != -1 ou $a[1] != -1 ou $a[2] != -1) {
+  >> "ECHEC file : sonde initiale"
+  quitter(1)
+}
+
+$q = eve_pousser($q, 1, 10, 100)
+$q = eve_pousser($q, 2, 20, 200)
+$q = eve_pousser($q, 3, 30, 300)
+si (eve_pleine($q) != vrai) { afficher("ECHEC file : pleine"); quitter(2) }
+$r = eve_pousser($q, 9, 9, 9)
+si (eve_longueur($r) != 3) { afficher("ECHEC file : débordement accepté"); quitter(3) }
+
+# Regarder ne consomme pas.
+$v = eve_regarder($q)
+si ($v[0] != 1 ou $v[1] != 10 ou $v[2] != 100) { afficher("ECHEC file : regarder"); quitter(4) }
+si (eve_longueur($q) != 3) { afficher("ECHEC file : longueur après regarder"); quitter(5) }
+
+$b = eve_essayer($q)
+$q = eve_file_depuis($b)
+si ($b[0] != 1 ou $b[1] != 10 ou $b[2] != 100) { afficher("ECHEC file : FIFO 1"); quitter(6) }
+$q = eve_pousser($q, 4, 40, 400)
+
+$c = eve_essayer($q)
+$q = eve_file_depuis($c)
+$d = eve_essayer($q)
+$q = eve_file_depuis($d)
+$e = eve_essayer($q)
+$q = eve_file_depuis($e)
+si ($c[0] != 2 ou $d[0] != 3 ou $e[0] != 4) { afficher("ECHEC file : ordre circulaire"); quitter(7) }
+si ($e[1] != 40 ou $e[2] != 400) { afficher("ECHEC file : charge utile"); quitter(8) }
+si (eve_vide($q) != vrai) { afficher("ECHEC file : vidage"); quitter(9) }
+
+# Sondage après consommation : toujours immédiat.
+$f = eve_essayer($q)
+si ($f[0] != -1) { afficher("ECHEC file : sonde finale"); quitter(10) }
+
+# Réutilisation après remise à zéro.
+$q = eve_pousser($q, 5, 50, 500)
+si (eve_longueur($q) != 1) { afficher("ECHEC file : réutilisation"); quitter(11) }
+
+>> "TESTS FILE VERTS : 11 contrôles, lecture non bloquante, file circulaire"
+quitter(0)
