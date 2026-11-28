@@ -11814,7 +11814,7 @@ tant_que ($rep_ii < longueur($rep_lignes) et non $rep_stop) {
 
 # ── module : cli_rose.rose ──
 fn cli_banniere() -> chaine { retour "Rose 0.1.93 — langage de programmation en français (maths exactes, JIT, AOT, compilation autonome)\n" }
-fn cli_aide() -> chaine { retour "Rose 0.1.93 — langage de programmation en français (maths exactes, JIT, AOT, compilation autonome)\nUsage :\n  rose methode [prog.rose]       menu en français : choisissez COMMENT exécuter votre programme\n  rose help <commande>           explication détaillée et un exemple pour une commande\n\n  rose prog.rose [args…]         exécute votre programme (mode accéléré habituel)\n  rose run prog.rose [args…]     idem, avec le mot « run » ; interpréteur et accélération\n  rose jit prog.rose [args…]     Choix explicite : accélère les boucles après un court échauffement\n  rose interprete prog.rose      Choix explicite : démarre tout de suite, sans accélération\n  rose comp prog.rose [-o sortie]   exécutable autonome prêt à l'emploi (moteur et source réunis) ; suffixe .exe ajouté sur Windows\n  rose comp-nu prog.rose [-o sortie.bin]   VRAIE compilation machine : binaire NU (ni ELF ni PE, pas un exécutable autonome)\n  rose aot prog.rose [-o sortie] binaire natif le plus rapide, compilé à l'avance ; refuse les programmes trop complexes\n  rose transpile prog.rose --cible js|py|c|wasm [-o sortie]   traduit en JavaScript, Python, C ou WASM ; ne lance rien\n  rose bc prog.rose [-o sortie]   écrit un fichier de bytecode .rosebc ; ne l'exécute pas\n  rose rvm fichier.rosebc [classe] [methode] [args…]   exécute un .rosebc dans la machine virtuelle Rose\n\nAutres commandes :\n  rose latex prog.rose              formule LaTeX du programme entier\n  rose latex prog.rose --apercu     idem, rendu VISIBLE (Unicode, sans LaTeX)\n  rose latex prog.rose --lignes     seulement les lignes marquées %% (LaTeX brut)\n  rose latex prog.rose --lignes --apercu   les lignes %% en rendu visible\n  rose tokens prog.rose             liste les jetons (oracle : ligne:colonne type texte)\n  rose ast prog.rose                arbre syntaxique (oracle, S-expressions)\n  rose rir prog.rose                représentation intermédiaire (RIR)\n  rose verif prog.rose              vérifie le programme (oracle : « vérifié » ou message)\n  rose llvm prog.rose [-o sortie]   génère du code C ; ne lance pas le programme\n  rose link objet.o [-o sortie]     lie un objet natif en exécutable\n  rose info                         état du moteur\n  rose console [fichier.rose]       console interactive (REPL) — :help, :methode, :more [N] (30 chiffres de plus)\n  rose repl [fichier.rose]          identique\n  rose debug-lenteur [-n N] [prog.rose]   OÙ VA LE TEMPS ? lancement, analyse, exécution\n  rose wasm lib.wasm                fonctions exportées d'un module WebAssembly\n  rose update                       installe/met à jour Rose (64 bits, interface console)\n  rose assoc [--user|--system] [--lang fr|en]   associer .rose à rose.exe (Windows)\n  rose assoc --remove [--user|--system]         retirer l'association .rose\n  rose assoc --dry-run                          afficher les commandes d'association sans les appliquer\nNote : `rose comp prog.rose` suffit pour 99 % des usages (exécutable autonome). Les autres commandes sont des options avancées.\n" }
+fn cli_aide() -> chaine { retour "Rose 0.1.93 — langage de programmation en français (maths exactes, JIT, AOT, compilation autonome)\nUsage :\n  rose methode [prog.rose]       menu en français : choisissez COMMENT exécuter votre programme\n  rose help <commande>           explication détaillée et un exemple pour une commande\n\n  rose prog.rose [args…]         exécute votre programme (mode accéléré habituel)\n  rose run prog.rose [args…]     idem, avec le mot « run » ; interpréteur et accélération\n  rose jit prog.rose [args…]     Choix explicite : accélère les boucles après un court échauffement\n  rose interprete prog.rose      Choix explicite : démarre tout de suite, sans accélération\n  rose comp prog.rose [-o sortie]   exécutable autonome prêt à l'emploi (moteur et source réunis) ; suffixe .exe ajouté sur Windows\n  rose comp-nu prog.rose [-o sortie.bin]   VRAIE compilation machine : binaire NU (ni ELF ni PE, pas un exécutable autonome)\n  rose aot prog.rose [-o sortie] binaire natif le plus rapide, compilé à l'avance ; refuse les programmes trop complexes\n  rose transpile prog.rose --cible js|py|c|wasm [-o sortie]   traduit en JavaScript, Python, C ou WASM ; ne lance rien\n  rose bc prog.rose [-o sortie]   écrit un fichier de bytecode .rosebc ; ne l'exécute pas\n  rose rvm fichier.rosebc [classe] [methode] [args…]   exécute un .rosebc dans la machine virtuelle Rose\n\nAutres commandes :\n  rose latex prog.rose              formule LaTeX du programme entier\n  rose latex prog.rose --apercu     idem, rendu VISIBLE (Unicode, sans LaTeX)\n  rose latex prog.rose --lignes     seulement les lignes marquées %% (LaTeX brut)\n  rose latex prog.rose --lignes --apercu   les lignes %% en rendu visible\n  rose tokens prog.rose             liste les jetons (oracle : ligne:colonne type texte)\n  rose ast prog.rose                arbre syntaxique (oracle, S-expressions)\n  rose rir prog.rose                représentation intermédiaire (RIR)\n  rose verif prog.rose              vérifie le programme (oracle : « vérifié » ou message)\n  rose llvm prog.rose [-o sortie]   génère du code C ; ne lance pas le programme\n  rose link objet.o [-o sortie]     lie un objet natif en exécutable\n  rose info                         état du moteur\n  rose console [fichier.rose]       console interactive (REPL) — :help, :methode, :more [N] (30 chiffres de plus)\n  rose repl [fichier.rose]          identique\n  rose debug-lenteur [-n N] [prog.rose]   OÙ VA LE TEMPS ? lancement, analyse, exécution\n  rose wasm lib.wasm                fonctions exportées d'un module WebAssembly\n  rose update [--dry-run]           installe/met à jour Rose (C0 : dry-run uniquement)\n  rose install [--dry-run]          installation minimale (C0 : dry-run uniquement)\n  rose assoc [--user|--system] [--lang fr|en]   associer .rose à rose.exe (Windows)\n  rose assoc --remove [--user|--system]         retirer l'association .rose\n  rose assoc --dry-run                          afficher les commandes d'association sans les appliquer\nNote : `rose comp prog.rose` suffit pour 99 % des usages (exécutable autonome). Les autres commandes sont des options avancées.\n" }
 
 fn cli_info() -> chaine { retour "rose 0.1.93\n  langage           : Rose — langage de programmation en français\n  architecture      : native (selon la cible de compilation)\n  maths exactes     : entiers illimités, rationnels, flottants, irrationnels (√n), complexes (a+bi)\n  exécution         : JIT à chaud + interpréteur intégré (résultats identiques)\n  compilation       : exécutable autonome (`rose comp`), binaire machine NU (`rose comp-nu`), JIT et AOT optionnels\n" }
 fn cli_aide_comp() -> chaine { retour "rose comp prog.rose [-o sortie]\n\nCe que ça fait : fabrique un exécutable autonome : le moteur et votre\nsource sont réunis dans un seul fichier. Vous pouvez le copier et le lancer\nsur un autre ordinateur sans installer Rose. Sur Windows, le suffixe .exe\nest ajouté automatiquement.\n\nLimite : le programme est figé au moment de la compilation ; pour le\nmodifier, il faut refabriquer l'exécutable. Ce n'est PAS un binaire natif\noptimisé (voir « rose aot »).\n\nExemple :\n  rose comp exemples/bonjour.rose -o bonjour" }
@@ -19526,6 +19526,169 @@ fn bud_valider($paires: liste<chaine>) -> entier {
   retour 0
 }
 
+# ══════════════════ C0_CMD : update / install / assoc (Rose pur) ══════════════
+# Surface VÉRIFIABLE par le moteur C0 uniquement. Aucune duplication du moteur
+# Rust : on réutilise `argument`, `nb_arguments`, `g4_pos`, `caractere`,
+# `lire_texte`, `ecrire_bytes` et `cli_err` déjà présents. Tout ce qui demande
+# UN SERVICE ABSENT DU C0 (HTTP/curl, lancement de processus — `execve` y est
+# un stub —, SHA-256, registre Windows, PATH utilisateur) est refusé (rc=3)
+# par le dispatch, jamais simulé par une réponse inventée.
+
+# NOTE : dans un ELF C0, `argument(0)` est le PREMIER argument de la ligne de
+# commande (le nom de l'exécutable n'est PAS dans la table). On parcourt donc
+# depuis 0 — y compris pour `--veloapp-...` passé en tête.
+fn c0_present($n: entier, $nom: chaine) -> entier {
+  $i = 0
+  tant_que ($i < $n) {
+    si (argument($i) == $nom) { retour 1 }
+    $i = $i + 1
+  }
+  retour 0
+}
+
+fn c0_valeur($n: entier, $nom: chaine) -> chaine {
+  $i = 0
+  $v = ""
+  tant_que ($i + 1 < $n) {
+    si (argument($i) == $nom) { $v = argument($i + 1) }
+    $i = $i + 1
+  }
+  retour $v
+}
+
+# Jeton cmd.exe : guillemets SI l'argument contient espace/tabulation/guillemet,
+# guillemets internes DOUBLÉS. Même convention que `jeton_cmd` de Rust.
+fn c0_jeton($s: chaine) -> chaine {
+  $q = caractere(34)
+  $besoin = 0
+  $i = 0
+  $n = longueur($s)
+  tant_que ($i < $n) {
+    $c = ordre($s[$i])
+    si ($c == 32 ou $c == 9 ou $c == 34) { $besoin = 1 }
+    $i = $i + 1
+  }
+  si ($besoin == 0) { retour $s }
+  $r = $q
+  $i = 0
+  tant_que ($i < $n) {
+    si (ordre($s[$i]) == 34) { $r = $r + $q + $q }
+    sinon { $r = $r + $s[$i] }
+    $i = $i + 1
+  }
+  retour $r + $q
+}
+
+# Une ligne `reg add`, exactement dans l'ordre du manifeste Rust.
+fn c0_reg_add($cle: chaine, $nom: chaine, $donnees: chaine) -> chaine {
+  $l = "reg add " + c0_jeton($cle)
+  si (longueur($nom) == 0) { $l = $l + " /ve" }
+  sinon { $l = $l + " /v " + c0_jeton($nom) }
+  retour $l + " /t REG_SZ /d " + c0_jeton($donnees) + " /f" + caractere(10)
+}
+
+# Les 9 entrées `reg add` (ou les 2 `reg delete`) dans l'ordre DÉTERMINISTE.
+fn c0_reg_lignes($hklm: entier, $exe: chaine, $en: entier, $remove: entier) -> chaine {
+  $b = caractere(92)
+  $q = caractere(34)
+  $rac = "HKCU" + $b + "Software" + $b + "Classes"
+  si ($hklm == 1) { $rac = "HKLM" + $b + "SOFTWARE" + $b + "Classes" }
+  $prog = "Rose.Source.1"
+  $out = ""
+  si ($remove == 1) {
+    $out = $out + "reg delete " + c0_jeton($rac + $b + ".rose") + " /f" + caractere(10)
+    $out = $out + "reg delete " + c0_jeton($rac + $b + $prog) + " /f" + caractere(10)
+    retour $out
+  }
+  $nom = "Fichier source Rose"
+  $desc = "Fichier source Rose — exécuter ou éditer avec le shell Rose"
+  $ouvrir = "Exécuter avec Rose"
+  $console = "Éditer avec le shell Rose"
+  si ($en == 1) {
+    $nom = "Rose source file"
+    $desc = "Rose source file — run or edit in the Rose shell"
+    $ouvrir = "Run with Rose"
+    $console = "Edit with Rose shell"
+  }
+  $out = $out + c0_reg_add($rac + $b + ".rose", "", $prog)
+  $out = $out + c0_reg_add($rac + $b + $prog, "", $nom)
+  $out = $out + c0_reg_add($rac + $b + $prog, "FriendlyName", $nom)
+  $out = $out + c0_reg_add($rac + $b + $prog, "Description", $desc)
+  $out = $out + c0_reg_add($rac + $b + $prog + $b + "DefaultIcon", "", $q + $exe + ",0" + $q)
+  $out = $out + c0_reg_add($rac + $b + $prog + $b + "shell" + $b + "open", "", $ouvrir)
+  $out = $out + c0_reg_add($rac + $b + $prog + $b + "shell" + $b + "open" + $b + "command", "", $q + $exe + $q + " run " + $q + "%1" + $q)
+  $out = $out + c0_reg_add($rac + $b + $prog + $b + "shell" + $b + "console", "", $console)
+  $out = $out + c0_reg_add($rac + $b + $prog + $b + "shell" + $b + "console" + $b + "command", "", $q + $exe + $q + " console " + $q + "%1" + $q)
+  retour $out
+}
+
+# Sortie EXACTE de `rose assoc --dry-run` (préfixe sur chaque ligne).
+fn c0_assoc_dry($hklm: entier, $exe: chaine, $en: entier, $remove: entier) -> chaine {
+  $portee = "HKCU"
+  si ($hklm == 1) { $portee = "HKLM" }
+  $t = "rose assoc — dry-run (aucune écriture), moteur : " + $exe + caractere(10)
+  $lignes = c0_reg_lignes($hklm, $exe, $en, $remove)
+  $nb = 0
+  $cur = ""
+  $i = 0
+  $n = longueur($lignes)
+  tant_que ($i < $n) {
+    si (ordre($lignes[$i]) == 10) {
+      $t = $t + "[dry-run] " + $cur + caractere(10)
+      $nb = $nb + 1
+      $cur = ""
+    } sinon { $cur = $cur + $lignes[$i] }
+    $i = $i + 1
+  }
+  $t = $t + "rose assoc — " + chaine($nb) + " commande(s), portée " + $portee + " — rien n'a été modifié." + caractere(10)
+  retour $t
+}
+
+fn c0_assoc_aide() -> chaine {
+  retour "  rose assoc [--user|--system] [--lang fr|en] [--exe chemin] [--dry-run]     associer .rose à rose.exe (Windows)\n" +
+         "  rose assoc --remove [--user|--system] [--dry-run]                       retirer l'association .rose\n" +
+         "  rose assoc --dry-run : afficher les commandes reg add, sans écrire.\n" +
+         "  C0 : --dry-run fonctionne partout ; l'écriture du registre est refusée (rc=3).\n"
+}
+
+fn c0_update_aide($cmd: chaine) -> chaine {
+  $t = "rose " + $cmd + " [--dry-run] [--force] [--velopack]\n\n"
+  $t = $t + "Découverte site-first : manifeste du site Rose, puis cache local, puis GitHub (repli),\n"
+  $t = $t + "puis manifeste Velopack local. Paquet COMPLET uniquement, SHA-256 vérifié,\n"
+  $t = $t + "bascule de current, rafraîchissement du PATH, réaffirmation de l'association .rose.\n\n"
+  $t = $t + "C0 : --dry-run affiche ce protocole sans réseau ni écriture.\n"
+  $t = $t + "L'application réelle est refusée (rc=3) : aucun client HTTP, aucun lancement de\n"
+  $t = $t + "processus, aucune primitive SHA-256, aucun accès au registre/PATH dans le moteur C0.\n\n"
+  $t = $t + "Exemple : rose " + $cmd + " --dry-run\n"
+  retour $t
+}
+
+fn c0_update_dry($cmd: chaine) -> chaine {
+  $t = "rose " + $cmd + " — dry-run (aucune écriture, aucun appel réseau)" + caractere(10)
+  $t = $t + "Découverte site-first, ordre exact :" + caractere(10)
+  $t = $t + "  1. ROSE_VELOPACK_URL (manifeste imposé)" + caractere(10)
+  $t = $t + "  2. ROSE_LAUNCHER_API (API imposée)" + caractere(10)
+  $t = $t + "  3. site Rose — https://stef302.github.io/Rose/telechargements/releases.json" + caractere(10)
+  $t = $t + "  4. cache site local (TTL 300 s)" + caractere(10)
+  $t = $t + "  5. GitHub (repli) — https://api.github.com/repos/Stef302/Rose/releases" + caractere(10)
+  $t = $t + "  6. manifeste local <racine>/releases.win.json" + caractere(10)
+  $t = $t + "Étapes : version > installée → .nupkg COMPLET → SHA-256 → extraction → current → PATH → association .rose" + caractere(10)
+  si ($cmd == "install") {
+    $t = $t + "Installation minimale : <préfixe>/bin, artefact vérifié, current, PATH, association HKCU." + caractere(10)
+  }
+  $t = $t + "Rien n'a été modifié (rc=0)." + caractere(10)
+  retour $t
+}
+
+fn c0_refus($cmd: chaine) -> chaine {
+  $t = "rose " + $cmd + " : refus C0 (rc=3) — opération impossible dans le moteur Rose/C0." + caractere(10)
+  $t = $t + "Raisons : aucun client HTTP (ni socket ni lancement de curl), execve est un stub," + caractere(10)
+  $t = $t + "aucune primitive SHA-256, aucun accès au registre Windows ni au PATH utilisateur." + caractere(10)
+  $t = $t + "Utilisez « rose " + $cmd + " --dry-run » pour le protocole, ou le binaire Rose installé" + caractere(10)
+  $t = $t + "(Windows/Linux) pour appliquer réellement l'opération." + caractere(10)
+  retour $t
+}
+
 # ══════════════════ POINT D'ENTRÉE UNIQUE ══════════════════
 # `cli_*` fournit les textes exacts de l'oracle 0.1.73 ; le dispatch ci-
 # dessous garde le chemin par défaut (argument(0) = SOURCE.rose) intact.
@@ -19545,6 +19708,11 @@ si ($mc_cmd == "version" ou $mc_cmd == "--version") {
 
 si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-?" ou $mc_cmd == "aide") {
   si ($mc_n >= 2) {
+    # Les trois commandes ajoutées au C0 ont leur aide propre : sans ce
+    # test, le `cli_aide_pour` historique les refuse avant le dispatch.
+    $mc_hc = argument(1)
+    si ($mc_hc == "assoc") { ecrire_bytes("/dev/stdout", c0_assoc_aide()); quitter(0) }
+    si ($mc_hc == "update" ou $mc_hc == "install") { ecrire_bytes("/dev/stdout", c0_update_aide($mc_hc)); quitter(0) }
     $mc_a = cli_aide_pour(argument(1))
     si (longueur($mc_a) > 0) {
       ecrire_bytes("/dev/stdout", $mc_a)
@@ -19598,6 +19766,86 @@ si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-
 si ($mc_cmd == "info") {
   ecrire_bytes("/dev/stdout", cli_info())
   quitter(0)
+}
+
+# ── Velopack : args internes de relance. Le launcher relance Rose avec ces
+# arguments ; ils ne sont JAMAIS des noms de fichier (miroir de
+# velopack::is_update_launcher / run_update_launcher : succès silencieux).
+si (c0_present($mc_n, "--veloapp-updated") == 1 ou c0_present($mc_n, "--veloapp-obsolete") == 1) {
+  quitter(0)
+}
+
+# ── help étendu : les trois nouvelles commandes ont leur propre aide.
+si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-?") {
+  si ($mc_n >= 2) {
+    $mc_hc = argument(1)
+    si ($mc_hc == "assoc") { ecrire_bytes("/dev/stdout", c0_assoc_aide()); quitter(0) }
+    si ($mc_hc == "update" ou $mc_hc == "install") { ecrire_bytes("/dev/stdout", c0_update_aide($mc_hc)); quitter(0) }
+  }
+}
+
+# ── assoc : dry-run complet (9 lignes reg add / 2 reg delete), écriture refusée.
+si ($mc_cmd == "assoc") {
+  $mc_hklm = 0
+  $mc_en = 0
+  $mc_remove = 0
+  $mc_dry = 0
+  $mc_exe = ""
+  $mc_bad = ""
+  $mc_j = 1
+  tant_que ($mc_j < $mc_n) {
+    $mc_a = argument($mc_j)
+    si ($mc_a == "--user") { $mc_hklm = 0 }
+    sinon si ($mc_a == "--system" ou $mc_a == "-s") { $mc_hklm = 1 }
+    sinon si ($mc_a == "--remove") { $mc_remove = 1 }
+    sinon si ($mc_a == "--dry-run" ou $mc_a == "-n") { $mc_dry = 1 }
+    sinon si ($mc_a == "--lang" ou $mc_a == "-l") {
+      si ($mc_j + 1 >= $mc_n) { cli_err("rose assoc : --lang attend fr ou en."); quitter(2) }
+      $mc_lv = argument($mc_j + 1)
+      $mc_en = 0
+      si ($mc_lv == "en" ou $mc_lv == "EN" ou $mc_lv == "english" ou $mc_lv == "English") { $mc_en = 1 }
+      $mc_j = $mc_j + 1
+    }
+    sinon si ($mc_a == "--exe") {
+      si ($mc_j + 1 >= $mc_n) { cli_err("rose assoc : --exe attend un chemin."); quitter(2) }
+      $mc_exe = argument($mc_j + 1)
+      $mc_j = $mc_j + 1
+    }
+    sinon si ($mc_a == "--help" ou $mc_a == "-h") { ecrire_bytes("/dev/stdout", c0_assoc_aide()); quitter(0) }
+    sinon { $mc_bad = $mc_a }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur($mc_bad) > 0) {
+    cli_err("rose assoc : option inconnue « " + $mc_bad + " ».")
+    ecrire_bytes("/dev/stderr", c0_assoc_aide())
+    quitter(2)
+  }
+  si (longueur($mc_exe) == 0) { $mc_exe = "rose.exe" }
+  si ($mc_dry == 1) {
+    ecrire_bytes("/dev/stdout", c0_assoc_dry($mc_hklm, $mc_exe, $mc_en, $mc_remove))
+    quitter(0)
+  }
+  $mc_ref = "rose assoc : refus C0 (rc=3) — écriture du registre Windows impossible dans ce moteur." + caractere(10)
+  $mc_ref = $mc_ref + "Raison : aucune API registre (RegSetValueExW / reg.exe) et aucun lancement de processus;" + caractere(10)
+  $mc_ref = $mc_ref + "le moteur C0 n'a pas non plus de détection Windows. Rien n'a été modifié." + caractere(10)
+  $mc_ref = $mc_ref + "Utilisez « rose assoc --dry-run » pour obtenir les commandes exactes, ou le binaire" + caractere(10)
+  $mc_ref = $mc_ref + "Rose Windows pour écrire HKCU/HKLM." + caractere(10)
+  ecrire_bytes("/dev/stderr", $mc_ref)
+  quitter(3)
+}
+
+# ── update / install : protocole affiché en dry-run, application refusée.
+si ($mc_cmd == "update" ou $mc_cmd == "install") {
+  si (c0_present($mc_n, "--help") == 1 ou c0_present($mc_n, "-h") == 1) {
+    ecrire_bytes("/dev/stdout", c0_update_aide($mc_cmd))
+    quitter(0)
+  }
+  si (c0_present($mc_n, "--dry-run") == 1 ou c0_present($mc_n, "-n") == 1) {
+    ecrire_bytes("/dev/stdout", c0_update_dry($mc_cmd))
+    quitter(0)
+  }
+  ecrire_bytes("/dev/stderr", c0_refus($mc_cmd))
+  quitter(3)
 }
 
 # verif / rir : le lecteur source fait déjà « lire + vérifier + compiler RIR ».
