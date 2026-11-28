@@ -18,11 +18,14 @@
 //!   rejoués ici) est publié — SHA-256 vérifié, dépôt dans `packages\`. Repli
 //!   sur le manifeste local `releases.win.json` si le réseau est indisponible ;
 //!   aucune version n'est codée en dur, aucun nouveau launcher n'est requis ;
-//! - `appliquer_paquets` : quand AUCUN launcher Velopack n'est installé
-//!   (`Rose-win-Setup.exe` téléchargé à la main), on applique nous-mêmes les
-//!   paquets en attente : extraction ZIP du `.nupkg`, copie de `lib/net45\`
-//!   dans `current\`, écriture du fichier `current`. La version précédente
-//!   reste sur disque (`app-<ancienne>`), donc un rollback manuel est possible.
+//! - `appliquer_paquets` : on applique NOUS-MÊMES les paquets en attente,
+//!   MÊME si un launcher Velopack est présent (un launcher posé par l'ancien
+//!   setup ne rejoue rien tout seul : `rose --version` restait à 0.1.73).
+//!   Extraction ZIP du `.nupkg` dans `app-<version>\`, écriture du fichier
+//!   `current`, puis SYNCHRONISATION du binaire réellement trouvé dans le
+//!   PATH — sans quoi la commande `rose` continue d'exécuter l'ancien
+//!   `bin\rose.exe`. La version précédente reste sur disque (`app-<ancienne>`),
+//!   donc un rollback manuel est possible.
 //!
 //! Sous Linux et macOS, `rose update` garde la voie artefacts GitHub
 //! (`docs/telechargements/` + SHA-256) : Velopack n'a pas d'installeur natif
@@ -33,6 +36,7 @@
 //! Licence MIT.
 
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -106,7 +110,13 @@ pub fn est_velopack() -> bool {
 /// Version installée : contenu du fichier `current` (`app-<version>`), sinon le
 /// dossier `app-*` le plus récent. `None` hors d'une installation Velopack.
 pub fn version_installee() -> Option<String> {
-    let racine = dossier_racine()?;
+    dossier_racine().and_then(|r| version_depuis_racine(&r))
+}
+
+/// Même lecture que [`version_installee`], mais avec une racine EXPLICITE :
+/// les tests peuvent ainsi simuler une installation sans toucher à
+/// `ROSE_VELOPACK_ROOT` (les tests Rust tournant en parallèle).
+fn version_depuis_racine(racine: &Path) -> Option<String> {
     let courant = racine.join("current");
     // `current` est un petit fichier texte qui nomme le dossier versionné.
     if let Ok(nom) = fs::read_to_string(&courant) {
@@ -115,7 +125,7 @@ pub fn version_installee() -> Option<String> {
             return Some(v.to_string());
         }
     }
-    let mut versions: Vec<String> = fs::read_dir(&racine)
+    let mut versions: Vec<String> = fs::read_dir(racine)
         .ok()?
         .filter_map(|e| e.ok())
         .filter_map(|e| {
@@ -774,61 +784,302 @@ fn verifier_et_telecharger(_silencieux: bool) -> Result<Option<String>, String> 
 
 /// Vrai si un launcher Velopack est installé dans la racine (fichier
 /// `Update.exe` ou `sq.version` à côté de `current\`).
+///
+/// ⚠ CE N'EST PLUS UN MOTIF D'ABANDON : un launcher déposé par l'ancien
+/// setup ne rejoue AUCUNE mise à jour tout seul. Le constat sur la machine
+/// de l'utilisateur était `packages\Rose-0.1.91-full.nupkg` présent,
+/// `current` = `app-0.1.73` et `rose --version` = 0.1.73. Le launcher est
+/// désormais seulement signalé dans le diagnostic, never bypassé.
 fn launcher_present(racine: &Path) -> bool {
     racine.join("Update.exe").is_file() || racine.join("sq.version").is_file()
 }
 
-/// Applique les paquets `.nupkg` présents dans `packages\` quand AUCUN
-/// launcher Velopack n'est installé (installation faite à la main par
-/// `Rose-win-Setup.exe`) : extraction ZIP du paquet, copie de `lib/net45\`
-/// dans `app-<version>\`, puis écriture de `current`. La version précédente
-/// reste sur disque : un rollback manuel consiste à réécrire `current`.
+/// Nom du binaire que l'utilisateur obtient réellement en tapant `rose`.
+pub fn nom_binaire_path() -> &'static str {
+    if cfg!(windows) { "rose.exe" } else { "rose" }
+}
+
+/// Vrai si un segment de PATH désigne un dossier VERSIONNÉ figé
+/// (`...\app-0.1.73`) : la commande `rose` resterait sur cette version
+/// pour toujours, même après la bascule de `current`.
 ///
-/// Rend `Ok(Some(version appliquée))`, `Ok(None)` s'il n'y a rien à faire
-/// (launcher présent, ou aucun paquet en attente).
-pub fn appliquer_paquets() -> Result<Option<String>, String> {
+/// Les deux séparateurs sont acceptés pour rester testable sous Linux.
+pub fn est_dossier_versionne(segment: &str) -> bool {
+    let normalise = segment.replace('\\', "/");
+    let Some(dernier) = normalise.split('/').filter(|s| !s.is_empty()).last() else {
+        return false;
+    };
+    let Some(suffixe) = dernier.strip_prefix("app-") else { return false; };
+    suffixe.as_bytes().first().is_some_and(|c| c.is_ascii_digit())
+}
+
+/// Comparaison de segments de PATH indépendante de la casse et des
+/// séparateurs (`\` sous Windows, `/` dans les tests Linux).
+fn normaliser_segment(segment: &str) -> String {
+    segment.trim().trim_end_matches(['\\', '/'])
+        .replace('\\', "/").to_lowercase()
+}
+
+/// Le PATH contient-il déjà ce dossier ? Fonction PURE, testable sous Linux.
+pub fn path_contient_dossier(path: &str, dossier: &Path) -> bool {
+    let cible = normaliser_segment(&dossier.to_string_lossy());
+    std::env::split_paths(OsStr::new(path))
+        .any(|p| normaliser_segment(&p.to_string_lossy()) == cible)
+}
+
+/// Premier binaire Rose RÉELLEMENT trouvé dans `path` — c'est celui que
+/// `rose --version` exécute dans un nouveau terminal. Fonction PURE :
+/// aucun registre, aucun appel réseau, testable sous Linux.
+pub fn binaire_dans_path(path: &str) -> Option<PathBuf> {
+    let nom = nom_binaire_path();
+    std::env::split_paths(OsStr::new(path))
+        .map(|dossier| dossier.join(nom))
+        .find(|candidat| candidat.is_file())
+}
+
+/// Dossier STABLE à placer en tête du PATH. Si le PATH pointe encore sur
+/// `app-<version>\`, on le remplace par `<racine>\bin` (le dossier que le
+/// setup/utilisateur utilise, identique pour TOUTES les versions) — jamais
+/// par un chemin qui contient un numéro de version.
+pub fn dossier_stable_pour_path(racine: &Path, path: &str) -> PathBuf {
+    match binaire_dans_path(path) {
+        Some(binaire) => {
+            let dossier = binaire.parent().unwrap_or(racine);
+            if est_dossier_versionne(&dossier.to_string_lossy()) {
+                racine.join("bin")
+            } else {
+                dossier.to_path_buf()
+            }
+        }
+        None => racine.join("bin"),
+    }
+}
+
+/// Binaire à relancer après un `--setup` : EXACTEMENT celui que l'utilisateur
+/// obtient en tapant `rose` (PATH utilisateur, pas `current\rose.exe` —
+/// `current` est un FICHIER texte dans le protocole Velopack).
+pub fn binaire_a_lancer() -> Option<PathBuf> {
+    let path = crate::setup_core::lire_path_utilisateur()
+        .or_else(|| std::env::var("PATH").ok())
+        .unwrap_or_default();
+    if let Some(binaire) = binaire_dans_path(&path) {
+        return Some(binaire);
+    }
+    let racine = dossier_racine()?;
+    let stable = racine.join("bin").join(nom_binaire_path());
+    if stable.is_file() {
+        return Some(stable);
+    }
+    let versionne = racine
+        .join(format!("app-{}", version_depuis_racine(&racine)?))
+        .join(nom_binaire_path());
+    versionne.is_file().then_some(versionne)
+}
+
+/// Binaire Rose extrait d'une version, quelle que soit la profondeur de
+/// `lib/net45\` dans le paquet.
+fn binaire_de_version(destination: &Path) -> Option<PathBuf> {
+    let nom = nom_binaire_path();
+    for candidat in [destination.join(nom), destination.join("bin").join(nom)] {
+        if candidat.is_file() {
+            return Some(candidat);
+        }
+    }
+    fn chercher(dossier: &Path, nom: &str, profondeur: u32) -> Option<PathBuf> {
+        if profondeur == 0 { return None; }
+        let entrees: Vec<PathBuf> = fs::read_dir(dossier).ok()?.flatten().map(|e| e.path()).collect();
+        for chemin in &entrees {
+            if chemin.is_file() && chemin.file_name().and_then(|n| n.to_str()) == Some(nom) {
+                return Some(chemin.clone());
+            }
+        }
+        for chemin in entrees {
+            if chemin.is_dir() {
+                if let Some(trouve) = chercher(&chemin, nom, profondeur - 1) {
+                    return Some(trouve);
+                }
+            }
+        }
+        None
+    }
+    chercher(destination, nom, 4)
+}
+
+/// Remplace le binaire du PATH sans écraser un fichier en cours d'utilisation
+/// quand ce n'est pas nécessaire : on écrit d'abord un temporaire, puis on
+/// le bascule. Sous Windows `rename` ne remplace pas une cible existante :
+/// on retombe alors sur une copie directe (journalisée en cas d'échec).
+fn remplacer_binaire(src: &Path, dst: &Path) -> Result<(), String> {
+    let temporaire = dst.with_extension(format!("rose-new-{}", std::process::id()));
+    fs::copy(src, &temporaire)
+        .map_err(|e| format!("copie temporaire de {} : {e}", temporaire.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&temporaire, fs::Permissions::from_mode(0o755));
+    }
+    if fs::rename(&temporaire, dst).is_ok() {
+        return Ok(());
+    }
+    fs::copy(src, dst).map_err(|e| format!(
+        "rafraîchissement de {} (binaire peut-être en cours d'utilisation) : {e}", dst.display()
+    ))?;
+    let _ = fs::remove_file(&temporaire);
+    Ok(())
+}
+
+/// ⚠ CAUSE RÉELLE DU « rose --version = 0.1.73 » : `current` peut être à
+/// jour alors que la commande `rose` continue d'exécuter l'ancien binaire
+/// du PATH. On copie donc le NOUVEAU binaire dans le dossier stable du PATH
+/// et, si le PATH contenait encore un `app-<version>` figé, on insère le
+/// dossier stable en tête (les autres segments sont conservés).
+fn synchroniser_path_apres_maj(racine: &Path, destination: &Path) -> Result<PathBuf, String> {
+    let path = crate::setup_core::lire_path_utilisateur()
+        .or_else(|| std::env::var("PATH").ok())
+        .unwrap_or_default();
+    let dossier = dossier_stable_pour_path(racine, &path);
+    fs::create_dir_all(&dossier)
+        .map_err(|e| format!("création de {} : {e}", dossier.display()))?;
+    let source = binaire_de_version(destination)
+        .ok_or_else(|| format!("aucun binaire Rose dans {}", destination.display()))?;
+    let cible = dossier.join(nom_binaire_path());
+    remplacer_binaire(&source, &cible)?;
+    crate::setup_core::journal_helper(&format!(
+        "PATH : binaire Rose rafraîchi depuis {} vers {}", source.display(), cible.display()
+    ));
+    let chemin_fige = std::env::split_paths(OsStr::new(&path))
+        .any(|p| est_dossier_versionne(&p.to_string_lossy()));
+    if chemin_fige || !path_contient_dossier(&path, &dossier) {
+        let ecriture = crate::setup_core::ecrire_path_utilisateur(&dossier.display().to_string());
+        for ligne in &ecriture.journal {
+            crate::setup_core::journal_helper(ligne);
+        }
+        #[cfg(windows)]
+        if !ecriture.reussi {
+            eprintln!("PATH stable {} non enregistré : {}", dossier.display(), ecriture.journal.join(" | "));
+        }
+    }
+    Ok(cible)
+}
+
+/// Répare le binaire du PATH quand `current` est déjà à jour mais que la
+/// commande `rose` exécute encore un ancien binaire (état PARTIEL laissé par
+/// une mise à jour interrompue, ou PATH encore figé sur `app-<version>`).
+/// Sans cela, un second `rose update --setup` dirait « déjà à jour » et
+/// `rose --version` continuerait d'afficher l'ancienne version.
+pub fn reparer_binaire_path() -> Result<Option<PathBuf>, String> {
     let racine = dossier_racine().ok_or("LOCALAPPDATA indisponible")?;
-    if launcher_present(&racine) {
-        // Le launcher Velopack fait le travail lui-même au prochain démarrage.
+    let Some(version) = version_depuis_racine(&racine) else {
+        return Ok(None);
+    };
+    let destination = racine.join(format!("app-{version}"));
+    if !destination.is_dir() {
         return Ok(None);
     }
+    synchroniser_path_apres_maj(&racine, &destination).map(Some)
+}
+
+/// Applique les paquets `.nupkg` présents dans `packages\`, MÊME si un
+/// launcher Velopack est installé : un launcher hérité de l'ancien setup
+/// ne rejoue jamais le paquet téléchargé (la version restait à 0.1.73).
+///
+/// Le paquet COMPLET le plus récent est extrait dans `app-<version>\` (via
+/// un dossier temporaire, pour ne jamais écraser un fichier en cours
+/// d'utilisation), `current` est ensuite basculé, puis le binaire trouvé
+/// dans le PATH est rafraîchi. L'ancienne version reste sur disque : un
+/// rollback manuel consiste à réécrire `current`.
+///
+/// Rend `Ok(Some(version appliquée))`, `Ok(None)` si aucune version plus
+/// récente n'est en attente.
+pub fn appliquer_paquets() -> Result<Option<String>, String> {
+    let racine = dossier_racine().ok_or("LOCALAPPDATA indisponible")?;
+    appliquer_paquets_dans(&racine)
+}
+
+/// Corps testable de [`appliquer_paquets`] avec une racine explicite.
+fn appliquer_paquets_dans(racine: &Path) -> Result<Option<String>, String> {
+    if launcher_present(racine) {
+        crate::setup_core::journal_helper(
+            "paquet : launcher Velopack détecté — application locale tout de même (le launcher ne rejoue rien)"
+        );
+    }
+    let installee = version_depuis_racine(racine);
     let paquets = racine.join("packages");
-    let mut nupkg: Option<PathBuf> = None;
+    let mut meilleur: Option<(PathBuf, String)> = None;
     if let Ok(entrees) = fs::read_dir(&paquets) {
-        for e in entrees.flatten() {
-            let nom = e.file_name().to_string_lossy().into_owned();
-            if nom.ends_with("-full.nupkg") {
-                nupkg = Some(e.path());
+        for entree in entrees.flatten() {
+            let chemin = entree.path();
+            if chemin.extension().and_then(|e| e.to_str()) != Some("nupkg")
+                || !chemin.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with("-full.nupkg"))
+            {
+                continue;
+            }
+            let version = lire_sq_version(&chemin).or_else(|| {
+                chemin.file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .and_then(|s| s.strip_prefix("Rose-").map(|v| v.trim_end_matches("-full").to_string()))
+            });
+            let Some(version) = version else { continue };
+            let plus_recente = meilleur
+                .as_ref()
+                .is_none_or(|(_, m)| comparer_versions(&version, m) == std::cmp::Ordering::Greater);
+            if plus_recente {
+                meilleur = Some((chemin, version));
             }
         }
     }
-    let nupkg = match nupkg {
+    let (nupkg, version) = match meilleur {
         Some(p) => p,
         None => return Ok(None),
     };
-
-    // version lue dans `sq.version` du paquet, sinon dans le nom de fichier
-    let version = lire_sq_version(&nupkg)
-        .or_else(|| {
-            nupkg.file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .and_then(|s| s.strip_prefix("Rose-").map(|v| v.trim_end_matches("-full").to_string()))
-        })
-        .ok_or("version du paquet illisible")?;
+    // Idempotence : un paquet déjà appliqué n'est pas ré-extrait (et un
+    // paquet PLUS ANCIEN ne fait jamais rétrograder l'installation).
+    if installee.as_ref().is_some_and(|v| comparer_versions(&version, v) != std::cmp::Ordering::Greater) {
+        return Ok(None);
+    }
 
     let destination = racine.join(format!("app-{version}"));
-    fs::create_dir_all(&destination).map_err(|e| format!("création {} : {e}", destination.display()))?;
-    extraire_net45(&nupkg, &destination)?;
-    // `current` : fichier texte qui nomme le dossier versionné (format Velopack)
-    fs::write(racine.join("current"), format!("app-{version}"))
-        .map_err(|e| format!("écriture de current : {e}"))?;
-    let _ = fs::remove_file(&nupkg);
-    // Réaffirme l'association APRÈS la mise à jour, en pointant le chemin
-    // STABLE `current\rose.exe` (pas `app-<version>\rose.exe`) : l'icône
-    // et les verbes restent valides quand une nouvelle version est posée.
+    if destination.exists() {
+        // Déjà extrait : on ne réécrit AUCUN fichier (risque de fichier
+        // verrouillé sous Windows), on bascule seulement `current`.
+        fs::write(racine.join("current"), format!("app-{version}"))
+            .map_err(|e| format!("écriture de current : {e}"))?;
+        let _ = fs::remove_file(&nupkg);
+    } else {
+        let temporaire = racine.join(format!("app-{version}.stage-{}", std::process::id()));
+        if temporaire.exists() {
+            let _ = fs::remove_dir_all(&temporaire);
+        }
+        fs::create_dir_all(&temporaire)
+            .map_err(|e| format!("création {} : {e}", temporaire.display()))?;
+        if let Err(e) = extraire_net45(&nupkg, &temporaire) {
+            let _ = fs::remove_dir_all(&temporaire);
+            return Err(e);
+        }
+        if let Err(e) = fs::rename(&temporaire, &destination) {
+            let _ = fs::remove_dir_all(&temporaire);
+            return Err(format!("bascule vers {} : {e}", destination.display()));
+        }
+        // `current` : fichier texte qui nomme le dossier versionné (format Velopack)
+        fs::write(racine.join("current"), format!("app-{version}"))
+            .map_err(|e| format!("écriture de current : {e}"))?;
+        let _ = fs::remove_file(&nupkg);
+    }
+
+    // ⚠ Le PATH pointe vers `bin\rose.exe` (ou, sur les vieilles
+    // installations, vers `app-0.1.73\rose.exe`) : sans ce rafraîchissement,
+    // `rose --version` continuerait à afficher l'ANCIENNE version.
+    let exe_stable = match synchroniser_path_apres_maj(racine, &destination) {
+        Ok(exe) => exe,
+        Err(e) => {
+            eprintln!("Rafraîchissement du binaire du PATH : {e}");
+            binaire_de_version(&destination).unwrap_or_else(|| racine.join("bin").join(nom_binaire_path()))
+        }
+    };
+    // Réaffirme l'association APRÈS la mise à jour, en pointant le binaire
+    // STABLE du PATH (pas `current\rose.exe` : `current` est un fichier texte).
     // `appliquer_silencieuse` est un no-op hors Windows (tests Linux intact).
-    let exe_courant = racine.join("current").join("rose.exe");
-    if let Err(e) = crate::assoc_windows::appliquer_silencieuse(Some(&exe_courant)) {
+    if let Err(e) = crate::assoc_windows::appliquer_silencieuse(Some(&exe_stable)) {
         eprintln!("Association .rose après mise à jour : {e}");
     }
     Ok(Some(version))
@@ -2341,6 +2592,11 @@ pub fn dry_run(tag: Option<&str>) -> Result<String, String> {
 mod tests {
     use super::*;
 
+    /// Les tests qui posent `ROSE_VELOPACK_ROOT` / `PATH` se sérialisent :
+    /// `cargo test` les lance en parallèle et une variable globale modifiée
+    /// par l'un casserait l'autre (mesuré précédemment).
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn versions_comparees() {
         assert_eq!(comparer_versions("0.1.4", "0.1.3"), std::cmp::Ordering::Greater);
@@ -2569,6 +2825,104 @@ mod tests {
         z
     }
 
+    /// Les dossiers `app-<version>` sont des PIÈGES dans le PATH : après la
+    /// bascule de `current`, la commande `rose` continuerait d'exécuter
+    /// l'ancien binaire figé. Fonction PURE, testable partout.
+    #[test]
+    fn dossiers_versionnes_detectes_comme_chemins_figes() {
+        assert!(est_dossier_versionne("C:\\Users\\Toto\\AppData\\Local\\Rose\\app-0.1.73"));
+        assert!(est_dossier_versionne("/tmp/rose/app-0.1.91"));
+        assert!(!est_dossier_versionne("C:\\Users\\Toto\\AppData\\Local\\Rose\\bin"));
+        assert!(!est_dossier_versionne("/tmp/rose/app-"));
+        assert_eq!(nom_binaire_path(), if cfg!(windows) { "rose.exe" } else { "rose" });
+    }
+
+    /// Régression v0.1.91 — scénario EXACT de l'utilisateur :
+    ///   installation 0.1.73 (`current` + binaire dans `bin\`),
+    ///   launcher Velopack PRÉSENT (`Update.exe`),
+    ///   paquet COMPLET 0.1.91 téléchargé dans `packages\`.
+    /// Avant le correctif, `launcher_present()` renvoyait `Ok(None)` :
+    /// le paquet restait sur disque et `rose --version` annonçait 0.1.73.
+    /// On exécute ici le vrai binaire trouvé via le PATH pour prouver que
+    /// la version RAPPORTÉE est bien 0.1.91 (et pas seulement `current`).
+    #[cfg(unix)]
+    #[test]
+    fn launcher_present_paquet_091_version_rapportee_091() {
+        use std::os::unix::fs::PermissionsExt;
+        let _garde = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let racine = std::env::temp_dir().join(format!(
+            "rose_bug191_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
+        ));
+        let ancien = racine.join("app-0.1.73");
+        let bin = racine.join("bin");
+        let paquets = racine.join("packages");
+        fs::create_dir_all(&ancien).unwrap();
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(&paquets).unwrap();
+        // Deux faux `rose` exécutables : le script imprime la version qu'il
+        // porte, exactement comme `rose --version` le ferait.
+        let script = |v: &str| format!("#!/bin/sh\nprintf 'Rose {v} — binaire {v}\\n'\n");
+        let exe_ancien = ancien.join("rose");
+        fs::write(&exe_ancien, script("0.1.73")).unwrap();
+        fs::set_permissions(&exe_ancien, fs::Permissions::from_mode(0o755)).unwrap();
+        let exe_path = bin.join("rose");
+        fs::copy(&exe_ancien, &exe_path).unwrap();
+        fs::set_permissions(&exe_path, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(racine.join("current"), "app-0.1.73").unwrap();
+        // Le launcher est LÀ : c'était l'ancien motif d'abandon du correctif.
+        fs::write(racine.join("Update.exe"), b"launcher heredite du vieux setup").unwrap();
+
+        let nouveau = script("0.1.91");
+        let mut paquet = zip_stored("sq.version", b"<version>0.1.91</version>");
+        paquet.extend(zip_stored("lib/net45/rose", nouveau.as_bytes()));
+        fs::write(paquets.join("Rose-0.1.91-full.nupkg"), &paquet).unwrap();
+
+        let path_avant = std::env::var("PATH").unwrap_or_default();
+        let path_test = format!("{}:{}", bin.display(), path_avant);
+        unsafe {
+            std::env::set_var("ROSE_VELOPACK_ROOT", &racine);
+            std::env::set_var("PATH", &path_test);
+        }
+
+        // 1. Le paquet EST appliqué malgré le launcher présent.
+        assert_eq!(appliquer_paquets().unwrap().as_deref(), Some("0.1.91"));
+        // 2. `current` bascule et l'ancienne version est conservée (rollback).
+        assert_eq!(fs::read_to_string(racine.join("current")).unwrap().trim(), "app-0.1.91");
+        assert!(exe_ancien.is_file(), "l'ancienne version doit rester sur disque");
+        assert!(!paquets.join("Rose-0.1.91-full.nupkg").exists(), "paquet consommé");
+        // 3. La commande `rose` du PATH pointe le binaire STABLE, pas un
+        //    dossier `app-<version>` figé, et rapporte bien 0.1.91.
+        let effectif = binaire_dans_path(&path_test).expect("binaire Rose dans le PATH");
+        assert_eq!(effectif, exe_path, "le PATH doit rester sur le chemin stable bin/rose");
+        assert!(!est_dossier_versionne(&effectif.parent().unwrap().to_string_lossy()));
+        let sortie = std::process::Command::new(&effectif).arg("--version").output().unwrap();
+        let texte = String::from_utf8_lossy(&sortie.stdout);
+        assert!(texte.starts_with("Rose 0.1.91"),
+                "`rose --version` rapporte {:?} au lieu de 0.1.91", texte);
+        // 4. Le sélecteur de binaire à relancer après le setup est le MÊME.
+        assert_eq!(binaire_a_lancer().as_deref(), Some(exe_path.as_path()));
+        // 4b. État PARTIEL : `current` à jour mais binaire du PATH revenu à
+        //     l'ancien fichier. Un second clic sur le setup doit le réparer.
+        fs::copy(&exe_ancien, &exe_path).unwrap();
+        fs::set_permissions(&exe_path, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(reparer_binaire_path().unwrap().is_some());
+        let repare = std::process::Command::new(&effectif).arg("--version").output().unwrap();
+        assert!(String::from_utf8_lossy(&repare.stdout).starts_with("Rose 0.1.91"));
+        // 5. Idempotence : un second appel ne rétrograde pas et ne recopie pas.
+        assert_eq!(appliquer_paquets().unwrap(), None);
+        let relu = std::process::Command::new(&effectif).arg("--version").output().unwrap();
+        assert!(String::from_utf8_lossy(&relu.stdout).starts_with("Rose 0.1.91"));
+
+        unsafe {
+            std::env::set_var("PATH", &path_avant);
+            std::env::remove_var("ROSE_VELOPACK_ROOT");
+        }
+        let _ = fs::remove_dir_all(&racine);
+    }
+
     /// Test RÉEL en lecture seule (ignoré par défaut pour que `cargo test`
     /// reste hors réseau). Commande :
     /// `cargo test --release launcher_api_reelle -- --ignored --nocapture`
@@ -2621,6 +2975,7 @@ mod tests {
     fn launcher_selection_et_cache() {
         // Un SEUL test pose les variables d'environnement : les tests Rust
         // tournant en parallèle, on évite ainsi toute interférence.
+        let _garde = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let racine = std::env::temp_dir().join(format!(
             "rose_launcher_{}_{}",
             std::process::id(),

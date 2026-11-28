@@ -198,6 +198,81 @@ pub fn desactiver() -> ResultatSession {
     }
 }
 
+/* ═══════════════════════════════════════════════════════════════════════
+   LANCEMENT IMMÉDIAT — l'entrée `shell:startup` ne suffit PAS
+   ═══════════════════════════════════════════════════════════════════════
+
+   Écrire `rose-tray.cmd` ne fait QUE couvrir la session suivante. L'utilisateur
+   qui choisit « Automatique (discret) » et termine le setup doit VOIR l'icône
+   tout de suite : on spawn donc `rose-tray.exe` ici, en processus détaché,
+   SANS attendre, SANS console, SANS service Windows ni tâche planifiée.
+   Chaque étape est journalisée dans `%TEMP%\rose-tray.log` (via
+   `setup_core::journal_helper`), y compris l'absence du binaire.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/// Résultat d'un lancement immédiat, avec relecture du succès.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResultatLancement {
+    /// Binaire effectivement lancé (`None` s'il est absent).
+    pub chemin: Option<PathBuf>,
+    /// Vrai SEULEMENT si `spawn()` a réussi.
+    pub lance: bool,
+    /// Lignes écrites dans `%TEMP%\rose-tray.log`.
+    pub journal: Vec<String>,
+}
+
+/// Commande du helper : DETACHED_PROCESS | CREATE_NO_WINDOW sous Windows
+/// (aucune fenêtre console, aucun parent), neutre sur les autres systèmes.
+pub fn commande_helper(exe: &Path) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut commande = std::process::Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        commande.creation_flags(0x0000_0008 | 0x0800_0000);
+    }
+    commande
+}
+
+/// Lance le helper MAINTENANT (sans `wait`, sans bloquer le setup), et
+/// journalise le résultat. Un binaire absent n'est PAS présenté comme lancé.
+///
+/// Fonction testable sous Linux : `commande_helper` y est un simple
+/// `Command::new`, et le journal est partagé avec `rose-tray.rs`.
+pub fn lancer_helper_maintenant(exe: &Path) -> ResultatLancement {
+    let mut resultat = ResultatLancement {
+        chemin: None,
+        lance: false,
+        journal: Vec::new(),
+    };
+    if !exe.is_file() {
+        resultat.journal.push(format!(
+            "helper : binaire {} absent — lancement immédiat impossible", exe.display()
+        ));
+        for ligne in &resultat.journal {
+            crate::setup_core::journal_helper(ligne);
+        }
+        return resultat;
+    }
+    resultat.chemin = Some(exe.to_path_buf());
+    resultat.journal.push(format!(
+        "helper : lancement immédiat DETACHED_PROCESS|CREATE_NO_WINDOW de {}", exe.display()
+    ));
+    match commande_helper(exe).spawn() {
+        Ok(_) => {
+            resultat.lance = true;
+            resultat.journal.push("helper : spawn OK (processus détaché, sans attente)".to_string());
+        }
+        Err(e) => {
+            resultat.journal.push(format!("helper : spawn ÉCHEC — {e}"));
+        }
+    }
+    for ligne in &resultat.journal {
+        crate::setup_core::journal_helper(ligne);
+    }
+    resultat
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,6 +340,64 @@ mod tests {
         let d = desactiver_dans(&dossier);
         assert!(d.reussi);
         assert!(d.journal.iter().any(|l| l.contains("aucune entrée")));
+    }
+
+    #[test]
+    fn commande_helper_cible_exactement_le_binaire_demande() {
+        let exe = PathBuf::from("C:/Program Files/Rose/bin/rose-tray.exe");
+        let commande = commande_helper(&exe);
+        assert_eq!(commande.get_program(), exe.as_os_str());
+        assert_eq!(commande.get_args().count(), 0);
+    }
+
+    #[test]
+    fn lancer_helper_sans_binaire_ne_ment_pas() {
+        let absent = dossier_test("jamais-cree").join("rose-tray.exe");
+        let r = lancer_helper_maintenant(&absent);
+        assert!(!r.lance);
+        assert_eq!(r.chemin, None);
+        assert!(r.journal.iter().any(|l| l.contains("absent")));
+        assert!(r.journal.iter().any(|l| l.contains("lancement immédiat impossible")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lancer_helper_ne_bloque_pas_le_setup() {
+        use std::os::unix::fs::PermissionsExt;
+        let dossier = dossier_test("spawn");
+        std::fs::create_dir_all(&dossier).unwrap();
+        let exe = dossier.join("rose-tray-factice");
+        std::fs::write(&exe, "#!/bin/sh\nsleep 1\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let debut = std::time::Instant::now();
+        let r = lancer_helper_maintenant(&exe);
+        let ecoule = debut.elapsed();
+        assert!(r.lance, "{}", r.journal.join(" | "));
+        assert_eq!(r.chemin.as_deref(), Some(exe.as_path()));
+        assert!(r.journal.iter().any(|l| l.contains("spawn OK")));
+        assert!(ecoule < std::time::Duration::from_millis(700),
+                "spawn a bloqué le setup pendant {:?}", ecoule);
+        // Le fils n'a peut-être pas encore ouvert son script : on lui laisse
+        // le temps de le charger avant de nettoyer le dossier temporaire.
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let _ = std::fs::remove_dir_all(&dossier);
+    }
+
+    #[test]
+    fn lancement_immediat_sans_service_ni_tache_planifiee() {
+        // Même technique que les tests UI : on lit la source AVANT les tests
+        // pour ne pas compter nos propres chaînes littérales.
+        let code = include_str!("demarrage.rs").split("#[cfg(test)]").next().unwrap();
+        let fonction = &code[code.find("pub fn lancer_helper_maintenant").unwrap()..];
+        assert!(fonction.contains("commande_helper(exe).spawn()"),
+                "le helper doit être lancé tout de suite, pas seulement au prochain logon");
+        assert!(!fonction.contains(".wait()"), "le setup ne doit PAS attendre le helper");
+        assert!(!code.contains("schtasks"), "aucune tâche planifiée");
+        assert!(!code.contains("sc create"), "aucun service Windows");
+        // Le doc du module CITE `HKLM` pour expliquer ce qu'on ne fait PAS :
+        // on ne vérifie que le corps de la fonction de lancement.
+        assert!(!fonction.contains("HKLM"), "tout est sous le profil utilisateur");
+        assert!(code.contains("setup_core::journal_helper"), "résultat journalisé");
     }
 }
 

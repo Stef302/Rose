@@ -41,13 +41,15 @@ fn commande_sans_fenetre(programme: &str) -> std::process::Command {
 /// nom d'artefact d'architecture (`rose-tray-aarch64-linux`).
 pub const NOM_HELPER_TRAY: &str = "rose-tray.exe";
 
-/// Message à afficher quand le helper n'est pas encore sur le disque.
+/// Message de REPLI quand le helper n'a PAS pu être installé ni lancé
+/// immédiatement (ressource absente, profil verrouillé).
 ///
-/// ⚠ Il NE FAUT PAS dire « introuvable » à l'utilisateur : il a bien vu le
-/// binaire livré, et la configuration est ENREGISTRÉE. Le helper n'entre en
-/// activité qu'au prochain lancement / après réouverture de session (le
-/// helper relit la config au démarrage). Ce message est donc un état DATÉ,
-/// pas un échec d'installation.
+/// Le chemin normal est MAINTENANT le lancement immédiat détaché
+/// (`demarrage::lancer_helper_maintenant`) après vérification du binaire,
+/// avec installation depuis `RT_RCDATA 9` si nécessaire. Ce texte ne doit
+/// être affiché que si ce lancement a échoué : il ne dit PAS « introuvable »
+/// (l'utilisateur a vu le binaire livré) et décrit un état DATÉ, pas un
+/// succès d'installation.
 pub const MESSAGE_HELPER_PROCHAIN_DEMARRAGE: &str =
     "Le helper sera actif au prochain démarrage / après réouverture de session.";
 
