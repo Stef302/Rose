@@ -3,6 +3,23 @@
   "genere": "2026-11-28",
   "versions": [
     {
+      "version": "0.1.95",
+      "tag": "v0.1.95",
+      "titre": "Rose v0.1.95 — setup corrigé",
+      "date": "2026-11-28",
+      "changelog": [
+        "CAUSE FINALE: rose-setup.res (23/11) embarquait rose.exe 0.1.73 (7 occurrences). Regénéré: 0 occurrence de 0.1.73, 7 de 0.1.93. Setup recompile avec les bonnes ressources. Moteur self-hoste C0: 0.1.93. Parite 141/141, JIT 141/141."
+      ],
+      "assets": [
+        {
+          "nom": "Rose-0.1.95-full.nupkg",
+          "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.95-full.nupkg",
+          "sha256": "babaf7bf0dffea74f2663413039f9f469ccf791af2322b0d1dd871a906a24639",
+          "taille": 11449205
+        }
+      ]
+    },
+    {
       "version": "0.1.94",
       "tag": "v0.1.94",
       "titre": "Rose v0.1.94 — self-host et perf",
@@ -319,8 +336,8 @@
         {
           "nom": "releases.win.json",
           "url": "https://stef302.github.io/Rose/telechargements/releases.win.json",
-          "sha256": "0c87bd3125e033111faf77283576537337d12701f43f9bb5edd7d3ec55a39f5e",
-          "taille": 10482
+          "sha256": "e944f5558c440f0168f8a29d72a16e1171b6292e4de4af425734eccf0cd85151",
+          "taille": 10886
         },
         {
           "nom": "rose-aarch64-linux",
