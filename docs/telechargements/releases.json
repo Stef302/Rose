@@ -3,6 +3,23 @@
   "genere": "2026-11-28",
   "versions": [
     {
+      "version": "0.1.89",
+      "tag": "v0.1.89",
+      "titre": "Rose v0.1.89 — 7 briques + setup",
+      "date": "2026-11-28",
+      "changelog": [
+        "7 briques universelles (JIT-selecteur, vecteurs, cadence, octets, SIMD/WASM, horloge us, file evenements). Setup: fenetre persistante SetTimer/WM_TIMER avec statut, installation depuis le site via URLDownloadToFileW. Parite 141/141, point fixe b3ed9262."
+      ],
+      "assets": [
+        {
+          "nom": "Rose-0.1.89-full.nupkg",
+          "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.89-full.nupkg",
+          "sha256": "05910edc9d2ce155649c292a7c3d9ace2e88776550dda711fdd82e463dd920c5",
+          "taille": 1956136
+        }
+      ]
+    },
+    {
       "version": "0.1.88",
       "tag": "v0.1.88",
       "titre": "Rose v0.1.88 — setup autonome",
@@ -224,8 +241,8 @@
         {
           "nom": "releases.win.json",
           "url": "https://stef302.github.io/Rose/telechargements/releases.win.json",
-          "sha256": "5cd0d1bd9170f2a391a566f5d0c53f59fd9002058bd89f2851741a9d7df36a6b",
-          "taille": 8060
+          "sha256": "c7afc13bb0f0a98877a8cd4e8cae3cd37680b470b6ebd66198940f2bf09f56ce",
+          "taille": 8463
         },
         {
           "nom": "rose-aarch64-linux",
