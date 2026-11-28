@@ -7846,6 +7846,14 @@ pub fn appeler_delegue(nom: &str, bruts: &[i64]) -> i64 {
         args.push(match ty.n {
             TyKind::Flottant => Valeur::f(f64::from_bits(b as u64)),
             TyKind::Booleen => Valeur::b(b != 0),
+            // ⚠⚠⚠ Un paramètre CHAINE/LISTE/TABLE/RATIONNEL est un HANDLE
+            // (index dans `JIT_HANDLES`), pas un entier. Le conversion
+            // historique `Valeur::z(b)` en faisait un entier : `cle_presente`
+            // (délégué à 1 paramètre chaîne) cherchait l'entier 0 dans la
+            // table au lieu de "x" et rendait `faux` au lieu de `vrai`
+            // (mesuré sur t64_table_dans_fonction).
+            #[cfg(feature = "jit")]
+            t if crate::jit::est_type_handle(t) => crate::jit::jit_lire_handle(b),
             _ => Valeur::z(b),
         });
     }
@@ -7866,6 +7874,13 @@ pub fn appeler_delegue(nom: &str, bruts: &[i64]) -> i64 {
         Valeur::Entier(x, None) => x,
         Valeur::Flottant(x) => x.to_bits() as i64,
         Valeur::Booleen(b) => if b { 1 } else { 0 },
+        // ⚠ Un délégué peut RENDRE une chaîne / liste / table (ex.
+        // `klasse($n) -> chaine`). La valeur doit revenir comme un HANDLE
+        // JIT, pas comme le bits 0 : l'appelant compilé lirait `JIT_HANDLES[0]`
+        // (une autre valeur) ou déréférencerait une adresse invalide
+        // (mesuré : crash sur t72_si_imbrique).
+        #[cfg(feature = "jit")]
+        v if crate::jit::est_type_handle(sig.retour.n) => crate::jit::jit_allouer_handle(v),
         _ => 0,
     };
     bits

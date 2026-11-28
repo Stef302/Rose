@@ -1488,6 +1488,18 @@ pub fn boucle_nu(corps: &CorpsRir) -> Option<BoucleNu> {
         lus.push(ctr);
         lus.sort_unstable(); lus.dedup();
         let garder: Vec<u16> = lus.into_iter().filter(|s| init.contains_key(s)).collect();
+        // ⚠⚠⚠ Le garde de `emettre_boucle_nu` prouve |v| ≤ 2^40 pour chaque
+        // slot gardé. Si un LITTÉRAL INITIAL est déjà hors de cette borne, le
+        // garde échoue à coup sûr : le repli `generic` saute sur le CORPS de
+        // la boucle (opération suivant le test), puis le saut arrière ramène
+        // au test — où le même garde échoue encore. Résultat : boucle
+        // INFINIE (mesuré sur t224_promotion_execution : `$a = 2^59 - 3`
+        // puis `$a = $a + 1` six fois, aucun octet produit). On refuse donc
+        // la voie « boucle nue » dès qu'une valeur initiale connue dépasse
+        // la borne prouvée par le garde ; le corps suit l'émetteur vérifié.
+        if garder.iter().any(|s| init.get(s).map_or(false, |v| v.abs() > BOUCLE_NU_VALEUR_MAX)) {
+            continue;
+        }
         return Some(BoucleNu { test: t, back, ctr, borne, garder, mod_rapide });
     }
     None

@@ -1827,8 +1827,16 @@ pub fn bloc_compilable(instrs: &[Instr], env: &mut HashMap<String, TyKind>,
         match e {
             Expr::Binaire { op, a, b, .. } => {
                 if matches!(op.as_str(), "≈") { return false; }
+                // ⚠⚠⚠ Comparaisons : on ne peut PAS court-circuiter sur `true`.
+                // L'émetteur AST (`binaire`) compare deux i64 BRUTS via `icmp`
+                // en ignorant le tag de boxage. Un grand littéral y est parsé
+                // avec `unwrap_or(0)` et un résultat boxé y est une adresse :
+                // `>> 2^64 > 2^63` rendait `faux` au lieu de `vrai`
+                // (mesuré sur t200/g5b601/t224/t225/g5b522). On propage donc
+                // la garde sur les opérandes : tout littéral hors i64 ou
+                // exposant non borné force le repli interpréteur.
                 if matches!(op.as_str(), "==" | "!=" | "<" | "<=" | ">" | ">=" | "et" | "ou") {
-                    return true;
+                    return sur_i64(a, env) && sur_i64(b, env);
                 }
                 let f = |x: &Expr| -> bool {
                     match x {
@@ -1851,10 +1859,12 @@ pub fn bloc_compilable(instrs: &[Instr], env: &mut HashMap<String, TyKind>,
                     // * entier : voie taggee (promotion BigInt au depassement)
                     return sur_i64(a, env) && sur_i64(b, env);
                 }
-                if matches!(op.as_str(), "+" | "-") && !f(a) && !f(b) {
-                    // + / - entiers : voie taggee (promotion BigInt au depassement)
-                    return true;
-                }
+                // + / - entiers : voie taggée (promotion BigInt au
+                // dépassement), MAIS seulement si les opérandes eux-mêmes
+                // sont émissibles. Le court-circuit historique laissait
+                // passer `2^66 + 1` (exposant hors limite) : l'émetteur
+                // retombait sur un `i64_pow` qui rendait 0 → `1` au lieu
+                // de 73786976294838206465 (mesuré sur g5b522).
                 return sur_i64(a, env) && sur_i64(b, env);
             }
             Expr::Unaire { op, a, .. } => {
@@ -4042,12 +4052,17 @@ impl Jit {
                 eprintln!("JIT4-EMIT-FONCTION {}", nom);
             }
             let sig = self.signatures[nom].clone();
-            // ⚠⚠⚠ UNE FONCTION DÉLÉGUÉE A DÉJÀ SON CORPS (mesuré le 17/11) :
-            // la redéfinir donnerait `DuplicateDefinition`. ⚠ Cela arrive quand
-            // `fonction_compilable` a changé d'avis entre la déclaration et la
-            // compilation (le JIT refuse une fonction que la passe de déclaration
-            // avait jugée éligible).
-            if self.foncs.contains_key(nom) && self.delegues.contains_key(nom) { continue; }
+            // ⚠⚠⚠ UNE FONCTION DÉJÀ DÉFINIE NE DOIT PAS ÊTRE REDÉFINIE.
+            //
+            // `compiler_principal` appelle `compiler_tout` pour définir les
+            // fonctions avant d'émettre `$principal`, puis
+            // `executer_source_analyse` appelle `compiler_tout` une SECONDE
+            // fois. La garde historique ne couvrait que le cas « délégué »
+            // (`foncs` ∩ `delegues`) : une fonction éligible mais NON déléguée
+            // (ex. > 4 paramètres, ou paramètre `chaine` hors ABI) était donc
+            // définie deux fois → `DuplicateDefinition` (mesuré sur
+            // t100_arg31, t101_arg36, t72_si_imbrique, t999_critique_g5).
+            if self.foncs.contains_key(nom) { continue; }
             let fid = self.decls[nom];
             fcx.clear();
             fcx.func.signature = make_signature(&sig);
@@ -10102,7 +10117,7 @@ pub extern "C" fn rose_jit_i64_buffer(n: i64) -> i64 {
     p
 }
 
-fn jit_allouer_handle(v: Valeur) -> i64 {
+pub fn jit_allouer_handle(v: Valeur) -> i64 {
     JIT_HANDLES.with(|t| {
         let mut t = t.borrow_mut();
         let h = t.len() as i64;
@@ -10112,7 +10127,7 @@ fn jit_allouer_handle(v: Valeur) -> i64 {
 }
 
 #[inline]
-fn jit_lire_handle(h: i64) -> Valeur {
+pub fn jit_lire_handle(h: i64) -> Valeur {
     JIT_HANDLES.with(|t| t.borrow()[h as usize].clone())
 }
 
