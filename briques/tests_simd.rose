@@ -1,0 +1,99 @@
+# tests_simd.rose — banc des opérations vectorielles génériques (brique #5).
+# Aucun shader, aucune image, aucun GPU nommé : on construit une suite
+# d'opérations abstraites (vset/vadd/vmul/vstore) et on la traduit vers une
+# cible dont le PROFIL déclare le support SIMD. Le module produit est validé
+# par WebAssembly.validate dans rose/docs/BRIQUE_SIMD.md.
+#
+#   rose verif briques/tests_simd.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_simd.rose
+#   $C0 briques/tests_simd.rose > simd.elf && ./simd.elf
+
+# Rose n'a pas d'instruction `include` : ce fichier est un MODULE DE TEST
+# qui se concatène avec ses deux briques (motif des autres tests_backend) :
+#   sed '/^fn octet_brut(v: entier) -> chaine {/,/^}/d' \
+#       compilateur/backend_universel.rose > /tmp/simd_prog.rose
+#   cat briques/io/octets.rose briques/tests_simd.rose \
+#       >> /tmp/simd_prog.rose
+# Les GLOBALES du backend ($bu_ops_idx) doivent être initialisées dans le
+# même flux source que les fonctions qui les lisent. La définition commune
+# de `octet_brut` vient de la brique d'octets (une seule définition autorisée).
+
+# Retire VRAIMENT la case porteuse (bu_sans_porteur garde un 0 en tête ;
+# les routines internes du backend savent l'ignorer, notre écrivain non).
+fn bt_sans_porteur(l: liste<entier>) -> liste<entier> {
+  $r = [l[1]]
+  $k = 2
+  tant_que ($k < longueur(l)) {
+    joindre($r, l[$k])
+    $k = $k + 1
+  }
+  retour $r
+}
+
+$cible = bu_cible("wasm")
+$profil = ""
+$k = 0
+tant_que ($k < longueur($cible)) {
+  $p = $cible[$k]
+  si (sous_chaine($p, 0, 5) == "simd=") { $profil = $p }
+  $k = $k + 1
+}
+si ($profil != "simd=1") { afficher("ECHEC SIMD : profil"); quitter(1) }
+
+si (bu_code_op("vadd") != 22) { afficher("ECHEC SIMD : code vadd"); quitter(2) }
+si (bu_code_op("vmul") != 23) { afficher("ECHEC SIMD : code vmul"); quitter(3) }
+si (bu_arity(bu_code_op("vadd")) != 3) { afficher("ECHEC SIMD : arité"); quitter(4) }
+
+$seq = bu_sequence()
+# lane_scalaire = 3 ; vecteur A = [3,3,3,3]
+bu_ajouter($seq, bu_operation("imm", [0, 3]))
+bu_ajouter($seq, bu_operation("vset", [8, 0, 0]))
+# lane_scalaire = 4 ; vecteur B = [4,4,4,4]
+bu_ajouter($seq, bu_operation("imm", [1, 4]))
+bu_ajouter($seq, bu_operation("vset", [9, 1, 0]))
+# A+B = [7,7,7,7], A*B = [12,12,12,12]
+bu_ajouter($seq, bu_operation("vadd", [10, 8, 9]))
+bu_ajouter($seq, bu_operation("vmul", [11, 8, 9]))
+# Écriture des deux vecteurs en mémoire linéaire aux offsets 0 et 16.
+bu_ajouter($seq, bu_operation("imm", [2, 0]))
+bu_ajouter($seq, bu_operation("vstore", [2, 10, 0]))
+bu_ajouter($seq, bu_operation("imm", [3, 16]))
+bu_ajouter($seq, bu_operation("vstore", [3, 11, 0]))
+bu_ajouter($seq, bu_operation("ret", [0, 0, 0]))
+
+$octets = bu_traduire($seq, $cible)
+si (longueur($octets) < 100) { afficher("ECHEC SIMD : module trop court"); quitter(5) }
+
+# Le module complet commence par la magie WASM et contient le préfixe SIMD
+# 0xFD suivi de i32x4.add (0x86 0x01 en LEB128).
+si ($octets[1] != 0 ou $octets[2] != 97 ou $octets[3] != 115 ou $octets[4] != 109) {
+  >> "ECHEC SIMD : magie"
+  quitter(6)
+}
+$compte_fd = 0
+$compte_add = 0
+$compte_mul = 0
+$k = 1
+tant_que ($k < longueur($octets) - 2) {
+  si ($octets[$k] == 253) {
+    $compte_fd = $compte_fd + 1
+    si ($octets[$k + 1] == 134 et $octets[$k + 2] == 1) { $compte_add = $compte_add + 1 }
+    si ($octets[$k + 1] == 146 et $octets[$k + 2] == 1) { $compte_mul = $compte_mul + 1 }
+  }
+  $k = $k + 1
+}
+si ($compte_fd != 6) { afficher("ECHEC SIMD : préfixes FD = " + chaine($compte_fd)); quitter(7) }
+si ($compte_add != 1) { afficher("ECHEC SIMD : i32x4.add"); quitter(8) }
+si ($compte_mul != 1) { afficher("ECHEC SIMD : i32x4.mul"); quitter(9) }
+
+# Écriture par la brique d'octets EXACTS : sous l'interpréteur Rust,
+# `octet_brut` rend `caractere(v)` (UTF-8 sur 2 octets pour v >= 128), ce qui
+# corromprait les opcodes SIMD. La voie décimale de `oct_ecrire` est exacte
+# des deux côtés (preuve : WebAssembly.validate réel, voir le doc).
+$brut = bt_sans_porteur($octets)
+oct_ecrire("/tmp/simd_test.wasm", $brut)
+$n = longueur($brut) - 1
+si ($n < 100) { afficher("ECHEC SIMD : écriture"); quitter(10) }
+
+>> "TESTS SIMD VERTS : 10 contrôles, module WASM SIMD de " + chaine($n) + " octets"
+quitter(0)

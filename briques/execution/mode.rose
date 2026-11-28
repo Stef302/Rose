@@ -1,0 +1,62 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# mode.rose — SÉLECTEUR DE MODE D'EXÉCUTION DÉTERMINISTE (ROSE PUR)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Brique universelle : aucun nom de moteur externe n'est écrit dans la
+# logique, seulement des MODES abstraits. Un mode est une chaîne parmi :
+#   "jit"        accélération à chaud (rapide, sortie non canonique)
+#   "interprete" exécution directe (CANONIQUE pour la parité)
+#   "aot"        compilation à l'avance (déterministe, hors harnais 141)
+#   "auto"       choix par défaut du moteur (équivalent à "jit")
+#
+# CAUSE MESURÉE (28/11/2026, corpus tests_selfhost, oracle binaire md5
+# 7614a534b9411917ef9cd49a834014a8) : 133/141 programmes ont une sortie JIT
+# identique à l'interpréteur ; 8 divergent UNIQUEMENT parce que le JIT écrit
+# les booléens `1`/`0` au lieu de `vrai`/`faux` (t02_bool, t28_bool_ops,
+# t76_rec_mutuelle, g5b601/g5b603, t200, t225…). Aucun écart arithmétique
+# mesuré. Le harnais de parité 141/141 a donc raison d'utiliser
+# `ROSE_SANS_JIT=1` comme ORACLE CANONIQUE, et non le JIT chronométré.
+#
+# Cette brique ne prétend PAS réparer le JIT : elle fournit un sélecteur
+# fiable et documents la cause. Elle est pure, testable et sans effet de bord.
+# ═══════════════════════════════════════════════════════════════════════════
+
+fn mode_normaliser(mode: chaine) -> chaine {
+  si (mode == "jit") { retour "jit" }
+  si (mode == "interprete" ou mode == "interpréte" ou mode == "interprète") { retour "interprete" }
+  si (mode == "aot") { retour "aot" }
+  si (mode == "auto" ou mode == "") { retour "auto" }
+  retour "inconnu"
+}
+
+# Le mode CANONIQUE pour la parité est toujours l'interpréteur.
+fn mode_pour_parite() -> chaine {
+  retour "interprete"
+}
+
+fn mode_est_deterministe(mode: chaine) -> booleen {
+  $m = mode_normaliser(mode)
+  si ($m == "interprete" ou $m == "aot") { retour vrai }
+  retour faux
+}
+
+# Vrais si le mode produit la sortie canonique attendue par le harnais 141.
+fn mode_sortie_canonique(mode: chaine) -> booleen {
+  si (mode_normaliser(mode) == "interprete") { retour vrai }
+  retour faux
+}
+
+# Traduction du mode abstrait en invocation du moteur. Aucun chemin en dur.
+fn mode_commande(mode: chaine, chemin: chaine) -> chaine {
+  $m = mode_normaliser(mode)
+  si ($m == "interprete") { retour "ROSE_SANS_JIT=1 rose " + chemin }
+  si ($m == "jit") { retour "rose jit " + chemin }
+  si ($m == "aot") { retour "rose aot " + chemin }
+  si ($m == "auto") { retour "rose run " + chemin }
+  retour ""
+}
+
+# Formulation courte de la cause, pour un rapport ou un journal.
+fn mode_cause_divergence() -> chaine {
+  retour "JIT : booléens affichés 1/0 au lieu de vrai/faux (8/141 sur l'oracle daté 21/11)"
+}

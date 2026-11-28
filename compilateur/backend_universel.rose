@@ -64,6 +64,14 @@ fn bu_noms_ops() -> liste<chaine> {
   joindre($r, "out_port")  # code 18 : out imm8, al (E6)
   joindre($r, "jz_rel8")   # code 19 : je disp8 (74)
   joindre($r, "test_al")   # code 20 : test al, imm8 (A8)
+  # ── Opérations VECTORIELLES GÉNÉRIQUES (brique SIMD) ──────────────────
+  # Aucun nom de format graphique ni de processeur : ce sont des opérations
+  # sur des vecteurs de 4 lanes entières. La disponibilité par cible est
+  # une DONNÉE de $bu_encoder_table (wasm SIMD seulement, pour l'instant).
+  joindre($r, "vset")      # code 21 : vreg[dst] = splat(i32[src])
+  joindre($r, "vadd")      # code 22 : vreg[dst] = vreg[a] + vreg[b]
+  joindre($r, "vmul")      # code 23 : vreg[dst] = vreg[a] * vreg[b]
+  joindre($r, "vstore")    # code 24 : mem[addr] = vreg[src]
   retour $r
 }
 
@@ -92,7 +100,7 @@ $bu_ops_flat = [0]
 $bu_ops_idx = [0]
 
 fn bu_arity(code: entier) -> entier {
-  $a = [0, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1]
+  $a = [0, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 3, 3, 3, 2]
   si (code < 0 ou code >= longueur($a)) { retour 0 }
   retour $a[code]
 }
@@ -186,6 +194,12 @@ fn bu_cible(nom: chaine) -> liste<chaine> {
     # Données initiales de la mémoire linéaire (octets décimaux séparés par
     # des virgules). Segment `data` à l'offset 0. 42 = 0x2a = 'a' + 1.
     joindre($p, "donnees_initiales=" + "42,0,0,0")
+    # SIMD : 8 registres vecteur v128, indices 8..15 (les 8 premiers sont
+    # des entiers i32). Présence = donnée de profil ; aucun `si wasm` dans
+    # `bu_pile_encode`, seulement `bu_profil_entier(p, "simd")`.
+    joindre($p, "simd=1")
+    joindre($p, "vreg_base=8")
+    joindre($p, "nvregs=8")
   }
   # ── Cibles FREESTANDING (familles 4, 5 et 6) ───────────────────────────
   # Même jeu d'opérations abstraites, mais aucune enveloppe, aucun runtime,
@@ -340,6 +354,11 @@ joindre($bu_encoder_table, "3:11:311")
 joindre($bu_encoder_table, "3:12:312")
 joindre($bu_encoder_table, "3:13:313")
 joindre($bu_encoder_table, "3:14:314")
+# SIMD générique : seulement la famille pile (WASM SIMD) le sait émettre.
+joindre($bu_encoder_table, "3:21:321")
+joindre($bu_encoder_table, "3:22:322")
+joindre($bu_encoder_table, "3:23:323")
+joindre($bu_encoder_table, "3:24:324")
 # x86_16 (mode réel) : famille 4, encodeurs 400..414.
 joindre($bu_encoder_table, "4:0:400")
 joindre($bu_encoder_table, "4:1:401")
@@ -740,6 +759,16 @@ fn bu_wasm_bin(reg: entier, a: entier, b: entier, op: entier) -> liste<entier> {
   retour $r
 }
 
+# Préfixe SIMD WASM : 0xFD puis l'opcode en LEB128 non signé.
+# `code` est fourni par la table d'encodage (donnée), jamais écrit dans la
+# logique de traduction : la famille de cible décide seule de l'émission.
+fn bu_wasm_simd(code: entier) -> liste<entier> {
+  $r = [0]
+  joindre($r, 253)
+  bu_ajoute($r, bu_leb_u(code))
+  retour $r
+}
+
 fn bu_pile_encode(code: entier, a: liste<entier>, p: liste<chaine>) -> liste<entier> {
   $r = [0]
   $d = 0
@@ -789,13 +818,50 @@ fn bu_pile_encode(code: entier, a: liste<entier>, p: liste<chaine>) -> liste<ent
     joindre($r, 16)                                                     # call
     joindre($r, 0)                                                      # env.write
   }
+  # ── SIMD générique (v128 = 4 lanes i32) ────────────────────────────────
+  # Le registre source/destination $s/$t peut être >= 8 : il désigne alors
+  # un local v128 déclaré dans l'enveloppe du module (donnée du profil).
+  si (code == 21) {                                                     # vset d, i32src
+    bu_ajoute($r, bu_wasm_local($s))
+    bu_ajoute($r, bu_wasm_simd(17))                                     # i32x4.splat
+    bu_ajoute($r, bu_wasm_set($d))
+  }
+  si (code == 22) {                                                     # vadd d, a, b
+    bu_ajoute($r, bu_wasm_local($s))
+    bu_ajoute($r, bu_wasm_local($t))
+    bu_ajoute($r, bu_wasm_simd(134))                                    # i32x4.add (0x86)
+    bu_ajoute($r, bu_wasm_set($d))
+  }
+  si (code == 23) {                                                     # vmul d, a, b
+    bu_ajoute($r, bu_wasm_local($s))
+    bu_ajoute($r, bu_wasm_local($t))
+    bu_ajoute($r, bu_wasm_simd(146))                                    # i32x4.mul (0x92)
+    bu_ajoute($r, bu_wasm_set($d))
+  }
+  si (code == 24) {                                                     # vstore addr, vreg
+    bu_ajoute($r, bu_wasm_local($d))                                    # adresse i32
+    bu_ajoute($r, bu_wasm_local($s))                                    # vecteur v128
+    bu_ajoute($r, bu_wasm_simd(11))                                     # v128.store (0x0B)
+    joindre($r, 4)                                                      # align log2(16)
+    joindre($r, 0)                                                      # offset
+  }
   retour $r
 }
 
 fn bu_module_enveloppe(corps: liste<entier>, p: liste<chaine>) -> liste<entier> {
   $b = bu_sans_porteur($corps)
   $ncorps = longueur($b) - 1
-  $taille_corps = $ncorps + 4                                            # 3 octets de decls locaux + end
+  # `simd_actif` est positionné par `bu_traduire` quand la suite contient
+  # réellement une opération vectorielle : un module sans SIMD garde son
+  # enveloppe historique (octet pour octet).
+  $simd = bu_profil_entier($p, "simd_actif")
+  $ndecls = 3                                                            # 1 groupe : count + i32
+  $ngroupes = 1
+  si ($simd == 1) {
+    $ndecls = 5                                                          # +1 groupe v128 (2 octets)
+    $ngroupes = 2
+  }
+  $taille_corps = $ncorps + $ndecls + 1                                  # declarations + end
   $lebsize = bu_leb_u($taille_corps)
   # `longueur($lebsize)` = 1 (porteuse, sert de count de fonctions) + LEB(size).
   $payload = $taille_corps + longueur($lebsize)
@@ -828,8 +894,11 @@ fn bu_module_enveloppe(corps: liste<entier>, p: liste<chaine>) -> liste<entier> 
   bu_ajoute($r, bu_leb_u($payload))
   joindre($r, 1)                                                        # 1 fonction
   bu_ajoute($r, $lebsize)
-  joindre($r, 1)                                                        # 1 groupe de locaux
+  joindre($r, $ngroupes)
   joindre($r, 8); joindre($r, 127)                                      # 8 locaux i32
+  si ($simd == 1) {
+    joindre($r, 8); joindre($r, 123)                                    # 8 locaux v128 (0x7B)
+  }
   $k = 1
   tant_que ($k < longueur($b)) {
     joindre($r, $b[$k])
@@ -1044,18 +1113,23 @@ fn bu_traduire(seq: liste<entier>, cible: liste<chaine>) -> liste<entier> {
   $famille = bu_profil_entier($cible, "famille")
   $r = [0]
   $k = 1
+  $utilise_simd = 0
   tant_que ($k < longueur($seq)) {
     $desc = bu_desc($seq[$k])
     si (longueur($desc) > 0) {
       $code = $desc[0]
+      si ($code >= 21 et $code <= 24) { $utilise_simd = 1 }
       $enc = bu_encode($famille, $code, $desc, $cible)
       # wasm : accumulation du corps brut, module assemblé à la fin.
       bu_ajoute($r, $enc)
     }
     $k = $k + 1
   }
-  # L'enveloppe est une DONNÉE du profil : aucun nom de CPU ici.
-  si (bu_profil($cible, "enveloppe") == "module") { retour bu_module_enveloppe($r, $cible) }
+  # L'enveloppe est une DONNÉE du profil : aucun nom de CPU ici. L'activation
+  # SIMD est une DONNÉE dérivée de la suite, pas un nom de cible codé en dur.
+  $p2 = $cible
+  si ($utilise_simd == 1) { joindre($p2, "simd_actif=1") }
+  si (bu_profil($cible, "enveloppe") == "module") { retour bu_module_enveloppe($r, $p2) }
   retour $r
 }
 

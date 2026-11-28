@@ -1,0 +1,30 @@
+# tests_mode.rose — banc du sélecteur de mode déterministe (brique #1).
+# Aucun benchmark, aucun binaire externe : seulement la logique de choix.
+#
+#   rose verif briques/tests_mode.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_mode.rose
+#   $C0 briques/tests_mode.rose > mode.elf && ./mode.elf
+
+importer "briques/execution/mode.rose"
+
+si (mode_normaliser("jit") != "jit") { afficher("ECHEC mode : jit"); quitter(1) }
+si (mode_normaliser("interprète") != "interprete") { afficher("ECHEC mode : accent"); quitter(2) }
+si (mode_normaliser("auto") != "auto") { afficher("ECHEC mode : auto"); quitter(3) }
+si (mode_normaliser("bizarre") != "inconnu") { afficher("ECHEC mode : inconnu"); quitter(4) }
+si (mode_pour_parite() != "interprete") { afficher("ECHEC mode : parité"); quitter(5) }
+si (mode_est_deterministe("interprete") != vrai) { afficher("ECHEC mode : déterm. interprète"); quitter(6) }
+si (mode_est_deterministe("aot") != vrai) { afficher("ECHEC mode : déterm. aot"); quitter(7) }
+si (mode_est_deterministe("jit") != faux) { afficher("ECHEC mode : jit non canonique"); quitter(8) }
+si (mode_sortie_canonique("jit") != faux) { afficher("ECHEC mode : sortie jit"); quitter(9) }
+si (mode_sortie_canonique("interprete") != vrai) { afficher("ECHEC mode : sortie interprète"); quitter(10) }
+
+si (mode_commande("interprete", "p.rose") != "ROSE_SANS_JIT=1 rose p.rose") {
+  >> "ECHEC mode : commande interprète"
+  quitter(11)
+}
+si (mode_commande("jit", "p.rose") != "rose jit p.rose") { afficher("ECHEC mode : commande jit"); quitter(12) }
+si (mode_commande("inconnu", "p.rose") != "") { afficher("ECHEC mode : commande inconnue"); quitter(13) }
+si (longueur(mode_cause_divergence()) < 20) { afficher("ECHEC mode : cause"); quitter(14) }
+
+>> "TESTS MODE VERTS : 14 contrôles, mode canonique = interprète"
+quitter(0)

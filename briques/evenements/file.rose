@@ -1,0 +1,119 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# file.rose — FILE D'ÉVÉNEMENTS ABSTRAITE, NON BLOQUANTE (ROSE PUR)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Brique universelle : une file circulaire d'événements, avec lecture par
+# SONDAGE (`try-read`). Aucun périphérique, aucun système d'exploitation,
+# aucun appel bloquant, aucun nom de touche, de bus ou de contrôleur.
+#
+# Un événement est un triplet d'ENTIERS : (genre, code, valeur). Le sens de
+# ces trois entiers appartient à l'APPLICATION, pas à cette brique : la file
+# transporte des faits, elle ne sait pas ce qu'ils représentent.
+#
+# API (tout est une VALEUR : aucune mutation cachée) :
+#   eve_creer(capacite)                  -> file (liste<entier>, capacite >= 1)
+#   eve_pousser(q, genre, code, valeur)  -> NOUVELLE file (inchangée si pleine)
+#   eve_essayer(q)                       -> [genre, code, valeur, file_mise_a_jour]
+#                                           ou [-1,-1,-1] si rien à lire
+#   eve_regarder(q)                      -> [genre, code, valeur] SANS consommer
+#   eve_longueur / eve_vide / eve_pleine / eve_file_depuis
+#
+# `eve_essayer` ne dort JAMAIS : file vide => retour immédiat. Aucun flottant,
+# aucune table à types dynamiques, aucune E/S. Compatible C0/G5.
+# Layout : q[0]=capacité, q[1]=tête, q[2]=nb, puis 3 entiers par événement.
+# Rose refuse l'affectation par index sur une liste : les mises à jour sont
+# donc des COPIES explicites (motif déjà employé par brique_runtime/fs_set).
+# ═══════════════════════════════════════════════════════════════════════════
+
+fn eve_set(l: liste<entier>, idx: entier, v: entier) -> liste<entier> {
+  $n = longueur(l)
+  $r = [l[0]]
+  $k = 1
+  tant_que ($k < $n) {
+    $x = l[$k]
+    si ($k == idx) { $x = v }
+    joindre($r, $x)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn eve_creer(capacite: entier) -> liste<entier> {
+  $r = [capacite, 0, 0]
+  $k = 0
+  tant_que ($k < 3 * capacite) {
+    joindre($r, 0)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn eve_longueur(q: liste<entier>) -> entier { retour q[2] }
+
+fn eve_pleine(q: liste<entier>) -> booleen {
+  si (q[2] >= q[0]) { retour vrai }
+  retour faux
+}
+
+fn eve_vide(q: liste<entier>) -> booleen {
+  si (q[2] == 0) { retour vrai }
+  retour faux
+}
+
+# Empilement : copie en écriture, retourne la NOUVELLE file.
+fn eve_pousser(q: liste<entier>, genre: entier, code: entier, valeur: entier) -> liste<entier> {
+  si (eve_pleine(q)) { retour q }
+  $i = (q[1] + q[2]) % q[0]
+  $base = 3 + 3 * $i
+  $r = eve_set(q, $base, genre)
+  $r = eve_set($r, $base + 1, code)
+  $r = eve_set($r, $base + 2, valeur)
+  $r = eve_set($r, 2, q[2] + 1)
+  retour $r
+}
+
+# Lecture PAR SONDAGE : aucun blocage, aucun délai, aucune attente.
+# Consomme l'événement le plus ancien et rend la file mise à jour en queue
+# du résultat. `-1` est la sentinelle « rien à lire ».
+fn eve_essayer(q: liste<entier>) -> liste<entier> {
+  $rien = [-1, -1, -1]
+  si (eve_vide(q)) { retour $rien }
+  $base = 3 + 3 * q[1]
+  $r = [q[$base], q[$base + 1], q[$base + 2]]
+  $s = eve_set(q, 1, (q[1] + 1) % q[0])
+  $s = eve_set($s, 2, q[2] - 1)
+  joindre($r, $s[0])
+  $k = 1
+  tant_que ($k < longueur($s)) {
+    joindre($r, $s[$k])
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# Regarde sans consommer.
+fn eve_regarder(q: liste<entier>) -> liste<entier> {
+  $rien = [-1, -1, -1]
+  si (eve_vide(q)) { retour $rien }
+  $base = 3 + 3 * q[1]
+  $r = [q[$base]]
+  joindre($r, q[$base + 1])
+  joindre($r, q[$base + 2])
+  retour $r
+}
+
+# Extrait la file mise à jour d'un résultat de eve_essayer.
+fn eve_file_depuis(r: liste<entier>) -> liste<entier> {
+  $q = [r[3]]
+  $k = 4
+  tant_que ($k < longueur(r)) {
+    joindre($q, r[$k])
+    $k = $k + 1
+  }
+  retour $q
+}
+
+fn eve_vider(q: liste<entier>) -> liste<entier> {
+  $r = eve_set(q, 1, 0)
+  retour eve_set($r, 2, 0)
+}

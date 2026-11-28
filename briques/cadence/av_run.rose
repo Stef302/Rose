@@ -1,0 +1,70 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# av_run.rose — EXÉCUTION D'UN BLOC CALCULATOIRE + MESURE DE CADENCE
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Brique universelle de boucle mesurée. Ce n'est PAS un pilote d'affichage :
+# aucun tampon d'image, aucune fenêtre, aucune fréquence d'écran, aucun
+# périphérique. Un « bloc » est une fonction calculatoire pure identifiée par
+# un entier ; la brique l'exécute N fois et convertit une paire d'instants
+# (fournie par l'appelant, voir brique `temps/horloge.rose`) en cadence.
+#
+# API :
+#   av_bloc(id, n)                     -> entier (travail effectué, = n)
+#   av_duree_us(debut, fin)            -> entier (0 si ordre inversé)
+#   av_cadence_hz(n, debut_us, fin_us) -> entier (arrondi PAR DÉFAUT vers 0)
+#   av_executer(id, n, debut, fin)     -> [travail, duree_us, hz]
+#
+# PRÉCISION : `av_cadence_hz` fait une division entière (plancher) de
+# n * 1_000_000 par la durée en microsecondes. Durée nulle => cadence 0
+# (jamais de division par zéro). Les instants sont des entiers exacts : aucun
+# flottant n'est utilisé, donc le résultat est identique dans l'interpréteur,
+# le JIT et un ELF C0.
+#
+# Le registre des blocs est VOLONTAIREMENT ouvert : `av_bloc` recognize les
+# identifiants 0, 1, 2 (neutre, somme de carrés, somme alternée) et rend 0
+# pour tout identifiant inconnu. Ajouter un bloc = ajouter une branche, sans
+# toucher à la mesure ni à la boucle.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# Bloc calculatoire générique. Le « résultat » est le nombre d'itérations
+# réellement effectuées : la valeur calculée est éliminée par le compilateur
+# mais la boucle, elle, reste observable (c'est elle qu'on chronomètre).
+fn av_bloc(id: entier, n: entier) -> entier {
+  $s = 0
+  $k = 0
+  tant_que ($k < n) {
+    si (id == 1) { $s = $s + $k * $k }
+    si (id == 2) {
+      si ($k % 2 == 0) { $s = $s + $k } sinon { $s = $s - $k }
+    }
+    $k = $k + 1
+  }
+  si (id == 0) { retour n }
+  si (id == 1 ou id == 2) { retour n }
+  retour 0
+}
+
+fn av_duree_us(debut: entier, fin: entier) -> entier {
+  si (fin <= debut) { retour 0 }
+  retour fin - debut
+}
+
+fn av_cadence_hz(n: entier, debut: entier, fin: entier) -> entier {
+  $d = av_duree_us(debut, fin)
+  si ($d == 0) { retour 0 }
+  # `÷` n'est pas implémenté par le dispatch G5/C0 : on fait une division
+  # exacte puis on prend la partie entière (plancher pour des valeurs >= 0).
+  retour partie_entiere((n * 1000000) / $d)
+}
+
+# Exécute le bloc puis mesure : le calcul et la mesure sont séparés, ce qui
+# permet de rejouer EXACTEMENT la même mesure avec une horloge simulée.
+fn av_executer(id: entier, n: entier, debut: entier, fin: entier) -> liste<entier> {
+  $travail = av_bloc(id, n)
+  $duree = av_duree_us(debut, fin)
+  $hz = av_cadence_hz(n, debut, fin)
+  $r = [$travail]
+  joindre($r, $duree)
+  joindre($r, $hz)
+  retour $r
+}

@@ -1,0 +1,21 @@
+nom: file-evenements
+version: 1
+cible:
+  architecture: GENERIQUE
+  boutisme: sans_objet
+  largeur_mot: 0
+  abi: aucun
+profil: utilisateur
+briques:
+  - briques/evenements/file.rose
+options:
+  freestanding: vrai
+  bloquant: faux
+  allocation_implicite: faux
+  latence_max: 0
+sortie:
+  format: brut
+  entree: eve_essayer
+  adresse_charge: 0
+  alignement: 1
+dependances: []

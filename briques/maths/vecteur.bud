@@ -1,0 +1,21 @@
+nom: vecteur-fractionnaire
+version: 1
+cible:
+  architecture: GENERIQUE
+  boutisme: sans_objet
+  largeur_mot: 0
+  abi: aucun
+profil: maths
+briques:
+  - briques/maths/vecteur.rose
+options:
+  freestanding: vrai
+  precision: rationnel_exact
+  allocation_implicite: faux
+  latence_max: 0
+sortie:
+  format: brut
+  entree: vdot
+  adresse_charge: 0
+  alignement: 1
+dependances: []

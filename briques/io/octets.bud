@@ -1,0 +1,21 @@
+nom: octets-exacts
+version: 1
+cible:
+  architecture: GENERIQUE
+  boutisme: sans_objet
+  largeur_mot: 8
+  abi: aucun
+profil: utilisateur
+briques:
+  - briques/io/octets.rose
+options:
+  freestanding: vrai
+  encodage: octets_bruts
+  validation_utf8: faux
+  latence_max: 0
+sortie:
+  format: brut
+  entree: oct_ecrire
+  adresse_charge: 0
+  alignement: 1
+dependances: []

@@ -1,0 +1,40 @@
+# tests_cadence.rose — banc de la brique de cadence générique (brique #3).
+# Aucune notion d'écran ni de image : seulement un bloc calculatoire, une
+# boucle et une mesure de fréquence reproductible.
+#
+#   rose verif briques/tests_cadence.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_cadence.rose
+#   $C0 briques/tests_cadence.rose > cadence.elf && ./cadence.elf
+
+importer "briques/cadence/av_run.rose"
+
+si (av_bloc(0, 100) != 100) { afficher("ECHEC cadence : bloc neutre"); quitter(1) }
+si (av_bloc(1, 100) != 100) { afficher("ECHEC cadence : bloc carrés"); quitter(2) }
+si (av_bloc(2, 100) != 100) { afficher("ECHEC cadence : bloc alterné"); quitter(3) }
+si (av_bloc(99, 100) != 0) { afficher("ECHEC cadence : bloc inconnu"); quitter(4) }
+
+si (av_duree_us(1000, 1000) != 0) { afficher("ECHEC cadence : durée nulle"); quitter(5) }
+si (av_duree_us(2000, 1000) != 0) { afficher("ECHEC cadence : ordre inversé"); quitter(6) }
+si (av_duree_us(1000, 1500) != 500) { afficher("ECHEC cadence : durée"); quitter(7) }
+
+# 100 itérations en 500 µs => 200 000 itérations/seconde.
+si (av_cadence_hz(100, 1000, 1500) != 200000) { afficher("ECHEC cadence : hz"); quitter(8) }
+si (av_cadence_hz(100, 1000, 1000) != 0) { afficher("ECHEC cadence : hz nul"); quitter(9) }
+# Division entière documentée : 1 itération en 3 µs => 333333 Hz (plancher).
+si (av_cadence_hz(1, 0, 3) != 333333) { afficher("ECHEC cadence : plancher"); quitter(10) }
+
+$r = av_executer(1, 100, 1000, 1500)
+si ($r[0] != 100) { afficher("ECHEC cadence : travail"); quitter(11) }
+si ($r[1] != 500) { afficher("ECHEC cadence : durée exécution"); quitter(12) }
+si ($r[2] != 200000) { afficher("ECHEC cadence : fréquence exécution"); quitter(13) }
+
+# Rejouabilité : deux mesures avec les mêmes instants rendent les mêmes
+# octets, indépendamment de l'horloge réelle ou du mode JIT.
+$s = av_executer(1, 100, 1000, 1500)
+si ($s[0] != $r[0] ou $s[1] != $r[1] ou $s[2] != $r[2]) {
+  >> "ECHEC cadence : non déterministe"
+  quitter(14)
+}
+
+>> "TESTS CADENCE VERTS : 14 contrôles, mesure reproductible"
+quitter(0)

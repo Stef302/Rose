@@ -1,0 +1,47 @@
+# tests_vecteur.rose — banc des primitives vectorielles génériques (brique #2).
+# Les valeurs sont des paires (numérateur, dénominateur) d'entiers exacts :
+# aucune troncature de 1,5 en 1, aucune erreur d'arrondi, aucun flottant.
+#
+#   rose verif briques/tests_vecteur.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_vecteur.rose
+#   $C0 briques/tests_vecteur.rose > vecteur.elf && ./vecteur.elf
+
+importer "briques/maths/vecteur.rose"
+
+# Création et mutation explicite (1,5 est représenté EXACTEMENT par 3/2).
+$v = vec_creer(3)
+si (vec_longueur($v) != 3) { afficher("ECHEC vecteur : longueur"); quitter(1) }
+si (vec_lire_num($v, 0) != 0) { afficher("ECHEC vecteur : zéro"); quitter(2) }
+$v = vec_poser($v, 0, 3, 2)
+$v = vec_poser($v, 1, 1, 4)
+$v = vec_poser($v, 2, 2, 1)
+si (vec_valeur_egale($v, 0, 3, 2) != vrai) { afficher("ECHEC vecteur : 3/2 tronqué"); quitter(3) }
+si (vec_valeur_egale($v, 1, 1, 4) != vrai) { afficher("ECHEC vecteur : 1/4 tronqué"); quitter(4) }
+
+$w = vec_depuis_entiers([1, 2, -1])
+si (vec_valeur_egale($w, 1, 2, 1) != vrai) { afficher("ECHEC vecteur : depuis entiers"); quitter(5) }
+
+# Addition terme à terme : [3/2+1, 1/4+2, 2-1] = [5/2, 9/4, 1].
+$a = vadd($v, $w)
+si (vec_valeur_egale($a, 0, 5, 2) != vrai) { afficher("ECHEC vecteur : vadd 0"); quitter(6) }
+si (vec_valeur_egale($a, 1, 9, 4) != vrai) { afficher("ECHEC vecteur : vadd 1"); quitter(7) }
+si (vec_valeur_egale($a, 2, 1, 1) != vrai) { afficher("ECHEC vecteur : vadd 2"); quitter(8) }
+
+# Produit terme à terme : [3/2, 1/2, -2].
+$m = vmul($v, $w)
+si (vec_valeur_egale($m, 0, 3, 2) != vrai) { afficher("ECHEC vecteur : vmul 0"); quitter(9) }
+si (vec_valeur_egale($m, 1, 1, 2) != vrai) { afficher("ECHEC vecteur : vmul 1"); quitter(10) }
+si (vec_valeur_egale($m, 2, -2, 1) != vrai) { afficher("ECHEC vecteur : vmul 2"); quitter(11) }
+
+# Produit scalaire : 3/2*1 + 1/4*2 + 2*(-1) = 0.
+si (vr_egale(vdot($v, $w), 0, 1) != vrai) { afficher("ECHEC vecteur : vdot"); quitter(12) }
+$u = vec_depuis_entiers([2, 4, 1])
+si (vr_egale(vdot($v, $u), 6, 1) != vrai) { afficher("ECHEC vecteur : vdot fractionnaire"); quitter(13) }
+
+# Longueurs incompatibles : comportement documenté, pas de lecture hors bornes.
+$court = vec_depuis_entiers([1, 1])
+si (vec_longueur(vadd($v, $court)) != 3) { afficher("ECHEC vecteur : vadd court"); quitter(14) }
+si (vr_egale(vdot($v, $court), 0, 1) != vrai) { afficher("ECHEC vecteur : vdot court"); quitter(15) }
+
+>> "TESTS VECTEUR VERTS : 15 contrôles, précision fractionnelle exacte"
+quitter(0)
