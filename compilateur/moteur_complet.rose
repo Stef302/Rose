@@ -11827,6 +11827,36 @@ fn cli_aide_jit() -> chaine { retour "rose jit prog.rose [args…]\n\nCe que ça
 fn cli_aide_interprete() -> chaine { retour "rose interprete prog.rose [args…]\n\nCe que ça fait : exécute votre programme sans accélération. Le démarrage\nest immédiat, et la forme interne du programme (le RIR) est gardée en\nmémoire pour les exécutions suivantes.\n\nLimite : sur un long calcul répétitif, c'est plus lent que « rose jit ».\nAucun fichier n'est produit.\n\nExemple :\n  rose interprete exemples/bonjour.rose" }
 
 fn cli_aide_transpile() -> chaine { retour "rose transpile prog.rose --cible js|py|c|wasm [-o sortie]\n\nCe que ça fait : traduit votre programme en JavaScript, Python, C lisible\nou en module WebAssembly binaire.\n\njs / py / c : le résultat est du TEXTE que vous pouvez lire, modifier ou\nintégrer ailleurs. Sans -o, le texte s'affiche à l'écran.\n\nwasm : le résultat est un MODULE BINAIRE .wasm exportant rose_main() -> i64\n(sous-ensemble entiers i64 : voir rose/docs/TRANSPILE_WASM.md). Sans -o, le\nfichier .wasm est tout de même écrit à côté du programme.\n\nLimite : ça ne lance PAS votre programme.\n\nExemple :\n  rose transpile exemples/bonjour.rose --cible js -o bonjour.js\n  rose transpile prog.rose --cible wasm -o prog.wasm" }
+# ── Cibles de transpilation vues par le moteur C0 (v25cmd3) ────────────
+# Le binaire Rust (rose/src/transpile.rs) sait émettre JS, Python, C99 et
+# WASM. Le moteur Rose/C0 n'a, dans compilateur/, QUE l'émetteur de module
+# binaire WASM (ser_wasm.rose / sw_module) et l'émetteur machine aarch64
+# (js_* : JIT, pas du JavaScript). Aucun émetteur de TEXTE JS/Py/C n'existe.
+# On canonise les alias exacts du Rust (sans repli de casse : Rose n'a pas
+# de primitive de mise en minuscules) pour nommer la cause du refus.
+fn cli_cible_transpile($nom: chaine) -> chaine {
+  si ($nom == "js" ou $nom == "javascript" ou $nom == "node") { retour "js" }
+  si ($nom == "py" ou $nom == "python" ou $nom == "python3") { retour "py" }
+  si ($nom == "c" ou $nom == "c99") { retour "c" }
+  si ($nom == "wasm" ou $nom == "wasm32" ou $nom == "webassembly") { retour "wasm" }
+  retour ""
+}
+
+# Cause EXACTE du refus : quel émetteur manque. Jamais de repli silencieux.
+fn cli_refus_cible_transpile($cible: chaine) -> chaine {
+  si ($cible == "js") {
+    # ASCII seul : ecrire_bytes() truncate chaque caractere a un octet.
+    retour "rose transpile : cible js refusee (rc=3) : aucun emetteur JavaScript source en Rose/C0 - les fonctions js_* du moteur emettent du code machine aarch64 (JIT), pas du texte JavaScript"
+  }
+  si ($cible == "py") {
+    retour "rose transpile : cible py refusee (rc=3) : aucun emetteur Python source en Rose/C0 - aucun compilateur/emetteur_py.rose"
+  }
+  si ($cible == "c") {
+    retour "rose transpile : cible c refusee (rc=3) : aucun emetteur C99 en Rose/C0 - compilateur/emetteur_cpp.rose emet du C++ depuis le RIR (rose_runtime.h), pas le C99 de rose/src/transpile.rs"
+  }
+  retour ""
+}
+
 fn cli_aide_bc() -> chaine { retour "rose bc prog.rose [-o sortie]\n\nCe que ça fait : écrit un fichier de bytecode .rosebc (ROSEBC v3) qui est le\nSNAPSHOT COMPLET du programme : toutes les fonctions, les récursions, les\nchaînes, les tables, les rationnels et les E/S. C'est la première des deux\nétapes pour la machine virtuelle Rose.\n\nLimite : ça ne lance PAS le programme.\nUtilisez ensuite « rose rvm » pour l'exécuter.\n\nExemple :\n  rose bc exemples/bonjour.rose -o bonjour.rosebc" }
 
 fn cli_aide_rvm() -> chaine { retour "rose rvm fichier.rosebc [classe] [methode] [args…]\n\nCe que ça fait : exécute un fichier .rosebc dans la machine virtuelle Rose,\nqui travaille dans un espace fermé. C'est la deuxième étape, après « rose bc ».\nUn snapshot v3 exécute TOUT le langage (appels, récursion, chaînes, tables,\nrationnels, E/S) avec la même mécanique que l'interpréteur (slots + trames).\nLes anciens .rosebc v1/v2 restent exécutables par la machine à méthodes.\n\nLimite : il faut d'abord avoir produit le .rosebc. Les noms de classe et de\nméthode sont facultatifs (par défaut : Principal et <principal>). Les\narguments doivent être des nombres entiers.\n\nExemple :\n  rose bc exemples/bonjour.rose -o bonjour.rosebc\n  rose rvm bonjour.rosebc" }
@@ -19513,7 +19543,7 @@ si ($mc_cmd == "version" ou $mc_cmd == "--version") {
   quitter(0)
 }
 
-si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-?") {
+si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-?" ou $mc_cmd == "aide") {
   si ($mc_n >= 2) {
     $mc_a = cli_aide_pour(argument(1))
     si (longueur($mc_a) > 0) {
@@ -19551,7 +19581,7 @@ si ($mc_cmd == "version" ou $mc_cmd == "--version") {
   quitter(0)
 }
 
-si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-?") {
+si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-?" ou $mc_cmd == "aide") {
   si ($mc_n >= 2) {
     $mc_a = cli_aide_pour(argument(1))
     si (longueur($mc_a) > 0) {
@@ -19676,18 +19706,36 @@ si ($mc_cmd == "wasm") {
 }
 # ═══════════ WASM_SELF:FIN ══════════════════════════════════════════════
 
-# transpile --cible wasm : sw_module() produit un module de 48 octets.
+# transpile : sw_module() émet le WASM binaire ; js/py/c sont REFUSÉS (rc=3).
+# v25cmd3 : aucun émetteur de texte JS/Py/C n'existe en Rose pur dans compilateur/
+# (voir cli_cible_transpile / cli_refus_cible_transpile). Le refus est explicite
+# et intervient AVANT toute lecture/écriture de fichier.
 si ($mc_cmd == "transpile") {
   si ($mc_n < 2) { cli_err("rose transpile : quel programme ?"); quitter(1) }
-  $mc_src = argument(1)
+  $mc_src = ""
   $mc_cible = ""
   $mc_out = ""
-  $mc_j = 2
+  $mc_j = 1
   tant_que ($mc_j < $mc_n) {
     $mc_arg = argument($mc_j)
-    si ($mc_arg == "--cible" et $mc_j + 1 < $mc_n) { $mc_cible = argument($mc_j + 1); $mc_j = $mc_j + 1 }
-    sinon si ($mc_arg == "-o" et $mc_j + 1 < $mc_n) { $mc_out = argument($mc_j + 1); $mc_j = $mc_j + 1 }
+    si (($mc_arg == "--cible" ou $mc_arg == "-t") et $mc_j + 1 < $mc_n) {
+      $mc_cible = argument($mc_j + 1)
+      $mc_j = $mc_j + 1
+    } sinon si (longueur($mc_arg) >= 8 et sous_chaine($mc_arg, 0, 8) == "--cible=") {
+      $mc_cible = sous_chaine($mc_arg, 8, longueur($mc_arg))
+    } sinon si (($mc_arg == "-o" ou $mc_arg == "--sortie") et $mc_j + 1 < $mc_n) {
+      $mc_out = argument($mc_j + 1)
+      $mc_j = $mc_j + 1
+    } sinon si (longueur($mc_arg) > 0 et sous_chaine($mc_arg, 0, 1) != "-" et longueur($mc_src) == 0) {
+      $mc_src = $mc_arg
+    }
     $mc_j = $mc_j + 1
+  }
+  si (longueur($mc_src) == 0) { cli_err("rose transpile : quel programme ?"); quitter(1) }
+  $mc_canon = cli_cible_transpile($mc_cible)
+  si ($mc_canon == "js" ou $mc_canon == "py" ou $mc_canon == "c") {
+    cli_err(cli_refus_cible_transpile($mc_canon))
+    quitter(3)
   }
   $mc_res = lsrc_lire_programme($mc_src)
   si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
@@ -19695,7 +19743,7 @@ si ($mc_cmd == "transpile") {
     quitter(1)
   }
   $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
-  si ($mc_cible == "wasm") {
+  si ($mc_canon == "wasm") {
     $mc_wasm = sw_module($mc_rir)
     si (longueur($mc_out) == 0) { $mc_out = mc_sans_ext($mc_src) + ".wasm" }
     ecrire_bytes($mc_out, $mc_wasm)

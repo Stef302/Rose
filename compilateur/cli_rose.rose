@@ -17,6 +17,36 @@ fn cli_aide_run() -> chaine { retour "rose run prog.rose [args…]\n\nCe que ça
 fn cli_aide_jit() -> chaine { retour "rose jit prog.rose [args…]\n\nCe que ça fait : exécute votre programme en accélérant les boucles pendant\nle déroulement. Les premières fois sont un peu lentes (échauffement), puis\nça va très vite. C'est identique au défaut de « rose prog.rose », mais vous\nle choisissez explicitement.\n\nLimite : l'accélération n'a pas le temps d'agir sur un programme très court\n; dans ce cas « rose interprete » démarre plus vite. Aucun fichier n'est\nproduit.\n\nExemple :\n  rose jit exemples/fibonacci.rose" }
 fn cli_aide_interprete() -> chaine { retour "rose interprete prog.rose [args…]\n\nCe que ça fait : exécute votre programme sans accélération. Le démarrage\nest immédiat, et la forme interne du programme (le RIR) est gardée en\nmémoire pour les exécutions suivantes.\n\nLimite : sur un long calcul répétitif, c'est plus lent que « rose jit ».\nAucun fichier n'est produit.\n\nExemple :\n  rose interprete exemples/bonjour.rose" }
 fn cli_aide_transpile() -> chaine { retour "rose transpile prog.rose --cible js|py|c|wasm [-o sortie]\n\nCe que ça fait : traduit votre programme en JavaScript, Python, C lisible\nou en module WebAssembly binaire.\n\njs / py / c : le résultat est du TEXTE que vous pouvez lire, modifier ou\nintégrer ailleurs. Sans -o, le texte s'affiche à l'écran.\n\nwasm : le résultat est un MODULE BINAIRE .wasm exportant rose_main() -> i64\n(sous-ensemble entiers i64 : voir rose/docs/TRANSPILE_WASM.md). Sans -o, le\nfichier .wasm est tout de même écrit à côté du programme.\n\nLimite : ça ne lance PAS votre programme.\n\nExemple :\n  rose transpile exemples/bonjour.rose --cible js -o bonjour.js\n  rose transpile prog.rose --cible wasm -o prog.wasm" }
+# ── Cibles de transpilation vues par le moteur C0 (v25cmd3) ────────────
+# Le binaire Rust (rose/src/transpile.rs) sait émettre JS, Python, C99 et
+# WASM. Le moteur Rose/C0 n'a, dans compilateur/, QUE l'émetteur de module
+# binaire WASM (ser_wasm.rose / sw_module) et l'émetteur machine aarch64
+# (js_* : JIT, pas du JavaScript). Aucun émetteur de TEXTE JS/Py/C n'existe.
+# On canonise les alias exacts du Rust (sans repli de casse : Rose n'a pas
+# de primitive de mise en minuscules) pour nommer la cause du refus.
+fn cli_cible_transpile($nom: chaine) -> chaine {
+  si ($nom == "js" ou $nom == "javascript" ou $nom == "node") { retour "js" }
+  si ($nom == "py" ou $nom == "python" ou $nom == "python3") { retour "py" }
+  si ($nom == "c" ou $nom == "c99") { retour "c" }
+  si ($nom == "wasm" ou $nom == "wasm32" ou $nom == "webassembly") { retour "wasm" }
+  retour ""
+}
+
+# Cause EXACTE du refus : quel émetteur manque. Jamais de repli silencieux.
+fn cli_refus_cible_transpile($cible: chaine) -> chaine {
+  si ($cible == "js") {
+    # ASCII seul : ecrire_bytes() truncate chaque caractere a un octet.
+    retour "rose transpile : cible js refusee (rc=3) : aucun emetteur JavaScript source en Rose/C0 - les fonctions js_* du moteur emettent du code machine aarch64 (JIT), pas du texte JavaScript"
+  }
+  si ($cible == "py") {
+    retour "rose transpile : cible py refusee (rc=3) : aucun emetteur Python source en Rose/C0 - aucun compilateur/emetteur_py.rose"
+  }
+  si ($cible == "c") {
+    retour "rose transpile : cible c refusee (rc=3) : aucun emetteur C99 en Rose/C0 - compilateur/emetteur_cpp.rose emet du C++ depuis le RIR (rose_runtime.h), pas le C99 de rose/src/transpile.rs"
+  }
+  retour ""
+}
+
 fn cli_aide_bc() -> chaine { retour "rose bc prog.rose [-o sortie]\n\nCe que ça fait : écrit un fichier de bytecode .rosebc (ROSEBC v3) qui est le\nSNAPSHOT COMPLET du programme : toutes les fonctions, les récursions, les\nchaînes, les tables, les rationnels et les E/S. C'est la première des deux\nétapes pour la machine virtuelle Rose.\n\nLimite : ça ne lance PAS le programme.\nUtilisez ensuite « rose rvm » pour l'exécuter.\n\nExemple :\n  rose bc exemples/bonjour.rose -o bonjour.rosebc" }
 fn cli_aide_rvm() -> chaine { retour "rose rvm fichier.rosebc [classe] [methode] [args…]\n\nCe que ça fait : exécute un fichier .rosebc dans la machine virtuelle Rose,\nqui travaille dans un espace fermé. C'est la deuxième étape, après « rose bc ».\nUn snapshot v3 exécute TOUT le langage (appels, récursion, chaînes, tables,\nrationnels, E/S) avec la même mécanique que l'interpréteur (slots + trames).\nLes anciens .rosebc v1/v2 restent exécutables par la machine à méthodes.\n\nLimite : il faut d'abord avoir produit le .rosebc. Les noms de classe et de\nméthode sont facultatifs (par défaut : Principal et <principal>). Les\narguments doivent être des nombres entiers.\n\nExemple :\n  rose bc exemples/bonjour.rose -o bonjour.rosebc\n  rose rvm bonjour.rosebc" }
 fn cli_aide_aot() -> chaine { retour "rose aot prog.rose [-o sortie]\n\nCe que ça fait : fabrique un binaire natif compilé à l'avance. C'est le\nplus rapide au lancement : rien n'est traduit au moment de l'exécution.\n\nLimite : Rose refuse explicitement si votre programme ne peut pas être\ntraduit en natif, et ne produit alors aucun fichier. Dans ce cas, utilisez\n« rose comp » (exécutable autonome). « orc » est un autre nom pour la même\nchose.\n\nExemple :\n  rose aot exemples/bonjour.rose -o bonjour-rapide" }
@@ -657,7 +687,7 @@ si ($cli0 == "version" ou $cli0 == "--version" ou $cli0 == "-V") {
   ecrire_bytes("/dev/stdout", cli_banniere())
   quitter(0)
 }
-si ($cli0 == "help" ou $cli0 == "--help" ou $cli0 == "-h") {
+si ($cli0 == "help" ou $cli0 == "--help" ou $cli0 == "-h" ou $cli0 == "aide") {
   si (nb_arguments() == 1) {
     ecrire_bytes("/dev/stdout", cli_aide())
     quitter(0)
