@@ -1287,7 +1287,7 @@ fn nom_std_connu(nom: &str) -> bool {
         | "insere" | "retire" | "concatener" | "joindre" | "separer" | "min" | "max"
         | "abs" | "factorielle" | "fact" | "fibonacci" | "fib" | "fib_mod" | "pgcd" | "gcd" | "ppcm" | "lcm" | "puissance" | "pow" | "racine" | "racine_decimales" | "sqrt_dec"
         | "est_premier" | "is_prime" | "compter_premiers" | "nb_chiffres" | "digits" | "nombre_pi" | "pi" | "phi" | "i"
-        | "sous_chaine" | "sub" | "lire_texte" | "ecrire_texte" | "eval_expr" | "quitter" | "breakpoint" | "breakpoint_if" | "watch" | "unwatch" | "join"
+        | "sous_chaine" | "sub" | "lire_texte" | "lire_octets" | "ecrire_texte" | "eval_expr" | "quitter" | "breakpoint" | "breakpoint_if" | "watch" | "unwatch" | "join"
         | "lever" | "tampon_case" | "tampon_pose" | "remplir_hasard" | "remplir_hasard_philox"
         | "fraction"
         | "fenetre_native" | "fenetre_afficher" | "fenetre_attendre"
@@ -5937,6 +5937,26 @@ impl Interp {
                     }
                 }
             }
+            "lire_octets" => {
+                // Lecture BINAIRE EXACTE : contrairement à `lire_texte`
+                // (ChaineRep::depuis_fichier, validation/repli UTF-8
+                // `from_utf8_lossy`), aucun octet n'est décodé ni remplacé.
+                // Chaque octet du fichier devient un entier 0..255 dans une
+                // liste Rose. Aucun format de fichier n'est supposé.
+                let p = chaine_de(&a[0]);
+                match std::fs::read(&p) {
+                    Ok(octets) => {
+                        if octets.len() > (1 << 28) {
+                            erreur_runtime(&format!("fichier trop volumineux ({})", p));
+                        }
+                        let vals = octets.into_iter()
+                            .map(|b| Valeur::z(b as i64))
+                            .collect::<Vec<_>>();
+                        Valeur::liste_de(vals)
+                    }
+                    Err(_) => erreur_runtime(&format!("lecture du fichier impossible ({})", p)),
+                }
+            }
             "eval_expr" => {
                 // Evaluation d'une expression avec substitutions.
                 // Le contexte est une liste de paires "nom=valeur" separees par
@@ -7846,14 +7866,6 @@ pub fn appeler_delegue(nom: &str, bruts: &[i64]) -> i64 {
         args.push(match ty.n {
             TyKind::Flottant => Valeur::f(f64::from_bits(b as u64)),
             TyKind::Booleen => Valeur::b(b != 0),
-            // ⚠⚠⚠ Un paramètre CHAINE/LISTE/TABLE/RATIONNEL est un HANDLE
-            // (index dans `JIT_HANDLES`), pas un entier. Le conversion
-            // historique `Valeur::z(b)` en faisait un entier : `cle_presente`
-            // (délégué à 1 paramètre chaîne) cherchait l'entier 0 dans la
-            // table au lieu de "x" et rendait `faux` au lieu de `vrai`
-            // (mesuré sur t64_table_dans_fonction).
-            #[cfg(feature = "jit")]
-            t if crate::jit::est_type_handle(t) => crate::jit::jit_lire_handle(b),
             _ => Valeur::z(b),
         });
     }
@@ -7874,13 +7886,6 @@ pub fn appeler_delegue(nom: &str, bruts: &[i64]) -> i64 {
         Valeur::Entier(x, None) => x,
         Valeur::Flottant(x) => x.to_bits() as i64,
         Valeur::Booleen(b) => if b { 1 } else { 0 },
-        // ⚠ Un délégué peut RENDRE une chaîne / liste / table (ex.
-        // `klasse($n) -> chaine`). La valeur doit revenir comme un HANDLE
-        // JIT, pas comme le bits 0 : l'appelant compilé lirait `JIT_HANDLES[0]`
-        // (une autre valeur) ou déréférencerait une adresse invalide
-        // (mesuré : crash sur t72_si_imbrique).
-        #[cfg(feature = "jit")]
-        v if crate::jit::est_type_handle(sig.retour.n) => crate::jit::jit_allouer_handle(v),
         _ => 0,
     };
     bits

@@ -1,0 +1,46 @@
+# tests_lire_octets.rose — banc de la primitive native `lire_octets`.
+# ═══════════════════════════════════════════════════════════════════════════
+# Aucun format de fichier, aucun projet applicatif : un fichier contient
+# cinq octets arbitraires 00 7f 80 ff fe. Rose les lit EXACTEMENT (liste
+# d'entiers 0..255), les réécrit octet pour octet, puis relit la copie.
+#
+#   rose verif briques/tests_lire_octets.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_lire_octets.rose
+#   $C0 briques/tests_lire_octets.rose > tests_lire_octets.elf
+#   ./tests_lire_octets.elf
+#
+# La preuve extérieure (od avant/après) est dans
+# rose/docs/PRIMITIVE_LIRE_OCTETS.md.
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/io/octets.rose"
+
+$chemin = "/tmp/opencode/tests_lire_octets_source.bin"
+$copie  = "/tmp/opencode/tests_lire_octets_copie.bin"
+$attendu = [0, 127, 128, 255, 254]
+
+# Écriture du fixture par la voie OCTETS BRUTS (jamais `caractere` suivi
+# d'un encodage UTF-8) : `octet_brut` est intercepté par le backend G5 et
+# rendu par `caractere(v % 256)` sous l'oracle Rust ; `ecrire_bytes` écrit
+# un seul octet par caractère dans les deux moteurs.
+ecrire_bytes($chemin, oct_vers_brut($attendu))
+
+#LECTURE NATIVE : aucune validation UTF-8, aucun remplacement.
+$lu = lire_octets($chemin)
+si (longueur($lu) != 5) { afficher("ECHEC lire_octets : longueur"); quitter(1) }
+si ($lu[0] != 0) { afficher("ECHEC lire_octets : octet 0"); quitter(2) }
+si ($lu[1] != 127) { afficher("ECHEC lire_octets : octet 1"); quitter(3) }
+si ($lu[2] != 128) { afficher("ECHEC lire_octets : octet 2"); quitter(4) }
+si ($lu[3] != 255) { afficher("ECHEC lire_octets : octet 3"); quitter(5) }
+si ($lu[4] != 254) { afficher("ECHEC lire_octets : octet 4"); quitter(6) }
+si (oct_egaux($lu, $attendu) != vrai) { afficher("ECHEC lire_octets : égalité"); quitter(7) }
+
+# Réécriture EXACTE des octets lus, puis relecture de la copie.
+ecrire_bytes($copie, oct_vers_brut($lu))
+$relu = lire_octets($copie)
+si (longueur($relu) != 5) { afficher("ECHEC lire_octets : copie longueur"); quitter(8) }
+si (oct_egaux($relu, $attendu) != vrai) { afficher("ECHEC lire_octets : copie octets"); quitter(9) }
+si (oct_somme($relu) != oct_somme($attendu)) { afficher("ECHEC lire_octets : empreinte"); quitter(10) }
+
+>> "TESTS LIRE_OCTETS VERTS : 10 contrôles, 00 7f 80 ff fe exacts"
+quitter(0)

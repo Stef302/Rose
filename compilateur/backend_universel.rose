@@ -64,14 +64,40 @@ fn bu_noms_ops() -> liste<chaine> {
   joindre($r, "out_port")  # code 18 : out imm8, al (E6)
   joindre($r, "jz_rel8")   # code 19 : je disp8 (74)
   joindre($r, "test_al")   # code 20 : test al, imm8 (A8)
-  # ── Opérations VECTORIELLES GÉNÉRIQUES (brique SIMD) ──────────────────
-  # Aucun nom de format graphique ni de processeur : ce sont des opérations
-  # sur des vecteurs de 4 lanes entières. La disponibilité par cible est
-  # une DONNÉE de $bu_encoder_table (wasm SIMD seulement, pour l'instant).
-  joindre($r, "vset")      # code 21 : vreg[dst] = splat(i32[src])
-  joindre($r, "vadd")      # code 22 : vreg[dst] = vreg[a] + vreg[b]
-  joindre($r, "vmul")      # code 23 : vreg[dst] = vreg[a] * vreg[b]
-  joindre($r, "vstore")    # code 24 : mem[addr] = vreg[src]
+  joindre($r, "lidt")      # code 21 : lidt [addr] (0F 01 /3, modrm=18 + disp32)
+  joindre($r, "cli_nu")    # code 22 : cli (FA)
+  joindre($r, "sti_nu")    # code 23 : sti (FB)
+  joindre($r, "iret_nu")   # code 24 : iret (CF)
+  joindre($r, "lgdt")      # code 25 : lgdt [addr] (0F 01 /2)
+  joindre($r, "ljmp_far")  # code 26 : ljmp far offset:segment (EA)
+  joindre($r, "mov_cr0")   # code 27 : mov cr0, imm (EAX puis 0F 22 C0)
+  joindre($r, "mov_sreg")  # code 28 : mov Sreg, reg (8E /r)
+  joindre($r, "loop_rel8") # code 29 : loop disp8 (E2)
+  joindre($r, "store_idx") # code 30 : mov [base+idx*4],val (SIB)
+  joindre($r, "jnz_rel8")  # code 31 : jne disp8 (75)
+  joindre($r, "push_reg")  # code 33 : push reg (50+r)
+  joindre($r, "pop_reg")   # code 34 : pop reg (58+r)
+  # ── Ops ajoutees pour le bootloader 64 bits 100% Rose ──────────────────
+  joindre($r, "store32")   # code 35 : mov [base+off], reg32 (0x66 en 16 bits)
+  joindre($r, "load32")    # code 36 : mov reg32, [base+off]
+  joindre($r, "read_cr")   # code 37 : mov reg32, crN (0F 20 /r)
+  joindre($r, "mov_cr")    # code 38 : mov crN, reg32 (0F 22 /r)
+  joindre($r, "rdmsr")     # code 39 : 0F 32 (EDX:EAX <- MSR[ECX])
+  joindre($r, "wrmsr")     # code 40 : 0F 30 (MSR[ECX] <- EDX:EAX)
+  joindre($r, "add32")     # code 41 : add reg32, reg32 (force prefixe 0x66)
+  joindre($r, "or32")      # code 42 : or reg32, reg32
+  joindre($r, "imm32")     # code 43 : mov reg32, imm32 (force prefixe 0x66)
+  joindre($r, "load8")     # code 44 : mov r8, [base+off]
+  joindre($r, "store8")    # code 45 : mov [base+off], r8
+  joindre($r, "in_port_dx")  # code 45 : in al, dx (EC) — port E/S dynamique (BAR PCI)
+  joindre($r, "out_port_dx") # code 46 : out dx, al (EE) — port E/S dynamique (BAR PCI)
+  joindre($r, "inl_dx")      # code 47 : in eax, dx (ED) — config PCI 32 bits
+  joindre($r, "outl_dx")     # code 48 : out dx, eax (EF) — config PCI 32 bits
+  joindre($r, "or_cr0")      # code 49 : mov eax,cr0 ; or eax,imm32 ; mov cr0,eax
+  joindre($r, "or_al")       # code 50 : or al, imm8 (0C)
+  joindre($r, "ljmp_far16")  # code 51 : 66 EA imm16:seg16
+  joindre($r, "ljmp_far32")  # code 52 : EA imm32:seg16 (saut far 32 bits)
+  joindre($r, "store_idx32") # code 53 : mov [base+idx*4], val32 (sans REX.W)
   retour $r
 }
 
@@ -100,7 +126,7 @@ $bu_ops_flat = [0]
 $bu_ops_idx = [0]
 
 fn bu_arity(code: entier) -> entier {
-  $a = [0, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 3, 3, 3, 2]
+  $a = [0, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 3, 1, 1, 1, 3, 3, 1, 2, 0, 0, 2, 2, 2, 3, 3, 1, 1, 1, 1, 1, 1, 2, 2, 3]
   si (code < 0 ou code >= longueur($a)) { retour 0 }
   retour $a[code]
 }
@@ -194,12 +220,6 @@ fn bu_cible(nom: chaine) -> liste<chaine> {
     # Données initiales de la mémoire linéaire (octets décimaux séparés par
     # des virgules). Segment `data` à l'offset 0. 42 = 0x2a = 'a' + 1.
     joindre($p, "donnees_initiales=" + "42,0,0,0")
-    # SIMD : 8 registres vecteur v128, indices 8..15 (les 8 premiers sont
-    # des entiers i32). Présence = donnée de profil ; aucun `si wasm` dans
-    # `bu_pile_encode`, seulement `bu_profil_entier(p, "simd")`.
-    joindre($p, "simd=1")
-    joindre($p, "vreg_base=8")
-    joindre($p, "nvregs=8")
   }
   # ── Cibles FREESTANDING (familles 4, 5 et 6) ───────────────────────────
   # Même jeu d'opérations abstraites, mais aucune enveloppe, aucun runtime,
@@ -354,11 +374,6 @@ joindre($bu_encoder_table, "3:11:311")
 joindre($bu_encoder_table, "3:12:312")
 joindre($bu_encoder_table, "3:13:313")
 joindre($bu_encoder_table, "3:14:314")
-# SIMD générique : seulement la famille pile (WASM SIMD) le sait émettre.
-joindre($bu_encoder_table, "3:21:321")
-joindre($bu_encoder_table, "3:22:322")
-joindre($bu_encoder_table, "3:23:323")
-joindre($bu_encoder_table, "3:24:324")
 # x86_16 (mode réel) : famille 4, encodeurs 400..414.
 joindre($bu_encoder_table, "4:0:400")
 joindre($bu_encoder_table, "4:1:401")
@@ -381,11 +396,77 @@ joindre($bu_encoder_table, "4:17:417")
 joindre($bu_encoder_table, "4:18:418")
 joindre($bu_encoder_table, "4:19:419")
 joindre($bu_encoder_table, "4:20:420")
+joindre($bu_encoder_table, "4:21:421")
+joindre($bu_encoder_table, "4:22:422")
+joindre($bu_encoder_table, "4:23:423")
+joindre($bu_encoder_table, "4:24:424")
+joindre($bu_encoder_table, "4:25:425")
+joindre($bu_encoder_table, "4:26:426")
+joindre($bu_encoder_table, "4:27:427")
+joindre($bu_encoder_table, "4:28:428")
+joindre($bu_encoder_table, "4:29:429")
+joindre($bu_encoder_table, "4:30:430")
+joindre($bu_encoder_table, "4:31:431")
+joindre($bu_encoder_table, "4:32:433")
+joindre($bu_encoder_table, "4:33:434")
+joindre($bu_encoder_table, "4:34:435")
+joindre($bu_encoder_table, "4:35:436")
+joindre($bu_encoder_table, "4:36:437")
+joindre($bu_encoder_table, "4:37:438")
+joindre($bu_encoder_table, "4:38:439")
+joindre($bu_encoder_table, "4:39:440")
+joindre($bu_encoder_table, "4:40:441")
+joindre($bu_encoder_table, "4:41:442")
+joindre($bu_encoder_table, "4:42:443")
+joindre($bu_encoder_table, "4:43:444")
+joindre($bu_encoder_table, "4:44:445")
+joindre($bu_encoder_table, "4:45:446")
+joindre($bu_encoder_table, "4:46:447")
+joindre($bu_encoder_table, "4:47:448")
+joindre($bu_encoder_table, "4:48:449")
+joindre($bu_encoder_table, "4:49:450")
+joindre($bu_encoder_table, "4:50:451")
+joindre($bu_encoder_table, "4:51:452")
+joindre($bu_encoder_table, "4:52:453")
+joindre($bu_encoder_table, "4:53:454")
 joindre($bu_encoder_table, "5:14:514")
 joindre($bu_encoder_table, "5:17:517")
 joindre($bu_encoder_table, "5:18:518")
 joindre($bu_encoder_table, "5:19:519")
 joindre($bu_encoder_table, "5:20:520")
+joindre($bu_encoder_table, "5:21:521")
+joindre($bu_encoder_table, "5:22:522")
+joindre($bu_encoder_table, "5:23:523")
+joindre($bu_encoder_table, "5:24:524")
+joindre($bu_encoder_table, "5:25:525")
+joindre($bu_encoder_table, "5:26:526")
+joindre($bu_encoder_table, "5:27:527")
+joindre($bu_encoder_table, "5:28:528")
+joindre($bu_encoder_table, "5:29:529")
+joindre($bu_encoder_table, "5:30:530")
+joindre($bu_encoder_table, "5:31:531")
+joindre($bu_encoder_table, "5:32:533")
+joindre($bu_encoder_table, "5:33:534")
+joindre($bu_encoder_table, "5:34:535")
+joindre($bu_encoder_table, "5:35:536")
+joindre($bu_encoder_table, "5:36:537")
+joindre($bu_encoder_table, "5:37:538")
+joindre($bu_encoder_table, "5:38:539")
+joindre($bu_encoder_table, "5:39:540")
+joindre($bu_encoder_table, "5:40:541")
+joindre($bu_encoder_table, "5:41:542")
+joindre($bu_encoder_table, "5:42:543")
+joindre($bu_encoder_table, "5:43:544")
+joindre($bu_encoder_table, "5:44:545")
+joindre($bu_encoder_table, "5:45:546")
+joindre($bu_encoder_table, "5:46:547")
+joindre($bu_encoder_table, "5:47:548")
+joindre($bu_encoder_table, "5:48:549")
+joindre($bu_encoder_table, "5:49:550")
+joindre($bu_encoder_table, "5:50:551")
+joindre($bu_encoder_table, "5:51:552")
+joindre($bu_encoder_table, "5:52:553")
+joindre($bu_encoder_table, "5:53:554")
 joindre($bu_encoder_table, "5:15:515")
 joindre($bu_encoder_table, "5:16:516")
 # x86_32 (mode protégé) : famille 5, encodeurs 500..514.
@@ -408,6 +489,19 @@ joindre($bu_encoder_table, "5:17:517")
 joindre($bu_encoder_table, "5:18:518")
 joindre($bu_encoder_table, "5:19:519")
 joindre($bu_encoder_table, "5:20:520")
+joindre($bu_encoder_table, "5:21:521")
+joindre($bu_encoder_table, "5:22:522")
+joindre($bu_encoder_table, "5:23:523")
+joindre($bu_encoder_table, "5:24:524")
+joindre($bu_encoder_table, "5:25:525")
+joindre($bu_encoder_table, "5:26:526")
+joindre($bu_encoder_table, "5:27:527")
+joindre($bu_encoder_table, "5:28:528")
+joindre($bu_encoder_table, "5:29:529")
+joindre($bu_encoder_table, "5:30:530")
+joindre($bu_encoder_table, "5:31:531")
+joindre($bu_encoder_table, "5:32:533")
+joindre($bu_encoder_table, "5:33:534")
 # x86_64 NU (famille 6) : membre encodeur 600..616. Aucun nouvel encodeur
 # n'est écrit : la famille 6 partage `bu_x86nu_encode` avec les familles 4/5.
 joindre($bu_encoder_table, "6:0:600")
@@ -431,6 +525,39 @@ joindre($bu_encoder_table, "6:17:617")
 joindre($bu_encoder_table, "6:18:618")
 joindre($bu_encoder_table, "6:19:619")
 joindre($bu_encoder_table, "6:20:620")
+joindre($bu_encoder_table, "6:21:621")
+joindre($bu_encoder_table, "6:22:622")
+joindre($bu_encoder_table, "6:23:623")
+joindre($bu_encoder_table, "6:24:624")
+joindre($bu_encoder_table, "6:25:625")
+joindre($bu_encoder_table, "6:26:626")
+joindre($bu_encoder_table, "6:27:627")
+joindre($bu_encoder_table, "6:28:628")
+joindre($bu_encoder_table, "6:29:629")
+joindre($bu_encoder_table, "6:30:630")
+joindre($bu_encoder_table, "6:31:631")
+joindre($bu_encoder_table, "6:32:633")
+joindre($bu_encoder_table, "6:33:634")
+joindre($bu_encoder_table, "6:34:635")
+joindre($bu_encoder_table, "6:35:636")
+joindre($bu_encoder_table, "6:36:637")
+joindre($bu_encoder_table, "6:37:638")
+joindre($bu_encoder_table, "6:38:639")
+joindre($bu_encoder_table, "6:39:640")
+joindre($bu_encoder_table, "6:40:641")
+joindre($bu_encoder_table, "6:41:642")
+joindre($bu_encoder_table, "6:42:643")
+joindre($bu_encoder_table, "6:43:644")
+joindre($bu_encoder_table, "6:44:645")
+joindre($bu_encoder_table, "6:45:646")
+joindre($bu_encoder_table, "6:46:647")
+joindre($bu_encoder_table, "6:47:648")
+joindre($bu_encoder_table, "6:48:649")
+joindre($bu_encoder_table, "6:49:650")
+joindre($bu_encoder_table, "6:50:651")
+joindre($bu_encoder_table, "6:51:652")
+joindre($bu_encoder_table, "6:52:653")
+joindre($bu_encoder_table, "6:53:654")
 
 fn bu_champ(s: chaine, i: entier) -> chaine {
   $n = longueur(s)
@@ -759,16 +886,6 @@ fn bu_wasm_bin(reg: entier, a: entier, b: entier, op: entier) -> liste<entier> {
   retour $r
 }
 
-# Préfixe SIMD WASM : 0xFD puis l'opcode en LEB128 non signé.
-# `code` est fourni par la table d'encodage (donnée), jamais écrit dans la
-# logique de traduction : la famille de cible décide seule de l'émission.
-fn bu_wasm_simd(code: entier) -> liste<entier> {
-  $r = [0]
-  joindre($r, 253)
-  bu_ajoute($r, bu_leb_u(code))
-  retour $r
-}
-
 fn bu_pile_encode(code: entier, a: liste<entier>, p: liste<chaine>) -> liste<entier> {
   $r = [0]
   $d = 0
@@ -818,50 +935,13 @@ fn bu_pile_encode(code: entier, a: liste<entier>, p: liste<chaine>) -> liste<ent
     joindre($r, 16)                                                     # call
     joindre($r, 0)                                                      # env.write
   }
-  # ── SIMD générique (v128 = 4 lanes i32) ────────────────────────────────
-  # Le registre source/destination $s/$t peut être >= 8 : il désigne alors
-  # un local v128 déclaré dans l'enveloppe du module (donnée du profil).
-  si (code == 21) {                                                     # vset d, i32src
-    bu_ajoute($r, bu_wasm_local($s))
-    bu_ajoute($r, bu_wasm_simd(17))                                     # i32x4.splat
-    bu_ajoute($r, bu_wasm_set($d))
-  }
-  si (code == 22) {                                                     # vadd d, a, b
-    bu_ajoute($r, bu_wasm_local($s))
-    bu_ajoute($r, bu_wasm_local($t))
-    bu_ajoute($r, bu_wasm_simd(134))                                    # i32x4.add (0x86)
-    bu_ajoute($r, bu_wasm_set($d))
-  }
-  si (code == 23) {                                                     # vmul d, a, b
-    bu_ajoute($r, bu_wasm_local($s))
-    bu_ajoute($r, bu_wasm_local($t))
-    bu_ajoute($r, bu_wasm_simd(146))                                    # i32x4.mul (0x92)
-    bu_ajoute($r, bu_wasm_set($d))
-  }
-  si (code == 24) {                                                     # vstore addr, vreg
-    bu_ajoute($r, bu_wasm_local($d))                                    # adresse i32
-    bu_ajoute($r, bu_wasm_local($s))                                    # vecteur v128
-    bu_ajoute($r, bu_wasm_simd(11))                                     # v128.store (0x0B)
-    joindre($r, 4)                                                      # align log2(16)
-    joindre($r, 0)                                                      # offset
-  }
   retour $r
 }
 
 fn bu_module_enveloppe(corps: liste<entier>, p: liste<chaine>) -> liste<entier> {
   $b = bu_sans_porteur($corps)
   $ncorps = longueur($b) - 1
-  # `simd_actif` est positionné par `bu_traduire` quand la suite contient
-  # réellement une opération vectorielle : un module sans SIMD garde son
-  # enveloppe historique (octet pour octet).
-  $simd = bu_profil_entier($p, "simd_actif")
-  $ndecls = 3                                                            # 1 groupe : count + i32
-  $ngroupes = 1
-  si ($simd == 1) {
-    $ndecls = 5                                                          # +1 groupe v128 (2 octets)
-    $ngroupes = 2
-  }
-  $taille_corps = $ncorps + $ndecls + 1                                  # declarations + end
+  $taille_corps = $ncorps + 4                                            # 3 octets de decls locaux + end
   $lebsize = bu_leb_u($taille_corps)
   # `longueur($lebsize)` = 1 (porteuse, sert de count de fonctions) + LEB(size).
   $payload = $taille_corps + longueur($lebsize)
@@ -894,11 +974,8 @@ fn bu_module_enveloppe(corps: liste<entier>, p: liste<chaine>) -> liste<entier> 
   bu_ajoute($r, bu_leb_u($payload))
   joindre($r, 1)                                                        # 1 fonction
   bu_ajoute($r, $lebsize)
-  joindre($r, $ngroupes)
+  joindre($r, 1)                                                        # 1 groupe de locaux
   joindre($r, 8); joindre($r, 127)                                      # 8 locaux i32
-  si ($simd == 1) {
-    joindre($r, 8); joindre($r, 123)                                    # 8 locaux v128 (0x7B)
-  }
   $k = 1
   tant_que ($k < longueur($b)) {
     joindre($r, $b[$k])
@@ -1021,6 +1098,8 @@ fn bu_x86nu_mem(opcode: entier, reg: entier, base: entier, off: entier, p: liste
   bu_x86nu_pre($r, $p, 0)
   joindre($r, $opcode)
   joindre($r, bu_x86nu_modrm(2, $reg, $base))     # mod=10 : disp16 ou disp32
+  # x86 : rm=100 (ESP) en mod!=11 exige un octet SIB (base=ESP, pas d'index).
+  si ($base % 8 == 4) { joindre($r, 36) }          # SIB 0x24 = scale0/index4/base4
   bu_ajoute($r, bu_x86nu_octets($off, bu_profil_entier($p, "taille_adresse"), $p))
   retour $r
 }
@@ -1091,6 +1170,149 @@ fn bu_x86nu_encode(code: entier, a: liste<entier>, p: liste<chaine>) -> liste<en
   si (code == 18) { joindre($r, 230); joindre($r, $d % 256) }             # E6 imm8 : out port, al
   si (code == 19) { joindre($r, 116); joindre($r, $d % 256) }             # 74 disp8 : je
   si (code == 20) { joindre($r, 168); joindre($r, $d % 256) }             # A8 imm8 : test al,
+  si (code == 21) {                                                       # 0F 01 1D disp32 : lidt [disp32]
+    joindre($r, 15); joindre($r, 1); joindre($r, 29)
+    $sz = bu_profil_entier($p, "taille_adresse")
+    $addr_bytes = bu_x86nu_octets($d, $sz, $p)
+    $bb = 1
+    tant_que ($bb < longueur($addr_bytes)) { joindre($r, $addr_bytes[$bb]); $bb = $bb + 1 }
+  }
+  si (code == 22) { joindre($r, 250) }                                    # FA : cli
+  si (code == 23) { joindre($r, 251) }                                    # FB : sti
+  si (code == 24) { joindre($r, 207) }                                    # CF : iret
+  si (code == 25) {                                                       # lgdt [addr]
+    joindre($r, 15); joindre($r, 1)
+    $sz = bu_profil_entier($p, "taille_adresse")
+    si ($sz == 2) { joindre($r, 22) } sinon { joindre($r, 21) }  # /2 rm=110(16b) ou rm=101(32b)
+    $addr_bytes = bu_x86nu_octets($d, $sz, $p)
+    $bb = 1
+    tant_que ($bb < longueur($addr_bytes)) { joindre($r, $addr_bytes[$bb]); $bb = $bb + 1 }
+  }
+  si (code == 26) {                                                       # ljmp far offset:seg (EA)
+    joindre($r, 234)
+    joindre($r, $d % 256); joindre($r, partie_entiere($d / 256) % 256)
+    joindre($r, $s % 256); joindre($r, partie_entiere($s / 256) % 256)
+  }
+  si (code == 27) {                                                       # mov cr0, imm
+    bu_x86nu_pre($r, $p, 1)                             # force prefixe 0x66 (EAX)
+    joindre($r, 184)
+    bu_ajoute($r, bu_x86nu_octets($d, 4, $p))
+    joindre($r, 15); joindre($r, 34); joindre($r, 192)                    # 0F 22 C0
+  }
+  si (code == 28) {                                                       # mov Sreg, reg (8E /r)
+    joindre($r, 142)
+    joindre($r, bu_x86nu_modrm(3, $d, $s))
+  }
+  si (code == 29) { joindre($r, 226); joindre($r, $d % 256) }              # E2 disp8 : loop
+  si (code == 30) {                                                       # mov [base+idx*4], val
+    bu_x86nu_pre($r, $p, 0)
+    joindre($r, 137)                                                      # 89 /r
+    joindre($r, 4 + 8 * ($d % 8))                                         # mod=00, rm=100 (SIB)
+    joindre($r, 128 + 8 * ($t % 8) + ($s % 8))                            # scale=4, index=$t, base=$s
+  }
+  si (code == 31) { joindre($r, 117); joindre($r, $d % 256) }              # 75 disp8 : jne
+  si (code == 32) { joindre($r, 80 + ($d % 8)) }                            # 50+r : push
+  si (code == 33) { joindre($r, 88 + ($d % 8)) }                            # 58+r : pop
+  # ── Ops du bootloader 64 bits ────────────────────────────────────────────
+  # 35 : store32 [base+off], reg  — 0x66 force en mode reel (famille 4).
+  si (code == 34) {
+    bu_x86nu_pre($r, $p, 1)
+    joindre($r, 137)
+    joindre($r, bu_x86nu_modrm(2, $d, $s))
+    si ($s % 8 == 4) { joindre($r, 36) }
+    bu_ajoute($r, bu_x86nu_octets($t, bu_profil_entier($p, "taille_adresse"), $p))
+  }
+  # 36 : load32 reg, [base+off]
+  si (code == 35) {
+    bu_x86nu_pre($r, $p, 1)
+    joindre($r, 139)
+    joindre($r, bu_x86nu_modrm(2, $d, $s))
+    si ($s % 8 == 4) { joindre($r, 36) }
+    bu_ajoute($r, bu_x86nu_octets($t, bu_profil_entier($p, "taille_adresse"), $p))
+  }
+  # 37 : read_cr reg, crN  (0F 20 C0+8*N)
+  si (code == 36) {
+    bu_x86nu_pre($r, $p, 1)
+    joindre($r, 15); joindre($r, 32)
+    joindre($r, 192 + 8 * ($d % 8))
+  }
+  # 38 : mov_cr crN, reg  (0F 22 C0+8*N+reg)
+  si (code == 37) {
+    bu_x86nu_pre($r, $p, 1)
+    joindre($r, 15); joindre($r, 34)
+    joindre($r, 192 + 8 * ($d % 8) + ($s % 8))
+  }
+  si (code == 38) { joindre($r, 15); joindre($r, 50) }                      # rdmsr : 0F 32
+  si (code == 39) { joindre($r, 15); joindre($r, 48) }                      # wrmsr : 0F 30
+  # 41 : add32 dst, src  (01 /r avec prefixe 0x66 en 16 bits)
+  si (code == 40) {
+    bu_x86nu_pre($r, $p, 1)
+    joindre($r, 1)
+    joindre($r, bu_x86nu_modrm(3, $s, $d))
+  }
+  # 42 : or32 dst, src  (09 /r)
+  si (code == 41) {
+    bu_x86nu_pre($r, $p, 1)
+    joindre($r, 9)
+    joindre($r, bu_x86nu_modrm(3, $s, $d))
+  }
+  # 43 : imm32 reg, valeur (B8+r + imm32, 0x66 en 16 bits)
+  si (code == 42) {
+    bu_x86nu_pre($r, $p, 1)
+    joindre($r, 184 + ($d % 8))
+    bu_ajoute($r, bu_x86nu_octets($s, 4, $p))
+  }
+  # 44 : load8 reg, [base+off]  (8A /r)
+  si (code == 43) {
+    bu_x86nu_pre($r, $p, 0)
+    joindre($r, 138)
+    joindre($r, bu_x86nu_modrm(2, $d, $s))
+    si ($s % 8 == 4) { joindre($r, 36) }
+    bu_ajoute($r, bu_x86nu_octets($t, bu_profil_entier($p, "taille_adresse"), $p))
+  }
+  # 45 : store8 [base+off], reg  (88 /r)
+  si (code == 44) {
+    bu_x86nu_pre($r, $p, 0)
+    joindre($r, 136)
+    joindre($r, bu_x86nu_modrm(2, $d, $s))
+    si ($s % 8 == 4) { joindre($r, 36) }
+    bu_ajoute($r, bu_x86nu_octets($t, bu_profil_entier($p, "taille_adresse"), $p))
+  }
+  # 46 : in al, dx (EC) — port 16 bits dans DX (BAR I/O de la RTL8139).
+  si (code == 45) { joindre($r, 236) }
+  # 46 : out dx, al (EE) — port 16 bits dans DX (BAR I/O de la RTL8139).
+  si (code == 46) { bu_x86nu_pre($r, $p, 1); joindre($r, 9); joindre($r, bu_x86nu_modrm(3, $d, $s)) }  # 0x66 09 /r : OR r/m32, r32
+  # 47/48 : in eax,dx (ED) / out dx,eax (EF) — acces 32 bits au config PCI.
+  si (code == 47) { bu_x86nu_pre($r, $p, 1); joindre($r, 237) }
+  si (code == 48) { bu_x86nu_pre($r, $p, 1); joindre($r, 239) }
+  # 49 : read CR0 -> EAX, OR eax,imm32, write CR0 (sequence exacte de boot.zig).
+  si (code == 49) {
+    joindre($r, 15); joindre($r, 32); joindre($r, 192)   # 0F 20 C0
+    joindre($r, 13)                                      # 0D : OR EAX, imm32 (32-bit)
+    bu_ajoute($r, bu_x86nu_octets($d, 4, $p))
+    joindre($r, 15); joindre($r, 34); joindre($r, 192)   # 0F 22 C0
+  }
+  # 50 : or al, imm8 — 0C imm8 (A20 : in al,0x92 / or al,2 / out 0x92,al).
+  si (code == 50) { joindre($r, 12); joindre($r, $d % 256) }
+  # 51 : ljmp far 16 bits (66 EA imm16 seg16) — requis pour entrer en 64 bits
+  # depuis un CS 32 bits avec EFER.LME=1 (QEMU decode EA en 32 bits sinon).
+  si (code == 51) {
+    joindre($r, 102); joindre($r, 234)
+    joindre($r, $d % 256); joindre($r, partie_entiere($d / 256) % 256)
+    joindre($r, $s % 256); joindre($r, partie_entiere($s / 256) % 256)
+  }
+  # 52 : ljmp far 32 bits (EA imm32 seg16), pour 0x10000 en mode protege.
+  si (code == 52) {
+    joindre($r, 234)
+    bu_ajoute($r, bu_x86nu_octets($d, 4, $p))
+    joindre($r, $s % 256); joindre($r, partie_entiere($s / 256) % 256)
+  }
+  # 53 : mov [base+idx*4], val32 sans REX.W (ecriture 32 bits framebuffer).
+  si (code == 53) {
+    joindre($r, 137)
+    joindre($r, 4 + 8 * ($d % 8))
+    joindre($r, 128 + 8 * ($t % 8) + ($s % 8))
+  }
   retour $r
 }
 
@@ -1113,23 +1335,18 @@ fn bu_traduire(seq: liste<entier>, cible: liste<chaine>) -> liste<entier> {
   $famille = bu_profil_entier($cible, "famille")
   $r = [0]
   $k = 1
-  $utilise_simd = 0
   tant_que ($k < longueur($seq)) {
     $desc = bu_desc($seq[$k])
     si (longueur($desc) > 0) {
       $code = $desc[0]
-      si ($code >= 21 et $code <= 24) { $utilise_simd = 1 }
       $enc = bu_encode($famille, $code, $desc, $cible)
       # wasm : accumulation du corps brut, module assemblé à la fin.
       bu_ajoute($r, $enc)
     }
     $k = $k + 1
   }
-  # L'enveloppe est une DONNÉE du profil : aucun nom de CPU ici. L'activation
-  # SIMD est une DONNÉE dérivée de la suite, pas un nom de cible codé en dur.
-  $p2 = $cible
-  si ($utilise_simd == 1) { joindre($p2, "simd_actif=1") }
-  si (bu_profil($cible, "enveloppe") == "module") { retour bu_module_enveloppe($r, $p2) }
+  # L'enveloppe est une DONNÉE du profil : aucun nom de CPU ici.
+  si (bu_profil($cible, "enveloppe") == "module") { retour bu_module_enveloppe($r, $cible) }
   retour $r
 }
 

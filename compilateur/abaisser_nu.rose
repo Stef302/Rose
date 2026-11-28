@@ -432,11 +432,11 @@ fn an_expr(p: entier, fi: entier) -> entier {
   $scr = an_scratch(fi)
   si ($t == "slot") {
     an_load_slot(fi, entier(an_tk($p+1)))
-    retour $p + 3
+    retour $p + 2
   }
   si ($t == "entier") {
     an_emit(1, 0, an_int(an_tk($p+1)), 0)
-    retour $p + 3
+    retour $p + 2
   }
   si ($t != "(") {
     an_emit(1, 0, an_int($t), 0)
@@ -466,6 +466,53 @@ fn an_expr(p: entier, fi: entier) -> entier {
   }
   si ($h == "app" ou $h == "surcharge" ou $h == "appel_surcharge") {
     $nom = an_tk($p+2)
+    # Primitive d'affichage : EAX = expression, puis int 0x80 (hook NU).
+    si ($nom == "afficher" ou $nom == "afficher_abstrait") {
+      $q = an_expr($p+3, fi)
+      an_emit(14, 128, 0, 0)
+      retour $q + 1
+    }
+    # Primitive memoire : ecrire_mem(adresse, valeur) -> store [adresse],valeur.
+    # ADRESSE est une expression Rose (calculee dans EAX), VALEUR est un entier
+    # immediat encode dans l'instruction. On place l'adresse dans EDX puis on
+    # ecrit la valeur (code 10 : store [base+off],src avec src=EAX).
+    si ($nom == "ecrire_mem") {
+      $q = an_expr($p+3, fi)
+      an_emit(2, 6, 0, 0)
+      $q2 = an_expr($q, fi)
+      an_emit(10, 0, 6, 0)
+      retour $q2 + 1
+    }
+    # remplit(base, nb, couleur) : boucle machine directe
+    # EAX=base, puis ECX=0 (index), EBP=1, ESI=nb, EDX=couleur
+    #   [ESI+ecx*4]=EBP... on utilise EAX=base dans EDX comme pointeur
+    si ($nom == "remplit") {
+      # On sauvegarde les 3 arguments dans des slots temporaires (EBP-relative)
+      $q = an_expr($p+3, fi)               # EAX = base
+      an_emit(33, 0, 0, 0)                 # push base
+      $q2 = an_expr($q, fi)                # EAX = nb
+      an_emit(33, 0, 0, 0)                 # push nb
+      $q3 = an_expr($q2, fi)               # EAX = couleur
+      an_emit(33, 0, 0, 0)                 # push couleur
+      an_emit(34, 2, 0, 0)                 # pop EDX = couleur
+      an_emit(34, 6, 0, 0)                 # pop ESI = nb
+      an_emit(34, 1, 0, 0)                 # pop ECX = base
+      # Maintenant : EDX=couleur, ESI=nb, ECX=base. On veut EDX=base, ECX=couleur
+      an_emit(2, 3, 1, 0)                  # EBX = base (ECX)
+      an_emit(2, 1, 2, 0)                  # ECX = couleur (EDX)
+      an_emit(2, 2, 3, 0)                  # EDX = base (EBX)
+      an_emit(1, 3, 0, 0)                  # EBX = 0 (index)
+      an_emit(1, 5, 1, 0)                  # EBP = 1
+      an_emit(32, 0, 0, 0)                 # boucle store_idx
+      retour $q3 + 1
+    }
+    # lire_mem(adresse) -> EAX = [adresse]
+    si ($nom == "lire_mem") {
+      $q = an_expr($p+3, fi)               # EAX = adresse
+      an_emit(2, 6, 0, 0)                  # ESI = adresse
+      an_emit(9, 0, 6, 0)                  # EAX = [ESI+0]
+      retour $q + 1
+    }
     $f2 = an_find_fn($nom)
     si ($f2 == 0) {
       an_dit("appel_non_resolu:" + $nom)
@@ -486,7 +533,7 @@ fn an_expr(p: entier, fi: entier) -> entier {
     }
     $taille = 4 * $na
     an_emit(1, 2, $taille, 0)              # EDX = taille de la zone d'args
-    an_emit(4, 1, 2, 4)                    # sub ECX,EDX,ESP : ESP -= taille
+    an_emit(4, 4, 4, 2)                    # ESP -= taille (d=ESP,s=ESP,t=EDX)
     $q = $p + 3
     $iarg = 0
     tant_que ($q <= an_nc($an_tok) et an_tk($q) != ")") {
@@ -496,7 +543,7 @@ fn an_expr(p: entier, fi: entier) -> entier {
     }
     an_emit(12, $f2, 0, 0)                 # appel (expansion : imm + call)
     an_emit(1, 2, $taille, 0)
-    an_emit(3, 1, 2, 4)                    # add ECX,EDX,ESP : ESP += taille
+    an_emit(3, 4, 4, 2)                    # ESP += taille
     retour $q + 1
   }
   si ($h == "neg" ou $h == "non" ou $h == "uni") {
@@ -511,7 +558,7 @@ fn an_expr(p: entier, fi: entier) -> entier {
     }
     si ($h == "non" ou $uop == "non") {
       an_emit(1, 1, 1, 0)
-      an_emit(8, 3, 1, 0)                  # EAX ^= 1
+      an_emit(8, 0, 0, 1)                  # EAX ^= ECX
     }
     retour $q + 1
   }
@@ -537,12 +584,12 @@ fn an_expr(p: entier, fi: entier) -> entier {
     $q2 = an_expr($q, fi)                  # EAX = rhs
     an_emit(2, 1, 0, 0)                    # ECX = rhs
     an_emit(9, 0, 5, $scr + 8)             # EAX = lhs
-    si ($op == "+") { an_emit(3, 3, 1, 0) }     # EAX = lhs + rhs
-    si ($op == "-") { an_emit(4, 3, 1, 0) }     # EAX = lhs - rhs
+    si ($op == "+") { an_emit(3, 0, 0, 1) }     # EAX = lhs + rhs
+    si ($op == "-") { an_emit(4, 0, 0, 1) }     # EAX = lhs - rhs
     si ($op == "*") { an_emit(5, 0, 0, 1) }     # EAX = lhs * rhs
-    si ($op == "and" ou $op == "et") { an_emit(6, 3, 1, 0) }
-    si ($op == "or" ou $op == "ou") { an_emit(7, 3, 1, 0) }
-    si ($op == "xor") { an_emit(8, 3, 1, 0) }
+    si ($op == "and" ou $op == "et") { an_emit(6, 0, 0, 1) }
+    si ($op == "or" ou $op == "ou") { an_emit(7, 0, 0, 1) }
+    si ($op == "xor") { an_emit(8, 0, 0, 1) }
     si ($op != "+" et $op != "-" et $op != "*" et $op != "and" et $op != "et" et
         $op != "or" et $op != "ou" et $op != "xor") {
       an_dit("bin_non_couvert:" + $op + "->0")
@@ -561,11 +608,11 @@ fn an_zero_jz(target: entier, kind: entier, cf: entier) -> entier {
   $scr = an_scratch(cf)
   an_emit(9, 0, 5, $scr)
   an_emit(9, 1, 5, $scr + 1)
-  an_emit(7, 3, 1, 0)                      # EAX |= ECX
+  an_emit(7, 0, 0, 1)                      # EAX |= ECX
   an_emit(9, 1, 5, $scr + 2)
-  an_emit(7, 3, 1, 0)
+  an_emit(7, 0, 0, 1)
   an_emit(9, 1, 5, $scr + 3)
-  an_emit(7, 3, 1, 0)
+  an_emit(7, 0, 0, 1)
   an_emit(20, 255, 0, 0)                   # test al,255 : ZF si EAX==0
   an_emit(19, target, kind, cf)
   retour 0
@@ -574,7 +621,7 @@ fn an_sign_jz(target: entier, kind: entier, cf: entier) -> entier {
   $scr = an_scratch(cf)
   an_emit(9, 0, 5, $scr + 3)               # octet de poids fort (load décalé)
   an_emit(1, 1, 128, 0)
-  an_emit(6, 3, 1, 0)                      # EAX &= 128
+  an_emit(6, 0, 0, 1)                      # EAX &= ECX
   an_emit(20, 128, 0, 0)                   # test al,128 : ZF si bit7 clair
   an_emit(19, target, kind, cf)
   retour 0
@@ -583,11 +630,11 @@ fn an_diff(fi: entier, swap: entier) -> entier {
   # EAX=lhs, ECX=rhs à l'entrée ; rendez EAX = lhs-rhs (swap=0) ou rhs-lhs (1).
   $scr = an_scratch(fi)
   si ($swap == 0) {
-    an_emit(4, 3, 1, 0)                    # sub EDX,ECX,EAX : EAX -= ECX
+    an_emit(4, 0, 0, 1)                    # EAX = EAX - ECX (lhs - rhs)
     an_emit(10, 0, 5, $scr)
   }
   sinon {
-    an_emit(4, 3, 0, 1)                    # sub EDX,EAX,ECX : ECX -= EAX
+    an_emit(4, 1, 1, 0)                    # ECX = ECX - EAX (rhs - lhs)
     an_emit(10, 1, 5, $scr)
     an_emit(9, 0, 5, $scr)
   }
@@ -650,7 +697,7 @@ fn an_prologue(fi: entier) -> entier {
   an_emit(2, 3, 4, 0)                      # EBX = ESP d'entrée
   $cadre = -$scr + 8
   an_emit(1, 2, $cadre, 0)                 # EDX = taille du cadre
-  an_emit(4, 1, 2, 4)                      # ESP -= cadre
+  an_emit(4, 4, 4, 2)                      # ESP -= cadre
   an_emit(2, 5, 3, 0)                      # EBP = EBX
   $pn = an_gi($an_fnpn,$fi)
   $i = 0
@@ -745,9 +792,15 @@ fn an_expand() -> entier {
     $a = an_dget($d,2)
     $b = an_dget($d,3)
     $c = an_dget($d,4)
-    si ($code == 12) {
+    si ($code == 32) {
+      an_mop(30, 1, 2, 3, 0)               # store_idx [EDX+EBX*4]=ECX
+      an_mop(3, 3, 3, 5, 0)                # EBX += 1
+      an_mop(4, 6, 6, 5, 0)                # ESI -= 1
+      an_mop(31, 243, 0, 0, 0)             # jnz -13
+    }
+    sinon si ($code == 12) {
       an_mop(1, 0, 0, $a, 1)               # imm EDX, <adresse résolue>
-      an_mop(12, 2, 0, 0, 0)               # call EDX
+      an_mop(12, 0, 0, 0, 0)               # call EAX
     }
     sinon {
       $tag = 0
@@ -863,6 +916,9 @@ fn an_emit_final(cible: liste<chaine>) -> liste<entier> {
       $fi2 = $c
       $mo = an_gi($an_fnentrymop,$fi2)
       $a = an_base() + an_gi($an_moff,$mo)
+      $b = $a        # valeur de l'imm = adresse resolue
+      $a = 0         # registre EAX
+      $c = 0
     }
     si ($tag == 2) {
       $disp = an_octet_cible($m) - (an_gi($an_moff,$m) + 2)

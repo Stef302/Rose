@@ -108,6 +108,7 @@ STD_SIG_EVAL_EXPR = STD_SIG_ANCRE + \
 # générée : emetteur.rose reste intact (point fixe b3ed9262).
 STD_SIG_INJECT = STD_SIG_EVAL_EXPR + \
     '  si ($nom == "octet_brut") { retour "chaine|entier" }\n'
+STD_SIG_INJECT += '  si ($nom == "lire_octets") { retour "liste_entier|chaine" }\n'
 
 # EXTENSION SELF-HOST (vague OPT-VM) : deux alias de primitives que le backend
 # G5 sait déjà émettre mais que le front-end Rose ne connaît pas.
@@ -572,6 +573,14 @@ retour $rnat_dump"""
     em_head = replace_once(em_head, STD_SIG_ANCRE, STD_SIG_INJECT,
                            "std_sig eval_expr + octet_brut")
 
+    # lire_octets : le type de l element doit etre connu du typeur.
+    em_head = replace_once(
+        em_head,
+        'fn tyb($b: chaine) -> chaine {\n  retour $b + "|vide"\n}',
+        'fn tyb($b: chaine) -> chaine {\n'
+        '  si ($b == "liste_entier") { retour "liste|entier" }\n'
+        '  retour $b + "|vide"\n}',
+        "tyb liste_entier")
     # ── backend : garder globales + fonctions, câbler le RIR ──────────────
     be_head = "\n".join(be[:cfg["head_end"]])
     be_g5 = "\n".join(be[cfg["dispatch_start"] - 1:cfg["quit_line"]])

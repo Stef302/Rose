@@ -463,6 +463,8 @@ fn lsrc_BASE($v: chaine) -> chaine {
 }
 
 fn lsrc_tyb($b: chaine) -> chaine {
+  # lire_octets : le TYPE de l'élément est nécessaire pour indexer.
+  si ($b == "liste_entier") { retour "liste|entier" }
   retour $b + "|vide"
 }
 
@@ -2146,6 +2148,7 @@ fn lsrc_std_sig($nom: chaine) -> chaine {
   si ($nom == "ecrire_bytes") { retour "vide|chaine,chaine" }
   si ($nom == "ecrire_binaire") { retour "vide|chaine,liste" }
   si ($nom == "lire_texte") { retour "chaine|chaine" }
+  si ($nom == "lire_octets") { retour "liste_entier|chaine" }
   si ($nom == "ecrire_texte") { retour "vide|chaine,chaine" }
   si ($nom == "nb_arguments") { retour "entier|" }
   si ($nom == "argument") { retour "chaine|entier" }
@@ -5762,6 +5765,22 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
   # Rust, lui, lève `erreur_runtime` (rc=1, message sur stderr). On détecte
   # ici l'échec et on rend exactement le même diagnostic. Les chemins /dev/
   # sont exclus de la vérification (lecture/écriture de flux, pas de fichier).
+  si ($name == "lire_octets") {
+    # Primitive BINAIRE : neither `lire_texte` nor `octets()` (UTF-8 lossy).
+    # Le moteur Rust expose `lire_octets(chemin) -> liste<entier>` ; le backend
+    # G5 émet la même routine en syscalls openat/fstat/read/close. On convertit
+    # ici le résultat en valeur RIR (liste d'entiers tagués 'i').
+    si ($n < 1) { retour lst_empty() }
+    $p = vpay($a[1])
+    $oct = lire_octets($p)
+    $lr = lst_empty()
+    $li = 0
+    tant_que ($li < longueur($oct)) {
+      $lr = lst_append($lr, vi(chaine($oct[$li])))
+      $li = $li + 1
+    }
+    retour $lr
+  }
   si ($name == "lire_texte") {
     si ($n < 1) { retour vs("") }
     $p = vpay($a[1])
@@ -12993,6 +13012,7 @@ $g5_nbargs_l = 0
 $g5_argument_l = 0
 $g5_plist_l = 0
 $g5_lire_l = 0
+$g5_lireoct_l = 0
 $g5_ecrire_l = 0
 
 # ── J4 : syscalls mmap(222), mprotect(226), fchmodat(53), execve(221) ──
@@ -14582,6 +14602,125 @@ fn g5_emit_len($lbl: entier) -> entier {
   retour 0
 }
 
+# lire_octets(chemin) -> openat + fstat + read + close, LISTE taguée d'entiers.
+# Même lecture brute que `g5_emit_lire`, mais chaque octet est retagué `<<3`
+# dans un descripteur de liste [tag=2][len][cap][ptr] (ABI G5_ABI_VALEURS).
+# Aucun décodage UTF-8 : 0x80/0xFF restent EXACTEMENT 128/255.
+# Réservation : 12 étiquettes (+0..+9 de la lecture, +10/+11 de la copie).
+fn g5_emit_lire_octets($lbl: entier) -> entier {
+  g5_mark($lbl)
+  g5_emit(g5_masktag(9, 0))
+  g5_emit(ldroff(7, 9, 8))
+  g5_load(6, 1610612768)
+  g5_emit(movz(2, 0))
+  g5_mark($lbl + 1)
+  g5_emit(cmpr(2, 7))
+  g5_branch(110, $lbl + 2)
+  g5_emit(addi(3, 2, 16))
+  g5_emit(ldrbr(4, 9, 3))
+  g5_emit(strbr(4, 6, 2))
+  g5_emit(addi(2, 2, 1))
+  g5_branch(0, $lbl + 1)
+  g5_mark($lbl + 2)
+  g5_emit(movz(5, 0))
+  g5_emit(strbr(5, 6, 2))
+  # openat(AT_FDCWD=-100, chemin, O_RDONLY=0, 0) = 56
+  g5_load(0, -100)
+  g5_load(1, 1610612768)
+  g5_emit(movz(2, 0))
+  g5_emit(movz(3, 0))
+  g5_emit(movz(8, 56))
+  g5_emit(SVC_I())
+  g5_emit(orrr(10, 31, 0))
+  g5_emit(cmpi(0, 0))
+  g5_branch(111, $lbl + 9)
+  # fstat(fd, tampon) = 80 ; st_size à +48
+  g5_emit(orrr(0, 31, 10))
+  g5_load(1, 1610613248)
+  g5_emit(movz(8, 80))
+  g5_emit(SVC_I())
+  g5_emit(cmpi(0, 0))
+  g5_branch(111, $lbl + 9)
+  g5_load(11, 1610613248 + 48)
+  g5_emit(ldroff(7, 11, 0))
+  g5_emit(addi(0, 7, 7))
+  g5_emit(g5_lsr3(0, 0))
+  g5_emit(g5_lsl3(0, 0))
+  g5_emit(addi(0, 0, 16))
+  g5_alloc_inline()
+  g5_emit(orrr(11, 31, 0))
+  g5_emit(movz(6, 0))
+  g5_mark($lbl + 3)
+  g5_emit(cmpr(6, 7))
+  g5_branch(110, $lbl + 4)
+  g5_emit(addi(1, 11, 16))
+  g5_emit(addr(1, 1, 6))
+  g5_emit(orrr(0, 31, 10))
+  g5_emit(movz(8, 63))
+  g5_emit(SVC_I())
+  g5_emit(cmpi(0, 0))
+  g5_branch(100, $lbl + 4)
+  g5_branch(111, $lbl + 4)
+  g5_emit(addr(6, 6, 0))
+  g5_branch(0, $lbl + 3)
+  g5_mark($lbl + 4)
+  g5_emit(orrr(0, 31, 10))
+  g5_emit(movz(8, 57))
+  g5_emit(SVC_I())
+  # x12 = descripteur des octets bruts, x13 = nombre d'octets lus.
+  g5_emit(orrr(12, 31, 11))
+  g5_emit(orrr(13, 31, 6))
+  # cap = n + 8 (surdimensionnement sans test), taille = 32 + 8*cap.
+  g5_emit(addi(14, 13, 8))
+  g5_emit(movz(15, 8))
+  g5_emit(mulr(14, 14, 15))
+  g5_emit(addi(0, 14, 32))
+  g5_alloc_inline()
+  g5_emit(orrr(14, 31, 0))
+  g5_emit(movz(1, 2))
+  g5_emit(stroff(1, 14, 0))
+  g5_emit(orrr(1, 31, 13))
+  g5_emit(stroff(1, 14, 8))
+  g5_emit(addi(1, 13, 8))
+  g5_emit(stroff(1, 14, 16))
+  g5_emit(addi(1, 14, 32))
+  g5_emit(stroff(1, 14, 24))
+  # copie octet par octet : x16 = i
+  g5_emit(movz(16, 0))
+  g5_mark($lbl + 10)
+  g5_emit(cmpr(16, 13))
+  g5_branch(110, $lbl + 11)
+  g5_emit(addi(1, 12, 16))
+  g5_emit(addr(1, 1, 16))
+  g5_emit(ldrbio(1, 1, 0))
+  g5_emit(g5_lsl3(1, 1))
+  g5_emit(addi(2, 14, 32))
+  g5_emit(g5_lsl3(3, 16))
+  g5_emit(addr(2, 2, 3))
+  g5_emit(stroff(1, 2, 0))
+  g5_emit(addi(16, 16, 1))
+  g5_branch(0, $lbl + 10)
+  g5_mark($lbl + 11)
+  g5_emit(g5_tag2(0, 14))
+  g5_emit(RET_I())
+  g5_mark($lbl + 9)
+  # Ouverture/stat impossible : liste vide (le moteur Rust, lui, lève une
+  # erreur_runtime ; ce cas n'est pas un chemin de parité).
+  g5_load(0, 32 + 8 * 8)
+  g5_alloc_inline()
+  g5_emit(movz(1, 2))
+  g5_emit(stroff(1, 0, 0))
+  g5_emit(movz(1, 0))
+  g5_emit(stroff(1, 0, 8))
+  g5_emit(movz(1, 8))
+  g5_emit(stroff(1, 0, 16))
+  g5_emit(addi(1, 0, 32))
+  g5_emit(stroff(1, 0, 24))
+  g5_emit(g5_tag2(0, 0))
+  g5_emit(RET_I())
+  retour 0
+}
+
 fn g5_emit_lire($lbl: entier) -> entier {
   g5_mark($lbl)
   g5_emit(g5_masktag(9, 0))
@@ -15801,6 +15940,8 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       si ($nom == "nb_arguments") { $lbl = $g5_nbargs_l }
       si ($nom == "argument") { $lbl = $g5_argument_l }
       si ($nom == "lire_texte") { $lbl = $g5_lire_l }
+      # lire_octets : liste<entier> brute (aucun décodage UTF-8).
+      si ($nom == "lire_octets") { $lbl = $g5_lireoct_l }
       si ($nom == "ecrire_bytes" ou $nom == "ecrire_texte") { $lbl = $g5_ecrire_l }
       # J4 : syscalls mmap / mprotect / chmod / execve. Ces tests PRÉCÈDENT
       # la recherche de fonction utilisateur : un `fn mmap` factice dans la
@@ -16964,6 +17105,9 @@ tant_que ($k < 6) { g5_next(); $k = $k + 1 }
 $g5_lire_l = g5_next()
 $k = 0
 tant_que ($k < 12) { g5_next(); $k = $k + 1 }
+$g5_lireoct_l = g5_next()
+$k = 0
+tant_que ($k < 12) { g5_next(); $k = $k + 1 }
 $g5_ecrire_l = g5_next()
 $k = 0
 tant_que ($k < 8) { g5_next(); $k = $k + 1 }
@@ -17068,6 +17212,7 @@ g5_emit_gc_stats($g5_gcstats_l)
 g5_emit_nbargs($g5_nbargs_l)
 g5_emit_argument($g5_argument_l)
 g5_emit_lire($g5_lire_l)
+g5_emit_lire_octets($g5_lireoct_l)
 g5_emit_ecrire($g5_ecrire_l)
 g5_emit_mmap($g5_mmap_l)
 g5_emit_mprotect($g5_mprotect_l)

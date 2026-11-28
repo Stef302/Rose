@@ -223,6 +223,7 @@ fn BASE($v: chaine) -> chaine {
 }
 
 fn tyb($b: chaine) -> chaine {
+  si ($b == "liste_entier") { retour "liste|entier" }
   retour $b + "|vide"
 }
 
@@ -1807,6 +1808,7 @@ fn std_sig($nom: chaine) -> chaine {
   si ($nom == "lire_texte") { retour "chaine|chaine" }
   si ($nom == "eval_expr") { retour "chaine|chaine" }
   si ($nom == "octet_brut") { retour "chaine|entier" }
+  si ($nom == "lire_octets") { retour "liste_entier|chaine" }
   # EXTENSION : alias natifs déjà émis par le backend G5.
   si ($nom == "type") { retour "chaine|tout" }
   si ($nom == "prng") { retour "entier|entier" }
@@ -5012,6 +5014,7 @@ $g5_nbargs_l = 0
 $g5_argument_l = 0
 $g5_plist_l = 0
 $g5_lire_l = 0
+$g5_lireoct_l = 0
 $g5_ecrire_l = 0
 
 # ── J4 : syscalls mmap(222), mprotect(226), fchmodat(53), execve(221) ──
@@ -6300,6 +6303,8 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       si ($nom == "nb_arguments") { $lbl = $g5_nbargs_l }
       si ($nom == "argument") { $lbl = $g5_argument_l }
       si ($nom == "lire_texte") { $lbl = $g5_lire_l }
+      # lire_octets : liste<entier> brute (aucun décodage UTF-8).
+      si ($nom == "lire_octets") { $lbl = $g5_lireoct_l }
       si ($nom == "ecrire_bytes" ou $nom == "ecrire_texte") { $lbl = $g5_ecrire_l }
       # J4 : syscalls mmap / mprotect / chmod / execve. Ces tests PRÉCÈDENT
       # la recherche de fonction utilisateur : un `fn mmap` factice dans la
@@ -8520,6 +8525,125 @@ fn g5_emit_argument($lbl: entier) -> entier {
 }
 
 # lire_texte(chemin) -> openat + fstat + read + close, chaîne taguée.
+# lire_octets(chemin) -> openat + fstat + read + close, LISTE taguée d'entiers.
+# Même lecture brute que `g5_emit_lire`, mais chaque octet est retagué `<<3`
+# dans un descripteur de liste [tag=2][len][cap][ptr] (ABI G5_ABI_VALEURS).
+# Aucun décodage UTF-8 : 0x80/0xFF restent EXACTEMENT 128/255.
+# Réservation : 12 étiquettes (+0..+9 de la lecture, +10/+11 de la copie).
+fn g5_emit_lire_octets($lbl: entier) -> entier {
+  g5_mark($lbl)
+  g5_emit(g5_masktag(9, 0))
+  g5_emit(ldroff(7, 9, 8))
+  g5_load(6, 1610612768)
+  g5_emit(movz(2, 0))
+  g5_mark($lbl + 1)
+  g5_emit(cmpr(2, 7))
+  g5_branch(110, $lbl + 2)
+  g5_emit(addi(3, 2, 16))
+  g5_emit(ldrbr(4, 9, 3))
+  g5_emit(strbr(4, 6, 2))
+  g5_emit(addi(2, 2, 1))
+  g5_branch(0, $lbl + 1)
+  g5_mark($lbl + 2)
+  g5_emit(movz(5, 0))
+  g5_emit(strbr(5, 6, 2))
+  # openat(AT_FDCWD=-100, chemin, O_RDONLY=0, 0) = 56
+  g5_load(0, -100)
+  g5_load(1, 1610612768)
+  g5_emit(movz(2, 0))
+  g5_emit(movz(3, 0))
+  g5_emit(movz(8, 56))
+  g5_emit(SVC_I())
+  g5_emit(orrr(10, 31, 0))
+  g5_emit(cmpi(0, 0))
+  g5_branch(111, $lbl + 9)
+  # fstat(fd, tampon) = 80 ; st_size à +48
+  g5_emit(orrr(0, 31, 10))
+  g5_load(1, 1610613248)
+  g5_emit(movz(8, 80))
+  g5_emit(SVC_I())
+  g5_emit(cmpi(0, 0))
+  g5_branch(111, $lbl + 9)
+  g5_load(11, 1610613248 + 48)
+  g5_emit(ldroff(7, 11, 0))
+  g5_emit(addi(0, 7, 7))
+  g5_emit(g5_lsr3(0, 0))
+  g5_emit(g5_lsl3(0, 0))
+  g5_emit(addi(0, 0, 16))
+  g5_alloc_inline()
+  g5_emit(orrr(11, 31, 0))
+  g5_emit(movz(6, 0))
+  g5_mark($lbl + 3)
+  g5_emit(cmpr(6, 7))
+  g5_branch(110, $lbl + 4)
+  g5_emit(addi(1, 11, 16))
+  g5_emit(addr(1, 1, 6))
+  g5_emit(orrr(0, 31, 10))
+  g5_emit(movz(8, 63))
+  g5_emit(SVC_I())
+  g5_emit(cmpi(0, 0))
+  g5_branch(100, $lbl + 4)
+  g5_branch(111, $lbl + 4)
+  g5_emit(addr(6, 6, 0))
+  g5_branch(0, $lbl + 3)
+  g5_mark($lbl + 4)
+  g5_emit(orrr(0, 31, 10))
+  g5_emit(movz(8, 57))
+  g5_emit(SVC_I())
+  # x12 = descripteur des octets bruts, x13 = nombre d'octets lus.
+  g5_emit(orrr(12, 31, 11))
+  g5_emit(orrr(13, 31, 6))
+  # cap = n + 8 (surdimensionnement sans test), taille = 32 + 8*cap.
+  g5_emit(addi(14, 13, 8))
+  g5_emit(movz(15, 8))
+  g5_emit(mulr(14, 14, 15))
+  g5_emit(addi(0, 14, 32))
+  g5_alloc_inline()
+  g5_emit(orrr(14, 31, 0))
+  g5_emit(movz(1, 2))
+  g5_emit(stroff(1, 14, 0))
+  g5_emit(orrr(1, 31, 13))
+  g5_emit(stroff(1, 14, 8))
+  g5_emit(addi(1, 13, 8))
+  g5_emit(stroff(1, 14, 16))
+  g5_emit(addi(1, 14, 32))
+  g5_emit(stroff(1, 14, 24))
+  # copie octet par octet : x16 = i
+  g5_emit(movz(16, 0))
+  g5_mark($lbl + 10)
+  g5_emit(cmpr(16, 13))
+  g5_branch(110, $lbl + 11)
+  g5_emit(addi(1, 12, 16))
+  g5_emit(addr(1, 1, 16))
+  g5_emit(ldrbio(1, 1, 0))
+  g5_emit(g5_lsl3(1, 1))
+  g5_emit(addi(2, 14, 32))
+  g5_emit(g5_lsl3(3, 16))
+  g5_emit(addr(2, 2, 3))
+  g5_emit(stroff(1, 2, 0))
+  g5_emit(addi(16, 16, 1))
+  g5_branch(0, $lbl + 10)
+  g5_mark($lbl + 11)
+  g5_emit(g5_tag2(0, 14))
+  g5_emit(RET_I())
+  g5_mark($lbl + 9)
+  # Ouverture/stat impossible : liste vide (le moteur Rust, lui, lève une
+  # erreur_runtime ; ce cas n'est pas un chemin de parité).
+  g5_load(0, 32 + 8 * 8)
+  g5_alloc_inline()
+  g5_emit(movz(1, 2))
+  g5_emit(stroff(1, 0, 0))
+  g5_emit(movz(1, 0))
+  g5_emit(stroff(1, 0, 8))
+  g5_emit(movz(1, 8))
+  g5_emit(stroff(1, 0, 16))
+  g5_emit(addi(1, 0, 32))
+  g5_emit(stroff(1, 0, 24))
+  g5_emit(g5_tag2(0, 0))
+  g5_emit(RET_I())
+  retour 0
+}
+
 fn g5_emit_lire($lbl: entier) -> entier {
   g5_mark($lbl)
   g5_emit(g5_masktag(9, 0))
@@ -8886,6 +9010,11 @@ fn g5_elf() -> chaine {
 # afin d'offrir `--cible wasm` sans dupliquer de main.
 
 # ── primitives d'octets (1 caractere Rose = 1 octet) ──────────────────────
+# Sous le MOTEUR RUST, `caractere(n)` est un OCTET BRUT (les chaînes Rose y
+# sont byte-oriented, y compris pour n >= 128). Sous le COMPOSÉ C0, la copie
+# de cette fonction utilise `octet_brut(n)` : `caractere(n)` y encoderait en
+# UTF-8 (ex. 195 -> c3 83) et produirait des LEB128 surlongs. Les deux copies
+# écrivent exactement le même octet ; seul le primitive diffère.
 fn sw_octet($v: entier) -> chaine {
   retour caractere($v % 256)
 }
@@ -8915,26 +9044,49 @@ fn sw_uleb($v: entier) -> chaine {
   retour $out
 }
 
-# SLEB128 signé (constantes i64). Les littéraux Rose sont exacts : on
-# travaille sur la valeur signée, avec la règle d'arrêt de la spec WASM.
+# SLEB128 signé (constantes i64), ENCODAGE MINIMAL.
+# Ancienne forme : on divisait `$x` (négatif) par 128 puis on testait
+# `$x == -1`. Sous le composé C0, ce test échouait sur les négatifs et
+# émettait un octet de plus (ex. -7 -> f9 00 au lieu de 79).
+# Forme retenue : on ne fait JAMAIS d'arithmétique sur un négatif.
+#   v >= 0 : SLEB128 usuel, arrêt dès que le reste < 64 (bit de signe 0).
+#   v < 0  : on code u = ~v = -v-1 >= 0, puis on COMPLEMENTE les 7 bits
+#            de chaque octet. C'est l'identité SLEB(v) = ~SLEB(~v) sur 7 bits.
+# Exemples vérifiés : -1 -> 7f, -7 -> 79, -64 -> 40, -65 -> bf 7f,
+#                    64 -> c0 00, 579 -> c3 04, 2^31 -> 80 80 80 80 08.
 fn sw_sleb($v: entier) -> chaine {
+  $neg = 0
+  $u = $v
+  si ($v < 0) { $neg = 1; $u = -$v - 1 }
   $out = ""
-  $x = $v
-  $encore = vrai
-  tant_que ($encore) {
-    $b = $x % 128
-    si ($b < 0) { $b = $b + 128 }
-    $x = partie_entiere($x / 128)
-    $haut = 0
-    si ($b >= 64) { $haut = 1 }
-    $fini = 0
-    si ($x == 0 et $haut == 0) { $fini = 1 }
-    si ($x == -1 et $haut == 1) { $fini = 1 }
-    si ($fini == 0) { $b = $b + 128 }
-    $out = $out + sw_octet($b)
-    si ($fini == 1) { $encore = faux }
+  tant_que ($u >= 64) {
+    $b = $u % 128
+    $u = partie_entiere($u / 128)
+    si ($neg == 1) { $b = 127 - $b }
+    $out = $out + sw_octet($b + 128)
   }
+  $b = $u
+  si ($neg == 1) { $b = 127 - $b }
+  $out = $out + sw_octet($b)
   retour $out
+}
+
+# Longueurs en OCTETS (longueur() compte des points de code : sous C0 les
+# octets bruts >= 128 invalident UTF-8 et sont sous-comptés).
+fn sw_uleb_len($v: entier) -> entier {
+  $n = 1
+  $x = $v
+  tant_que ($x > 127) { $x = partie_entiere($x / 128); $n = $n + 1 }
+  retour $n
+}
+
+fn sw_sleb_len($v: entier) -> entier {
+  $neg = 0
+  $u = $v
+  si ($v < 0) { $neg = 1; $u = -$v - 1 }
+  $n = 0
+  tant_que ($u >= 64) { $u = partie_entiere($u / 128); $n = $n + 1 }
+  retour $n + 1
 }
 
 # Chaîne WASM : u32 de longueur (octets UTF-8) puis les octets.
@@ -8985,36 +9137,40 @@ fn sw_opbin($op: chaine) -> entier {
 }
 
 # Parse une expression à partir du jeton $p (index 1-based dans $t).
-# Retourne une chaine : position sur 6 chiffres, puis les octets émis.
-# (Les fonctions rendant une liste sont évitées : le JIT les infère mal.)
-# $base = index du premier local (nombre de slots), $res = index du local
-# __result (utilisé pour les variables `slot`).
-fn sw_expr($t: liste<chaine>, $p: entier, $base: entier, $res: entier) -> chaine {
+# Retourne [position_6_chiffres, octets, nb_octets] : une LISTE de chaînes.
+# ⚠ sous_chaine() compte en POINTS DE CODE et casse les octets bruts >= 128
+# sous C0 (mesuré : "000005"+42+80*4+08 -> sous_chaine(.,6,longueur) rend
+# seulement 42 80 80). La liste évite TOUT découpage d'une chaîne d'octets.
+# $base = index du premier local (nombre de slots), $res = index de __result.
+fn sw_expr($t: liste<chaine>, $p: entier, $base: entier, $res: entier) -> liste<chaine> {
   $tok = $t[$p]
   $q = $p + 1
   $b = ""
+  $nb = 0
   si ($tok == "(") {
     $head = $t[$q]
     $q = $q + 1
     si ($head == "bin") {
       $op = $t[$q]
       $q = $q + 1
-      $r1 = sw_expr($t, $q, $base, $res); $q = entier(sous_chaine($r1, 0, 6)); $b = $b + sous_chaine($r1, 6, longueur($r1))
-      $r2 = sw_expr($t, $q, $base, $res); $q = entier(sous_chaine($r2, 0, 6)); $b = $b + sous_chaine($r2, 6, longueur($r2))
+      $r1 = sw_expr($t, $q, $base, $res); $q = entier($r1[0]); $b = $b + $r1[1]; $nb = $nb + entier($r1[2])
+      $r2 = sw_expr($t, $q, $base, $res); $q = entier($r2[0]); $b = $b + $r2[1]; $nb = $nb + entier($r2[2])
       $b = $b + sw_octet(sw_opbin($op))
+      $nb = $nb + 1
     }
     si ($head == "n") {
       $v = entier($t[$q])
       $q = $q + 1
       $b = sw_octet(66) + sw_sleb($v)
+      $nb = 1 + sw_sleb_len($v)
     }
     si ($head == "v") {
       $nv = $t[$q]
       $q = $q + 1
       $b = sw_octet(66) + sw_sleb(0)
+      $nb = 2
     }
     si ($head != "bin" et $head != "n" et $head != "v") {
-      # (app ...) ou forme inconnue : on ignore jusqu'à la ')' fermante.
       $prof = 1
       tant_que ($q < longueur($t) et $prof > 0) {
         si ($t[$q] == "(") { $prof = $prof + 1 }
@@ -9022,6 +9178,7 @@ fn sw_expr($t: liste<chaine>, $p: entier, $base: entier, $res: entier) -> chaine
         $q = $q + 1
       }
       $b = $b + sw_octet(66) + sw_sleb(0)
+      $nb = $nb + 2
     }
     si ($q < longueur($t)) {
       si ($t[$q] == ")") { $q = $q + 1 }
@@ -9031,22 +9188,29 @@ fn sw_expr($t: liste<chaine>, $p: entier, $base: entier, $res: entier) -> chaine
       $v = entier($t[$q])
       $q = $q + 1
       $b = sw_octet(66) + sw_sleb($v)
+      $nb = 1 + sw_sleb_len($v)
     }
     si ($tok == "slot") {
-      $s = entier($t[$q])
+      $sl = entier($t[$q])
       $q = $q + 1
-      $b = sw_octet(32) + sw_uleb($s + $base)
+      $b = sw_octet(32) + sw_uleb($sl + $base)
+      $nb = 1 + sw_uleb_len($sl + $base)
     }
     si ($tok == "booleen" ou $tok == "vrai") {
       $b = sw_octet(66) + sw_sleb(1)
+      $nb = 2
     }
     si ($tok == "faux") {
       $b = sw_octet(66) + sw_sleb(0)
+      $nb = 2
     }
   }
   $pos = chaine($q)
   tant_que (longueur($pos) < 6) { $pos = "0" + $pos }
-  retour $pos + $b
+  $r = [$pos]
+  joindre($r, $b)
+  joindre($r, chaine($nb))
+  retour $r
 }
 
 # Prend la sous-chaine d'une ligne d'op RIR après le mot-clé.
@@ -9119,6 +9283,7 @@ fn sw_module($rir: chaine) -> chaine {
   $nlocaux = $nslots + 1
 
   $code = ""
+  $ncode = 0
   $j = $debut
   tant_que ($j < longueur($lignes)) {
     $tt = sw_tokens($lignes[$j])
@@ -9128,15 +9293,19 @@ fn sw_module($rir: chaine) -> chaine {
     si ($kind == "afficher_abstrait" ou $kind == "afficher" ou $kind == "retour_abstrait" ou $kind == "retour") { $affiche = 1 }
     si ($affiche == 1) {
       $r = sw_expr($tt, 3, $base, $res)
-      $code = $code + sous_chaine($r, 6, longueur($r))
+      $code = $code + $r[1]
+      $ncode = $ncode + entier($r[2])
       # local.set $res : toute valeur `>>` devient le résultat de rose_main.
       $code = $code + sw_octet(33) + sw_uleb($res)
+      $ncode = $ncode + 1 + sw_uleb_len($res)
     }
     si ($kind == "affect") {
       $slot = entier($tt[4])
       $r = sw_expr($tt, 6, $base, $res)
-      $code = $code + sous_chaine($r, 6, longueur($r))
+      $code = $code + $r[1]
+      $ncode = $ncode + entier($r[2])
       $code = $code + sw_octet(33) + sw_uleb($slot + $base)
+      $ncode = $ncode + 1 + sw_uleb_len($slot + $base)
     }
     $j = $j + 1
   }
@@ -9144,7 +9313,10 @@ fn sw_module($rir: chaine) -> chaine {
   # Corps de rose_main : [1 groupe de locaux][N i64][code][local.get res][end]
   $corps = sw_uleb(1) + sw_uleb($nlocaux) + sw_octet(126)
          + $code + sw_octet(32) + sw_uleb($res) + sw_octet(11)
-  $code_section = sw_uleb(1) + sw_uleb(longueur($corps)) + $corps
+  $ncorps = sw_uleb_len(1) + sw_uleb_len($nlocaux) + 1 + $ncode
+          + 1 + sw_uleb_len($res) + 1
+  $code_section = sw_uleb(1) + sw_uleb($ncorps) + $corps
+  $ncs = 1 + sw_uleb_len($ncorps) + $ncorps
 
   # Type unique : () -> i64
   $types = sw_uleb(1) + sw_octet(96) + sw_uleb(0) + sw_uleb(1) + sw_octet(126)
@@ -9155,7 +9327,7 @@ fn sw_module($rir: chaine) -> chaine {
        + sw_section(1, $types)
        + sw_section(3, $fonctions)
        + sw_section(7, $exports)
-       + sw_section(10, $code_section)
+       + sw_octet(10) + sw_uleb($ncs) + $code_section
 }
 
 # ── sérialiseur J5 : ser_bytecode.rose (sans Rust) ──
@@ -9169,10 +9341,16 @@ fn sw_module($rir: chaine) -> chaine {
 # Sous-ensemble couvert : entier, slot, (bin + - * div), (app f ...),
 # afficher / retour, affect.
 #
-# Ce fichier est autonome : `rose ser_bytecode.rose dump.rir > out.rosebc`.
+# Ce fichier est autonome : `rose ser_bytecode.rose dump.rir [source.rose] > out.rosebc`.
+# Le second argument OPTIONNEL fournit la source : elle porte les numéros de
+# ligne et le TyKind exact des littéraux (champs absents du dump RIR).
+# Sans source, le sérialiseur retombe sur ligne=1 / TyKind=Entier.
 # Le composite ne garde QUE les fonctions (avant le marqueur de fin).
 
 # ── primitives d'octets ──────────────────────────────────────────────────
+# Sous le MOTEUR RUST, `caractere(n)` est un OCTET BRUT (chaînes byte-oriented,
+# y compris n >= 128). Sous le COMPOSÉ C0, la copie de cette fonction utilise
+# `octet_brut(n)` : `caractere(n)` y encoderait en UTF-8 (128 -> c2 80).
 fn sb_octet($v: entier) -> chaine {
   retour caractere($v % 256)
 }
@@ -9262,8 +9440,63 @@ fn sb_nom_slot($ll: liste<chaine>, $slot: entier) -> chaine {
   retour "$s" + chaine($slot)
 }
 
+# Un littéral numérique DIRECT a TyKind::Dyn (0x0c) côté Rust ; un
+# littéral issu du repli d'une expression (ex. `1 + 2` -> `3`) a
+# TyKind::Entier (0x01). Le dump RIR ne distingue pas les deux : la source,
+# elle, porte `>> 0` contre `>> 1 + 2`.
+fn sb_est_lit($e: chaine) -> booleen {
+  $n = longueur($e)
+  si ($n == 0) { retour faux }
+  $i = 0
+  si (sous_chaine($e, 0, 1) == "-") { $i = 1 }
+  si ($i >= $n) { retour faux }
+  tant_que ($i < $n) {
+    $o = ordre(sous_chaine($e, $i, $i + 1))
+    si ($o < 48 ou $o > 57) { retour faux }
+    $i = $i + 1
+  }
+  retour vrai
+}
+
+# Descripteurs des instructions de la source, dans leur ordre d'apparition :
+# une entrée "ligne|tykind" par ligne contenant `>>` (afficher).
+fn sb_desc($src: chaine) -> liste<chaine> {
+  $ll = sb_lignes($src)
+  $out = [""]
+  $j = 1
+  tant_que ($j < longueur($ll)) {
+    $l = $ll[$j]
+    $n = longueur($l)
+    $pos = -1
+    $k = 0
+    tant_que ($k + 1 < $n) {
+      si (sous_chaine($l, $k, $k + 2) == ">>") {
+        $pos = $k
+        $k = $n
+      }
+      $k = $k + 1
+    }
+    si ($pos >= 0) {
+      $e = sous_chaine($l, $pos + 2, $n)
+      tant_que (longueur($e) > 0 et sous_chaine($e, 0, 1) == " ") {
+        $e = sous_chaine($e, 1, longueur($e))
+      }
+      $ty = 1
+      $neg = 0
+      si (sb_est_lit($e)) {
+        $ty = 12
+        si (sous_chaine($e, 0, 1) == "-") { $neg = 1 }
+      }
+      joindre($out, chaine($j) + "|" + chaine($ty) + "|" + chaine($neg))
+    }
+    $j = $j + 1
+  }
+  retour $out
+}
+
 # Expression : position sur 6 chiffres + octets sérialisés.
-fn sb_expr($t: liste<chaine>, $p: entier, $ll: liste<chaine>, $ligne: entier) -> chaine {
+# $ligne = numéro de ligne source, $ty = TyKind du littéral éventuel.
+fn sb_expr($t: liste<chaine>, $p: entier, $ll: liste<chaine>, $ligne: entier, $ty: entier, $neg: entier) -> chaine {
   $tok = $t[$p]
   $q = $p + 1
   $b = ""
@@ -9273,15 +9506,15 @@ fn sb_expr($t: liste<chaine>, $p: entier, $ll: liste<chaine>, $ligne: entier) ->
     si ($head == "bin") {
       $op = $t[$q]
       $q = $q + 1
-      $r1 = sb_expr($t, $q, $ll, $ligne); $q = entier(sous_chaine($r1, 0, 6)); $b = $b + sous_chaine($r1, 6, longueur($r1))
-      $r2 = sb_expr($t, $q, $ll, $ligne); $q = entier(sous_chaine($r2, 0, 6)); $b = $b + sous_chaine($r2, 6, longueur($r2))
+      $r1 = sb_expr($t, $q, $ll, $ligne, $ty, $neg); $q = entier(sous_chaine($r1, 0, 6)); $b = $b + sous_chaine($r1, 6, longueur($r1))
+      $r2 = sb_expr($t, $q, $ll, $ligne, $ty, $neg); $q = entier(sous_chaine($r2, 0, 6)); $b = $b + sous_chaine($r2, 6, longueur($r2))
       $b = sb_octet(7) + sb_chaine($op) + $b + sb_u32le($ligne)
     }
     si ($head == "n") {
       $v = $t[$q]
       $q = $q + 1
-      $b = sb_octet(1) + sb_chaine($v) + sb_octet(0) + sb_octet(0) + sb_octet(0)
-         + sb_octet(1) + sb_u32le($ligne)
+      $b = sb_octet(1) + sb_chaine($v) + sb_octet(0) + sb_octet(0) + sb_octet($neg)
+         + sb_octet($ty) + sb_u32le($ligne)
     }
     si ($head == "v") {
       $v = $t[$q]
@@ -9294,7 +9527,7 @@ fn sb_expr($t: liste<chaine>, $p: entier, $ll: liste<chaine>, $ligne: entier) ->
       $nargs = 0
       $args = ""
       tant_que ($q < longueur($t) et $t[$q] != ")") {
-        $r = sb_expr($t, $q, $ll, $ligne)
+        $r = sb_expr($t, $q, $ll, $ligne, $ty, $neg)
         $q = entier(sous_chaine($r, 0, 6))
         $args = $args + sous_chaine($r, 6, longueur($r))
         $nargs = $nargs + 1
@@ -9309,8 +9542,8 @@ fn sb_expr($t: liste<chaine>, $p: entier, $ll: liste<chaine>, $ligne: entier) ->
     si ($tok == "entier" ou $tok == "f" ou $tok == "n") {
       $v = $t[$q]
       $q = $q + 1
-      $b = sb_octet(1) + sb_chaine($v) + sb_octet(0) + sb_octet(0) + sb_octet(0)
-         + sb_octet(1) + sb_u32le($ligne)
+      $b = sb_octet(1) + sb_chaine($v) + sb_octet(0) + sb_octet(0) + sb_octet($neg)
+         + sb_octet($ty) + sb_u32le($ligne)
     }
     si ($tok == "slot") {
       $s = entier($t[$q])
@@ -9329,30 +9562,70 @@ fn sb_expr($t: liste<chaine>, $p: entier, $ll: liste<chaine>, $ligne: entier) ->
   retour $pos + $b
 }
 
+# Lit un descriptor "ligne|ty" ; positionne $ligne et $ty.
+fn sb_prend_desc($d: chaine, $ligne: entier, $ty: entier) -> chaine {
+  # Retourne "$ligne|$ty|$neg" — Rose n'a pas de paramètres de sortie.
+  $n = longueur($d)
+  $pipe = 0
+  $k = 0
+  tant_que ($k < $n) {
+    si (sous_chaine($d, $k, $k + 1) == "|") { $pipe = $pipe + 1 }
+    $k = $k + 1
+  }
+  si ($pipe >= 2) { retour $d }
+  retour chaine($ligne) + "|" + chaine($ty) + "|0"
+}
+
 # Sérialise une liste de lignes d'instructions (corps de fonction / principal).
-fn sb_instrs($ll: liste<chaine>, $debut: entier, $fin: entier, $noms: liste<chaine>, $ligne: entier) -> chaine {
+fn sb_instrs($ll: liste<chaine>, $debut: entier, $fin: entier, $noms: liste<chaine>, $desc: liste<chaine>, $base: entier) -> chaine {
   $out = ""
   $j = $debut
+  $cnt = 0
   tant_que ($j < $fin) {
     $tt = sb_tokens($ll[$j])
     $kind = ""
     si (longueur($tt) > 2) { $kind = $tt[2] }
+    $ligne = 1
+    $ty = 1
+    $neg = 0
+    $di = $base + $cnt + 1
+    si ($di < longueur($desc) et $di >= 1) {
+      $d = sb_prend_desc($desc[$di], $ligne, $ty)
+      $n = longueur($d)
+      $b1 = 0
+      $b2 = 0
+      $k = 0
+      tant_que ($k < $n) {
+        si (sous_chaine($d, $k, $k + 1) == "|") {
+          si ($b1 == 0) { $b1 = $k } sinon { $b2 = $k }
+        }
+        $k = $k + 1
+      }
+      si ($b1 > 0) {
+        $ligne = entier(sous_chaine($d, 0, $b1))
+        $ty = entier(sous_chaine($d, $b1 + 1, $b2))
+        $neg = entier(sous_chaine($d, $b2 + 1, $n))
+      }
+    }
     si ($kind == "afficher_abstrait" ou $kind == "afficher") {
-      $r = sb_expr($tt, 3, $noms, $ligne)
+      $r = sb_expr($tt, 3, $noms, $ligne, $ty, $neg)
       $out = $out + sb_octet(1) + sb_u32le(1)
            + sous_chaine($r, 6, longueur($r)) + sb_u32le($ligne)
+      $cnt = $cnt + 1
     }
     si ($kind == "retour_abstrait" ou $kind == "retour") {
-      $r = sb_expr($tt, 3, $noms, $ligne)
+      $r = sb_expr($tt, 3, $noms, $ligne, $ty, $neg)
       $out = $out + sb_octet(8) + sb_octet(1)
            + sous_chaine($r, 6, longueur($r)) + sb_u32le($ligne)
+      $cnt = $cnt + 1
     }
     si ($kind == "affect") {
       $slot = entier($tt[4])
       $nom = sb_nom_slot($noms, $slot)
-      $r = sb_expr($tt, 6, $noms, $ligne)
+      $r = sb_expr($tt, 6, $noms, $ligne, $ty, $neg)
       $out = $out + sb_octet(3) + sb_chaine($nom)
            + sous_chaine($r, 6, longueur($r)) + sb_u32le($ligne)
+      $cnt = $cnt + 1
     }
     $j = $j + 1
   }
@@ -9386,11 +9659,11 @@ fn sb_compte($ll: liste<chaine>, $debut: entier, $fin: entier) -> entier {
   retour $n
 }
 
-# Assemble le snapshot complet depuis un dump RIR.
-fn sb_module($rir: chaine) -> chaine {
+# Assemble le snapshot complet depuis un dump RIR et (si fournie) la source.
+fn sb_module_avec($rir: chaine, $src: chaine) -> chaine {
   $ll = sb_lignes($rir)
   $noms = [""]
-  $ligne = 1
+  $desc = sb_desc($src)
 
   # Table des noms : ligne `noms ...`.
   $j = 1
@@ -9406,9 +9679,6 @@ fn sb_module($rir: chaine) -> chaine {
   }
 
   # Sous-ensemble « RIR simple » : le snapshot ne contient QUE le principal.
-  # Les signatures de fonctions utilisateur (appels, récursion) ne font pas
-  # partie du sous-ensemble sérialisé : $nsig reste 0, comme dans la
-  # référence Rust pour tout programme sans fonction (contrôle >>7*6).
   $nsig = 0
   $sigs = ""
 
@@ -9432,7 +9702,7 @@ fn sb_module($rir: chaine) -> chaine {
     }
     $j = $j + 1
   }
-  $principal = sb_instrs($ll, $opo, longueur($ll), $noms, $ligne)
+  $principal = sb_instrs($ll, $opo, longueur($ll), $noms, $desc, 0)
 
   # Accumulation par petits pas (une chaîne de + longue avec appels
   # déclenche un bug du JIT Rust : des préfixes de longueur disparaissent).
@@ -9444,6 +9714,10 @@ fn sb_module($rir: chaine) -> chaine {
   $out = $out + sb_u32le(sb_compte($ll, $opo, longueur($ll)))
   $out = $out + $principal
   retour $out
+}
+
+fn sb_module($rir: chaine) -> chaine {
+  retour sb_module_avec($rir, "")
 }
 
 # verifieur.rose — jalon M4.2 : le vérificateur auto-hébergé ROSE.
@@ -9642,6 +9916,8 @@ fn vf_BASE($v: chaine) -> chaine {
 }
 
 fn vf_tyb($b: chaine) -> chaine {
+  # lire_octets : le TYPE de l'element est necessaire pour indexer.
+  si ($b == "liste_entier") { retour "liste|entier" }
   retour $b + "|vide"
 }
 
@@ -11171,6 +11447,7 @@ fn vf_std_sig($nom: chaine) -> chaine {
   si ($nom == "ecrire_bytes") { retour "vide|chaine,chaine" }
   si ($nom == "ecrire_binaire") { retour "vide|chaine,liste" }
   si ($nom == "lire_texte") { retour "chaine|chaine" }
+  si ($nom == "lire_octets") { retour "liste_entier|chaine" }
   si ($nom == "ecrire_texte") { retour "vide|chaine,chaine" }
   si ($nom == "nb_arguments") { retour "entier|" }
   si ($nom == "argument") { retour "chaine|entier" }
@@ -12351,6 +12628,9 @@ tant_que ($k < 6) { g5_next(); $k = $k + 1 }
 $g5_lire_l = g5_next()
 $k = 0
 tant_que ($k < 12) { g5_next(); $k = $k + 1 }
+$g5_lireoct_l = g5_next()
+$k = 0
+tant_que ($k < 12) { g5_next(); $k = $k + 1 }
 $g5_ecrire_l = g5_next()
 $k = 0
 tant_que ($k < 8) { g5_next(); $k = $k + 1 }
@@ -12455,6 +12735,7 @@ g5_emit_gc_stats($g5_gcstats_l)
 g5_emit_nbargs($g5_nbargs_l)
 g5_emit_argument($g5_argument_l)
 g5_emit_lire($g5_lire_l)
+g5_emit_lire_octets($g5_lireoct_l)
 g5_emit_ecrire($g5_ecrire_l)
 g5_emit_mmap($g5_mmap_l)
 g5_emit_mprotect($g5_mprotect_l)
