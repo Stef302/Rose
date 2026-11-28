@@ -80,3 +80,15 @@ avec ce même pin invalide ; leur gain réel reste à re-confirmer en CPU 19.
 
 Les 8 restants : t999 (1,35×), g5b532 (1,35×), g5b504 (1,23×), puis 5 cas
 à 1,00–1,05× (bruit). Aucun écart structurel majeur ne subsiste.
+
+## BENCH FINAL DU MOTEUR COURANT (28/11, pin CPU19 valide, médiane 3, 140 programmes)
+
+Après intégration des 7 briques + hash blocs-64, moteur recompilé (`mcur.elf` 3 003 684 o) :
+- **Rose gagne 136 / 140**
+- Rust gagne **4 / 140** : `t105_surcharge_arite` (1,41×), `g5b550_abs_big` (1,12×),
+  `g5b541_divmod_big_divers` (1,04×), `g5b608_arithmetique_base` (1,02×)
+- Médiane des ratios : **0,516**
+- Somme : Rose 49,7 ms — Rust 1159,9 ms
+
+Donc non : Rust ne dépasse PAS Rose sur les 141 domaines. Il reste 4 cas
+où Rust est légèrement devant, dont un seul au-dessus de 1,1× (`t105`).
