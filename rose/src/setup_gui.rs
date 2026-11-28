@@ -2733,6 +2733,48 @@ pub fn chemin_helper_tray() -> Option<PathBuf> {
     crate::setup_core::trouver_helper_tray()
 }
 
+/// Vérifie que `rose-tray.exe` est PRÉSENT et, s'il manque, tente de
+/// l'installer depuis la ressource `RT_RCDATA 9` de l'installeur « un seul
+/// fichier ». Sans cela, « Automatique (discret) » se contentait d'écrire
+/// `config.json` et le `.cmd` de Démarrage : aucune icône immédiate.
+///
+/// Chaque tentative est journalisée dans `%TEMP%\rose-tray.log`.
+fn chemin_helper_tray_ou_installer() -> Option<PathBuf> {
+    if let Some(chemin) = chemin_helper_tray() {
+        return Some(chemin);
+    }
+    crate::setup_core::journal_helper(
+        "helper : binaire absent — tentative d'installation depuis RCDATA 9");
+    let Some(source) = compagnon_embarque(9, crate::setup_core::NOM_HELPER_TRAY) else {
+        crate::setup_core::journal_helper(
+            "helper : RCDATA 9 indisponible — effet différé au prochain démarrage");
+        return None;
+    };
+    // On pose le helper à côté du `rose.exe` installé (le dossier `bin\`
+    // que `trouver_helper_tray` relit en premier), jamais dans un dossier
+    // système : aucun droit administrateur, aucun service, aucune tâche.
+    let dossier = crate::setup_core::installation_existante()
+        .map(|p| PathBuf::from(p).join("bin"))
+        .or_else(|| std::env::current_exe().ok()
+                      .and_then(|p| p.parent().map(|p| p.to_path_buf())))
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(std::env::temp_dir);
+    if std::fs::create_dir_all(&dossier).is_err() {
+        crate::setup_core::journal_helper(
+            &format!("helper : création de {} impossible", dossier.display()));
+        return None;
+    }
+    let destination = dossier.join(crate::setup_core::NOM_HELPER_TRAY);
+    if let Err(e) = std::fs::copy(&source, &destination) {
+        crate::setup_core::journal_helper(
+            &format!("helper : copie de {} impossible — {e}", destination.display()));
+        return None;
+    }
+    crate::setup_core::journal_helper(
+        &format!("helper : installé depuis RCDATA 9 dans {}", destination.display()));
+    Some(destination)
+}
+
 /// Petit retour d'action sous le bouton du helper : aucune fenêtre modale.
 fn statut_tray(h: HWND, texte: String) {
     unsafe {
@@ -2767,7 +2809,7 @@ fn lancer_helper_tray(h: HWND, mode: crate::velopack::ModeMiseAJour) {
         arreter_timer_maj_discret(h);
     }
 
-    let Some(chemin) = chemin_helper_tray() else {
+    let Some(chemin) = chemin_helper_tray_ou_installer() else {
         // ⚠ L'utilisateur VOIT le binaire dans la livraison : lui annoncer
         // un binaire absent est faux et incompréhensible. La configuration
         // est déjà écrite (plus haut) : le helper la relira au prochain départ.
@@ -2799,8 +2841,6 @@ static TRAY_DEJA_LANCE: std::sync::atomic::AtomicBool =
 /// Tout est journalisé dans `%TEMP%\rose-tray.log` : une entrée non créée
 /// n'est jamais présentée comme réussie.
 fn activer_session_tray(chemin: &std::path::Path) -> (bool, bool) {
-    use std::os::windows::process::CommandExt;
-
     let d = crate::demarrage::activer(chemin);
     for ligne in &d.journal { crate::setup_core::journal_helper(ligne); }
     crate::setup_core::journal_helper(&format!(
@@ -2814,21 +2854,10 @@ fn activer_session_tray(chemin: &std::path::Path) -> (bool, bool) {
         crate::setup_core::journal_helper("helper : déjà lancé par ce processus — aucun doublon");
         false
     } else {
-        let mut commande = std::process::Command::new(chemin);
-        // DETACHED_PROCESS | CREATE_NO_WINDOW : aucun parent, aucune console.
-        commande.creation_flags(0x0000_0008 | 0x0800_0000);
-        crate::setup_core::journal_helper(format!(
-            "helper : lancement DETACHED_PROCESS|CREATE_NO_WINDOW de {}", chemin.display()).as_str());
-        match commande.spawn() {
-            Ok(_) => {
-                crate::setup_core::journal_helper("helper : spawn OK (processus détaché)");
-                true
-            }
-            Err(e) => {
-                crate::setup_core::journal_helper(&format!("helper : spawn ÉCHEC — {e}"));
-                false
-            }
-        }
+        // `lancer_helper_maintenant` fait LE spawn immédiat, détaché et
+        // sans console, et journalise le résultat. Aucun service Windows,
+        // aucune tâche planifiée, aucun `wait` qui bloquerait le setup.
+        crate::demarrage::lancer_helper_maintenant(chemin).lance
     };
     (d.reussi, lance)
 }
@@ -2863,7 +2892,7 @@ fn appliquer_mode_maj(h: HWND, mode: crate::velopack::ModeMiseAJour) {
         // Les DEUX modes automatiques gardent (ou posent) l'entrée
         // shell:startup. `activer_session_tray` est idempotent et ne lance
         // jamais deux helpers dans le même processus (TRAY_DEJA_LANCE).
-        if let Some(chemin) = chemin_helper_tray() {
+        if let Some(chemin) = chemin_helper_tray_ou_installer() {
             let _ = activer_session_tray(&chemin);
         }
     } else {
@@ -3586,7 +3615,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                     // par défaut) est AUSSI un mode automatique — il lance le
                     // helper ici, mais sans timer 6 h (banderole L5 intacte).
                     if crate::velopack::lire_config().mode.doit_lancer_helper() {
-                        if let Some(chemin) = chemin_helper_tray() {
+                        if let Some(chemin) = chemin_helper_tray_ou_installer() {
                             let _ = activer_session_tray(&chemin);
                         } else {
                             crate::setup_core::journal_helper(
@@ -4546,10 +4575,14 @@ mod tests_ui_tray {
                 "Continuer ne lance pas le helper — icône absente du tray");
         assert!(bras.contains("doit_lancer_helper()"),
                 "Continuer n'utilise pas le prédicat des deux modes automatiques");
-        // Le lancement passe bien par DETACHED_PROCESS | CREATE_NO_WINDOW.
+        // Le lancement immédiat passe par `demarrage`, qui pose
+        // DETACHED_PROCESS | CREATE_NO_WINDOW (vérifié dans sa propre source).
         let helper = &code[code.find("fn lancer_helper_tray").unwrap()
                           ..code.find("fn appliquer_mode_maj").unwrap()];
-        assert!(helper.contains("0x0000_0008 | 0x0800_0000"));
+        assert!(helper.contains("crate::demarrage::lancer_helper_maintenant"));
+        assert!(helper.contains("chemin_helper_tray_ou_installer"));
+        let demarrage = include_str!("demarrage.rs");
+        assert!(demarrage.contains("0x0000_0008 | 0x0800_0000"));
         assert!(helper.contains("rose-tray.exe"));
         assert!(helper.contains("Helper démarré"));
         // Plus jamais de message « introuvable » : le binaire est livré,
@@ -4610,6 +4643,8 @@ mod tests_ui_tray {
                 "aucune entrée shell:startup créée à l'activation");
         assert!(fonction.contains("TRAY_DEJA_LANCE.swap"),
                 "deux chemins peuvent lancer deux helpers (icônes doublées)");
+        assert!(fonction.contains("crate::demarrage::lancer_helper_maintenant(chemin)"),
+                "le helper n'est pas lancé immédiatement après le setup");
         // Aucun service, aucune tâche planifiée, aucune clé HKLM : tout est
         // sous le profil utilisateur (voir demarrage.rs).
         assert!(!fonction.contains("HKLM"));

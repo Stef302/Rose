@@ -1968,12 +1968,13 @@ fn main() {
 
 /// Relance Rose APRÈS un téléchargement fait par le setup (downloader).
 ///
-/// Le chemin stable `current\rose.exe` est utilisé : il pointe sur la version
-/// que `appliquer_paquets()` vient de poser. Sans binaire installé, on ne fait
-/// rien (le téléchargement reste réussi, l'utilisateur relancera à la main).
+/// On relance EXACTEMENT le binaire que l'utilisateur obtient en tapant
+/// `rose` (premier dossier du PATH), pas `current\rose.exe` : `current` est
+/// un FICHIER texte qui nomme `app-<version>`, et le PATH peut lui-même
+/// contenir un ancien `app-0.1.73\rose.exe`. `appliquer_paquets()` vient de
+/// rafraîchir ce binaire stable. Sans binaire installé, on ne fait rien.
 fn relancer_apres_setup() {
-    let Some(racine) = velopack::dossier_racine() else { return };
-    let exe = racine.join("current").join(if cfg!(windows) { "rose.exe" } else { "rose" });
+    let Some(exe) = velopack::binaire_a_lancer() else { return };
     if !exe.is_file() {
         return;
     }
@@ -2016,15 +2017,15 @@ fn install_rose() {
             };
             match resultat {
                 Ok(Some(v)) => {
-                    // Sans launcher Velopack (installation faite à la main par
-                    // Rose-win-Setup.exe), on applique NOUS-MÊMES le paquet :
-                    // sinon le fichier reste dans packages\ et rien ne change.
+                    // MÊME avec un launcher Velopack, on applique NOUS-MÊMES
+                    // le paquet : un launcher hérité de l'ancien setup ne
+                    // rejoue rien, et `rose --version` resterait à 0.1.73.
                     match velopack::appliquer_paquets() {
                         Ok(Some(appliquee)) => println!(
                             "Rose {appliquee} installé — relancez « rose » (l'ancienne version reste en place pour un rollback)."
                         ),
                         Ok(None) => println!(
-                            "Paquet {v} déposé — le launcher Velopack l'appliquera au prochain démarrage."
+                            "Paquet {v} déposé — déjà appliqué ou plus ancien que la version courante."
                         ),
                         Err(e) => eprintln!("Application du paquet : {e}"),
                     }
@@ -2035,6 +2036,11 @@ fn install_rose() {
                 Ok(None) => {
                     println!("Rose est déjà à jour.");
                     if depuis_setup {
+                        // État PARTIEL : `current` à jour mais binaire du PATH
+                        // encore ancien. On le répare avant de relancer.
+                        if let Err(e) = velopack::reparer_binaire_path() {
+                            eprintln!("Réparation du binaire du PATH : {e}");
+                        }
                         relancer_apres_setup();
                     }
                 }
