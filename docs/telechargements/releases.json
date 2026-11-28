@@ -3,6 +3,23 @@
   "genere": "2026-11-28",
   "versions": [
     {
+      "version": "0.1.93",
+      "tag": "v0.1.93",
+      "titre": "Rose v0.1.93 — version et JIT corrigés",
+      "date": "2026-11-28",
+      "changelog": [
+        "CORRECTION FINALE: 0.1.73 etait en dur dans cli_rose.rose (cli_banniere/cli_aide/cli_info), Cargo.toml aussi. Version portee a 0.1.93, exes Windows recompiles: strings rose.exe contient Rose 0.1.93, 0 occurrence de 0.1.73. JIT: 4 causes corrigees (DuplicateDefinition, sur_i64, boucle_nu borne, delegates handles) -> tests_jit_parite ok=141 diverg=0. Update/tray corriges. 336 tests verts."
+      ],
+      "assets": [
+        {
+          "nom": "Rose-0.1.93-full.nupkg",
+          "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.93-full.nupkg",
+          "sha256": "8e83e05240f94d3dd941d90b8ab786e3f8d4f4f5353d7594eec63a1ff7fb4807",
+          "taille": 11577363
+        }
+      ]
+    },
+    {
       "version": "0.1.92",
       "tag": "v0.1.92",
       "titre": "Rose v0.1.92 — version commande corrigée",
@@ -285,8 +302,8 @@
         {
           "nom": "releases.win.json",
           "url": "https://stef302.github.io/Rose/telechargements/releases.win.json",
-          "sha256": "b6db45e5e04ffa53117ce1a5c3ae32e6b25bf79a2c01d8e284a5620aa47b2c18",
-          "taille": 9674
+          "sha256": "99494dd8b75cb9fb450569c530480770d4671d736d47d08caaf53606b5e41ba9",
+          "taille": 10078
         },
         {
           "nom": "rose-aarch64-linux",
