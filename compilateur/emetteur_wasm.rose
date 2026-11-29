@@ -83,29 +83,52 @@ fn ew_chaine($s: chaine) -> chaine {
 fn ew_section($id: entier, $c: chaine, $n: entier) -> chaine {
   retour ew_octet($id) + ew_uleb($n) + $c
 }
+# ew_join — jointure ÉQUILIBRÉE d'une liste de morceaux, ITÉRATIVE.
+# Une accumulation `$s = $s + $morceau` est O(n^2) octets alloués dans le
+# runtime Rose (chaque `+` copie tout l'accumulateur) : mesuré à 22 Gio de RSS
+# sur seulement 20 fonctions du RIR de noyau_wasm.rose. La fusion par paires
+# descend à O(n log n) et tient dans quelques Mio. Version ITERATIVE : la
+# récursion sur un paramètre `liste<chaine>` segfault dans le runtime G5 au
+# delà de ~8 éléments (mesuré : ej sur 18 chaînes → SIGSEGV, 32 Mio RSS).
+fn ew_join($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
+  $n = $f - $d
+  si ($n <= 0) { retour "" }
+  $cur = [""]
+  $i = $d
+  tant_que ($i < $f) { joindre($cur, $p[$i]); $i = $i + 1 }
+  tant_que (longueur($cur) > 2) {
+    $nx = [""]
+    $k = 1
+    tant_que ($k + 1 < longueur($cur)) {
+      joindre($nx, $cur[$k] + $cur[$k + 1])
+      $k = $k + 2
+    }
+    si ($k < longueur($cur)) { joindre($nx, $cur[$k]) }
+    $cur = $nx
+  }
+  si (longueur($cur) < 2) { retour "" }
+  retour $cur[1]
+}
 
 # ── découpage en jetons (RIR ASCII) ──────────────────────────────────────
 fn ew_tokens($s: chaine) -> liste<chaine> {
-  $brut = [""]
-  $cur = ""
+  # Découpage par LIMITES + sous_chaine (primitive) : le `$cur = $cur + $c`
+  # caractère par caractère fuyait ~36 Ko par `+` dans le runtime G5, soit
+  # >1 Gio sur le RIR complet. Aucun `+` et aucun appel Rose dans la boucle.
+  $out = [""]
   $j = 0
   $n = longueur($s)
+  $deb = 0
   tant_que ($j < $n) {
-    $c = $s[$j]
-    si ($c == "(" ou $c == ")") {
-      si (longueur($cur) > 0) { joindre($brut, $cur); $cur = "" }
-      joindre($brut, $c)
-    } sinon {
-      si ($c == " " ou $c == "\t") {
-        si (longueur($cur) > 0) { joindre($brut, $cur); $cur = "" }
-      } sinon { $cur = $cur + $c }
+    $c = sous_chaine($s, $j, $j + 1)
+    si ($c == "(" ou $c == ")" ou $c == " " ou $c == "\t") {
+      si ($j > $deb) { joindre($out, sous_chaine($s, $deb, $j)) }
+      si ($c == "(" ou $c == ")") { joindre($out, $c) }
+      $deb = $j + 1
     }
     $j = $j + 1
   }
-  si (longueur($cur) > 0) { joindre($brut, $cur) }
-  $out = [""]
-  $k = 1
-  tant_que ($k < longueur($brut)) { joindre($out, $brut[$k]); $k = $k + 1 }
+  si ($n > $deb) { joindre($out, sous_chaine($s, $deb, $n)) }
   retour $out
 }
 
@@ -305,18 +328,20 @@ fn ew_expr($t: liste<chaine>, $p: entier, $params: liste<chaine>, $nslots: entie
 
 # ── lecture du dump RIR en enregistrements plats ─────────────────────────
 fn ew_charger($rir: chaine) -> liste<chaine> {
+  # Extraction des lignes par LIMITES + sous_chaine (primitive), sans
+  # accumulation `$cur = $cur + $c` caractère par caractère (leak G5 mesuré).
   $lignes = [""]
-  $cur = ""
+  $debut = 0
   $j = 0
   $n = longueur($rir)
   tant_que ($j < $n) {
-    $c = $rir[$j]
-    si (ordre($c) == 10) {
-      joindre($lignes, $cur); $cur = ""
-    } sinon { $cur = $cur + $c }
+    si ($rir[$j] == caractere(10)) {
+      joindre($lignes, sous_chaine($rir, $debut, $j))
+      $debut = $j + 1
+    }
     $j = $j + 1
   }
-  si (longueur($cur) > 0) { joindre($lignes, $cur) }
+  si ($debut < $n) { joindre($lignes, sous_chaine($rir, $debut, $n)) }
   $ent = [""]
   $i = 1
   tant_que ($i < longueur($lignes)) {
@@ -615,6 +640,53 @@ fn ew_abi_nparams($nom: chaine) -> entier {
 }
 
 # ── assemblage du module ─────────────────────────────────────────────────
+# Les corps pré-calculés (mode LOT, un corps par processus) sont indexés par
+# numéro de fonction RIR. Le runtime G5 fuit ~300 Ko PAR APPEL de fonction
+# Rose : compiler 73 fonctions dans un seul processus demanderait >30 Gio.
+# En lot, chaque processus n'appelle ew_corps qu'une seule fois (~150 Mio).
+$ew_bodies = [""]
+
+fn ew_corps_idx($ent: liste<chaine>, $fnoms: liste<chaine>, $nb_rir: entier, $idx: entier) -> chaine {
+  $occ = 0
+  $j = 1
+  $debut = 0
+  $fin = 0
+  tant_que ($j < longueur($ent)) {
+    si (ew_prefixe($ent[$j], "FN|") == 1) {
+      $occ = $occ + 1
+      si ($occ == $idx) { $debut = $j + 1 }
+      si ($occ == $idx + 1) { $fin = $j }
+    }
+    $j = $j + 1
+  }
+  si ($fin == 0) { $fin = longueur($ent) }
+  $nparam = 0
+  $nslots = 0
+  $params = [""]
+  $k = $debut
+  tant_que ($k < $fin) {
+    si (ew_prefixe($ent[$k], "PAR|") == 1) { $nparam = $nparam + 1 }
+    si (ew_prefixe($ent[$k], "SLOTS|") == 1) { $nslots = entier(sous_chaine($ent[$k], 6, longueur($ent[$k]))) }
+    si (ew_prefixe($ent[$k], "NOMS|") == 1) { $params = ew_noms_param(sous_chaine($ent[$k], 5, longueur($ent[$k]))) }
+    $k = $k + 1
+  }
+  retour ew_corps($ent, $debut, $fin, $nparam, $nslots, $params, $fnoms, $nb_rir)
+}
+
+# Decode un fichier binaire de corps (liste d'octets) en chaine Rose.
+# Boucle sur des PRIMITIVES uniquement (octet_brut) : aucun appel de fonction
+# Rose dans la boucle, donc aucun leak G5.
+fn ew_decoder_octets($oc: liste<entier>) -> chaine {
+  $parts = [""]
+  $i = 1
+  $n = longueur($oc)
+  tant_que ($i < $n) {
+    joindre($parts, caractere($oc[$i]))
+    $i = $i + 1
+  }
+  retour ew_join($parts, 1, longueur($parts))
+}
+
 fn ew_module($rir: chaine) -> chaine {
   $ent = ew_charger($rir)
   $fnoms = ew_noms_fonctions($ent)
@@ -638,25 +710,30 @@ fn ew_module($rir: chaine) -> chaine {
   }
   $nbFunc = $nb_rir + $nbBuiltins + $nbWrap + 1   # + rose_main (call_indirect)
 
+  # Bornes des fonctions : UN seul parcours de $ent. Le balayage répété par
+  # fonction coûtait ~300 Ko × nb_rir × nb_ent (9 600 appels → 3 Gio sur 40 f).
+  $fdeb = [""]
+  $ffin = [""]
+  $occ = 0
+  $j = 1
+  tant_que ($j < longueur($ent)) {
+    si (ew_prefixe($ent[$j], "FN|") == 1) {
+      $occ = $occ + 1
+      joindre($fdeb, chaine($j))
+      si ($occ > 1) { joindre($ffin, chaine($j)) }
+    }
+    $j = $j + 1
+  }
+  joindre($ffin, chaine(longueur($ent)))
+
   # Types : un par fonction RIR, puis les 7 primitives, puis ()->i64.
   $types = ""
   $ntypes = 0
   $type_indices = [""]
   $i = 1
   tant_que ($i <= $nb_rir) {
-    # La fonction i est la i-ème occurrence de FN.
-    $occ = 0
-    $j = 1
-    $start = 0
-    $end = longueur($ent)
-    tant_que ($j < longueur($ent)) {
-      si (ew_prefixe($ent[$j], "FN|") == 1) {
-        $occ = $occ + 1
-        si ($occ == $i + 1) { $end = $j }
-        si ($occ == $i) { $start = $j }
-      }
-      $j = $j + 1
-    }
+    $start = entier($fdeb[$i])
+    $end = entier($ffin[$i])
     $nparam = 0
     $j = $start + 1
     tant_que ($j < $end) {
@@ -751,44 +828,43 @@ fn ew_module($rir: chaine) -> chaine {
   $secElem = ew_section(9, $selem, longueur($selem))
 
   # Code : fonctions RIR puis primitives puis wrapper rose_main.
-  $scode = ew_uleb($nbFunc)
+  # Jointure équilibrée (voir ew_join) : l'accumulation directe coûtait O(n^2)
+  # et montait à 13,9 Gio de RSS sur le RIR complet du noyau.
+  $cparts = [""]
+  joindre($cparts, ew_uleb($nbFunc))
   $occ = 0
-  $j = 1
-  tant_que ($j < longueur($ent)) {
-    si (ew_prefixe($ent[$j], "FN|") == 1) {
-      $occ = $occ + 1
-      $debut = $j + 1
-      $fin = $j + 1
-      $k = $j + 1
-      tant_que ($k < longueur($ent) et ew_prefixe($ent[$k], "FN|") == 0) {
-        $fin = $k + 1
-        $k = $k + 1
-      }
-      $nparam = 0
-      $nslots = 0
-      $params = [""]
-      $k = $debut
-      tant_que ($k < $fin) {
-        si (ew_prefixe($ent[$k], "PAR|") == 1) { $nparam = $nparam + 1 }
-        si (ew_prefixe($ent[$k], "SLOTS|") == 1) { $nslots = entier(sous_chaine($ent[$k], 6, longueur($ent[$k]))) }
-        si (ew_prefixe($ent[$k], "NOMS|") == 1) { $params = ew_noms_param(sous_chaine($ent[$k], 5, longueur($ent[$k]))) }
-        $k = $k + 1
-      }
-      $scode = $scode + ew_corps($ent, $debut, $fin, $nparam, $nslots, $params, $fnoms, $nb_rir)
-      $j = $fin
-    } sinon { $j = $j + 1 }
+  tant_que ($occ < $nb_rir) {
+    $occ = $occ + 1
+    $debut = entier($fdeb[$occ]) + 1
+    $fin = entier($ffin[$occ])
+    $nparam = 0
+    $nslots = 0
+    $params = [""]
+    $k = $debut
+    tant_que ($k < $fin) {
+      si (ew_prefixe($ent[$k], "PAR|") == 1) { $nparam = $nparam + 1 }
+      si (ew_prefixe($ent[$k], "SLOTS|") == 1) { $nslots = entier(sous_chaine($ent[$k], 6, longueur($ent[$k]))) }
+      si (ew_prefixe($ent[$k], "NOMS|") == 1) { $params = ew_noms_param(sous_chaine($ent[$k], 5, longueur($ent[$k]))) }
+      $k = $k + 1
+    }
+    si ($occ <= longueur($ew_bodies) - 1) {
+      joindre($cparts, $ew_bodies[$occ])
+    } sinon {
+      joindre($cparts, ew_corps($ent, $debut, $fin, $nparam, $nslots, $params, $fnoms, $nb_rir))
+    }
   }
   $k = 0
-  tant_que ($k < $nbBuiltins) { $scode = $scode + ew_builtin_corps($k); $k = $k + 1 }
+  tant_que ($k < $nbBuiltins) { joindre($cparts, ew_builtin_corps($k)); $k = $k + 1 }
   $k = 1
   tant_que ($k <= $nbWrap) {
     $ri = ew_index_nom($fnoms, $wnoms[$k])
-    $scode = $scode + ew_wrapper_corps($ri, entier($wtype[$k]))
+    joindre($cparts, ew_wrapper_corps($ri, entier($wtype[$k])))
     $k = $k + 1
   }
   $wrapc = ew_octet(66) + ew_sleb(0) + ew_octet(65) + ew_sleb(0)
          + ew_octet(17) + ew_uleb($tmain) + ew_uleb(0) + ew_octet(11)
-  $scode = $scode + ew_uleb(longueur($wrapc) + 1) + ew_uleb(0) + $wrapc
+  joindre($cparts, ew_uleb(longueur($wrapc) + 1) + ew_uleb(0) + $wrapc)
+  $scode = ew_join($cparts, 1, longueur($cparts))
   $secCode = ew_section(10, $scode, longueur($scode))
 
   # Data : version Rose Courante, message d'erreur, signature.

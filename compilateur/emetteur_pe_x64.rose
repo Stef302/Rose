@@ -876,6 +876,17 @@ fn x_compile_fonction($f: entier, $principal: entier, $printl: entier) -> entier
     x_epilogue()
     retour 0
   }
+  # reg_ecrire(hKey, lpValueName*, lpData*, cbData) : APPEL RÉEL à
+  # ADVAPI32!RegSetValueExW via l'IAT (index 18). Aucun .reg, aucun stub.
+  si ($x_fn[$f] == "reg_ecrire") {
+    x_mem(137, 1, -8)
+    x_mem(137, 2, -16)
+    x_mem(137, 8, -24)
+    x_mem(137, 9, -32)
+    x_call_lbl($h_reg_set)
+    x_epilogue()
+    retour 0
+  }
   $i = 0
   tant_que ($i < $x_fnop[$f]) {
     x_mark($x_oplbl[$x_fop[$f] + $i])
@@ -2065,6 +2076,7 @@ $h_ecrire_chaine = 0
 $h_ecrire_liste = 0
 $h_dir_current = 0
 $h_dir_create = 0
+$h_reg_set = 0
 
 # Affichage d'une valeur étiquetée : chaîne -> octets, entier -> décimal.
 # ── Helpers Win32 réels (chantier UNIVERSALITE) ────────────────────────────
@@ -2351,6 +2363,29 @@ fn x_emit_dir_create($lbl: entier, $pathbuf: entier) -> entier {
   retour 0
 }
 
+# x_emit_reg_set : pont Win64 réel vers ADVAPI32!RegSetValueExW.
+# Slots d'entrée (écrits par reg_ecrire) :
+#   -8 = hKey, -16 = lpValueName (UTF-16), -24 = lpData, -32 = cbData.
+# Les 4 premiers arguments vont dans RCX/RDX/R8/R9, les 2 suivants dans
+# l'espace d'ombre [rsp+32]/[rsp+40] (ABI Windows x64). Retour booléen Rose.
+fn x_emit_reg_set($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_ldq(1, 5, -8)                    # RCX = hKey
+  x_ldq(2, 5, -16)                   # RDX = lpValueName (UTF-16)
+  x_movimm(8, 0)                     # R8  = Reserved
+  x_movimm(9, 1)                     # R9  = REG_SZ
+  x_ldq(0, 5, -24)
+  x_stq(5, -656, 0)                  # [rsp+32] = lpData
+  x_ldq(0, 5, -32)
+  x_stq(5, -648, 0)                  # [rsp+40] = cbData
+  x_call_iat(18)                     # ADVAPI32!RegSetValueExW
+  x_zext_eax()
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+
 fn x_emit_print_val($lbl: entier) -> entier {
   x_mark($lbl)
   x_prologue(176)
@@ -2547,7 +2582,18 @@ fn x_parse($src: chaine) -> entier {
 # ── Patch des sauts et des appels IAT ──────────────────────────────────────
 $rva_text = 4096
 $x_rva_data = 8192
-$x_iat_off = 240                 # 17 entrées ILT/IAT: 96..228, IAT 240..372
+$x_iat_off = 264                 # IAT KERNEL32: 264..392 ; ADVAPI32: 392..432
+$x_ilt2_off = 232                # ILT ADVAPI32: 232..256
+$x_iat2_off = 400                # IAT ADVAPI32: 400..424
+$x_nkernel = 16                  # 16 imports KERNEL32, 3 imports ADVAPI32
+$x_iat_size = 168                # 2 tables + 2 terminateurs = 21 × 8
+# Adresse RVA d'une entrée IAT : les deux DLL ont leurs PROPRES tables
+# terminées par un nul (sinon KERNEL32 résolvait à tort les imports ADVAPI32).
+fn x_iat_addr($idx: entier) -> entier {
+  si ($idx < $x_nkernel) { retour $x_rva_data + $x_iat_off + 8 * $idx }
+  retour $x_rva_data + $x_iat2_off + 8 * ($idx - $x_nkernel)
+}
+
 fn x_patch() -> chaine {
   # Jointure équilibrée : l'accumulation `+` octet par octet devient O(n^2)
   # dans le runtime natif (mesuré sur le RIR complet de 795 634 octets).
@@ -2564,7 +2610,7 @@ fn x_patch() -> chaine {
       $i = $i + 4
     } sinon si (longueur($m) > 0 et sous_chaine($m, 0, 1) == "I") {
       $idx = x_ent(x_sub($m, 1, longueur($m)))
-      $cible = $x_rva_data + $x_iat_off + 8 * $idx
+      $cible = x_iat_addr($idx)
       joindre($parts, u32le($cible - ($rva_text + $i + 4)))
       $i = $i + 4
     } sinon {
@@ -2614,13 +2660,15 @@ fn x_pe($bin: chaine) -> chaine {
   $image_base = 5368709120        # 0x140000000
   $imp_off = 32                   # 0x20 : descripteur KERNEL32
   $imp2_off = 52                  # 0x34 : descripteur ADVAPI32
-  $ilt_off = 96                   # 0x60 : 17 entrées + terminateur -> 240
-  $iat_off = $x_iat_off           # 0xF0 : 17 entrées + terminateur -> 384
-  $hint_base = 384                # 0x180 (17 × 32 octets)
-  $dll_off = 928                  # 0x3A0 (17 × 32 = 544 -> 928)
-  $dll2_off = 941                 # 0x3AD ("KERNEL32.DLL\0" = 13 octets)
-  $nimports = 17
-  $nkernel = 16                   # la 17e entrée appartient à ADVAPI32
+  $ilt_off = 96                   # KERNEL32: 16 entrées + nul -> 232
+  $ilt2_off = $x_ilt2_off         # ADVAPI32: 3 entrées + nul -> 264
+  $iat_off = $x_iat_off           # KERNEL32: 16 entrées + nul -> 392
+  $iat2_off = $x_iat2_off         # ADVAPI32: 3 entrées + nul -> 432
+  $hint_base = 432                # 19 × 24 octets -> 888
+  $dll_off = 888
+  $dll2_off = 901                 # "KERNEL32.DLL\0" = 13 octets
+  $nimports = 19
+  $nkernel = $x_nkernel
   $data_sz = 1024                 # .data : ILT/IAT + noms + 2 DLL names
   $text_len = longueur($bin)
   $text_raw = partie_entiere(($text_len + 511) / 512) * 512
@@ -2663,7 +2711,7 @@ fn x_pe($bin: chaine) -> chaine {
   $out = $out + u32le($rva_rsrc) + u32le(512)            # .rsrc vide mais valide
   $out = $out + u32le($rva_pdata) + u32le(12)
   $out = $out + pe_z(64)
-  $out = $out + u32le($rva_data + $iat_off) + u32le(8 * ($nimports + 1))
+  $out = $out + u32le($rva_data + $iat_off) + u32le($x_iat_size)
   $out = $out + pe_z(24)
 
   # Section headers
@@ -2687,26 +2735,35 @@ fn x_pe($bin: chaine) -> chaine {
            "HeapAlloc", "HeapFree", "CreateFileA", "ReadFile", "CloseHandle",
            "GetFileSize", "GetCommandLineA", "GetTickCount64",
            "GetCurrentDirectoryA", "SetCurrentDirectoryA", "CreateDirectoryA",
-           "GetTempPathA", "SystemFunction036"]
+           "GetTempPathA", "SystemFunction036", "RegOpenKeyExW", "RegSetValueExW"]
   $dat = pe_c("", 32)
+  # Descripteur KERNEL32 : sa propre ILT/IAT, terminée avant les imports ADV.
   $dat = $dat + u32le($rva_data + $ilt_off) + u32le(0) + u32le(0) + u32le($rva_data + $dll_off) + u32le($rva_data + $iat_off)
-  # Second descripteur : ADVAPI32 (les entrées 16 et suivantes de l'ILT/IAT).
-  $dat = $dat + u32le($rva_data + $ilt_off + 8 * $nkernel) + u32le(0) + u32le(0)
-  $dat = $dat + u32le($rva_data + $dll2_off) + u32le($rva_data + $iat_off + 8 * $nkernel)
+  # Descripteur ADVAPI32 : ILT/IAT distinctes (SystemFunction036, Reg*).
+  $dat = $dat + u32le($rva_data + $ilt2_off) + u32le(0) + u32le(0)
+  $dat = $dat + u32le($rva_data + $dll2_off) + u32le($rva_data + $iat2_off)
   $dat = pe_c($dat, 72)                  # descripteur nul
   $dat = pe_c($dat, 96)
   $i = 0
-  tant_que ($i < $nimports) { $dat = $dat + u64le($rva_data + $hint_base + 32 * $i); $i = $i + 1 }
-  $dat = $dat + u64le(0)                 # terminateur ILT
-  $dat = pe_c($dat, $iat_off)            # alignement IAT (17 entrées)
+  tant_que ($i < $nkernel) { $dat = $dat + u64le($rva_data + $hint_base + 24 * $i); $i = $i + 1 }
+  $dat = $dat + u64le(0)                 # terminateur ILT KERNEL32
+  $dat = pe_c($dat, $ilt2_off)
+  $i = $nkernel
+  tant_que ($i < $nimports) { $dat = $dat + u64le($rva_data + $hint_base + 24 * $i); $i = $i + 1 }
+  $dat = $dat + u64le(0)                 # terminateur ILT ADVAPI32
+  $dat = pe_c($dat, $iat_off)
   $i = 0
-  tant_que ($i < $nimports) { $dat = $dat + u64le($rva_data + $hint_base + 32 * $i); $i = $i + 1 }
-  $dat = $dat + u64le(0)                 # terminateur IAT
+  tant_que ($i < $nkernel) { $dat = $dat + u64le($rva_data + $hint_base + 24 * $i); $i = $i + 1 }
+  $dat = $dat + u64le(0)                 # terminateur IAT KERNEL32
+  $dat = pe_c($dat, $iat2_off)
+  $i = $nkernel
+  tant_que ($i < $nimports) { $dat = $dat + u64le($rva_data + $hint_base + 24 * $i); $i = $i + 1 }
+  $dat = $dat + u64le(0)                 # terminateur IAT ADVAPI32
   $dat = pe_c($dat, $hint_base)          # alignement des noms
   $i = 0
   tant_que ($i < $nimports) {
     $dat = $dat + u16le(0) + $noms[$i] + caractere(0)
-    $dat = pe_c($dat, $hint_base + 32 * ($i + 1))
+    $dat = pe_c($dat, $hint_base + 24 * ($i + 1))
     $i = $i + 1
   }
   $dat = pe_c($dat, $dll_off)
@@ -2760,6 +2817,7 @@ si (nb_arguments() >= 1) {
     # des fonctions (x_compile_fonction intercepte ces deux noms).
     $h_dir_current = x_new()
     $h_dir_create = x_new()
+    $h_reg_set = x_new()
     x_compile_fonction($principal, $principal, $printl)
     $i = 0
     tant_que ($i < $nfn) {
@@ -2828,6 +2886,7 @@ si (nb_arguments() >= 1) {
   x_emit_seed($h_seed)
   x_emit_dir_current($h_dir_current, $h_make_str)
   x_emit_dir_create($h_dir_create, $h_pathbuf)
+  x_emit_reg_set($h_reg_set)
   $i = 0
   tant_que ($i < longueur($x_bin_lbl)) {
     x_emit_bin_helper($i, $x_bin_lbl[$i], $h_truth, $h_concat, $h_strcmp, $h_chaine)
