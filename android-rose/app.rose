@@ -1,0 +1,348 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# Application Android Rose — TOUTE la logique applicative est écrite en Rose.
+#
+# Source de vérité. Transpilation :
+#   rose transpile android-rose/app.rose --cible js -o app.js
+# Le JS généré tourne dans la WebView Android. Le shell Java ne contient
+# AUCUNE logique d'écran.
+#
+# ⚠ Contraintes du transpileur Rose 0.1.73 (vérifiées, voir le doc) :
+#   • il émet `let` pour toute variable affectée dans une fonction : un état
+#     global mutable serait donc MASQUÉ. L'état est un TABLE passé par
+#     référence et muté avec `inserer` — jamais réaffecté ;
+#   • les lectures dans une table sont typées `?` : les valeurs qui doivent
+#     subir `longueur`/`sous_chaine` sont passées en paramètres TYPÉS ;
+#   • `joindre` n'est pas dans le catalogue : les vues sont des tables
+#     indexées par identifiant de widget ;
+#   • la coloration produit un balisage riche « §X » que le rendu interprète.
+#
+# Licence MIT — projet Rose, profil GitHub Stef302.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ── 1. Abstraction UI générique ────────────────────────────────────────────
+# Un widget est une table Rose :
+#   type   : titre | texte | bouton | zone | pre | separateur
+#   id     : identifiant stable (clé de la vue)
+#   texte  : libellé / valeur affichée
+#   couleur: accent | rouge | vert | bleu | gris | neutre
+#   taille : grand | normal | petit
+# Le moteur de rendu JS est générique : il ne connaît aucun écran.
+
+fn widget(type, id, texte, couleur, taille) -> table {
+  $w = table()
+  inserer($w, "type", type)
+  inserer($w, "id", id)
+  inserer($w, "texte", texte)
+  inserer($w, "couleur", couleur)
+  inserer($w, "taille", taille)
+  retour $w
+}
+
+fn titre(id, texte) -> table {
+  retour widget("titre", id, texte, "accent", "grand")
+}
+
+fn label(id, texte, couleur) -> table {
+  retour widget("texte", id, texte, couleur, "normal")
+}
+
+fn bouton(id, texte, couleur) -> table {
+  retour widget("bouton", id, texte, couleur, "normal")
+}
+
+fn zone(id, valeur) -> table {
+  retour widget("zone", id, valeur, "neutre", "normal")
+}
+
+fn bloc(id, texte) -> table {
+  retour widget("pre", id, texte, "neutre", "normal")
+}
+
+# ── 2. Données des exemples ────────────────────────────────────────────────
+
+fn exemple(cle, nom, description, source) -> table {
+  $e = table()
+  inserer($e, "cle", cle)
+  inserer($e, "nom", nom)
+  inserer($e, "description", description)
+  inserer($e, "source", source)
+  retour $e
+}
+
+$exemples = table()
+inserer($exemples, "0", exemple("0", "Calcul formel", "3x - 7x avec x = 5", "x = 5\n>> 3x - 7x"))
+inserer($exemples, "1", exemple("1", "Réversibilité", "(x + 5) - 5 rend x", "x = 17\n>> (x + 5) - 5"))
+inserer($exemples, "2", exemple("2", "PGCD récursif", "pgcd(48, 18)", "fn pgcd(a: entier, b: entier) -> entier {\n si (b == 0) { retour a }\n retour pgcd(b, a % b)\n}\n>> pgcd(48, 18)"))
+inserer($exemples, "3", exemple("3", "Factorielle exacte", "40!", ">> 40!"))
+inserer($exemples, "4", exemple("4", "Fibonacci", "fib(10)", "fn fib(n: entier) -> entier {\n si (n < 2) { retour n }\n retour fib(n - 1) + fib(n - 2)\n}\n>> fib(10)"))
+
+$ex_keys = ["0", "1", "2", "3", "4"]
+$nav_ids = ["nav:0", "nav:1", "nav:2", "nav:3", "nav:4"]
+$nav_noms = ["Éditeur", "Console", "Exemples", "Fichiers", "À propos"]
+
+# ── 3. État applicatif : UNE table, mutée par référence ────────────────────
+
+$etat = table()
+inserer($etat, "ecran", 0)
+inserer($etat, "code", "x = 5\n>> 3x - 7x")
+inserer($etat, "sortie", "")
+inserer($etat, "statut", "Prêt — chargement du moteur WASM…")
+inserer($etat, "theme", "sombre")
+inserer($etat, "versions", "Rose (CLI) : ? | moteur WASM : ?")
+inserer($etat, "nomfichier", "mon-programme")
+inserer($etat, "fstatut", "Aucun fichier enregistré.")
+inserer($etat, "fichiers", table())
+
+# ── 4. Coloration syntaxique — calculée en Rose ────────────────────────────
+# Balisage : §A accent, §M mot-clé, §N nombre, §C commentaire, §D défaut.
+
+fn est_lettre(c: chaine) -> booleen {
+  si (c >= "a" et c <= "z") { retour vrai }
+  si (c >= "A" et c <= "Z") { retour vrai }
+  si (c == "_" ou c == "$") { retour vrai }
+  retour faux
+}
+
+fn est_chiffre(c: chaine) -> booleen {
+  si (c >= "0" et c <= "9") { retour vrai }
+  retour faux
+}
+
+fn est_mot_cle(m: chaine) -> booleen {
+  $mots = ["fn", "si", "sinon", "tant_que", "pour", "de", "vers", "retour", "vrai", "faux", "table", "inserer", "afficher", "fonction"]
+  pour $k de 0 vers 14 {
+    si (m == $mots[$k]) { retour vrai }
+  }
+  retour faux
+}
+
+fn couleur_mot(m: chaine) -> chaine {
+  si (est_mot_cle(m)) { retour "§M" }
+  retour "§D"
+}
+
+fn couleur_car(c: chaine, comment: booleen) -> chaine {
+  si (comment) { retour "§C" }
+  si (c == ">") { retour "§A" }
+  si (est_chiffre(c)) { retour "§N" }
+  retour "§D"
+}
+
+fn colorer(src: chaine) -> chaine {
+  $out = ""
+  $mot = ""
+  $n = longueur(src)
+  $k = 0
+  $comment = faux
+  tant_que ($k < $n) {
+    $c = sous_chaine(src, $k, $k + 1)
+    si (est_lettre($c)) {
+      $mot = $mot + $c
+    } sinon {
+      si (longueur($mot) > 0) {
+        $out = $out + couleur_mot($mot) + $mot
+        $mot = ""
+      }
+      si ($c == "#") { $comment = vrai }
+      $out = $out + couleur_car($c, $comment) + $c
+      si ($c == "\n") { $comment = faux }
+    }
+    $k = $k + 1
+  }
+  si (longueur($mot) > 0) {
+    $out = $out + couleur_mot($mot) + $mot
+  }
+  retour $out
+}
+
+# ── 5. Fabrique des écrans ─────────────────────────────────────────────────
+
+fn ecran_editeur(v: table, code: chaine, etat: table) {
+  inserer($v, "ed:entete", label("ed:entete", "Code Rose — éditable", "gris"))
+  inserer($v, "ed:code", zone("code", code))
+  inserer($v, "ed:btn_exec", bouton("btn_exec", "Exécuter", "vert"))
+  inserer($v, "ed:btn_analyse", bouton("btn_analyse", "Analyser", "bleu"))
+  inserer($v, "ed:btn_latex", bouton("btn_latex", "LaTeX", "bleu"))
+  inserer($v, "ed:btn_effacer", bouton("btn_effacer", "Effacer", "gris"))
+  inserer($v, "ed:sep", widget("separateur", "ed:sep", "", "gris", "normal"))
+  inserer($v, "ed:col_titre", label("ed:col_titre", "Coloration (calculée en Rose)", "gris"))
+  inserer($v, "ed:apercu", bloc("apercu", colorer(code)))
+  inserer($v, "ed:statut", label("ed:statut", etat["statut"], "gris"))
+}
+
+fn ecran_console(v: table, etat: table) {
+  inserer($v, "co:entete", label("co:entete", "Sortie du moteur Rose", "gris"))
+  inserer($v, "co:sortie", bloc("sortie", etat["sortie"]))
+  inserer($v, "co:effacer", bouton("btn_console_effacer", "Effacer la console", "rouge"))
+}
+
+fn ecran_exemples(v: table) {
+  inserer($v, "ex:entete", label("ex:entete", "5 exemples exécutables", "gris"))
+  pour $k de 0 vers 5 {
+    $e = $exemples[$ex_keys[$k]]
+    $prefixe = "ex:" + $ex_keys[$k] + ":"
+    inserer($v, $prefixe + "titre", titre($prefixe + "titre", $e["nom"]))
+    inserer($v, $prefixe + "desc", label($prefixe + "desc", $e["description"], "gris"))
+    inserer($v, $prefixe + "charger", bouton($prefixe + "charger", "Charger", "bleu"))
+    inserer($v, $prefixe + "exec", bouton($prefixe + "exec", "Exécuter", "vert"))
+  }
+}
+
+fn ecran_fichiers(v: table, etat: table, fichiers: table) {
+  inserer($v, "fi:entete", label("fi:entete", "Fichiers .rose (stockage local WebView)", "gris"))
+  inserer($v, "fi:nom", zone("nomfichier", etat["nomfichier"]))
+  inserer($v, "fi:sauver", bouton("btn_sauver", "Enregistrer", "vert"))
+  inserer($v, "fi:statut", label("fi:statut", etat["fstatut"], "gris"))
+  $noms = cles(fichiers)
+  $n = longueur($noms)
+  inserer($v, "fi:liste_titre", label("fi:liste_titre", "Enregistrements", "gris"))
+  pour $j de 0 vers $n {
+    inserer($v, "fi:f:" + $noms[$j], bouton("fichier:" + $noms[$j], $noms[$j], "bleu"))
+  }
+}
+
+fn ecran_apropos(v: table, etat: table) {
+  inserer($v, "ap:versions", bloc("versions", etat["versions"]))
+  inserer($v, "ap:methode", label("ap:methode", "Interface : Rose transpilé en JS. Moteur : Rose compilé en WASM.", "gris"))
+  inserer($v, "ap:limites", label("ap:limites", "Pas de test sur appareil. Signature de debug. Durée mesurée côté JS.", "gris"))
+  inserer($v, "ap:test", bouton("btn_test", "Tester >> 2^100", "vert"))
+  inserer($v, "ap:theme", bouton("btn_theme", "Basculer le thème", "bleu"))
+}
+
+# ── 6. Vue complète ────────────────────────────────────────────────────────
+
+fn vue(etat: table, code: chaine, fichiers: table) -> table {
+  $v = table()
+  $e = etat["ecran"]
+  si ($e == 0) { ecran_editeur($v, code, etat) }
+  si ($e == 1) { ecran_console($v, etat) }
+  si ($e == 2) { ecran_exemples($v) }
+  si ($e == 3) { ecran_fichiers($v, etat, fichiers) }
+  si ($e == 4) { ecran_apropos($v, etat) }
+  inserer($v, "nav:titre", label("nav:titre", "Rose · Android", "accent"))
+  pour $k de 0 vers 5 {
+    $c = "gris"
+    si ($e == $k) { $c = "vert" }
+    inserer($v, $nav_ids[$k], bouton($nav_ids[$k], $nav_noms[$k], $c))
+  }
+  retour $v
+}
+
+# ── 7. Actions — retourne une INTENTION consommée par le pont JS ───────────
+
+fn intention(type, valeur, code, mode) -> table {
+  $i = table()
+  inserer($i, "type", type)
+  inserer($i, "valeur", valeur)
+  inserer($i, "code", code)
+  inserer($i, "mode", mode)
+  retour $i
+}
+
+fn action(etat: table, fichiers: table, id: chaine, valeur: chaine) -> table {
+  $rien = intention("", "", "", "")
+  # Navigation
+  pour $k de 0 vers 5 {
+    si (id == $nav_ids[$k]) { inserer(etat, "ecran", $k) }
+  }
+  # Saisies
+  si (id == "saisie:code") { inserer(etat, "code", valeur) }
+  si (id == "saisie:nomfichier") { inserer(etat, "nomfichier", valeur) }
+  # Éditeur
+  si (id == "btn_exec") {
+    retour intention("executer", "", etat["code"], "execute")
+  }
+  si (id == "btn_analyse") {
+    retour intention("executer", "", etat["code"], "analyse")
+  }
+  si (id == "btn_latex") {
+    retour intention("executer", "", etat["code"], "latex")
+  }
+  si (id == "btn_effacer") {
+    inserer(etat, "code", "")
+    inserer(etat, "statut", "Éditeur vidé.")
+  }
+  si (id == "btn_exemple") {
+    inserer(etat, "code", $exemples["0"]["source"])
+    inserer(etat, "ecran", 0)
+    inserer(etat, "statut", "Exemple « Calcul formel » chargé.")
+  }
+  # Exemples
+  pour $j de 0 vers 5 {
+    $p = "ex:" + $ex_keys[$j] + ":"
+    si (id == $p + "charger") {
+      inserer(etat, "code", $exemples[$ex_keys[$j]]["source"])
+      inserer(etat, "ecran", 0)
+      inserer(etat, "statut", "Exemple chargé : " + $exemples[$ex_keys[$j]]["nom"])
+    }
+    si (id == $p + "exec") {
+      inserer(etat, "code", $exemples[$ex_keys[$j]]["source"])
+      inserer(etat, "ecran", 0)
+      retour intention("executer", "", $exemples[$ex_keys[$j]]["source"], "execute")
+    }
+  }
+  # Console
+  si (id == "btn_console_effacer") {
+    inserer(etat, "sortie", "")
+    inserer(etat, "statut", "Console effacée.")
+  }
+  # Fichiers
+  si (id == "btn_sauver") {
+    inserer(etat, "fstatut", "Enregistré : " + etat["nomfichier"])
+    retour intention("sauver", etat["nomfichier"], etat["code"], "")
+  }
+  $noms = cles(fichiers)
+  $nf = longueur($noms)
+  pour $m de 0 vers $nf {
+    si (id == "fichier:" + $noms[$m]) {
+      inserer(etat, "fstatut", "Fichier sélectionné : " + $noms[$m])
+      retour intention("ouvrir", $noms[$m], "", "")
+    }
+  }
+  # À propos
+  si (id == "btn_test") {
+    retour intention("executer", "", ">> 2^100", "execute")
+  }
+  si (id == "btn_theme") {
+    si (etat["theme"] == "sombre") { inserer(etat, "theme", "clair") }
+    sinon { inserer(etat, "theme", "sombre") }
+    retour intention("theme", etat["theme"], "", "")
+  }
+  retour $rien
+}
+
+# ── 8. Callbacks du pont ───────────────────────────────────────────────────
+
+fn resultat(etat: table, code: chaine, sortie: chaine, meta: chaine, mode: chaine) {
+  $texte = ">>> source (" + mode + ")\n" + code + "\n——— " + meta + " ———\n"
+  si (longueur(sortie) > 0) {
+    $texte = $texte + sortie
+  } sinon {
+    $texte = $texte + "(aucune sortie)"
+  }
+  inserer(etat, "sortie", etat["sortie"] + $texte + "\n")
+  inserer(etat, "statut", "Commande terminée (" + mode + ").")
+  inserer(etat, "ecran", 1)
+}
+
+fn definir_code(etat: table, code: chaine) {
+  inserer(etat, "code", code)
+  inserer(etat, "ecran", 0)
+  inserer(etat, "statut", "Fichier chargé dans l'éditeur.")
+}
+
+fn definir_fichiers(etat: table, t: table) {
+  inserer(etat, "fichiers", t)
+}
+
+fn definir_versions(etat: table, texte: chaine) {
+  inserer(etat, "versions", texte)
+}
+
+fn pret(etat: table, texte: chaine) {
+  inserer(etat, "statut", texte)
+}
+
+fn echec(etat: table, texte: chaine) {
+  inserer(etat, "statut", "Erreur moteur : " + texte)
+}
