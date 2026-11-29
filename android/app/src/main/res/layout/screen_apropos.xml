@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/apropos_titre"
+            android:textAppearance="?android:attr/textAppearanceMedium"
+            android:textStyle="bold"
+            android:paddingBottom="8dp" />
+
+        <TextView
+            android:id="@+id/version_langage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:paddingBottom="4dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/version_application"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:paddingBottom="4dp" />
+
+        <TextView
+            android:id="@+id/version_moteur"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:paddingBottom="4dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/methode"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:paddingTop="8dp"
+            android:paddingBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/apropos_details"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:paddingBottom="12dp" />
+
+        <Button
+            android:id="@+id/btn_test_moteur"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/tester_moteur" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/theme_titre"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:paddingTop="14dp"
+            android:paddingBottom="4dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button android:id="@+id/btn_clair" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minWidth="0dp" android:textSize="12sp"
+                android:text="@string/theme_clair" />
+            <Button android:id="@+id/btn_sombre" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minWidth="0dp" android:textSize="12sp"
+                android:text="@string/theme_sombre" />
+        </LinearLayout>
+
+    </LinearLayout>
+</ScrollView>
