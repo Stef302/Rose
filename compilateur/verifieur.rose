@@ -713,6 +713,16 @@ fn unai($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entier,
   si ($t == "+") {
     retour unai($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
   }
+  # |x| -> (app ;abs x) ; imbrication gérée par la récursion sur expr1.
+  si ($t == "absbar") {
+    $r = expr1($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
+    $q = SEPR($r)
+    $sa = longueur($al)
+    joindre($al, entier(NOD($r)))
+    $i = noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "app", ";abs", "", -1, -1, $sa, 1, $l)
+    si (T0($g, $q) == "absbar") { $q = $q + 1 }
+    retour chaine($q) + "|" + chaine($i)
+  }
   # préfixe !n = sous-factorielle (type entier, comme factorielle)
   si ($t == "sfact") {
     $r = unai($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
@@ -2581,6 +2591,11 @@ tant_que ($i < $N) {
     sinon si ($c == 94) { $dernier = "chapeau" }
     sinon si ($c == 58) { $dernier = "deuxpts" }
     sinon { $dernier = "autre" }
+  }
+  # '|' = valeur absolue (caractère LIBRE, aucun conflit avec les formats
+  # internes qui sont toujours dans des chaines/commentaires).
+  sinon si ($c == 124) {
+    joindre($gen, "absbar"); joindre($x, "|"); joindre($gl, $lnr); $i = $i + 1; $dernier = "autre"
   }
   sinon { $i = $i + 1 }
 }

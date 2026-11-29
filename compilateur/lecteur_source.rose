@@ -961,6 +961,20 @@ fn unai($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entier,
   si ($t == "+") {
     retour unai($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
   }
+  # |expression| = valeur absolue. Abaissement en (app ;abs ...) : le
+  # vérificateur, l'évaluateur RIR et le backend G5 traitent déjà `abs`
+  # (entier exact, rationnel exact, flottant) ; `abs(x)` reste disponible.
+  # L'expression entre barres est un expr1 COMPLET : les barres internes sont
+  # consommées par l'appel récursif à unai, donc | | -5 | - 8 | = 3.
+  si ($t == "absbar") {
+    $r = expr1($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
+    $q = SEPR($r)
+    $sa = longueur($al)
+    joindre($al, entier(NOD($r)))
+    $i = noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "app", ";abs", "", -1, -1, $sa, 1, $l)
+    si (T0($g, $q) == "absbar") { $q = $q + 1 }
+    retour chaine($q) + "|" + chaine($i)
+  }
   si ($t == "sfact") {
     $r = unai($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
     $lf = GL0($gl, $p)
@@ -2336,6 +2350,13 @@ fn check_appel($i: entier,
   si ($ret == "MIXTE") {
     $t = check_expr($al[$as[$i]], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                     $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+    # Valeur absolue : miroir de front.rs (est_numerique exclut les complexes).
+    # Sans ce garde-fou, l'évaluateur G5 renvoyait la partie réelle (|3+4i| = 3).
+    # La cause est NOMMÉE, identique à abs(x) dans l'oracle Rust.
+    si ($nom == "abs" et BASE($t) == "complexe") {
+      signaler($lg0, "abs: un nombre est attendu, reçu complexe", $err)
+      retour "vide|vide"
+    }
     si (BASE($t) == "booleen") { retour "entier|vide" }
     retour $t
   }
@@ -4253,6 +4274,14 @@ tant_que ($i < $N) {
     sinon si ($c == 94) { $dernier = "chapeau" }
     sinon si ($c == 58) { $dernier = "deuxpts" }
     sinon { $dernier = "autre" }
+  }
+  # '|' = barre de valeur absolue. Caractère LIBRE avant cette ajout : il
+  # n'existe aucun autre opérateur '|' en Rose. Les '|' des formats internes
+  # (rev_enc, traces A|slot|ancien, RIR) sont TOUJOURS dans des chaines ou
+  # des commentaires, déjà consommés aux branches ci-dessus : ils ne
+  # produisent donc jamais ce jeton.
+  sinon si ($c == 124) {
+    joindre($gen, "absbar"); joindre($x, "|"); joindre($gl, $lnr); $i = $i + 1; $dernier = "autre"
   }
   sinon { $i = $i + 1 }
 }
