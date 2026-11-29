@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rose — Android</title>
+<!-- Glue du moteur WASM fourni par le dépôt Rose (docs/rose-wasm.js), sans la ligne export ES. -->
+<script src="rose-wasm.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; font-family: monospace, sans-serif; font-size: 15px; }
+  body.clair { background: #fafafa; color: #212121; }
+  body.sombre { background: #212121; color: #fafafa; }
+  #racine { padding: 12px 12px 84px 12px; max-width: 900px; margin: 0 auto; }
+  h2.w-titre { font-size: 20px; margin: 8px 0 10px; }
+  p.w-texte { margin: 6px 0; font-size: 13px; }
+  hr.w-sep { border: 0; border-top: 1px solid #777; margin: 12px 0; }
+  button.w-bouton, button.w-nav {
+    border: 1px solid currentColor; border-radius: 6px; background: transparent;
+    color: inherit; font-family: inherit; font-size: 14px; padding: 8px 12px; margin: 3px 4px 3px 0;
+  }
+  button.w-nav { flex: 1 1 auto; margin: 0; border-radius: 0; font-size: 12px; padding: 10px 2px; }
+  textarea.w-zone { width: 100%; min-height: 180px; resize: vertical; padding: 10px;
+    border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit;
+    font-family: monospace; font-size: 14px; line-height: 1.4; }
+  pre.w-pre { white-space: pre-wrap; word-break: break-word; background: rgba(127,127,127,0.10);
+    border: 1px solid rgba(127,127,127,0.35); border-radius: 4px; padding: 10px; margin: 6px 0 14px;
+    font-size: 13px; line-height: 1.4; }
+  .c-accent { color: #e65100; } .c-rouge { color: #d32f2f; } .c-vert { color: #2e7d32; }
+  .c-bleu { color: #1565c0; } .c-gris { color: #888; } .c-neutre { color: inherit; }
+  .rich-A { color: #e65100; font-weight: bold; } .rich-M { color: #d32f2f; font-weight: bold; }
+  .rich-N { color: #2e7d32; } .rich-C { color: #888; font-style: italic; } .rich-D { color: inherit; }
+  /* La barre de navigation est assemblée par le rendu générique : ce sont les
+     derniers boutons de la vue Rose, repérés par data-widget^="nav:". */
+  button[data-widget^="nav:"] { position: fixed; bottom: 0; left: 0; width: 20%; z-index: 10; }
+  p[data-widget="nav:titre"] { display: none; }
+</style>
+</head>
+<body>
+  <div id="racine"></div>
+  <!-- app.js = JS généré par Rose + pont générique (aucun écran en dur). -->
+  <script src="app.js"></script>
+</body>
+</html>
