@@ -1,7 +1,7 @@
-date            : 2026-11-29T23:19:44Z
+date            : 2026-11-29T23:27:47Z
 fichier         : /home/clausake/Stefan/ROSE/android/dist/rose-android-0.1.0.apk
-sha256          : 3193bf55156999985525d3af0e2b2b89338f69154cc3251494d3e4bb83a3e87b
-taille          : 66615 octets
+sha256          : 5d9eaead767dec45b102dbf796970c1587ce806b967bcf999cac788dd1f6156a
+taille          : 103479 octets
 aapt2           : Android Asset Packaging Tool (aapt) 2.19-debian
 android.jar     : /home/clausake/androidsdk/platforms/android-34/android.jar
 d8              : D8 8.2.2-dev (build facedf41bbd28b563d1e9e09c5f72d7c5ca598d5 from go/r8bot (luci-r8-custom-ci-focal-14-zjz7))
