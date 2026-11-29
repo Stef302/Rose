@@ -1,0 +1,44 @@
+# demo.rose — démonstration RÉELLE du réseau de neurones léger en Rose pur.
+#
+#   ROSE_SANS_JIT=1 rose briques/ia/demo.rose
+#   (voir rose/docs/IA_LEGERE.md : bug JIT mesuré sur les appels imbriqués)
+#
+# Apprentissage du XOR : 2 entrées, 4 neurones cachés, 1 sortie.
+# Aucun poids pré-entraîné, aucun fichier d'entrée, aucun flottant.
+
+importer "briques/ia/reseau.rose"
+
+$ex = ia_fabriquer_exemples(4, 2, 1, [
+  ia_entier(0), ia_entier(0), ia_entier(0),
+  ia_entier(0), ia_entier(1), ia_entier(1),
+  ia_entier(1), ia_entier(0), ia_entier(1),
+  ia_entier(1), ia_entier(1), ia_entier(0)])
+
+$r = reseau_creer([2, 4, 1])
+$pas = ia_entier(10)
+$chem = "/tmp/opencode/ia_v29ia_xor.net"
+
+afficher("=== RESEAU LEGER ROSE — XOR 2-4-1 ===")
+afficher("Poids initiaux : " + chaine($r))
+afficher("Erreur AVANT : " + ia_dec(ia_erreur($r, $ex), 6))
+afficher("  XOR(0,0)=" + ia_dec(reseau_avant($r, ia_depuis_entiers([0,0]))[0], 4) +
+        "  XOR(0,1)=" + ia_dec(reseau_avant($r, ia_depuis_entiers([0,1]))[0], 4) +
+        "  XOR(1,0)=" + ia_dec(reseau_avant($r, ia_depuis_entiers([1,0]))[0], 4) +
+        "  XOR(1,1)=" + ia_dec(reseau_avant($r, ia_depuis_entiers([1,1]))[0], 4))
+
+$r100 = reseau_apprendre($r, $ex, 100, $pas)
+$r300 = reseau_apprendre($r, $ex, 300, $pas)
+$r600 = reseau_apprendre($r, $ex, 600, $pas)
+afficher("Erreur a 100 it. : " + ia_dec(ia_erreur($r100, $ex), 6))
+afficher("Erreur a 300 it. : " + ia_dec(ia_erreur($r300, $ex), 6))
+afficher("Erreur a 600 it. : " + ia_dec(ia_erreur($r600, $ex), 6))
+afficher("Erreur APRES : " + ia_dec(ia_erreur($r600, $ex), 6))
+afficher("  XOR(0,0)=" + ia_dec(reseau_avant($r600, ia_depuis_entiers([0,0]))[0], 4) +
+        "  XOR(0,1)=" + ia_dec(reseau_avant($r600, ia_depuis_entiers([0,1]))[0], 4) +
+        "  XOR(1,0)=" + ia_dec(reseau_avant($r600, ia_depuis_entiers([1,0]))[0], 4) +
+        "  XOR(1,1)=" + ia_dec(reseau_avant($r600, ia_depuis_entiers([1,1]))[0], 4))
+
+$ok = reseau_sauvegarder($r600, $chem)
+$charge = reseau_charger($chem)
+afficher("Sauvegarde/chargement exact : " + chaine($ok) + " / " + chaine($charge == $r600))
+afficher("Taille du fichier : " + chaine(longueur(lire_texte($chem))) + " caracteres")

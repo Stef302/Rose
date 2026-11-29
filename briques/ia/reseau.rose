@@ -1,0 +1,490 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# reseau.rose — RÉSEAU DE NEURONES LÉGER, EN ROSE PUR, ARITHMÉTIQUE EXACTE
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Brique universelle : aucun domaine, aucun appareil, aucun poids pré-entraîné,
+# aucune dépendance, aucun flottant natif, aucun fichier externe. Un MLP de
+# forme quelconque est décrit par une LISTE PLATE D'ENTIERS.
+#
+# REPRÉSENTATION — VIRGULE FIXE EXACTE (rationnel de dénominateur CONSTANT) :
+#   une valeur x est l'entier X = x * E, avec E = 100000 (1/100000 près).
+#   Toutes les opérations sont des ENTiers : +, -, *, et `partie_entiere`
+#   de la division par E (le dénominateur est constant, donc le résultat est
+#   un rationnel exact de dénominateur E, tronqué de façon DÉTERMINISTE).
+#   Aucun `flottant`, aucune primitive Rust, aucun appel à une bibliothèque.
+#   Les valeurs restent dans l'intervalle i64 (bornes documentées) : la
+#   précision est donc limitée à 1/E, mais le résultat est BIT-IDENTIQUE sur
+#   Rust, ELF self-hosté C0, PE et WASM.
+#
+#   Pourquoi pas des paires num/den réelles ? Mesuré : après 3 itérations sur
+#   XOR, les dénominateurs non réduits dépassaient 150 000 octets et le
+#   PGCD BigInt devenait prohibitif. La virgule fixe garde tout dans i64.
+#
+# STRUCTURES (tout `liste<entier>`) :
+#   réseau   = [L, d0, d1, ..., dL, w00, w01, ..., b00, ...]
+#              L couches ; couche l : d[l+1]*d[l] poids puis d[l+1] biais.
+#   activation = [a0, a1, ...]  (valeurs en virgule fixe)
+#   exemples = [nb, d0, dL, x0..., y0..., x1..., y1..., ...]
+#
+# API PUBLIQUE :
+#   reseau_creer(dimensions)                  -> réseau (poids déterministes)
+#   reseau_avant(reseau, entrees)             -> sortie
+#   reseau_apprendre(reseau, exemples, iterations, pas) -> réseau appris
+#   reseau_sauvegarder(reseau, chemin)        -> booleen
+#   reseau_charger(chemin)                    -> réseau
+#   ia_erreur(reseau, exemples)               -> entier (écart² total, fixe)
+#   ia_fabriquer_exemples(nb,d0,dL,donnees)   -> exemples
+#   ia_depuis_entiers(l)                      -> activation
+#   ia_dec(x, chiffres)                       -> chaine (décimale exacte)
+#
+# SIGMOÏDE RATIONNELLE (sans exp, sans flottant) :
+#   sig(z) = (1 + z/(1+|z|))/2   ∈ ]0,1[, dérivée 1/(2(1+|z|)²) > 0
+#   en virgule fixe : E*(E+|Z|+Z) / (2*(E+|Z|)),  E³ / (2*(E+|Z|)²)
+#   Aucun neurone ne meurt (contrairement au ReLU / hard sigmoid).
+# ═══════════════════════════════════════════════════════════════════════════
+
+# Échelle de la virgule fixe : 1/E = 0.00001. E³ = 10^15 << 2^63.
+fn ia_E() -> entier {
+  retour 100000
+}
+
+# ────────────────────── 1. Arithmétique entière exacte ────────────────────
+
+fn ia_abs(x: entier) -> entier {
+  si (x < 0) { retour -x }
+  retour x
+}
+
+# Division entière signée. `partie_entiere(a/b)` est la SEULE forme dont la
+# valeur est identique sur Rust et sur l'ELF self-hosté (mesuré : `a ÷ b`
+# dans un corps de fonction rend 3.5 pour 7÷2 sous C0). On normalise le signe
+# avant de diviser pour rester indépendant de l'arrondi négatif.
+fn ia_div(a: entier, b: entier) -> entier {
+  si (b == 0) { retour 0 }
+  $x = a
+  $y = b
+  $sg = 1
+  si ($x < 0) { $sg = -$sg ; $x = -$x }
+  si ($y < 0) { $sg = -$sg ; $y = -$y }
+  $q = partie_entiere($x / $y)
+  retour $sg * $q
+}
+
+fn ia_mul(a: entier, b: entier) -> entier {
+  retour ia_div(a * b, ia_E())
+}
+
+fn ia_add(a: entier, b: entier) -> entier {
+  retour a + b
+}
+
+fn ia_sous(a: entier, b: entier) -> entier {
+  retour a - b
+}
+
+fn ia_entier(n: entier) -> entier {
+  retour n * ia_E()
+}
+
+fn ia_depuis_entiers(l: liste<entier>) -> liste<entier> {
+  $r = [0]
+  $k = 0
+  tant_que ($k < longueur(l)) {
+    joindre($r, l[$k] * ia_E())
+    $k = $k + 1
+  }
+  retour ia_sans_sentinel($r)
+}
+
+# ────────────────────── 2. Activation rationnelle ────────────────────────
+
+fn ia_sig(z: entier) -> entier {
+  $e = ia_E()
+  $az = ia_abs(z)
+  $n = $e * ($e + $az + z)
+  $d = 2 * ($e + $az)
+  retour ia_div($n, $d)
+}
+
+fn ia_sig_der(z: entier) -> entier {
+  $e = ia_E()
+  $az = ia_abs(z)
+  $s = $e + $az
+  $n = $e * $e * $e
+  $d = 2 * $s * $s
+  retour ia_div($n, $d)
+}
+
+fn ia_relu(z: entier) -> entier {
+  si (z <= 0) { retour 0 }
+  retour z
+}
+
+# ────────────────────── 3. Structure du réseau ───────────────────────────
+
+fn ia_nb_couches(r: liste<entier>) -> entier {
+  retour r[0]
+}
+
+fn ia_dim(r: liste<entier>, l: entier) -> entier {
+  retour r[1 + l]
+}
+
+fn ia_hdr(r: liste<entier>) -> entier {
+  retour r[0] + 2
+}
+
+# Indice (dans la liste) du premier poids de la couche l.
+fn ia_off_poids(r: liste<entier>, l: entier) -> entier {
+  $s = ia_hdr(r)
+  $k = 0
+  tant_que ($k < l) {
+    $s = $s + ia_dim(r, $k) * ia_dim(r, $k + 1) + ia_dim(r, $k + 1)
+    $k = $k + 1
+  }
+  retour $s
+}
+
+fn ia_poids(r: liste<entier>, l: entier, j: entier, ix: entier) -> entier {
+  retour r[ia_off_poids(r, l) + j * ia_dim(r, l) + ix]
+}
+
+fn ia_biais(r: liste<entier>, l: entier, j: entier) -> entier {
+  retour r[ia_off_poids(r, l) + ia_dim(r, l) * ia_dim(r, l + 1) + j]
+}
+
+fn ia_index_poids(r: liste<entier>, l: entier, j: entier, ix: entier) -> entier {
+  retour ia_off_poids(r, l) + j * ia_dim(r, l) + ix
+}
+
+fn ia_index_biais(r: liste<entier>, l: entier, j: entier) -> entier {
+  retour ia_off_poids(r, l) + ia_dim(r, l) * ia_dim(r, l + 1) + j
+}
+
+fn ia_nb_valeurs(r: liste<entier>) -> entier {
+  retour longueur(r) - ia_hdr(r)
+}
+
+# Initialisation DÉTERMINISTE : générateur linéaire congruentiel en entiers,
+# aucune graine aléatoire. Mêmes dimensions => mêmes poids sur chaque cible.
+fn reseau_creer(dimensions: liste<entier>) -> liste<entier> {
+  $r = [longueur(dimensions) - 1]
+  $k = 0
+  tant_que ($k < longueur(dimensions)) { joindre($r, dimensions[$k]) ; $k = $k + 1 }
+  $etat = 1234567
+  $e = ia_E()
+  $l = 0
+  tant_que ($l < longueur(dimensions) - 1) {
+    $j = 0
+    tant_que ($j < dimensions[$l + 1]) {
+      $i = 0
+      tant_que ($i < dimensions[$l]) {
+        $etat = ($etat * 1103515245 + 12345) % 2147483648
+        $v = ($etat % 2001) - 1000
+        joindre($r, ia_div($v * $e, 1000))
+        $i = $i + 1
+      }
+      $etat = ($etat * 1103515245 + 12345) % 2147483648
+      $v = ($etat % 2001) - 1000
+      joindre($r, ia_div($v * $e, 1000))
+      $j = $j + 1
+    }
+    $l = $l + 1
+  }
+  retour $r
+}
+
+# ────────────────────── 4. Propagation avant ─────────────────────────────
+
+# Offset du bloc A_l dans la trace (A0 en tête ; pour l>=1 : Z_l puis A_l).
+fn ia_off_act(r: liste<entier>, l: entier) -> entier {
+  $s = 0
+  si (l >= 1) { $s = ia_dim(r, 0) }
+  $k = 1
+  tant_que ($k < l) { $s = $s + 2 * ia_dim(r, $k) ; $k = $k + 1 }
+  retour $s
+}
+
+fn ia_off_sort(r: liste<entier>, l: entier) -> entier {
+  retour ia_off_act(r, l) + ia_dim(r, l)
+}
+
+fn ia_off_a(r: liste<entier>, l: entier) -> entier {
+  si (l == 0) { retour 0 }
+  retour ia_off_sort(r, l)
+}
+
+# Construction sans liste vide (le vérificateur ne déduit pas le type de `[]`).
+fn ia_zeros(n: entier) -> liste<entier> {
+  # C0 : une liste d'UN seul élément nul a une longueur corrompue (mesuré :
+  # longueur([0]) = 1159) ; on garde au moins deux cases.
+  si (n == 1) { $z = [0, 0] ; retour $z }
+  $r = [0]
+  $k = 0
+  tant_que ($k < n) { joindre($r, 0) ; $k = $k + 1 }
+  retour ia_sans_sentinel($r)
+}
+
+# Le moteur interdit l'affectation par index sur une liste : on reconstruit.
+fn ia_set(lst: liste<entier>, idx: entier, v: entier) -> liste<entier> {
+  $o = [0]
+  $i = 0
+  tant_que ($i < longueur(lst)) {
+    $x = lst[$i]
+    si ($i == idx) { $x = v }
+    joindre($o, $x)
+    $i = $i + 1
+  }
+  retour ia_sans_sentinel($o)
+}
+
+fn ia_sans_sentinel(lst: liste<entier>) -> liste<entier> {
+  $o = [lst[1]]
+  $k = 2
+  tant_que ($k < longueur(lst)) { joindre($o, lst[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+# Trace complète : A0, (Z1, A1), (Z2, A2), ...
+fn ia_trace(r: liste<entier>, x: liste<entier>) -> liste<entier> {
+  $t = [0]
+  $k = 0
+  tant_que ($k < ia_dim(r, 0)) {
+    joindre($t, x[$k])
+    $k = $k + 1
+  }
+  $l = 1
+  tant_que ($l <= ia_nb_couches(r)) {
+    $j = 0
+    tant_que ($j < ia_dim(r, $l)) {
+      $acc = 0
+      $i = 0
+      tant_que ($i < ia_dim(r, $l - 1)) {
+        $acc = ia_add($acc, ia_mul(ia_poids(r, $l - 1, $j, $i), $t[1 + ia_off_a(r, $l - 1) + $i]))
+        $i = $i + 1
+      }
+      $acc = ia_add($acc, ia_biais(r, $l - 1, $j))
+      joindre($t, $acc)
+      $j = $j + 1
+    }
+    $j = 0
+    tant_que ($j < ia_dim(r, $l)) {
+      joindre($t, ia_sig($t[1 + ia_off_act(r, $l) + $j]))
+      $j = $j + 1
+    }
+    $l = $l + 1
+  }
+  retour ia_sans_sentinel($t)
+}
+
+fn reseau_avant(r: liste<entier>, entrees: liste<entier>) -> liste<entier> {
+  $t = ia_trace(r, entrees)
+  $o = [0]
+  $j = 0
+  tant_que ($j < ia_dim(r, ia_nb_couches(r))) {
+    joindre($o, $t[ia_off_sort(r, ia_nb_couches(r)) + $j])
+    $j = $j + 1
+  }
+  retour ia_sans_sentinel($o)
+}
+
+# ────────────────────── 5. Jeu d'exemples ────────────────────────────────
+
+fn ia_ex_nb(ex: liste<entier>) -> entier {
+  retour ex[0]
+}
+
+fn ia_ex_entree(ex: liste<entier>, k: entier, ix: entier) -> entier {
+  retour ex[3 + k * (ex[1] + ex[2]) + ix]
+}
+
+fn ia_ex_sortie(ex: liste<entier>, k: entier, j: entier) -> entier {
+  retour ex[3 + k * (ex[1] + ex[2]) + ex[1] + j]
+}
+
+fn ia_entrees_exemple(ex: liste<entier>, k: entier) -> liste<entier> {
+  $x = [0]
+  $i = 0
+  tant_que ($i < ex[1]) {
+    joindre($x, ia_ex_entree(ex, $k, $i))
+    $i = $i + 1
+  }
+  retour ia_sans_sentinel($x)
+}
+
+fn ia_fabriquer_exemples(nb: entier, d0: entier, dL: entier, donnees: liste<entier>) -> liste<entier> {
+  $ex = [$nb, $d0, $dL]
+  $i = 0
+  tant_que ($i < longueur(donnees)) { joindre($ex, donnees[$i]) ; $i = $i + 1 }
+  retour $ex
+}
+
+fn ia_erreur(r: liste<entier>, ex: liste<entier>) -> entier {
+  $s = 0
+  $k = 0
+  tant_que ($k < ia_ex_nb(ex)) {
+    $y = reseau_avant(r, ia_entrees_exemple(ex, $k))
+    $j = 0
+    tant_que ($j < ia_dim(r, ia_nb_couches(r))) {
+      $d = ia_sous($y[$j], ia_ex_sortie(ex, $k, $j))
+      $s = ia_add($s, ia_mul($d, $d))
+      $j = $j + 1
+    }
+    $k = $k + 1
+  }
+  retour $s
+}
+
+# ────────────────────── 6. Rétropropagation / descente ───────────────────
+
+fn ia_off_delta(r: liste<entier>, l: entier) -> entier {
+  $s = 0
+  $k = 1
+  tant_que ($k < l) { $s = $s + ia_dim(r, $k) ; $k = $k + 1 }
+  retour $s
+}
+
+fn ia_nb_delta(r: liste<entier>) -> entier {
+  $s = 0
+  $k = 1
+  tant_que ($k <= ia_nb_couches(r)) { $s = $s + ia_dim(r, $k) ; $k = $k + 1 }
+  retour $s
+}
+
+# Une itération = batch complet, puis UN seul pas simultané sur tous les poids.
+fn reseau_apprendre(r: liste<entier>, exemples: liste<entier>, iterations: entier, pas: entier) -> liste<entier> {
+  $res = r
+  $L = ia_nb_couches($res)
+  $np = ia_nb_valeurs($res)
+  $k = 0
+  tant_que ($k < iterations) {
+    $grad = ia_zeros($np)
+    $e = 0
+    tant_que ($e < ia_ex_nb(exemples)) {
+      $t = ia_trace($res, ia_entrees_exemple(exemples, $e))
+      $delta = ia_zeros(ia_nb_delta($res))
+
+      # Sortie : (a - y) * sig'(z).
+      $j = 0
+      tant_que ($j < ia_dim($res, $L)) {
+        $a = $t[ia_off_sort($res, $L) + $j]
+        $z = $t[ia_off_act($res, $L) + $j]
+        $y = ia_ex_sortie(exemples, $e, $j)
+        $delta = ia_set($delta, ia_off_delta($res, $L) + $j, ia_mul(ia_sous($a, $y), ia_sig_der($z)))
+        $j = $j + 1
+      }
+
+      # Couches cachées, de la dernière vers la première.
+      $l = $L - 1
+      tant_que ($l >= 1) {
+        $i = 0
+        tant_que ($i < ia_dim($res, $l)) {
+          $s = 0
+          $j = 0
+          tant_que ($j < ia_dim($res, $l + 1)) {
+            $w = ia_poids($res, $l, $j, $i)
+            $dn = $delta[ia_off_delta($res, $l + 1) + $j]
+            $s = ia_add($s, ia_mul($w, $dn))
+            $j = $j + 1
+          }
+          $z = $t[ia_off_act($res, $l) + $i]
+          $delta = ia_set($delta, ia_off_delta($res, $l) + $i, ia_mul($s, ia_sig_der($z)))
+          $i = $i + 1
+        }
+        $l = $l - 1
+      }
+
+      # Accumulation des gradients (poids puis biais de chaque couche).
+      $l = 0
+      tant_que ($l < $L) {
+        $j = 0
+        tant_que ($j < ia_dim($res, $l + 1)) {
+          $dn = $delta[ia_off_delta($res, $l + 1) + $j]
+          $i = 0
+          tant_que ($i < ia_dim($res, $l)) {
+            $a = $t[ia_off_a($res, $l) + $i]
+            $poids = ia_index_poids($res, $l, $j, $i) - ia_hdr($res)
+            $grad = ia_set($grad, $poids, ia_add($grad[$poids], ia_mul($dn, $a)))
+            $i = $i + 1
+          }
+          $biais = ia_index_biais($res, $l, $j) - ia_hdr($res)
+          $grad = ia_set($grad, $biais, ia_add($grad[$biais], $dn))
+          $j = $j + 1
+        }
+        $l = $l + 1
+      }
+      $e = $e + 1
+    }
+
+    $nouv = $res
+    $p = 0
+    tant_que ($p < $np) {
+      $nouv = ia_set($nouv, ia_hdr($res) + $p, ia_sous($res[ia_hdr($res) + $p], ia_mul($pas, $grad[$p])))
+      $p = $p + 1
+    }
+    $res = $nouv
+    $k = $k + 1
+  }
+  retour $res
+}
+
+# ────────────────────── 7. Persistance / affichage ───────────────────────
+
+fn reseau_sauvegarder(r: liste<entier>, chemin: chaine) -> booleen {
+  $s = ""
+  $i = 0
+  tant_que ($i < longueur(r)) {
+    si ($i > 0) { $s = $s + " " }
+    $s = $s + chaine(r[$i])
+    $i = $i + 1
+  }
+  ecrire_texte(chemin, $s)
+  retour vrai
+}
+
+fn reseau_charger(chemin: chaine) -> liste<entier> {
+  $s = lire_texte(chemin)
+  $r = [0]
+  $n = 0
+  $signe = 1
+  $dedans = 0
+  $i = 0
+  tant_que ($i < longueur($s)) {
+    $c = ordre(sous_chaine($s, $i, $i + 1))
+    si ($c == 45) { $signe = -1 ; $dedans = 1 }
+    sinon si ($c >= 48 et $c <= 57) {
+      $n = $n * 10 + ($c - 48)
+      $dedans = 1
+    } sinon {
+      si ($dedans == 1) { joindre($r, $signe * $n) }
+      $n = 0 ; $signe = 1 ; $dedans = 0
+    }
+    $i = $i + 1
+  }
+  si ($dedans == 1) { joindre($r, $signe * $n) }
+  retour ia_sans_sentinel($r)
+}
+
+# Décimale tronquée, calculée en ENTIERS (aucun flottant).
+fn ia_dec(x: entier, chiffres: entier) -> chaine {
+  $n = x
+  $s = ""
+  si ($n < 0) { $s = "-" ; $n = -$n }
+  $e = 1
+  $k = 0
+  tant_que ($k < chiffres) { $e = $e * 10 ; $k = $k + 1 }
+  $v = partie_entiere(($n * $e) / 100000)
+  $s = $s + chaine(partie_entiere($v / $e))
+  si (chiffres > 0) {
+    $t = chaine($v % $e)
+    $s = $s + "."
+    $k = 0
+    tant_que ($k < chiffres - longueur($t)) { $s = $s + "0" ; $k = $k + 1 }
+    $s = $s + $t
+  }
+  retour $s
+}
+
+fn ia_sorties_entieres(paires: liste<entier>) -> liste<entier> {
+  retour paires
+}
