@@ -1,0 +1,48 @@
+# demo_align.rose — démonstration RÉELLE d'alignement de mots en Rose pur.
+#
+#   ROSE_SANS_JIT=1 rose briques/ia/demo_align.rose
+#
+# Corpus fourni DANS le fichier : paires bilingues, synonymes, et paires
+# formelles dont la vérité-terrain est calculée par `simplifier()` (formel.rose).
+# Aucun poids pré-entraîné, aucun fichier d'entrée, aucun téléchargement :
+# le seul fichier écrit est le scratch local produit par l'entraînement.
+
+importer "briques/ia/alignement.rose"
+importer "briques/maths/formel.rose"
+
+afficher("=== ALIGNEMENT DE MOTS — ROSE PUR, VIRGULE FIXE EXACTE ===")
+
+# Vérité-terrain du calcul formel (aucune chaîne codée en dur pour les cibles).
+$f1 = simplifier("3x-7x")
+$f2 = simplifier("2x+3x")
+$f3 = simplifier("x+x+x")
+afficher("Verite formelle : 3x-7x -> " + $f1 + " ; 2x+3x -> " + $f2 + " ; x+x+x -> " + $f3)
+
+$corpus = [
+  "chat", "cat", "chien", "dog", "rouge", "red", "bleu", "blue",
+  "maison", "house", "arbre", "tree", "3x-7x", $f1, "2x+3x", $f2, "x+x+x", $f3]
+
+$ok = alignement_entrainer($corpus, 60, ia_entier(3))
+afficher("Entrainement : " + chaine($ok) + " (" + chaine(longueur($corpus) / 2) + " concepts)")
+
+afficher("--- Alignement bilingue ---")
+afficher(chaine(aligner("chat chien rouge bleu", "cat dog red blue")))
+afficher(chaine(aligner("maison arbre", "house tree")))
+afficher("Paires attendues : chat|cat, chien|dog, rouge|red, bleu|blue, maison|house, arbre|tree")
+
+afficher("--- Scores exacts (virgule fixe 10^-5) ---")
+afficher("sim(chat,cat)  = " + ia_dec(al_sim_mots("chat", "cat"), 5))
+afficher("sim(chat,dog)  = " + ia_dec(al_sim_mots("chat", "dog"), 5))
+afficher("sim(rouge,red) = " + ia_dec(al_sim_mots("rouge", "red"), 5))
+afficher("sim(rouge,blue)= " + ia_dec(al_sim_mots("rouge", "blue"), 5))
+
+afficher("--- Plus proche voisin ---")
+$vocab = ["cat", "dog", "red", "blue", "house", "tree", $f1, $f2]
+afficher("mot_proche(chat)  = " + mot_proche("chat", $vocab))
+afficher("mot_proche(chien) = " + mot_proche("chien", $vocab))
+afficher("mot_proche(maison)= " + mot_proche("maison", $vocab))
+
+afficher("--- Lien avec le calcul formel Rose ---")
+afficher("expressions : 3x-7x," + $f1 + ",2x+3x," + $f2)
+afficher(chaine(aligner("3x-7x 2x+3x x+x+x", $f1 + " " + $f2 + " " + $f3)))
+afficher("Verdict : l'IA aligne l'expression sur sa forme simplifiee par le formel Rose.")

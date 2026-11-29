@@ -1,0 +1,106 @@
+# tests_alignement.rose — banc de tests de l'alignement de mots en Rose pur.
+#
+#   rose verif briques/tests_alignement.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_alignement.rose
+#
+# Un seul entraînement (9 concepts, 60 itérations) sert à tous les cas.
+# Chaque cas imprime son numéro ; tout échec termine par quitter(num).
+
+importer "briques/ia/alignement.rose"
+importer "briques/maths/formel.rose"
+
+fn t_al(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + chaine(obtenu) + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn t_al_b(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn t_al_s(nom: chaine, obtenu: chaine, attendu: chaine, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + obtenu + " != " + attendu)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+$f1 = simplifier("3x-7x")
+$f2 = simplifier("2x+3x")
+$f3 = simplifier("x+x+x")
+$corpus = ["chat", "cat", "chien", "dog", "rouge", "red", "bleu", "blue",
+           "maison", "house", "arbre", "tree", "3x-7x", $f1, "2x+3x", $f2, "x+x+x", $f3]
+$m = al_modele_creer($corpus, 60, ia_entier(3))
+
+$total = 0
+
+# ── Tokenizer ──────────────────────────────────────────────────────────────
+$total = $total + 1 ; t_al("id deterministe", al_id_mot("chat"), al_id_mot("chat"), 1)
+$total = $total + 1 ; t_al_s("id → mot", al_mot_id(al_id_mot("chat")), "chat", 2)
+$total = $total + 1 ; t_al("lettre A = 97", al_id_mot("a"), 97, 3)
+$total = $total + 1 ; t_al("mots 2", longueur(al_mots("chat chien")), 2, 4)
+$total = $total + 1 ; t_al("mots virgule/point-virgule", longueur(al_mots("chat,chien;rouge")), 3, 5)
+$total = $total + 1 ; t_al("tiret conserve", longueur(al_mots("3x-7x")), 1, 6)
+$total = $total + 1 ; t_al("phrase vide", longueur(al_mots("")), 2, 7)
+
+# ── Structure du modèle ────────────────────────────────────────────────────
+$total = $total + 1 ; t_al("vocabulaire V", $m[0], 18, 8)
+$total = $total + 1 ; t_al("dimension plongements", $m[1], 4, 9)
+$total = $total + 1 ; t_al("nombre de concepts", $m[2], 9, 10)
+$total = $total + 1 ; t_al_b("modele valide", al_modele_valide($m), 11)
+$total = $total + 1 ; t_al("longueur plongement", longueur(al_plongement($m, al_id_mot("chat"))), 4, 12)
+$total = $total + 1 ; t_al("cluster chat = cat", al_modele_cluster($m, al_id_mot("chat")), al_modele_cluster($m, al_id_mot("cat")), 13)
+$total = $total + 1 ; t_al_b("cluster chat != dog", al_modele_cluster($m, al_id_mot("chat")) != al_modele_cluster($m, al_id_mot("dog")), 14)
+
+# ── Similarité exacte ──────────────────────────────────────────────────────
+$sc = al_sim_mots_modele($m, "chat", "cat")
+$total = $total + 1 ; t_al("similarite symetrique", $sc, al_sim_mots_modele($m, "cat", "chat"), 15)
+$total = $total + 1 ; t_al_b("paire apparente > 0.90", $sc > 90000, 16)
+$total = $total + 1 ; t_al_b("marge paire / intrus", $sc > al_sim_mots_modele($m, "chat", "dog") + 5000, 17)
+$total = $total + 1 ; t_al("score determine", $sc, al_sim_mots_modele($m, "chat", "cat"), 18)
+
+# ── Alignement ─────────────────────────────────────────────────────────────
+$p = al_aligner_modele($m, "chat chien", "cat dog")
+$total = $total + 1 ; t_al("2 paires rendues", longueur($p), 2, 19)
+$total = $total + 1 ; t_al_s("paire 1", sous_chaine($p[0], 0, 8), "chat|cat", 20)
+$total = $total + 1 ; t_al_s("paire 2", sous_chaine($p[1], 0, 9), "chien|dog", 21)
+$p2 = al_aligner_modele($m, "rouge bleu", "red blue")
+$total = $total + 1 ; t_al_s("paire rouge", sous_chaine($p2[0], 0, 9), "rouge|red", 22)
+$total = $total + 1 ; t_al_s("paire bleu", sous_chaine($p2[1], 0, 9), "bleu|blue", 23)
+
+# ── Plus proche voisin ─────────────────────────────────────────────────────
+$v = ["cat", "dog", "red", "blue", "house", "tree", $f1, $f2, $f3]
+$total = $total + 1 ; t_al_s("voisin chat", al_mot_proche_modele($m, "chat", $v), "cat", 24)
+$total = $total + 1 ; t_al_s("voisin chien", al_mot_proche_modele($m, "chien", $v), "dog", 25)
+$total = $total + 1 ; t_al_s("voisin maison", al_mot_proche_modele($m, "maison", $v), "house", 26)
+$total = $total + 1 ; t_al_s("voisin formel", al_mot_proche_modele($m, "3x-7x", $v), $f1, 27)
+
+# ── Lien avec le calcul formel Rose ────────────────────────────────────────
+$total = $total + 1 ; t_al_s("verite simplifier 1", $f1, "-4x", 28)
+$total = $total + 1 ; t_al_s("verite simplifier 2", $f2, "5x", 29)
+$total = $total + 1 ; t_al_s("verite simplifier 3", $f3, "3x", 30)
+$pf = al_aligner_modele($m, "3x-7x 2x+3x x+x+x", $f1 + " " + $f2 + " " + $f3)
+$total = $total + 1 ; t_al_s("alignement formel 1", sous_chaine($pf[0], 0, 10), "3x-7x|-4x|", 31)
+$total = $total + 1 ; t_al_s("alignement formel 2", sous_chaine($pf[1], 0, 8), "2x+3x|5x", 32)
+$total = $total + 1 ; t_al_s("alignement formel 3", sous_chaine($pf[2], 0, 8), "x+x+x|3x", 33)
+$total = $total + 1 ; t_al_b("score formel > intrus", al_sim_mots_modele($m, "3x-7x", $f1) > al_sim_mots_modele($m, "3x-7x", $f2) + 5000, 34)
+
+# ── API publique à 2 arguments (modèle sauvegardé en scratch local) ────────
+$sauv = reseau_sauvegarder($m, al_chemin_modele())
+$total = $total + 1 ; t_al_b("sauvegarde modele", $sauv, 35)
+$total = $total + 1 ; t_al("chargement exact", longueur(al_modele_charger()), longueur($m), 36)
+$pa = aligner("chat chien", "cat dog")
+$total = $total + 1 ; t_al_s("aligner public", sous_chaine($pa[0], 0, 8), "chat|cat", 37)
+$total = $total + 1 ; t_al("al_sim_mots public", al_sim_mots("chat", "cat"), $sc, 38)
+$total = $total + 1 ; t_al_s("mot_proche public", mot_proche("chien", $v), "dog", 39)
+
+afficher("TESTS ALIGNEMENT VERTS : " + chaine($total) + "/" + chaine($total) + " cas")
+quitter(0)

@@ -1,0 +1,382 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# alignement.rose — ALIGNEMENT DE MOTS EN ROSE PUR, VIRGULE FIXE EXACTE
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Brique universelle : aucun modèle externe, aucun poids pré-entraîné, aucun
+# téléchargement, aucun flottant natif. Tout repose sur `reseau.rose` (MLP
+# exact en Rose pur) et sur un corpus fourni par l'appelant.
+#
+# CHAÎNE DE TRAITEMENT
+#   1. tokenizer déterministe : chaîne -> liste<entier> d'identifiants
+#      (codage base 1 000 000 des points de code, comme `formel.rose`) ;
+#   2. vocabulaire construit dans l'ordre de première apparition du corpus ;
+#   3. chaque paire du corpus définit un CONCEPT : les deux mots reçoivent le
+#      même vecteur-cible, le MLP apprend à les projeter dans le même espace ;
+#   4. plongement = sortie du MLP (dimension 4, virgule fixe E = 100000) ;
+#   5. similarité = 1 - distance L1 MOYENNE (entière, exacte) ;
+#   6. alignement = meilleur voisin, et plus proche voisin dans un vocabulaire.
+#
+# IMPORTANT — le corpus est une LISTE PLATE DE CHAÎNES, alternant les deux
+# membres de chaque paire : ["chat", "cat", "chien", "dog", ...]. Une paire
+# = un concept. Le même mot peut apparaître dans plusieurs paires : la
+# DERNIÈRE définition gagne (limite documentée).
+#
+# API PUBLIQUE
+#   al_modele_creer(corpus, iterations, pas)  -> modele (liste<entier> pure)
+#   alignement_entrainer(corpus, iterations, pas) -> booleen
+#   aligner(phrase1, phrase2) -> liste<chaine>  ("mot1|mot2|score")
+#   mot_proche(mot, vocabulaire) -> chaine
+#   al_aligner_modele(modele, p1, p2) / al_mot_proche_modele(modele, mot, vocab)
+#   al_id_mot / al_mot_id / al_mots / al_plongement / al_similarite
+#
+# MODÈLE — liste plate d'entiers, AUTONOME et SANS GLOBAL :
+#   [V, d, nb_concepts, id_1..id_V, concept_1..concept_V, reseau...]
+#   le bloc `reseau...` est exactement celui de `reseau.rose`.
+# Les variantes `aligner` / `mot_proche` (2 arguments) chargent ce modèle
+# depuis un fichier SCRATCH LOCAL écrit par `alignement_entrainer`
+# (/tmp/opencode/alignement_modele.txt) : aucun poids n'est téléchargé, le
+# fichier est généré par l'entraînement lui-même. Les variantes `*_modele`
+# n'utilisent aucun fichier et servent au self-host (concaténation des sources).
+#
+# Le score est une virgule fixe : imprimer avec `ia_dec(score, 5)`.
+# Aucun `.rs`, aucune primitive Rust : cette brique s'exécute sur l'oracle
+# Rust, l'ELF self-hosté C0 et le PE Rose pur (sources concaténées).
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/reseau.rose"
+
+fn al_dim() -> entier {
+  retour 4
+}
+
+fn al_chemin_modele() -> chaine {
+  retour "/tmp/opencode/alignement_modele.txt"
+}
+
+# ────────────────────── 1. Tokenizer déterministe ────────────────────────
+
+fn al_id_mot(s: chaine) -> entier {
+  $id = 0
+  $i = 0
+  $n = longueur($s)
+  tant_que ($i < $n) {
+    $id = $id * 1000000 + ordre(sous_chaine($s, $i, $i + 1))
+    $i = $i + 1
+  }
+  retour $id
+}
+
+fn al_mot_id(id: entier) -> chaine {
+  $j = 0 + id
+  si ($j == 0) { retour "" }
+  $r = ""
+  $t = $j
+  tant_que ($t > 0) {
+    $c = $t % 1000000
+    $r = caractere($c) + $r
+    $t = partie_entiere($t / 1000000)
+  }
+  retour $r
+}
+
+# Séparateurs : blancs, virgule, point-virgule, barre. Le tiret RESTE dans
+# le mot : "3x-7x" est un seul jeton (indispensable pour le lien formel).
+fn al_mots(s: chaine) -> liste<entier> {
+  $r = [0]
+  $cur = ""
+  $i = 0
+  $n = longueur($s)
+  tant_que ($i < $n) {
+    $c = ordre(sous_chaine($s, $i, $i + 1))
+    $sep = 0
+    si ($c == 32 ou $c == 9 ou $c == 10 ou $c == 13 ou
+        $c == 44 ou $c == 59 ou $c == 124) { $sep = 1 }
+    si ($sep == 1) {
+      si (longueur($cur) > 0) { joindre($r, al_id_mot($cur)) ; $cur = "" }
+    } sinon {
+      $cur = $cur + sous_chaine($s, $i, $i + 1)
+    }
+    $i = $i + 1
+  }
+  si (longueur($cur) > 0) { joindre($r, al_id_mot($cur)) }
+  # Une phrase vide rend deux zéros (jamais une liste d'un seul élément nul :
+  # voir la limite C0 documentée dans IA_LEGERE.md).
+  si (longueur($r) <= 1) { $r = [0, 0] ; retour $r }
+  retour ia_sans_sentinel($r)
+}
+
+fn al_sans_sentinel_s(lst: liste<chaine>) -> liste<chaine> {
+  $o = [lst[1]]
+  $k = 2
+  tant_que ($k < longueur(lst)) { joindre($o, lst[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+# ────────────────────── 2. Apprentissage du modèle ──────────────────────
+
+fn al_index_dans(ids: liste<entier>, id: entier) -> entier {
+  $j = 0 + id
+  $i = 1
+  tant_que ($i < longueur($ids)) {
+    si ($ids[$i] == $j) { retour $i }
+    $i = $i + 1
+  }
+  retour 0
+}
+
+# Vecteur-cible d'un concept : CODE BINAIRE à 4 bits (0,1 à 0,9).
+# Deux concepts différents diffèrent par au moins unbit entier : l'écart de
+# similarité est mesurable, contrairement à une cible « graduelle » où toutes
+# les sorties se ressemblent. Limite : 2^4 = 16 concepts avec d = 4.
+# C0 : `ia_set` sur le DERNIER élément d'une liste entièrement nulle boucle
+# sans fin (mesuré). Tous les vecteurs sont donc construits par `joindre`,
+# jamais par `ia_set` sur une liste de zéros.
+fn al_unhot(V: entier, ix: entier) -> liste<entier> {
+  $r = [0]
+  $i = 0
+  tant_que ($i < $V) {
+    $v = 0
+    si ($i == ix) { $v = ia_E() }
+    joindre($r, $v)
+    $i = $i + 1
+  }
+  retour ia_sans_sentinel($r)
+}
+
+fn al_vecteur_cible(c: entier, nb: entier) -> liste<entier> {
+  $r = [0]
+  $j = 0
+  tant_que ($j < al_dim()) { joindre($r, al_cible($c, $j, $nb)) ; $j = $j + 1 }
+  retour ia_sans_sentinel($r)
+}
+
+fn al_cible(c: entier, j: entier, nb: entier) -> entier {
+  $p = 1
+  $k = 0
+  tant_que ($k < j) { $p = $p * 2 ; $k = $k + 1 }
+  $bit = partie_entiere($c / $p) % 2
+  si ($bit == 1) { retour ia_div(ia_entier(9), 10) }
+  retour ia_div(ia_entier(1), 10)
+}
+
+# Construit le modèle complet, SANS état global ni fichier.
+fn al_modele_creer(corpus: liste<chaine>, iterations: entier, pas: entier) -> liste<entier> {
+  # C0 : deux variables initialisées avec le MÊME littéral `[0]` peuvent
+  # partager la même liste (mesuré : ids et concepts entrelacés). On donne
+  # donc un littéral distinct à chaque liste.
+  $ids = [0]
+  $cls = [-1]
+  $p = 0
+  $n = longueur(corpus)
+  $nbc = 0
+  tant_que ($p + 1 < $n) {
+    $c = partie_entiere($p / 2)
+    $cote = 0
+    tant_que ($cote < 2) {
+      $mots = al_mots(corpus[$p + $cote])
+      $q = 0
+      tant_que ($q < longueur($mots)) {
+        $id = $mots[$q]
+        $ix = al_index_dans($ids, $id)
+        si ($ix == 0) {
+          joindre($ids, $id)
+          joindre($cls, -1)
+          $ix = longueur($ids) - 1
+        }
+        si ($c != $cls[$ix]) { $cls = ia_set($cls, $ix, $c) }
+        $q = $q + 1
+      }
+      $cote = $cote + 1
+    }
+    $nbc = $c + 1
+    $p = $p + 2
+  }
+  $V = longueur($ids) - 1
+  $d = al_dim()
+  si ($V < 2 ou $nbc < 1) {
+    $vide = [0, $d, 0]
+    retour $vide
+  }
+  $h = 6
+  si ($V < 6) { $h = $V }
+  $donnees = [777]
+  $i = 1
+  tant_que ($i <= $V) {
+    $x = al_unhot($V, $i - 1)
+    $kk = 0 + ids[$i]
+    $c = 0
+    $ixx = al_index_dans($ids, $kk)
+    si ($ixx > 0) { $c = $cls[$ixx] }
+    $t = al_vecteur_cible($c, $nbc)
+    $q = 0
+    tant_que ($q < $V) { joindre($donnees, $x[$q]) ; $q = $q + 1 }
+    $q = 0
+    tant_que ($q < $d) { joindre($donnees, $t[$q]) ; $q = $q + 1 }
+    $i = $i + 1
+  }
+  $donnees = ia_sans_sentinel($donnees)
+  $ex = ia_fabriquer_exemples($V, $V, $d, $donnees)
+  $r = reseau_apprendre(reseau_creer([$V, $h, $d]), $ex, $iterations, $pas)
+  $m = [$V, $d, $nbc]
+  $i = 1
+  tant_que ($i <= $V) { joindre($m, $ids[$i]) ; $i = $i + 1 }
+  $i = 1
+  tant_que ($i <= $V) { joindre($m, $cls[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < longueur($r)) { joindre($m, $r[$i]) ; $i = $i + 1 }
+  retour $m
+}
+
+# ────────────────────── 3. Lecture du modèle ────────────────────────────
+
+fn al_modele_valide(m: liste<entier>) -> booleen {
+  si (longueur(m) < 4) { retour faux }
+  si (m[0] < 2) { retour faux }
+  si (longueur(m) <= 3 + 2 * m[0]) { retour faux }
+  retour vrai
+}
+
+fn al_modele_index_de(m: liste<entier>, id: entier) -> entier {
+  $j = 0 + id
+  $V = m[0]
+  $i = 1
+  tant_que ($i <= $V) {
+    si (m[3 + $i - 1] == $j) { retour $i }
+    $i = $i + 1
+  }
+  retour 0
+}
+
+fn al_modele_cluster(m: liste<entier>, id: entier) -> entier {
+  $ix = al_modele_index_de($m, $id)
+  si ($ix == 0) { retour -1 }
+  retour m[3 + m[0] + $ix - 1]
+}
+
+fn al_modele_reseau(m: liste<entier>) -> liste<entier> {
+  $off = 3 + 2 * m[0]
+  $r = [0]
+  $i = $off
+  tant_que ($i < longueur($m)) { joindre($r, m[$i]) ; $i = $i + 1 }
+  si (longueur($r) <= 1) { $r = [0, 0] ; retour $r }
+  retour ia_sans_sentinel($r)
+}
+
+fn al_modele_entree(m: liste<entier>, id: entier) -> liste<entier> {
+  $j = 0 + id
+  $V = m[0]
+  $ix = al_modele_index_de($m, $j)
+  si ($ix > 0) { retour al_unhot($V, $ix - 1) }
+  # Mot hors vocabulaire : empreinte déterministe (deux bits), jamais zéro.
+  $h = ($j * 2654435761 + 12345) % 2147483647
+  $a = $h % $V
+  $b = ($h % ($V * V)) % $V
+  $r = [0]
+  $i = 0
+  tant_que ($i < $V) {
+    $v = 0
+    si ($i == $a) { $v = ia_E() }
+    si ($i == $b) { $v = ia_div(ia_E(), 2) }
+    joindre($r, $v)
+    $i = $i + 1
+  }
+  retour ia_sans_sentinel($r)
+}
+
+fn al_plongement(m: liste<entier>, id: entier) -> liste<entier> {
+  $x = al_modele_entree($m, $id)
+  si (al_modele_valide($m)) { retour reseau_avant(al_modele_reseau($m), $x) }
+  retour $x
+}
+
+# ────────────────────── 4. Similarité / alignement ──────────────────────
+
+# 1 - distance L1 moyenne, en virgule fixe exacte (E = 1.00000).
+fn al_similarite(a: liste<entier>, b: liste<entier>) -> entier {
+  $s = 0
+  $i = 0
+  $n = longueur(a)
+  tant_que ($i < $n) { $s = $s + ia_abs(a[$i] - b[$i]) ; $i = $i + 1 }
+  si ($n == 0) { retour 0 }
+  retour ia_E() - ia_div($s, $n)
+}
+
+fn al_sim_mots_modele(m: liste<entier>, mot1: chaine, mot2: chaine) -> entier {
+  retour al_similarite(al_plongement($m, al_id_mot($mot1)),
+                       al_plongement($m, al_id_mot($mot2)))
+}
+
+fn al_paire_texte(a: chaine, b: chaine, score: entier) -> chaine {
+  retour a + "|" + b + "|" + ia_dec($score, 5)
+}
+
+# Chaque mot de phrase1 est aligné sur son meilleur voisin de phrase2.
+# Format de chaque élément : "mot1|mot2|score" (score en virgule fixe).
+fn al_aligner_modele(m: liste<entier>, phrase1: chaine, phrase2: chaine) -> liste<chaine> {
+  $a = al_mots($phrase1)
+  $b = al_mots($phrase2)
+  $r = [""]
+  $i = 0
+  tant_que ($i < longueur($a)) {
+    $id1 = $a[$i]
+    $v1 = al_plongement($m, $id1)
+    $meilleur = 0
+    $score = -1
+    $j = 0
+    tant_que ($j < longueur($b)) {
+      $id2 = $b[$j]
+      $s = al_similarite($v1, al_plongement($m, $id2))
+      si ($s > $score) { $score = $s ; $meilleur = $id2 }
+      $j = $j + 1
+    }
+    si ($score >= 0) {
+      joindre($r, al_paire_texte(al_mot_id($id1), al_mot_id($meilleur), $score))
+    }
+    $i = $i + 1
+  }
+  si (longueur($r) <= 1) { joindre($r, "") }
+  retour al_sans_sentinel_s($r)
+}
+
+fn al_mot_proche_modele(m: liste<entier>, mot: chaine, vocabulaire: liste<chaine>) -> chaine {
+  $cible = al_plongement($m, al_id_mot($mot))
+  $meilleur = ""
+  $score = -1
+  $i = 0
+  tant_que ($i < longueur($vocabulaire)) {
+    $w = $vocabulaire[$i]
+    $s = al_similarite($cible, al_plongement($m, al_id_mot($w)))
+    si ($s > $score) { $score = $s ; $meilleur = $w }
+    $i = $i + 1
+  }
+  retour $meilleur
+}
+
+# ────────────────────── 5. API publique (2 arguments) ───────────────────
+
+# Entraîne puis sauvegarde le modèle dans un fichier SCRATCH LOCAL.
+# Aucun poids n'est lu depuis l'extérieur : ce fichier est produit ici.
+fn alignement_entrainer(corpus: liste<chaine>, iterations: entier, pas: entier) -> booleen {
+  $m = al_modele_creer($corpus, $iterations, $pas)
+  si (al_modele_valide($m) == faux) { retour faux }
+  retour reseau_sauvegarder($m, al_chemin_modele())
+}
+
+fn al_modele_charger() -> liste<entier> {
+  retour reseau_charger(al_chemin_modele())
+}
+
+fn aligner(phrase1: chaine, phrase2: chaine) -> liste<chaine> {
+  $m = al_modele_charger()
+  retour al_aligner_modele($m, $phrase1, $phrase2)
+}
+
+fn al_sim_mots(mot1: chaine, mot2: chaine) -> entier {
+  $m = al_modele_charger()
+  retour al_sim_mots_modele($m, $mot1, $mot2)
+}
+
+fn mot_proche(mot: chaine, vocabulaire: liste<chaine>) -> chaine {
+  $m = al_modele_charger()
+  retour al_mot_proche_modele($m, $mot, $vocabulaire)
+}
