@@ -1,0 +1,86 @@
+# demo_chat_pro.rose — LIA PRO : 12 échanges, 3 configurations, scores affichés.
+#
+#   ROSE_SANS_JIT=1 rose briques/ia/demo_chat_pro.rose
+#
+# Aucune phrase n'est générée : chaque réponse vient des 60 paires intégrées
+# ou est un refus explicite. Les trois configurations (strict / equilibre /
+# creatif) utilisent les 13 paramètres de chatbot_pro.rose.
+
+importer "briques/ia/chatbot_pro.rose"
+
+afficher("════════════════════════════════════════════════════════════════════")
+afficher("LIA PRO — 60 paires intégrées, 13 paramètres, refus explicite")
+afficher("════════════════════════════════════════════════════════════════════")
+
+$cfg = lxp_config_defaut()
+$ctx = lxp_contexte_creer()
+$m = lxp_modele_creer($cfg)
+$an = lxp_ancres($m, $cfg)
+afficher("MODELE : V=" + chaine($m[0]) + " paires mot-ancre="
+          + chaine(longueur(lxp_corpus_alignement()) / 2)
+          + " E=100000 (virgule fixe exacte)")
+
+$strict = lxp_mode_configurer("strict",8,5,70000,0,75000,25000,0,3,64,1000,3000,1)
+$equilibre = lxp_config_defaut()
+$creatif = lxp_mode_configurer("creatif",8,5,70000,0,75000,25000,0,3,64,1000,3000,1)
+
+fn demo_config(nom: chaine, c: liste<entier>) {
+  afficher("CONFIG " + nom + " : dim=" + chaine(c[0]) + " k=" + chaine(c[1])
+            + " seuil=" + ia_dec(c[2],5) + " temp=" + ia_dec(c[3],5)
+            + " plex=" + ia_dec(c[4],5) + " psem=" + ia_dec(c[5],5)
+            + " desact=" + ia_dec(c[6],5) + " contexte=" + chaine(c[7])
+            + " lmax=" + chaine(c[8]) + " redond=" + ia_dec(c[9],5)
+            + " pas=" + chaine(c[10]) + " iters=" + chaine(c[11])
+            + " mode=" + lxp_mode_nom(c[12]))
+}
+
+demo_config("STRICT", $strict)
+demo_config("EQUILIBRE", $equilibre)
+demo_config("CREATIF", $creatif)
+
+# 4 échanges par configuration : question canonique, paraphrase, hors corpus,
+# puis relance (le contexte est réinitialisé pour chaque bloc).
+$questions = [
+  "bonjour", "salut", "parles tu allemand", "encore",
+  "qu est ce que la reversibilite", "une porte reversible",
+  "connais tu la meteo", "encore",
+  "combien font cinq plus sept", "combien font huit moins cinq",
+  "qu est ce que le temps qu il fait", "encore"
+]
+
+$refus = 0
+$i = 0
+tant_que ($i < longueur($questions)) {
+  $bloc = partie_entiere($i / 4)
+  $nom = "equilibre"
+  $c = $equilibre
+  si ($bloc == 0) { $nom = "strict" ; $c = $strict }
+  si ($bloc == 2) { $nom = "creatif" ; $c = $creatif }
+  $ctx2 = lxp_contexte_creer()
+  afficher("")
+  afficher("───── BLOC " + chaine($bloc + 1) + " : " + $nom + " ─────")
+  tant_que ($bloc == partie_entiere($i / 4)) {
+    $q = $questions[$i]
+    $r = lxp_repondre_avec($m, $an, $c, $ctx2, $q)
+    afficher("MOI : " + $q)
+    afficher("  LIA     : " + $r[0])
+    afficher("  INTENTION=" + $r[1] + "  SCORE=" + $r[2])
+    afficher("  ETAT    : " + $r[3])
+    $voisins = lxp_top_scores_avec($m, $an, $c, $ctx2, $q)
+    $ligne = "  VOISINS : "
+    $v = 0
+    tant_que ($v < longueur($voisins)) {
+      si ($v > 0) { $ligne = $ligne + "  " }
+      $ligne = $ligne + $voisins[$v]
+      $v = $v + 1
+    }
+    afficher($ligne)
+    si (lia_entier($r[1]) < 0) { $refus = $refus + 1 }
+    $ctx2 = lxp_avancer($ctx2, lia_entier($r[1]), $c)
+    $i = $i + 1
+  }
+}
+
+afficher("")
+afficher("TOTAL : 12 echanges, 3 configurations, " + chaine($refus)
+          + " refus explicite(s). Aucune phrase inventee.")
