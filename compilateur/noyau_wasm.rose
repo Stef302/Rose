@@ -492,11 +492,112 @@ fn definir() -> entier {
   retour 0
 }
 
+# ── simplificateur linéaire (commande >>~) ───────────────────────────────
+# Rose n'a pas de multiplication implicite dans >> ; ce mode formel accepte
+# `3x` et `3*x` et rend le polynôme simplifié, par exemple -4x pour 3x - 7x.
+fn fs_var_suite() -> entier {
+  $p = blancs_expr(getpos())
+  si (estlettre(oct($p)) == 1) { setpos($p + 1); retour fs_var_suite() }
+  retour 0
+}
+
+fn fs_nb_suite($v: entier) -> entier {
+  $p = blancs_expr(getpos())
+  si (estch(oct($p)) == 1) {
+    setpos($p + 1)
+    retour fs_nb_suite($v * 10 + oct($p) - 48)
+  }
+  retour $v
+}
+
+fn fs_ajouter($a: entier, $b: entier) -> entier {
+  em(151000, $a)
+  em(151008, $b)
+  retour 0
+}
+
+fn fs_terme() -> entier {
+  $p = blancs_expr(getpos())
+  si ($p >= lm(0)) { retour 0 }
+  $c = oct($p)
+  si ($c == 10 ou $c == 13) { retour 0 }
+  $s = 1
+  si ($c == 45) { $s = 0 - 1; setpos($p + 1) }
+  si ($c == 43) { setpos($p + 1) }
+  $q = blancs_expr(getpos())
+  $d = oct($q)
+  si (estlettre($d) == 1) {
+    $z = fs_var_suite()
+    $z = fs_ajouter(lm(151000) + $s, lm(151008))
+    retour fs_terme()
+  }
+  si (estch($d) == 1) {
+    $v = fs_nb_suite(0) * $s
+    $r = blancs_expr(getpos())
+    si (oct($r) == 42) {
+      setpos($r + 1)
+      $z = fs_var_suite()
+      $z = fs_ajouter(lm(151000) + $v, lm(151008))
+      retour fs_terme()
+    }
+    si (estlettre(oct($r)) == 1) {
+      $z = fs_var_suite()
+      $z = fs_ajouter(lm(151000) + $v, lm(151008))
+      retour fs_terme()
+    }
+    $z = fs_ajouter(lm(151000), lm(151008) + $v)
+    retour fs_terme()
+  }
+  setpos($q + 1)
+  retour fs_terme()
+}
+
+fn fs_chiffres($v: entier) -> entier {
+  si ($v == 0) { retour 0 }
+  fs_chiffres($v ÷ 10)
+  ecr(48 + $v % 10)
+  retour 1
+}
+
+fn fs_nb($v: entier) -> entier {
+  $x = $v
+  si ($x < 0) { ecr(45); $x = 0 - $x }
+  si (fs_chiffres($x) == 0) { ecr(48) }
+  retour 0
+}
+
+fn fs_afficher() -> entier {
+  $a = lm(151000)
+  $b = lm(151008)
+  si ($a == 0) {
+    si ($b == 0) { fs_nb(0) }
+    si ($b != 0) { fs_nb($b) }
+    ecr(10)
+    retour 0
+  }
+  si ($a == 1) { ecr(120) }
+  si ($a == 0 - 1) { ecr(45); ecr(120) }
+  si ($a != 1 et $a != 0 - 1) { fs_nb($a); ecr(120) }
+  si ($b > 0) { ecr(43); fs_nb($b) }
+  si ($b < 0) { ecr(45); fs_nb(0 - $b) }
+  ecr(10)
+  retour 0
+}
+
 fn traiter() -> entier {
   si (getpos() >= lm(0)) { retour 0 }
   $p = blancs(getpos())
   setpos($p)
   $c = oct($p)
+  si ($c == 62 et oct($p + 1) == 62 et oct($p + 2) == 126) {
+    setpos($p + 3)
+    em(151000, 0)
+    em(151008, 0)
+    $z = fs_terme()
+    $z = fs_afficher()
+    sauter_ligne()
+    retour traiter()
+  }
   si ($c == 62 et oct($p + 1) == 62) {
     setpos($p + 2)
     $v = expr()
@@ -572,6 +673,8 @@ fn rose_execute($p: entier, $n: entier) -> entier {
   em(40, 0)
   em(48, 0)
   em(56, 0)
+  em(151000, 0)
+  em(151008, 0)
   # Le pont JS réutilise UNE SEULE instance pour tous les appels : sans
   # remise à zéro, les variables/fonctions du cas précédent persistaient
   # (c6 `>> x` rendait 17 au lieu d'une erreur).
