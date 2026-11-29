@@ -80,13 +80,15 @@ fn main() {
         // fixe explicitement, sinon le CRT msvcrt réclame WinMain.
         println!("cargo:rustc-link-arg-bin=rose-setup=/SUBSYSTEM:WINDOWS");
         println!("cargo:rustc-link-arg-bin=rose-setup=/ENTRY:mainCRTStartup");
-        let def = std::path::Path::new("exports.def");
-        // ⚠ exports.def est écrit pour l'ABI x64 (noms non décortiqués).
-        // Sur i686 l'exportateur ajoute des underscores/EXPORTAS et lld-link
-        // rejette le fichier : on ne l'applique qu'aux cibles 64 bits.
-        if def.exists() && cible.contains("64") {
-            println!("cargo:rustc-link-arg-bin=rose=/DEF:exports.def");
-        }
+        // ⚠ RÉFÉRENCE UNIQUEMENT (release v0.1.96) : `exports.def` exportait
+        // les helpers du JIT du binaire Rust `rose`, désormais déplacé dans
+        // `reference/rust-oracle/`. Émettre `cargo:rustc-link-arg-bin=rose=…`
+        // fait échouer TOUT build Cargo avec « does not have a bin target
+        // with the name rose ». Plus aucun arg ciblé sur `rose` ici.
+        // let def = std::path::Path::new("exports.def");
+        // if def.exists() && cible.contains("64") {
+        //     println!("cargo:rustc-link-arg-bin=rose=/DEF:exports.def");
+        // }
         // ── Icônes par binaire ─────────────────────────────────────────────
         //
         // ⚠⚠ Chaque exécutable a son PROPRE `.rc` : avant, les trois
@@ -112,8 +114,9 @@ fn main() {
         // ⚠ `rose-aot` n'est plus une cible [[bin]] du manifeste : émettre
         // `cargo:rustc-link-arg-bin=rose-aot=…` fait échouer TOUT build
         // Windows avec « does not have a bin target with the name rose-aot ».
+        // `rose` (le moteur Rust) est une référence uniquement : plus de
+        // cible [[bin]] portant ce nom, donc plus de ressource liée pour lui.
         for (bin, rc_name, res_name) in [
-            ("rose", "rose.rc", "rose.res"),
             ("rose-shell", "rose-shell.rc", "rose-shell.res"),
             ("rose-tray", "rose-tray.rc", "rose-tray.res"),
         ] {
@@ -188,5 +191,9 @@ fn main() {
     // Le levier « réduire les symboles exportés vers le JIT » n'a donc aucune
     // cible ici. On garde le drapeau pour les cibles NON statiques (où il
     // reste utile) ; voir docs/OPT_WALL_FINAL.md.
-    println!("cargo:rustc-link-arg-bin=rose=-rdynamic");
+    // ⚠ Le seul binaire concerné (`rose`) est désormais une référence
+    // (`reference/rust-oracle/main.rs`) : l'instruction ciblée ferait échouer
+    // `cargo check --bin rose-setup`. Les 3 lanceurs livrés et le moteur sont
+    // produits par C0 (scripts/build-sans-cargo.sh), sans Rust.
+    // println!("cargo:rustc-link-arg-bin=rose=-rdynamic");
 }
