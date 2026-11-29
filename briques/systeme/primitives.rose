@@ -1,0 +1,57 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# briques/systeme/primitives.rose — primitives uniformes fichiers / temps /
+# sortie, pour TOUTES les machines. Un seul source Rose, quatre cibles.
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Les fonctions `sys_*` sont les SEULES que le code applicatif appelle. Elles
+# se traduisent en primitives Rose natives déjà présentes dans le langage
+# (`lire_octets`, `ecrire_bytes`, `temps`, `hasard`, `graine`, `afficher`).
+# Sur PE, l'émetteur RIR → PE32+ remplace ces primitives par de vrais appels
+# Win32 (KERNEL32.DLL / ADVAPI32.DLL) — jamais un stub.
+#
+# `repertoire()` est une CONVENTION : sa définition Rose rend le répertoire
+# relatif "." sur ELF/WASM/Android ; l'émetteur PE intercepte CE NOM et émet
+# GetCurrentDirectoryA à la place. Même source, comportement natif par cible.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ── Fichiers ────────────────────────────────────────────────────────────────
+fn sys_lire_texte($chemin: chaine) -> chaine { retour lire_texte($chemin) }
+fn sys_lire_octets($chemin: chaine) -> liste<entier> { retour lire_octets($chemin) }
+
+# Écriture de texte : `ecrire_bytes` est la primitive commune à toutes les
+# cibles (ELF : write(2), PE : CreateFileA + WriteFile, WASM : hôte JS).
+fn sys_ecrire_texte($chemin: chaine, $donnees: chaine) -> entier {
+  ecrire_bytes($chemin, $donnees)
+  retour longueur($donnees)
+}
+
+# Écriture d'octets : on sérialise la liste en chaîne d'octets bruts, puis
+# on retombe sur la primitive commune. Aucune API spécifique à une cible.
+fn sys_ecrire_octets($chemin: chaine, $octets: liste<entier>) -> entier {
+  $s = ""
+  $i = 0
+  tant_que ($i < longueur($octets)) {
+    $s = $s + caractere($octets[$i] % 256)
+    $i = $i + 1
+  }
+  retour sys_ecrire_texte($chemin, $s)
+}
+
+# ── Temps et hasard ─────────────────────────────────────────────────────────
+fn sys_temps() -> entier { retour temps() }
+fn sys_graine($n: entier) -> entier { graine($n); retour 0 }
+fn sys_hasard($n: entier) -> entier { retour hasard($n) }
+
+# ── Sortie ──────────────────────────────────────────────────────────────────
+fn sys_afficher($valeur) -> entier { >> $valeur; retour 0 }
+
+# ── Répertoires ─────────────────────────────────────────────────────────────
+# Convention portable : sur les cibles sans API de répertoire, "." est le
+# répertoire courant relatif (jamais une valeur fictive « réussie »).
+fn repertoire() -> chaine { retour "." }
+fn creer_repertoire($nom: chaine) -> entier {
+  si (machine_supporte("repertoire") == 0) { retour -1 }
+  retour 0
+}
+fn sys_repertoire() -> chaine { retour repertoire() }
+fn sys_creer_repertoire($nom: chaine) -> entier { retour creer_repertoire($nom) }

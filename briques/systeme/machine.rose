@@ -1,0 +1,95 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# briques/systeme/machine.rose — abstraction MACHINE (ELF / PE / WASM / Android)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Rose pur, aucune primitive Rust, aucun nom d'API système. La cible est un
+# PROFIL DÉCLARÉ (données), pas une branche `#ifdef` dans le code Rose.
+#
+# Un profil est une chaîne « nom|format|capacité1,capacité2,… » :
+#   elf     | elf64    | fichiers, temps, hasard, sortie
+#   pe      | pe32plus | fichiers, temps, hasard, sortie, repertoire
+#   wasm    | wasm32   | sortie          (pas de système de fichiers hôte)
+#   android | elf64    | fichiers, temps, hasard, sortie
+#
+# Capacités abstraites : `fichiers`, `temps`, `hasard`, `sortie`,
+# `repertoire`. Le même source Rose appelle toujours les mêmes fonctions
+# `sys_*` ; c'est le compilateur cible qui fournit l'implémentation native
+# (syscalls Linux, API Win32 via IAT, imports WASM, Bionic/Android).
+#
+# Dépendances (Rose n'a pas de modules, tout se concatène dans cet ordre) :
+#   compilateur/lecteur_bud.rose  -> bud_lire, bud_parse, bud_valider, bud_champ
+#   briques/systeme/machine.rose  -> ce fichier
+#   briques/systeme/primitives.rose
+#   briques/tests_systeme_universel.rose
+# ═══════════════════════════════════════════════════════════════════════════
+
+$machine_profils = [
+  "elf|elf64|fichiers,temps,hasard,sortie",
+  "pe|pe32plus|fichiers,temps,hasard,sortie,repertoire",
+  "wasm|wasm32|sortie",
+  "android|elf64|fichiers,temps,hasard,sortie"
+]
+$machine_actif = "elf"
+$machine_format = "elf64"
+$machine_capacites = "fichiers,temps,hasard,sortie"
+
+# champ($entree, $i) : i-ème champ d'une chaîne séparée par '|'.
+fn machine_champ($entree: chaine, $i: entier) -> chaine {
+  $n = longueur($entree)
+  $deb = 0
+  $j = 0
+  $k = 0
+  tant_que ($j < $n et $k < $i) {
+    si (sous_chaine($entree, $j, $j + 1) == "|") { $k = $k + 1; $deb = $j + 1 }
+    $j = $j + 1
+  }
+  $fin = $deb
+  tant_que ($fin < $n et sous_chaine($entree, $fin, $fin + 1) != "|") { $fin = $fin + 1 }
+  retour sous_chaine($entree, $deb, $fin)
+}
+
+# Recherche d'une capacité dans une liste séparée par des virgules.
+fn machine_dans_liste($liste: chaine, $nom: chaine) -> entier {
+  $n = longueur($liste)
+  $deb = 0
+  $i = 0
+  tant_que ($i <= $n) {
+    $fin = $i
+    tant_que ($fin < $n et sous_chaine($liste, $fin, $fin + 1) != ",") { $fin = $fin + 1 }
+    si (sous_chaine($liste, $deb, $fin) == $nom) { retour 1 }
+    $deb = $fin + 1
+    $i = $fin + 1
+  }
+  retour 0
+}
+
+# Déclare la machine active par son nom. -1 = profil inconnu.
+fn machine_declarer($nom: chaine) -> entier {
+  $i = 0
+  tant_que ($i < longueur($machine_profils)) {
+    $entree = $machine_profils[$i]
+    si (machine_champ($entree, 0) == $nom) {
+      $machine_actif = $nom
+      $machine_format = machine_champ($entree, 1)
+      $machine_capacites = machine_champ($entree, 2)
+      retour 0
+    }
+    $i = $i + 1
+  }
+  retour -1
+}
+
+# Le profil vient d'un `.bud` : changer de machine ne touche PAS au Rose.
+fn machine_depuis_bud($chemin: chaine) -> entier {
+  $paires = bud_parse(bud_lire($chemin))
+  si (bud_valider($paires) != 0) { retour -1 }
+  $nom = bud_champ($paires, "machine")
+  si (longueur($nom) == 0) { $nom = "elf" }
+  retour machine_declarer($nom)
+}
+
+fn machine_nom() -> chaine { retour $machine_actif }
+fn machine_format() -> chaine { retour $machine_format }
+fn machine_supporte($capacite: chaine) -> entier {
+  retour machine_dans_liste($machine_capacites, $capacite)
+}
