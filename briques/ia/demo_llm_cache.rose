@@ -1,0 +1,65 @@
+# demo_llm_cache.rose — preuve d'égalité et mesure du cache Q/K/V.
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/ia/demo_llm_cache.rose
+#
+# Le cache ne change NI le modèle NI les calculs : il évite seulement de
+# recalculer les projections Q/K/V à chaque position. Toutes les comparaisons
+# ci-dessous sont des égalités exactes sur des listes d'entiers.
+
+importer "briques/ia/llm_mini.rose"
+
+$m = lm_creer(4, 8, 12345)
+$t = lm_corpus()
+$n = 16
+
+afficher("=== llm_mini cache Q/K/V :egalite et temps ===")
+
+$c = lm_cache_creer($m, $t, $n)
+afficher("cache_entiers=" + chaine(longueur($c) - 1))
+
+# 1.egalite des distributions sur toutes les positions.
+$ok = 1
+$i = 0
+tant_que ($i < $n - 1) {
+  $a = lm_dist($m, $t, $n, $i)
+  $b = lm_dist_cache($m, $n, $i, $c)
+  si ($a != $b) { $ok = 0 }
+  $i = $i + 1
+}
+afficher("dist_egale_15positions=" + chaine($ok))
+
+# 2.egalite du nombre de predictions justes.
+$c0 = lm_correct($m, $t, $n)
+$c1 = lm_correct_cache($m, $t, $n)
+afficher("correct_sans_cache=" + chaine($c0) + " correct_cache=" + chaine($c1))
+
+# 3.egalite complete du modele apres entrainement (tete uniquement).
+$mA = lm_entrainer($m, $t, $n, 10, 100000)
+$mB = lm_entrainer_cache($m, $t, $n, 10, 100000)
+afficher("modele_egal_apres_10pas=" + chaine($mA == $mB))
+
+# 4.temps : 15 predictions, puis 100 pas d'entrainement.
+$d0 = millisecondes()
+$j = lm_correct($m, $t, $n)
+$d1 = millisecondes()
+$sans = $d1 - $d0
+
+$d0 = millisecondes()
+$j = lm_correct_cache($m, $t, $n)
+$d1 = millisecondes()
+$avec = $d1 - $d0
+afficher("inf_15pos_sans_ms=" + chaine($sans) + " inf_15pos_cache_ms=" + chaine($avec))
+
+$d0 = millisecondes()
+$mA = lm_entrainer($m, $t, $n, 100, 100000)
+$d1 = millisecondes()
+$sans = $d1 - $d0
+
+$d0 = millisecondes()
+$mB = lm_entrainer_cache($m, $t, $n, 100, 100000)
+$d1 = millisecondes()
+$avec = $d1 - $d0
+afficher("train_100_sans_ms=" + chaine($sans) + " train_100_cache_ms=" + chaine($avec))
+afficher("modele_egal_apres_100pas=" + chaine($mA == $mB))
+afficher("=== fin ===")
+quitter(0)

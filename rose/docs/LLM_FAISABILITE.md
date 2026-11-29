@@ -253,3 +253,60 @@ La cause technique exacte n'est pas la virgule fixe (erreur < 0,11 %, softmax
 stable) mais l'**absence d'opérations tensorielles vectorisées** : ~2,8 µs
 par multiplication entière en interprète → ~1,9 h/token projeté pour un
 GPT-2 small, avant même de parler des poids et du corpus absents.
+
+## 9. Addendum du 30/11/2026 — cache Q/K/V mesuré, JIT re-vérifié
+
+Toutes les valeurs ci-dessous sont des **mesures du 30/11/2026** rejouées sur
+`./rose/target/release/rose` (binaire présent, étiquette 0.1.93), en
+`ROSE_SANS_JIT=1` sauf indication. Elles remplacent les constats datés du
+29/11 pour ce qui concerne la vitesse du prototype.
+
+### 9.1 Bug JIT des appels imbriqués : corrigé, mais un autre subsiste
+
+La reproduction minimale du §2 (`exterieur(a*b, 100000)`) donne maintenant
+`[0] [0] [0]` **avec et sans JIT** : l'écrasure des variables appelantes est
+corrigée dans le binaire présent. En revanche le banc LLM complet échoue
+encore sous JIT (`index sur une valeur qui n'est pas une liste`) alors qu'il
+passe **44/44** en interprète. Le protocole `ROSE_SANS_JIT=1` reste donc
+obligatoire pour ce chantier — mais pour une raison différente de celle
+documentée le 29/11.
+
+### 9.2 Ce qui a été intégré
+
+`briques/ia/llm_mini.rose` expose désormais un cache Q/K/V exact :
+
+- `lm_cache_creer(m, toks, n)` — calcule les 3 projections de chaque token
+  **une seule fois** (vecteur plat `[sentinel, Q, K, V]`, 384 entiers pour
+  vocab=4, dim=8, n=16) ;
+- `lm_attn_cache(m, n, t, c)` / `lm_dist_cache(...)` — attention et
+  distribution à partir du cache, avec le même ordre d'opérations entières ;
+- `lm_correct_cache(...)` / `lm_entrainer_cache(...)` — inférence et
+  entraînement de la tête sans recalcul des projections.
+
+Les fonctions historiques restent intactes : aucun appel existant n'est cassé,
+et le banc 44/44 est toujours vert.
+
+### 9.3 Preuve d'égalité et gains (mesurés)
+
+`briques/ia/demo_llm_cache.rose` vérifie l'égalité **exacte** sur des listes
+d'entiers : distributions sur les 15 positions, nombre de prédictions justes,
+et modèle complet après 10 **et** 100 pas d'entraînement. Tout est `1` / `vrai`.
+
+| Mesure | Avant | Avec cache | Gain |
+|---|---:|---:|---:|
+| 15 prédictions | 135 ms | **24 ms** | ×5,6 |
+| 100 pas d'entraînement | 15 076 ms | **2 627 ms** | ×5,7 |
+| 1 position (constat 29/11) | 17 ms | — | — |
+
+### 9.4 Ce qui reste vraiment manquant
+
+Le gain vient d'une **réutilisation des calculs**, pas d'un noyau tensoriel :
+chaque multiplication reste un appel Rose avec division entière. La
+projection « ~1,9 h/token » du §5.3 était un ordre de grandeur **sans cache
+KV**, calculé à partir de 2,8 µs/multiplication ; elle n'est pas une mesure
+d'un LLM et ne doit pas être recitée comme un fait courant. La limite
+structurelle identifiée reste l'absence de type tenseur et de noyaux
+vectorisés/FMA dans le moteur. Prochaine étape mesurable : un opérateur de
+produit scalaire sur vecteurs i64 avec accumulation i128 exposé comme
+primitive Rose, puis re-mesure du prototype — **avant** toute discussion de
+poids externes, qui restent interdits dans ce chantier.

@@ -390,3 +390,129 @@ fn lm_corpus() -> liste<entier> {
   $c = [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]
   retour $c
 }
+
+# ─── 9. Cache Q/K/V — même arithmétique, projections calculées UNE fois ───
+# Sans cache, lm_attn recalcule (2*n+2) projections par position, soit ~O(n²)
+# appels de lm_vec pour lm_correct/lm_entrainer. Le cache est un vecteur plat :
+#   [sentinel, Q(0..n-1), K(0..n-1), V(0..n-1)], chaque vecteur faisant d entiers.
+# Aucun poids, aucune approximation : les résultats sont octet pour octet
+# identiques à lm_attn/lm_dist (vérifié par briques/ia/demo_llm_cache.rose).
+fn lm_cache_creer(m: liste<entier>, toks: liste<entier>, n: entier) -> liste<entier> {
+  $d = m[1]
+  $c = [0]
+  $s = 0
+  tant_que ($s < n) {
+    $q = lm_vec(m, toks[$s], $s, lm_off_q(m))
+    $j = 0
+    tant_que ($j < $d) { joindre($c, $q[$j]) ; $j = $j + 1 }
+    $s = $s + 1
+  }
+  $s = 0
+  tant_que ($s < n) {
+    $k = lm_vec(m, toks[$s], $s, lm_off_k(m))
+    $j = 0
+    tant_que ($j < $d) { joindre($c, $k[$j]) ; $j = $j + 1 }
+    $s = $s + 1
+  }
+  $s = 0
+  tant_que ($s < n) {
+    $v = lm_vec(m, toks[$s], $s, lm_off_v(m))
+    $j = 0
+    tant_que ($j < $d) { joindre($c, $v[$j]) ; $j = $j + 1 }
+    $s = $s + 1
+  }
+  retour $c
+}
+
+fn lm_attn_cache(m: liste<entier>, n: entier, t: entier, c: liste<entier>) -> liste<entier> {
+  $d = m[1]
+  $sc = [0]
+  $s = 0
+  tant_que ($s < n) {
+    $dot = 0
+    $j = 0
+    tant_que ($j < $d) {
+      $dot = $dot + lm_mul(c[1 + $t * $d + $j], c[1 + $n * $d + $s * $d + $j])
+      $j = $j + 1
+    }
+    $z = lm_mul($dot, 35355)
+    si ($s > t) { $z = -100000000 }
+    joindre($sc, $z)
+    $s = $s + 1
+  }
+  $sc = lm_sans_sentinel($sc)
+  $w = lm_softmax($sc, n)
+  $ctx = [0]
+  $j = 0
+  tant_que ($j < $d) {
+    $acc = 0
+    $s = 0
+    tant_que ($s < n) {
+      $acc = $acc + lm_mul($w[$s], c[1 + 2 * $n * $d + $s * $d + $j])
+      $s = $s + 1
+    }
+    joindre($ctx, $acc)
+    $j = $j + 1
+  }
+  retour lm_sans_sentinel($ctx)
+}
+
+fn lm_dist_cache(m: liste<entier>, n: entier, t: entier, c: liste<entier>) -> liste<entier> {
+  retour lm_softmax(lm_logits(m, lm_attn_cache(m, n, t, c)), m[0])
+}
+
+fn lm_correct_cache(m: liste<entier>, toks: liste<entier>, n: entier) -> entier {
+  $c = lm_cache_creer(m, toks, n)
+  $cor = 0
+  $t = 0
+  tant_que ($t < n - 1) {
+    si (lm_argmax(lm_dist_cache(m, n, $t, $c), m[0]) == toks[$t + 1]) { $cor = $cor + 1 }
+    $t = $t + 1
+  }
+  retour $cor
+}
+
+fn lm_entrainer_cache(m: liste<entier>, toks: liste<entier>, n: entier, iterations: entier, pas: entier) -> liste<entier> {
+  $res = m
+  $V = m[0]
+  $d = m[1]
+  $nb = n - 1
+  $c = lm_cache_creer($res, toks, n)
+  $it = 0
+  tant_que ($it < iterations) {
+    $grad = lm_zeros($V * $d)
+    $t = 0
+    tant_que ($t < $nb) {
+      $ctx = lm_attn_cache($res, n, $t, $c)
+      $p = lm_softmax(lm_logits($res, $ctx), $V)
+      $cible = toks[$t + 1]
+      $v = 0
+      tant_que ($v < $V) {
+        $cv = 0
+        si ($v == $cible) { $cv = 100000 }
+        $err = $p[$v] - $cv
+        $j = 0
+        tant_que ($j < $d) {
+          $idx = $v * $d + $j
+          $g = lm_mul($err, $ctx[$j])
+          $grad = lm_set($grad, $idx, $grad[$idx] + $g)
+          $j = $j + 1
+        }
+        $v = $v + 1
+      }
+      $t = $t + 1
+    }
+    $nouv = $res
+    $idx = 0
+    tant_que ($idx < $V * $d) {
+      $moy = lm_div($grad[$idx], $nb)
+      $pas_grad = lm_mul($pas, $moy)
+      $pos = lm_off_out($res) + $idx
+      $nouv = lm_set($nouv, $pos, $res[$pos] - $pas_grad)
+      $idx = $idx + 1
+    }
+    $res = $nouv
+    $it = $it + 1
+  }
+  retour $res
+}
