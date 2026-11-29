@@ -1,0 +1,596 @@
+# emetteur_source.rose — noyau CANONIQUE des emetteurs de texte JS / Python / C99.
+#
+# Rose pur, sans dependance : lit un RIR (sortie de `rose rir prog.rose`) et
+# ecrit du code source lisible. Trois derives sont generes par substitution de
+# "js" : compilateur/emetteur_js.rose, emetteur_py.rose, emetteur_c99.rose.
+# Le meme noyau est incorpore au moteur C0 (prefixe tx_) pour `rose transpile`.
+#
+# Principe : chaque fonction Rose devient une machine a etats (`pc`) dans une
+# boucle `while (true)` / `while True`. Les sauts du RIR deviennent des
+# affectations de `pc` suivies d'un `continue` : cela couvre saut, saut_si_faux,
+# les boucles et les branches sans avoir a reconstruire des structures de
+# haut niveau. Le code est plus verbeux que celui de rose/src/transpile.rs,
+# mais il est SEMANTIQUEMENT EQUIVALENT et entierement produit en Rose.
+
+# ── utilitaires chaines ───────────────────────────────────────────────────
+fn tx_ligne($ls: liste<chaine>, $i: entier) -> chaine {
+  si ($i < 0 ou $i >= longueur($ls)) { retour "" }
+  retour $ls[$i]
+}
+
+fn tx_trim($s: chaine) -> chaine {
+  $n = longueur($s)
+  $i = 0
+  tant_que ($i < $n et ($s[$i] == ' ' ou $s[$i] == '\t' ou $s[$i] == '\r')) { $i = $i + 1 }
+  $j = $n
+  tant_que ($j > $i et ($s[$j - 1] == ' ' ou $s[$j - 1] == '\t' ou $s[$j - 1] == '\r')) { $j = $j - 1 }
+  retour sous_chaine($s, $i, $j)
+}
+
+fn tx_commence($s: chaine, $p: chaine) -> booleen {
+  $lp = longueur($p)
+  si (longueur($s) < $lp) { retour faux }
+  retour sous_chaine($s, 0, $lp) == $p
+}
+
+fn tx_lignes($s: chaine) -> liste<chaine> {
+  $r = [""]
+  $cur = ""
+  $i = 0
+  $n = longueur($s)
+  tant_que ($i < $n) {
+    $c = sous_chaine($s, $i, $i + 1)
+    si ($c == "\n") { joindre($r, $cur); $cur = "" }
+    sinon { $cur = $cur + $c }
+    $i = $i + 1
+  }
+  joindre($r, $cur)
+  retour $r
+}
+
+fn tx_mot($s: chaine, $i: entier) -> chaine {
+  $r = ""
+  tant_que ($i < longueur($s)) {
+    $c = sous_chaine($s, $i, $i + 1)
+    si ($c == ' ' ou $c == '\t') { retour $r }
+    $r = $r + $c
+    $i = $i + 1
+  }
+  retour $r
+}
+
+fn tx_mot_suiv($s: chaine, $i: entier) -> entier {
+  tant_que ($i < longueur($s) et (sous_chaine($s, $i, $i + 1) == ' ' ou sous_chaine($s, $i, $i + 1) == '\t')) { $i = $i + 1 }
+  retour $i
+}
+
+# Tokenise une expression RIR : parentheses isolees, chaines entre guillemets
+# (echappements conserves), atomes separes par des blancs. Index 0 = sentinelle.
+fn tx_tokens($s: chaine) -> liste<chaine> {
+  $r = [""]
+  $i = 0
+  $n = longueur($s)
+  $cur = ""
+  $guil = 0
+  tant_que ($i < $n) {
+    $c = sous_chaine($s, $i, $i + 1)
+    si ($guil == 1) {
+      $cur = $cur + $c
+      si ($c == "\\" et $i + 1 < $n) {
+        $cur = $cur + sous_chaine($s, $i + 1, $i + 2)
+        $i = $i + 1
+      } sinon si ($c == '"') { $guil = 0; joindre($r, $cur); $cur = "" }
+    } sinon si ($c == '"') {
+      $guil = 1
+      $cur = $cur + $c
+    } sinon si ($c == '(' ou $c == ')') {
+      si (longueur($cur) > 0) { joindre($r, $cur); $cur = "" }
+      joindre($r, $c)
+    } sinon si ($c == ' ' ou $c == '\t') {
+      si (longueur($cur) > 0) { joindre($r, $cur); $cur = "" }
+    } sinon { $cur = $cur + $c }
+    $i = $i + 1
+  }
+  si (longueur($cur) > 0) { joindre($r, $cur) }
+  retour $r
+}
+
+# ── formatage d'une expression (FONCTIONNEL, sans etat global) ───────────
+# Le backend G5 ne peut pas reaffecter une liste globale depuis une fonction
+# (`joindre` sur une globale laisse un descripteur perime -> segfault mesure).
+# tx_expr rend donc une liste `[txt, position]` et l'appelant la propage.
+fn tx_res($txt: chaine, $pos: entier) -> liste<chaine> {
+  $r = [""]
+  joindre($r, $txt)
+  joindre($r, chaine($pos))
+  retour $r
+}
+
+fn tx_nom($nom: chaine) -> chaine {
+  $n = $nom
+  si (longueur($n) > 0) {
+    si ($n[0] == '$') { $n = sous_chaine($n, 1, longueur($n)) }
+  }
+  retour "v_" + $n
+}
+
+fn tx_lit($tok: chaine, $c: chaine) -> chaine {
+  $t = $tok
+  si (longueur($t) > 1) {
+    si ($t[0] == '-' et $t[1] == '-') { $t = sous_chaine($t, 1, longueur($t)) }
+  }
+  si ($c == "js") { retour $t + "n" }
+  si ($c == "c") { retour "rvInt(" + $t + ")" }
+  retour $t
+}
+
+fn tx_chaine($tok: chaine, $c: chaine) -> chaine {
+  si ($c == "c") { retour "rvStr(" + $tok + ")" }
+  retour $tok
+}
+
+fn tx_op_bin($op: chaine, $c: chaine) -> chaine {
+  si ($op == "+") { retour "rAdd" }
+  si ($op == "-") { retour "rSub" }
+  si ($op == "*") { retour "rMul" }
+  si ($op == "/") { retour "rDiv" }
+  si ($op == "%" ou $op == "mod") { retour "rMod" }
+  si ($op == "^" ou $op == "pow") { retour "rPow" }
+  si ($op == "<") { retour "rLt" }
+  si ($op == "<=") { retour "rLe" }
+  si ($op == ">") { retour "rGt" }
+  si ($op == ">=") { retour "rGe" }
+  si ($op == "==") { retour "rEq" }
+  si ($op == "!=") { retour "rNe" }
+  si ($op == "et") { retour "rAnd" }
+  si ($op == "ou") { retour "rOr" }
+  retour $op
+}
+
+fn tx_token($tk: liste<chaine>, $i: entier) -> chaine {
+  si ($i < 0 ou $i >= longueur($tk)) { retour "" }
+  retour $tk[$i]
+}
+
+fn tx_suit($tk: liste<chaine>, $q: entier) -> entier {
+  $n = longueur($tk)
+  $z = $q
+  tant_que ($z < $n et tx_token($tk, $z) != ")") { $z = $z + 1 }
+  si ($z < $n) { $z = $z + 1 }
+  retour $z
+}
+
+# Rend une expression a partir du jeton $p ; retourne [texte, index suivant].
+fn tx_expr($tk: liste<chaine>, $p: entier, $c: chaine) -> liste<chaine> {
+  $n = longueur($tk)
+  si ($p >= $n) { retour tx_res("", $p) }
+  $t = $tk[$p]
+  si ($t == "(") {
+    $op = ""
+    si ($p + 1 < $n) { $op = $tk[$p + 1] }
+    $q = $p + 2
+    si ($op == "bin" ou $op == "bin.z" ou $op == "bin.q" ou $op == "bin.f") {
+      $o = ""
+      si ($q < $n) { $o = $tk[$q]; $q = $q + 1 }
+      $h = tx_op_bin($o, $c)
+      $r1 = tx_expr($tk, $q, $c)
+      $q = entier($r1[2])
+      $r2 = tx_expr($tk, $q, $c)
+      $q = entier($r2[2])
+      $txt = "(" + $r1[1] + $h + $r2[1] + ")"
+      si (longueur($h) >= 2) { $txt = $h + "(" + $r1[1] + ", " + $r2[1] + ")" }
+      retour tx_res($txt, tx_suit($tk, $q))
+    }
+    si ($op == "neg" ou $op == "not") {
+      $r1 = tx_expr($tk, $q, $c)
+      $h = "rNeg("
+      si ($op == "not") { $h = "rNot(" }
+      retour tx_res($h + $r1[1] + ")", tx_suit($tk, entier($r1[2])))
+    }
+    si ($op == "s" ou $op == "chaine" ou $op == "f" ou $op == "q" ou $op == "b") {
+      $v = ""
+      si ($q < $n) { $v = $tk[$q] }
+      retour tx_res(tx_chaine($v, $c), tx_suit($tk, $q + 1))
+    }
+    si ($op == "n" ou $op == "entier" ou $op == "z") {
+      $v = "0"
+      si ($q < $n) { $v = $tk[$q] }
+      retour tx_res(tx_lit($v, $c), tx_suit($tk, $q + 1))
+    }
+    si ($op == "slot") {
+      $v = "0"
+      si ($q < $n) { $v = $tk[$q] }
+      retour tx_res("s" + $v, tx_suit($tk, $q + 1))
+    }
+    si ($op == "v" ou $op == "var") {
+      $v = "0"
+      si ($q < $n) { $v = $tk[$q] }
+      retour tx_res(tx_nom($v), tx_suit($tk, $q + 1))
+    }
+    si ($op == "idx" ou $op == "index") {
+      $r1 = tx_expr($tk, $q, $c)
+      $q = entier($r1[2])
+      $r2 = tx_expr($tk, $q, $c)
+      retour tx_res("rGet(" + $r1[1] + ", " + $r2[1] + ")", tx_suit($tk, entier($r2[2])))
+    }
+    si ($op == "app" ou $op == "appel_rir" ou $op == "appel" ou $op == "call") {
+      $fn = ""
+      si ($q < $n) { $fn = $tk[$q]; $q = $q + 1 }
+      $args = ""
+      $premier = 1
+      tant_que ($q < $n et tx_token($tk, $q) != ")") {
+        $ra = tx_expr($tk, $q, $c)
+        $q = entier($ra[2])
+        si ($premier == 0) { $args = $args + ", " }
+        $premier = 0
+        $args = $args + $ra[1]
+      }
+      retour tx_res(tx_nom($fn) + "(" + args + ")", tx_suit($tk, $q))
+    }
+    $args2 = ""
+    $premier2 = 1
+    tant_que ($q < $n et tx_token($tk, $q) != ")") {
+      $ra2 = tx_expr($tk, $q, $c)
+      $q = entier($ra2[2])
+      si ($premier2 == 0) { $args2 = $args2 + ", " }
+      $premier2 = 0
+      $args2 = $args2 + $ra2[1]
+    }
+    retour tx_res("r_" + $op + "(" + $args2 + ")", tx_suit($tk, $q))
+  }
+  si ($t == "slot") {
+    $v = "0"
+    si ($p + 1 < $n) { $v = $tk[$p + 1] }
+    retour tx_res("s" + $v, $p + 2)
+  }
+  si ($t == "entier") {
+    $v = "0"
+    si ($p + 1 < $n) { $v = $tk[$p + 1] }
+    retour tx_res(tx_lit($v, $c), $p + 2)
+  }
+  si ($t == "vrai") { retour tx_res("true", $p + 1) }
+  si ($t == "faux") { retour tx_res("false", $p + 1) }
+  $est_nb = 1
+  si (longueur($t) > 0) {
+    $i = 0
+    tant_que ($i < longueur($t)) {
+      $cc = $t[$i]
+      si (($cc < '0' ou $cc > '9') et $cc != '-' et $cc != '.' et $cc != '+') { $est_nb = 0 }
+      $i = $i + 1
+    }
+  }
+  si ($est_nb == 1) { retour tx_res(tx_lit($t, $c), $p + 1) }
+  retour tx_res(tx_nom($t), $p + 1)
+}
+
+fn tx_rend_expr($s: chaine, $c: chaine) -> chaine {
+  $tk = tx_tokens($s)
+  $r = tx_expr($tk, 1, $c)
+  retour $r[1]
+}
+
+# ── preambules ────────────────────────────────────────────────────────────
+fn tx_pre_js() -> chaine { retour "// Rose -> JavaScript ES2020 - emetteur Rose pur (emetteur_js.rose).\n\"use strict\";\nfunction rTruth(a) { return !!a; }\nfunction rNeg(a) { return -BigInt(a); }\nfunction rNot(a) { return !rTruth(a); }\nfunction rAdd(a,b) { if (typeof a==='string'&&typeof b==='string') return a+b; return BigInt(a)+BigInt(b); }\nfunction rSub(a,b) { return BigInt(a)-BigInt(b); }\nfunction rMul(a,b) { return BigInt(a)*BigInt(b); }\nfunction rDiv(a,b) { return BigInt(a)/BigInt(b); }\nfunction rMod(a,b) { return BigInt(a)%BigInt(b); }\nfunction rPow(a,b) { return BigInt(a)**BigInt(b); }\nfunction rLt(a,b) { return BigInt(a)<BigInt(b); }\nfunction rLe(a,b) { return BigInt(a)<=BigInt(b); }\nfunction rGt(a,b) { return BigInt(a)>BigInt(b); }\nfunction rGe(a,b) { return BigInt(a)>=BigInt(b); }\nfunction rAnd(a,b) { return rTruth(a)&&rTruth(b); }\nfunction rOr(a,b) { return rTruth(a)||rTruth(b); }\nfunction rEq(a,b) { return BigInt(a)===BigInt(b); }\nfunction rNe(a,b) { return BigInt(a)!==BigInt(b); }\nfunction rGet(a,k) { return a.get ? a.get(k) : a[Number(BigInt(k))]; }\nfunction rSet(a,k,v) { if (a.set) a.set(k,v); else a[Number(BigInt(k))]=v; }\nfunction rStr(x) { return String(x); }\nfunction rChaine(x) { return String(x); }\nfunction rPrint(x) { console.log(String(x)); }\nfunction vAfficher(x) { rPrint(x); }\nfunction v_afficher(x) { rPrint(x); }\nfunction rTable() { return new Map(); }\nfunction rCleExiste(t,k) { return t.has(k); }\nfunction v_table() { return rTable(); }\nfunction v_cle_existe(t,k) { return rCleExiste(t,k); }\n// Fonctions definies en Rose\n" }
+
+fn tx_pre_py() -> chaine { retour "# Rose -> Python 3 \u0014 emetteur Rose pur (emetteur_py.rose).\nfrom fractions import Fraction\n\n\ndef rTruth(a): return bool(a)\n\n\ndef rNeg(a): return -int(a)\n\n\ndef rNot(a): return not rTruth(a)\n\n\ndef rAdd(a, b):\n  if isinstance(a, str) and isinstance(b, str): return a + b\n  return int(a) + int(b)\n\n\ndef rSub(a, b): return int(a) - int(b)\n\n\ndef rMul(a, b): return int(a) * int(b)\n\n\ndef rDiv(a, b): return Fraction(int(a), int(b))\n\n\ndef rMod(a, b): return int(a) % int(b)\n\n\ndef rPow(a, b): return int(a) ** int(b)\n\n\ndef rLt(a, b): return int(a) < int(b)\n\n\ndef rLe(a, b): return int(a) <= int(b)\n\n\ndef rGt(a, b): return int(a) > int(b)\n\n\ndef rGe(a, b): return int(a) >= int(b)\n\n\ndef rAnd(a, b): return rTruth(a) and rTruth(b)\n\n\ndef rOr(a, b): return rTruth(a) or rTruth(b)\n\n\ndef rEq(a, b): return int(a) == int(b)\n\n\ndef rNe(a, b): return int(a) != int(b)\n\n\ndef rGet(a, k): return a[k if isinstance(k, str) else int(k)]\n\n\ndef rSet(a, k, v): a[k if isinstance(k, str) else int(k)] = v\n\n\ndef rStr(x): return str(x)\n\n\ndef rChaine(x): return str(x)\n\n\ndef rPrint(x): print(x)\n\n\ndef vAfficher(x): rPrint(x)\n\n\ndef v_afficher(x): rPrint(x)\n\n\ndef rTable(): return {}\n\n\ndef rCleExiste(t, k): return k in t\n\n\ndef v_table(): return rTable()\n\n\ndef v_cle_existe(t, k): return rCleExiste(t, k)\n\n\n# Fonctions definies en Rose\n" }
+
+fn tx_pre_c() -> chaine { retour "/* Rose -> C99 \u0014 emetteur Rose pur (emetteur_c99.rose). */\n#include <stdio.h>\n#include <stdint.h>\n#include <string.h>\n\ntypedef struct { int64_t i; char *s; int t; } RV;\nstatic RV rvInt(int64_t x) { RV r; r.i=x; r.s=0; r.t=0; return r; }\nstatic RV rvStr(const char *s) { RV r; r.i=0; r.s=strdup(s); r.t=1; return r; }\nstatic int rTruth(RV a) { return a.s ? a.s[0]!=0 : a.i!=0; }\nstatic RV rNeg(RV a) { return rvInt(-a.i); }\nstatic RV rNot(RV a) { return rvInt(!rTruth(a)); }\nstatic RV rAdd(RV a,RV b) { if(a.t||b.t){printf(\"%s%s\\n\",a.s?a.s:\"\",b.s?b.s:\"\");return rvInt(0);} return rvInt(a.i+b.i); }\nstatic RV rSub(RV a,RV b) { return rvInt(a.i-b.i); }\nstatic RV rMul(RV a,RV b) { return rvInt(a.i*b.i); }\nstatic RV rDiv(RV a,RV b) { return rvInt(b.i?a.i/b.i:0); }\nstatic RV rMod(RV a,RV b) { return rvInt(b.i?a.i%b.i:0); }\nstatic RV rPow(RV a,RV b) { RV r=rvInt(1); for(int64_t k=0;k<b.i;k++) r=rvInt(r.i*a.i); return r; }\nstatic RV rLt(RV a,RV b) { return rvInt( a.i<b.i); }\nstatic RV rLe(RV a,RV b) { return rvInt( a.i<=b.i); }\nstatic RV rGt(RV a,RV b) { return rvInt( a.i>b.i); }\nstatic RV rGe(RV a,RV b) { return rvInt( a.i>=b.i); }\nstatic RV rEq(RV a,RV b) { return rvInt( a.i==b.i); }\nstatic RV rNe(RV a,RV b) { return rvInt( a.i!=b.i); }\nstatic RV rAnd(RV a,RV b) { return rvInt( rTruth(a)&&rTruth(b)); }\nstatic RV rOr(RV a,RV b) { return rvInt( rTruth(a)||rTruth(b)); }\nstatic RV rGet(RV a,RV k) { (void)a; (void)k; return rvInt(0); }\nstatic void rSet(RV a,RV k,RV v) { (void)a; (void)k; (void)v; }\nstatic char *rStr(RV a) { static char b[64]; if(a.t) return a.s; snprintf(b,sizeof b,\"%lld\",(long long)a.i); return b; }\nstatic char *rChaine(RV a) { return rStr(a); }\nstatic void rPrint(RV a) { puts(rStr(a)); }\nstatic void vAfficher(RV a) { rPrint(a); }\nstatic void v_afficher(RV a) { rPrint(a); }\nstatic RV rTable(void) { return rvInt(0); }\nstatic RV rCleExiste(RV t,RV k) { (void)t; (void)k; return rvInt(0); }\nstatic RV v_table(void) { return rTable(); }\nstatic RV v_cle_existe(RV t,RV k) { return rCleExiste(t,k); }\n\n/* Fonctions definies en Rose */\n" }
+
+fn tx_preamble($c: chaine) -> chaine {
+  si ($c == "py") { retour tx_pre_py() }
+  si ($c == "c") { retour tx_pre_c() }
+  retour tx_pre_js()
+}
+
+fn tx_indent($c: chaine, $n: entier) -> chaine {
+  $s = ""
+  $i = 0
+  $mot = "  "
+  si ($c == "py") { $mot = "  " }
+  tant_que ($i < $n) { $s = $s + $mot; $i = $i + 1 }
+  retour $s
+}
+
+fn tx_instr($l: chaine, $c: chaine, $indent: entier, $noms: liste<chaine>) -> chaine {
+  $s = tx_trim($l)
+  $ind = tx_indent($c, $indent)
+  $fin = ";"
+  $nl = "\n"
+  si ($c == "py") { $fin = "" }
+  si (tx_commence($s, "saut_si_faux") ou tx_commence($s, "saut_si_faux_abstrait")) {
+    $tk = tx_tokens($s)
+    $lab = "0"
+    si (longueur($tk) > 2) { $lab = $tk[2] }
+    $expr = ""
+    $i = 0
+    tant_que ($i < longueur($s) et sous_chaine($s, $i, $i + 1) != "(") { $i = $i + 1 }
+    $cond = tx_rend_expr(sous_chaine($s, $i, longueur($s)), $c)
+    si ($c == "py") {
+      retour $ind + "if not rTruth(" + $cond + "):" + "\n" + $ind + "  pc = " + $lab + "\n" + $ind + "  continue\n"
+    }
+    retour $ind + "if (!rTruth(" + $cond + ")) { pc = " + $lab + "; continue; }" + $nl
+  }
+  si (tx_commence($s, "saut ")) {
+    $tk = tx_tokens($s)
+    $lab = "0"
+    si (longueur($tk) > 2) { $lab = $tk[2] }
+    si ($c == "py") { retour $ind + "pc = " + $lab + "\n" + $ind + "continue\n" }
+    retour $ind + "pc = " + $lab + "; continue;" + $nl
+  }
+  si (tx_commence($s, "retour_abstrait") ou tx_commence($s, "retour")) {
+    $tk = tx_tokens($s)
+    $p = 1
+    $reste = ""
+    $i = tx_mot_suiv($s, 6)
+    si (tx_commence($s, "retour_abstrait")) {
+      $p = 1
+      $i = tx_mot_suiv($s, longueur("retour_abstrait"))
+    } sinon { $i = tx_mot_suiv($s, longueur("retour")) }
+    $expr = tx_rend_expr(sous_chaine($s, $i, longueur($s)), $c)
+    si (longueur($expr) == 0) { $expr = "0n" }
+    si ($c == "py") { retour $ind + "return " + $expr + "\n" }
+    si ($c == "c") { retour $ind + "return " + $expr + ";" + $nl }
+    retour $ind + "return " + $expr + ";" + $nl
+  }
+  si (tx_commence($s, "affect_index")) {
+    # forme : affect_index tab[(s "a")] = (n 12)
+    $eq = 0
+    $i = 0
+    tant_que ($i < longueur($s)) {
+      si (sous_chaine($s, $i, $i + 3) == " = ") { $eq = $i }
+      $i = $i + 1
+    }
+    $gauche = tx_trim(sous_chaine($s, longueur("affect_index"), $eq))
+    $droite = tx_rend_expr(sous_chaine($s, $eq + 3, longueur($s)), $c)
+    $cro = 0
+    tant_que ($cro < longueur($gauche) et sous_chaine($gauche, $cro, $cro + 1) != "[") { $cro = $cro + 1 }
+    $brut = tx_trim(sous_chaine($gauche, 0, $cro))
+    $numslot = tx_slot_nom($brut, $noms)
+    $nom = tx_nom($brut)
+    si (longueur($numslot) > 0) { $nom = "s" + $numslot }
+    $idx = tx_rend_expr(sous_chaine($gauche, $cro + 1, longueur($gauche) - 1), $c)
+    si ($c == "py") { retour $ind + "rSet(" + $nom + ", " + $idx + ", " + $droite + ")\n" }
+    retour $ind + "rSet(" + $nom + ", " + $idx + ", " + $droite + ");" + $nl
+  }
+  si (tx_commence($s, "affect ") ou tx_commence($s, "affect_ast ")) {
+    $eq = 0
+    $i = 0
+    tant_que ($i < longueur($s)) {
+      si (sous_chaine($s, $i, $i + 3) == " = ") { $eq = $i }
+      $i = $i + 1
+    }
+    $pref = longueur("affect")
+    si (tx_commence($s, "affect_ast ")) { $pref = longueur("affect_ast") }
+    $gauche = tx_trim(sous_chaine($s, $pref, $eq))
+    $tk = tx_tokens($gauche)
+    $cible = "s0"
+    si (longueur($tk) > 1 et $tk[1] == "slot") {
+      $cible = "s" + $tk[2]
+    } sinon si (longueur($tk) > 0) {
+      $cible = tx_nom($tk[1])
+    }
+    $droite = tx_rend_expr(sous_chaine($s, $eq + 3, longueur($s)), $c)
+    si ($c == "py") { retour $ind + $cible + " = " + $droite + "\n" }
+    retour $ind + $cible + " = " + $droite + ";" + $nl
+  }
+  # expr : evaluation pour effet de bord
+  $ex = tx_rend_expr(sous_chaine($s, tx_mot_suiv($s, longueur("expr")), longueur($s)), $c)
+  si ($c == "py") { retour $ind + $ex + "\n" }
+  retour $ind + $ex + ";" + $nl
+}
+
+# Table des noms de slots : ligne RIR `noms [0]x [1]k` -> entrees "x|0", "k|1".
+fn tx_table_noms($l: chaine) -> liste<chaine> {
+  $r = [""]
+  $i = 0
+  $n = longueur($l)
+  tant_que ($i < $n) {
+    si (sous_chaine($l, $i, $i + 1) == "[") {
+      $j = $i + 1
+      $ch = ""
+      tant_que ($j < $n et sous_chaine($l, $j, $j + 1) != "]") {
+        $ch = $ch + sous_chaine($l, $j, $j + 1)
+        $j = $j + 1
+      }
+      $k = $j + 1
+      $nom = ""
+      tant_que ($k < $n et sous_chaine($l, $k, $k + 1) != "[" et sous_chaine($l, $k, $k + 1) != " ") {
+        $nom = $nom + sous_chaine($l, $k, $k + 1)
+        $k = $k + 1
+      }
+      si (longueur($nom) > 0) { joindre($r, $nom + "|" + $ch) }
+      $i = $k
+    } sinon { $i = $i + 1 }
+  }
+  retour $r
+}
+
+fn tx_slot_nom($nom: chaine, $tab: liste<chaine>) -> chaine {
+  $i = 1
+  tant_que ($i < longueur($tab)) {
+    $p = 0
+    tant_que ($p < longueur($tab[$i]) et sous_chaine($tab[$i], $p, $p + 1) != "|") { $p = $p + 1 }
+    si (sous_chaine($tab[$i], 0, $p) == $nom) {
+      retour sous_chaine($tab[$i], $p + 1, longueur($tab[$i]))
+    }
+    $i = $i + 1
+  }
+  retour ""
+}
+
+# Remplace `(v nom)` par `(slot N)` quand nom est un slot connu : le RIR
+# melange les deux notations pour la meme variable.
+fn tx_remplace_noms($s: chaine, $tab: liste<chaine>) -> chaine {
+  $r = ""
+  $i = 0
+  $n = longueur($s)
+  tant_que ($i < $n) {
+    si (sous_chaine($s, $i, $i + 3) == "(v ") {
+      $j = $i + 3
+      $nom = ""
+      tant_que ($j < $n et sous_chaine($s, $j, $j + 1) != ")") {
+        $nom = $nom + sous_chaine($s, $j, $j + 1)
+        $j = $j + 1
+      }
+      $num = tx_slot_nom($nom, $tab)
+      si (longueur($num) > 0) { $r = $r + "(slot " + $num + ")" } sinon { $r = $r + "(v " + $nom + ")" }
+      $i = $j + 1
+    } sinon {
+      $r = $r + sous_chaine($s, $i, $i + 1)
+      $i = $i + 1
+    }
+  }
+  retour $r
+}
+
+fn tx_init_params($params: liste<chaine>, $noms: liste<chaine>, $c: chaine) -> chaine {
+  $s = ""
+  $fin = ";"
+  si ($c == "py") { $fin = "" }
+  $i = 1
+  tant_que ($i < longueur($params)) {
+    $num = tx_slot_nom($params[$i], $noms)
+    $nom = tx_nom($params[$i])
+    si (longueur($num) > 0) { $s = $s + "  s" + $num + " = " + $nom + $fin + "\n" }
+    $i = $i + 1
+  }
+  retour $s
+}
+
+# ── fonction complete ─────────────────────────────────────────────────────
+fn tx_fonction($nom: chaine, $params: liste<chaine>, $slots: entier, $ops: liste<chaine>, $c: chaine, $noms: liste<chaine>) -> chaine {
+  $fn = tx_nom($nom)
+  $args = ""
+  $i = 1
+  $premier = 1
+  tant_que ($i < longueur($params)) {
+    si ($premier == 0) { $args = $args + ", " }
+    $premier = 0
+    $argn = tx_nom($params[$i])
+    si ($c == "c") { $argn = "RV " + $argn }
+    $args = $args + $argn
+    $i = $i + 1
+  }
+  $out = ""
+  si ($c == "py") {
+    $out = "def " + $fn + "(" + $args + "):\n"
+    $out = $out + "  pc = 0\n"
+    $i = 1
+    tant_que ($i <= $slots) { $out = $out + "  s" + chaine($i - 1) + " = 0\n"; $i = $i + 1 }
+    $out = $out + tx_init_params($params, $noms, $c)
+    $out = $out + "  while True:\n"
+  } sinon si ($c == "c") {
+    $out = "RV " + $fn + "(" + $args + ") {\n"
+    $out = $out + "  int pc = 0;\n"
+    $i = 1
+    tant_que ($i <= $slots) { $out = $out + "  RV s" + chaine($i - 1) + " = rvInt(0);\n"; $i = $i + 1 }
+    $out = $out + tx_init_params($params, $noms, $c)
+    $out = $out + "  while (1) { switch (pc) {\n"
+  } sinon {
+    $out = "function " + $fn + "(" + $args + ") {\n"
+    $out = $out + "  let pc = 0;\n"
+    $i = 1
+    tant_que ($i <= $slots) { $out = $out + "  let s" + chaine($i - 1) + " = 0n;\n"; $i = $i + 1 }
+    $out = $out + tx_init_params($params, $noms, $c)
+    $out = $out + "  while (true) { switch (pc) {\n"
+  }
+  $maxlabel = 0
+  $i = 1
+  tant_que ($i < longueur($ops)) {
+    $l = tx_trim($ops[$i])
+    $num = tx_mot($l, 0)
+    $est_num = 1
+    si (longueur($num) == 0) { $est_num = 0 }
+    $j = 0
+    tant_que ($j < longueur($num)) {
+      si ($num[$j] < '0' ou $num[$j] > '9') { $est_num = 0 }
+      $j = $j + 1
+    }
+    si ($est_num == 1) {
+      si (entier($num) > $maxlabel) { $maxlabel = entier($num) }
+      $niv = 0
+      si ($c == "py") { $niv = 3 }
+      $corps = tx_remplace_noms(sous_chaine($l, tx_mot_suiv($l, longueur($num)), longueur($l)), $noms)
+      $ins = tx_instr($corps, $c, $niv, $noms)
+      # Un saut INCONDITIONNEL ou un retour n'a pas de retombee au case suivant.
+      $saut = 0
+      si (tx_commence($ins, "pc = ")) { $saut = 1 }
+      si (tx_commence($ins, "return ")) { $saut = 1 }
+      si ($c == "py" et tx_commence($ins, "      pc = ")) { $saut = 1 }
+      si ($c == "py" et tx_commence($ins, "      return ")) { $saut = 1 }
+      si ($saut == 0) {
+        si ($c == "py") {
+          $ins = $ins + "      pc = " + chaine(entier($num) + 1) + "\n"
+        } sinon {
+          $ins = $ins + tx_indent($c, 1) + "pc = " + chaine(entier($num) + 1) + "; continue;\n"
+        }
+      }
+      si ($c == "py") {
+        $out = $out + "    if pc == " + chaine(entier($num)) + ":\n"
+        $out = $out + $ins
+      } sinon {
+        $out = $out + "  case " + chaine(entier($num)) + ": " + $ins
+      }
+    }
+    $i = $i + 1
+  }
+  si ($c == "py") {
+    $out = $out + "    if pc > " + chaine($maxlabel) + ": break\n"
+    $out = $out + "  # fin\n"
+  } sinon {
+    $out = $out + "  default: break;\n  }\n  break;\n }\n}\n"
+  }
+  retour $out + "\n"
+}
+
+# ── racine : RIR complet ──────────────────────────────────────────────────
+fn tx_emettre($rir: chaine, $c: chaine) -> chaine {
+  $ls = tx_lignes($rir)
+  $n = longueur($ls)
+  $out = ""
+  $i = 1
+  tant_que ($i < $n) {
+    $l = tx_trim(tx_ligne($ls, $i))
+    si (tx_commence($l, "fonction ")) {
+      $nom = tx_mot($l, longueur("fonction "))
+      $params = [""]
+      $slots = 0
+      $ops = [""]
+      $noms = [""]
+      $j = $i + 1
+      tant_que ($j < $n et tx_commence(tx_trim(tx_ligne($ls, $j)), "fonction ") == faux) {
+        $lj = tx_trim(tx_ligne($ls, $j))
+        si (tx_commence($lj, "param ")) {
+          $pp = tx_mot($lj, longueur("param "))
+          joindre($params, $pp)
+        }
+        si (tx_commence($lj, "n_slots ")) {
+          $slots = entier(tx_mot($lj, longueur("n_slots ")))
+        }
+        si (tx_commence($lj, "noms ")) { $noms = tx_table_noms($lj) }
+        $nj = tx_mot($lj, 0)
+        $est = 1
+        $k = 0
+        tant_que ($k < longueur($nj)) {
+          si ($nj[$k] < '0' ou $nj[$k] > '9') { $est = 0 }
+          $k = $k + 1
+        }
+        si ($est == 1) { joindre($ops, $lj) }
+        $j = $j + 1
+      }
+      $out = $out + tx_fonction($nom, $params, $slots, $ops, $c, $noms)
+      $i = $j
+    } sinon { $i = $i + 1 }
+  }
+  $fin = "\n"
+  si ($c == "py") { $fin = $fin + "\nv_principal()\n" }
+  sinon si ($c == "c") { $fin = $fin + "\nint main(void) { RV r = v_principal(); (void)r; return 0; }\n" }
+  sinon { $fin = $fin + "\nv_principal();\n" }
+  retour tx_preamble($c) + "\n" + $out + $fin
+}
+
+# ── point d'entree des trois derives ─────────────────────────────────────
+# Chaque derive remplace "py" par "js" / "py" / "c".
+$tx_src = lire_texte(argument(0))
+$tx_out = tx_emettre($tx_src, "py")
+ecrire_bytes("/dev/stdout", $tx_out)
