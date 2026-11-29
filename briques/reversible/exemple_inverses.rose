@@ -1,0 +1,31 @@
+# exemple_inverses.rose — programme joué EN AVANT puis À L'ENVERS par ses inverses.
+#
+#   moteur_complet.elf renverser briques/reversible/exemple_inverses.rose
+#   moteur_complet.elf trace-inverses briques/reversible/exemple_inverses.rose
+#   md5sum /tmp/opencode/rev_etat_*.{initial,final,restaure}.etat
+#
+# Aucun appel au journal de versions : la restauration vient UNIQUEMENT des
+# codes inv_* générés instruction par instruction et rejoués en sens inverse.
+# Le fichier suivi est déclaré par littéral (analyse statique du moteur).
+
+$suivi = rev_suivre("/tmp/opencode/inv_demo.etat")
+$fichier = "/tmp/opencode/inv_demo.etat"
+
+ecrire_texte($fichier, "version-0")
+$x = 0
+$l = [""]
+joindre($l, "a")
+
+pour k de 0 vers 4 {
+  $x = $x + 3
+}
+si ($x > 5) {
+  $x = $x - 1
+}
+
+ecrire_texte($fichier, "version-1")
+$x = 100
+joindre($l, "b")
+ecrire_texte($fichier, "version-2")
+
+afficher("INVERSES exemple : x=" + chaine($x) + " l=" + chaine(longueur($l)))
