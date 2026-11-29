@@ -1,0 +1,15 @@
+# journal_noimport.rose — filet de sécurité (journal de versions) sans import.
+#
+#   moteur_complet.elf reversible briques/reversible/journal_noimport.rose
+#
+# Le journal vit dans le moteur (modes 1/2/3) : aucun import n'est nécessaire
+# pour que exec_fn empile les versions et prouve initial == restauré. Ce fichier
+# évite le bug préexistant de résolution de chemin d'import du moteur G5
+# (un import relatif depuis briques/ est résolu deux fois depuis le dossier du
+# programme). Le mécanisme journal lui-même est inchangé par le patch inverses.
+
+$s = rev_suivre("/tmp/opencode/rev_journal_noimport.etat")
+ecrire_texte("/tmp/opencode/rev_journal_noimport.etat", "v0")
+$x = 0
+$x = $x + 7
+ecrire_texte("/tmp/opencode/rev_journal_noimport.etat", "v1")

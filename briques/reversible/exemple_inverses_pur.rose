@@ -1,0 +1,61 @@
+# exemple_inverses_pur.rose — preuve md5 par les inverses SEULS, sans moteur.
+#
+#   rose briques/reversible/exemple_inverses_pur.rose
+#   md5sum /tmp/opencode/inv_pure_*.etat
+#
+# Le journal de versions n'est PAS utilisé : aucun appel à rev_pousse_txt,
+# rev_depile_txt, rev_encoder ni rev_snapshot_canonique. La trace est construite
+# par inv_ajouter et rejouée par inv_executer.
+
+importer "briques/reversible/inverses.rose"
+
+$fichier = "/tmp/opencode/inv_pure.etat"
+ecrire_texte($fichier, "version-0")
+
+$m0 = [""]
+joindre($m0, inv_ent(0))
+joindre($m0, inv_liste_vide())
+$fs0 = [""]
+$tmp0 = lire_texte($fichier)
+joindre($fs0, sous_chaine($tmp0, 0, longueur($tmp0)))
+$noms = [""]
+joindre($noms, $fichier)
+
+ecrire_texte("/tmp/opencode/inv_pure_initial.etat", inv_canonique($m0, $fs0, $noms))
+
+$m = $m0
+$t = inv_trace()
+
+# 1. trois accumulations : x = x + 3 (inverse P|slot|3)
+$t = inv_ajouter($t, inv_code_add(1, "3"))
+$m = inv_appliquer_code($m, inv_code_sub(1, "3"))
+$t = inv_ajouter($t, inv_code_add(1, "3"))
+$m = inv_appliquer_code($m, inv_code_sub(1, "3"))
+$t = inv_ajouter($t, inv_code_add(1, "3"))
+$m = inv_appliquer_code($m, inv_code_sub(1, "3"))
+
+# 2. affectation non injective : x = 0 (inverse A|slot|ancien)
+$t = inv_ajouter($t, inv_code_affect(1, $m[1]))
+$m = inv_appliquer_code($m, inv_code_affect(1, inv_ent(0)))
+
+# 3. listes : deux joindre (inverse J|slot)
+$t = inv_ajouter($t, inv_code_joindre(2))
+$m = inv_lset($m, 2, inv_liste_ajouter($m[2], inv_chaine("a")))
+$m = inv_lset($m, 2, inv_liste_ajouter($m[2], inv_chaine("b")))
+$t = inv_ajouter($t, inv_code_joindre(2))
+
+# 4. fichier suivi : écriture octet-exacte (inverse F|chemin|ancien)
+$t = inv_ajouter($t, inv_code_fichier($fichier, $fs0[1]))
+ecrire_texte($fichier, "version-1")
+
+$fsf = [""]
+joindre($fsf, lire_texte($fichier))
+ecrire_texte("/tmp/opencode/inv_pure_final.etat", inv_canonique($m, $fsf, $noms))
+
+# Exécution À L'ENVERS : la trace seule, jamais le journal.
+$m = inv_executer($m, $t)
+$fsr = [""]
+joindre($fsr, lire_texte($fichier))
+ecrire_texte("/tmp/opencode/inv_pure_restaure.etat", inv_canonique($m, $fsr, $noms))
+
+afficher("INVERSES PUR : x=" + inv_pay($m[1]) + " fichier=" + lire_texte($fichier))

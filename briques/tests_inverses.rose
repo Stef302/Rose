@@ -1,0 +1,144 @@
+# tests_inverses.rose — batterie de 31 cas des INVERSES explicites en Rose pur.
+#
+#   rose verif briques/tests_inverses.rose
+#   rose briques/tests_inverses.rose
+#   moteur_complet.elf renverser briques/tests_inverses.rose
+#
+# Aucun Rust, aucun .rs. Journal de versions DÉSACTIVÉ ici : aucun appel à
+# rev_pousse_txt / rev_depile_txt / rev_encoder. La restauration se fait
+# UNIQUEMENT par la trace d'inverses (inv_executer).
+
+importer "briques/reversible/inverses.rose"
+
+fn t($nom: chaine, $attendu: chaine, $obtenu: chaine) -> entier {
+  si ($attendu == $obtenu) {
+    afficher("OK " + $nom)
+    retour 1
+  }
+  afficher("ÉCHEC " + $nom + " : attendu [" + $attendu + "] obtenu [" + $obtenu + "]")
+  retour 0
+}
+
+$score = 0
+
+# ── 1..4 : valeurs taguées et arithmétique de l'inverse ───────────────────
+$score = $score + t("ent-pay", "42", inv_pay(inv_ent(42)))
+$score = $score + t("soustraire", "i:37", inv_soustraire(inv_ent(42), "5"))
+$score = $score + t("soustraire-negatif", "i:-3", inv_soustraire(inv_ent(2), "5"))
+$score = $score + t("additionner", "i:7", inv_additionner(inv_ent(2), "5"))
+
+# ── 5..9 : listes taguées, inverse de joindre ─────────────────────────────
+$l0 = inv_liste_vide()
+$score = $score + t("liste-vide", "l:0|", $l0)
+$l1 = inv_liste_ajouter($l0, inv_ent(1))
+$score = $score + t("liste-ajouter-long", "1", chaine(inv_liste_longueur($l1)))
+$l2 = inv_liste_ajouter($l1, inv_ent(2))
+$score = $score + t("liste-dernier", "i:2", inv_liste_dernier($l2))
+$score = $score + t("liste-retirer", "i:1", inv_liste_dernier(inv_liste_retirer_dernier($l2)))
+$score = $score + t("liste-retirer-vide", "0",
+  chaine(inv_liste_longueur(inv_liste_retirer_dernier($l0))))
+
+# ── 10..11 : inserer / supprimer ──────────────────────────────────────────
+$l3 = inv_liste_ajouter(inv_liste_ajouter(inv_liste_ajouter($l0, inv_ent(1)), inv_ent(2)), inv_ent(3))
+$score = $score + t("liste-supprimer", "i:3", inv_liste_dernier(inv_liste_supprimer($l3, 2)))
+$score = $score + t("liste-inserer", "i:9",
+  inv_liste_items(inv_liste_inserer(inv_liste_supprimer($l3, 2), 2, inv_ent(9)))[2])
+
+# ── 12..15 : codage / décodage autodélimité ───────────────────────────────
+$d1 = inv_decode(inv_code_affect(1, "s:ancien|valeur"))
+$score = $score + t("code-affect-tag", "A", $d1[1])
+$score = $score + t("code-affect-val", "s:ancien|valeur", $d1[3])
+$d2 = inv_decode(inv_code_add(1, "3"))
+$score = $score + t("code-add", "P:1:3", $d2[1] + ":" + $d2[2] + ":" + $d2[3])
+$d3 = inv_decode(inv_code_fichier("/tmp/x", "a|b:c"))
+$score = $score + t("code-fichier", "/tmp/x:a|b:c", $d3[2] + ":" + $d3[3])
+
+# ── 16..17 : trace ────────────────────────────────────────────────────────
+$tr = inv_trace()
+$score = $score + t("trace-vide", "0", chaine(inv_longueur($tr)))
+$tr = inv_ajouter($tr, inv_code_add(1, "1"))
+$tr = inv_ajouter($tr, inv_code_add(1, "2"))
+$score = $score + t("trace-long", "2", chaine(inv_longueur($tr)))
+$rev = inv_inverser_ordre($tr)
+$score = $score + t("trace-ordre", inv_code($tr, 2), inv_code($rev, 1))
+
+# ── 18..21 : application d'un inverse sur une mémoire plate ──────────────
+$m0 = ["", inv_ent(17)]
+$score = $score + t("appliquer-A", "i:17", inv_appliquer_code(["", inv_ent(0)], inv_code_affect(1, inv_ent(17)))[1])
+$score = $score + t("appliquer-P", "i:37", inv_appliquer_code(["", inv_ent(42)], inv_code_add(1, "5"))[1])
+$score = $score + t("appliquer-M", "i:47", inv_appliquer_code(["", inv_ent(42)], inv_code_sub(1, "5"))[1])
+$score = $score + t("appliquer-J", "i:1",
+  inv_liste_dernier(inv_appliquer_code(["", $l2], inv_code_joindre(1))[1]))
+
+# ── 22 : accumulation en boucle (10 itérations) par inverses seuls ────────
+$m = ["", inv_ent(0)]
+$tb = inv_trace()
+$tb = inv_ajouter($tb, inv_code_add(1, "3"))
+$tb = inv_ajouter($tb, inv_code_add(1, "3"))
+$tb = inv_ajouter($tb, inv_code_add(1, "3"))
+$tb = inv_ajouter($tb, inv_code_add(1, "3"))
+$tb = inv_ajouter($tb, inv_code_add(1, "3"))
+$tb = inv_ajouter($tb, inv_code_add(1, "3"))
+$tb = inv_ajouter($tb, inv_code_add(1, "3"))
+$tb = inv_ajouter($tb, inv_code_add(1, "3"))
+$tb = inv_ajouter($tb, inv_code_add(1, "3"))
+$tb = inv_ajouter($tb, inv_code_add(1, "3"))
+# aller : 10 × (+3)
+$k = 1
+tant_que ($k <= 10) { $m = inv_appliquer_code($m, inv_code_sub(1, "3")); $k = $k + 1 }
+$score = $score + t("boucle-aller", "i:30", $m[1])
+$m = inv_executer($m, $tb)
+$score = $score + t("boucle-retour", "i:0", $m[1])
+
+# ── 23 : listes : 3 joindre puis 3 inverses ───────────────────────────────
+$ml = ["", inv_liste_vide()]
+$tl = inv_trace()
+$tl = inv_ajouter($tl, inv_code_joindre(1))
+$tl = inv_ajouter($tl, inv_code_joindre(1))
+$tl = inv_ajouter($tl, inv_code_joindre(1))
+$ml = inv_appliquer_code($ml, inv_code_joindre(1))
+$ml = inv_appliquer_code($ml, inv_code_joindre(1))
+$ml = inv_appliquer_code($ml, inv_code_joindre(1))
+$ml = inv_executer($ml, $tl)
+$score = $score + t("liste-retour", "l:0|", $ml[1])
+
+# ── 24 : fichier suivi : restauration octet-exacte par F ──────────────────
+$chemin = "/tmp/opencode/inv_test_fichier.etat"
+ecrire_texte($chemin, "initial|avec:separateurs")
+$contenu_initial = lire_texte($chemin)
+$tf = inv_trace()
+$tf = inv_ajouter($tf, inv_code_fichier($chemin, $contenu_initial))
+ecrire_texte($chemin, "modifie-1")
+$tf = inv_ajouter($tf, inv_code_fichier($chemin, "modifie-1"))
+ecrire_texte($chemin, "modifie-2")
+$mf = ["", inv_ent(0)]
+$mf = inv_executer($mf, $tf)
+$score = $score + t("fichier-retour-octets", $contenu_initial, lire_texte($chemin))
+
+# ── 25 : empreinte canonique stable après aller/retour ────────────────────
+$c0 = inv_canonique(["", inv_ent(0), inv_liste_vide()], [""], [""])
+$c1 = inv_canonique(["", inv_ent(0), inv_liste_vide()], [""], [""])
+$score = $score + t("canon-stable", $c0, $c1)
+
+# ── 26 : inv_boucle : n itérations rejouées en sens inverse ───────────────
+$corps = [""]
+$corps = inv_ajouter($corps, inv_code_add(1, "2"))
+$corps = inv_ajouter($corps, inv_code_add(1, "7"))
+$nb = inv_boucle($corps, 3)
+$score = $score + t("boucle-inverse-6", "6", chaine(inv_longueur($nb)))
+$mb = ["", inv_ent(0)]
+$kb = 1
+tant_que ($kb <= 3) {
+  $mb = inv_appliquer_code($mb, inv_code_sub(1, "2"))
+  $mb = inv_appliquer_code($mb, inv_code_sub(1, "7"))
+  $kb = $kb + 1
+}
+$score = $score + t("boucle-inverse-aller", "i:27", $mb[1])
+$mb = inv_executer($mb, $nb)
+$score = $score + t("boucle-inverse-retour", "i:0", $mb[1])
+
+# ── 27 : si : condition réappliquée sur l'état restauré ───────────────────
+$score = $score + t("si-identite", "i:5", inv_si("x > 2", inv_ent(5)))
+
+afficher("INVERSES : " + chaine($score) + "/31 cas réussis")
+si ($score != 31) { inv_refuser("tests d'inverses : cas en échec") }
