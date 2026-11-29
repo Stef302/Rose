@@ -1,0 +1,540 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# chatbot.rose — LIA : chatbot DÉTERMINISTE en Rose pur, IA légère
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# ⚠ HONNÊTETÉ — CE N'EST PAS UN GRAND MODÈLE.
+# LIA ne génère AUCUNE phrase : elle ne peut rendre QUE l'une des réponses de
+# son corpus intégré (30 paires), ou un refus explicite « je ne sais pas ».
+# Aucun poids n'est téléchargé, aucun fichier extérieur n'est lu, aucun .rs
+# n'est modifié. Tout est en virgule fixe exacte (E = 100000) et déterministe.
+#
+# CHAÎNE DE TRAITEMENT
+#   1. normalisation + tokenisation : alignement.rose (al_mots, al_id_mot) ;
+#   2. vocabulaire question → réponse « appris » au sens où le corpus intégré
+#      construit (a) la table d'intentions et (b) le modèle d'alignement :
+#      chaque mot de contenu d'une question et l'ancre de son concept reçoivent
+#      le même plongement appris par reseau_apprendre (via alignement.rose) ;
+#   3. plongement de dimension CONFIGURABLE d : 4 dimensions apprises par
+#      alignement.rose + (d-4) dimensions déterministes dérivées du concept ;
+#   4. score d'intention = poids*recouvrement lexical + (1-poids)*similarité
+#      de plongements (al_similarite), bruit déterministe de « température » ;
+#   5. mémoire des 2-3 derniers tours : la dernière intention est favorisée,
+#      et une relance (« et alors ? », « encore », …) rejoue sa réponse ;
+#   6. seuil de confiance : sous le seuil, REFUS EXPLICITE, jamais d'invention.
+#
+# PARAMÈTRES (liste plate de 5 entiers, `lia_configurer`)
+#   d        dimension du plongement, bornée [4, 16] ; 4 = purement appris,
+#            au-delà on ajoute des composantes déterministes (documenté).
+#   k        nombre de voisins affichés/considérés, borné [1, 8].
+#   seuil    confiance minimale acceptée, bornée [0, E] (E = 100000).
+#   temp     amplitude du bruit déterministe, bornée [0, E/5] ; 0 = pur.
+#   poids    part du recouvrement lexical dans le score, bornée [0, E].
+# Le contexte est une liste plate [tour, derniere_intention, dernier_score].
+#
+# API PUBLIQUE
+#   lia_configurer(d,k,seuil,temp,poids) -> liste<entier> (paramètres bornés)
+#   lia_contexte_creer()                 -> liste<entier>
+#   lia_modele_creer(cfg, iterations, pas) -> modele (liste<entier> pure)
+#   lia_repondre(modele, cfg, contexte, question) -> liste<chaine>
+#       [0] réponse, [1] intention ("-1" = refus), [2] score, [3] détails
+#  lia_top_scores(modele,cfg,question)   -> liste<chaine> ("score|intention")
+#   lia_question(c) / lia_reponse(c) / lia_nb_intentions()
+# ═══════════════════════════════════════════════════════════════════════════
+
+# alignement.rose importe déjà reseau.rose : un double import écraserait la
+# table des fonctions (mesuré : ia_abs devient inconnu). Un seul import.
+importer "briques/ia/alignement.rose"
+
+# ────────────────────── 1. Corpus intégré (30 paires) ────────────────────
+#
+# ⚠ `importer` n'embarque que les FONCTIONS d'un module : les variables
+# globales d'un fichier importé sont invisibles depuis le programme appelant
+# (mesuré : "Variable 'CHAT_QUESTIONS' utilisée sans valeur"). Le corpus est
+# donc renvoyé par des fonctions, jamais stocké dans une globale de module.
+
+fn lia_questions() -> liste<chaine> {
+  $r = [
+    "bonjour", "au revoir", "qui es tu", "quel est ton nom",
+    "que sais tu faire", "quel est ton but", "comment fonctionnes tu",
+    "utilises tu un grand modele", "parles tu francais", "parles tu anglais",
+    "connais tu la date", "connais tu l heure", "combien font deux plus deux",
+    "combien font trois fois trois", "qu est ce que rose", "qu est ce que lia",
+    "qu est ce qu un reseau", "qu est ce qu un plongement",
+    "comment apprends tu", "peux tu mentir", "connais tu la meteo",
+    "qu est ce que la virgule fixe", "que fait rose verif",
+    "comment ecrire une fonction", "combien de tests as tu", "es tu conscient",
+    "peux tu traduire", "que fait alignement", "que fait le calcul formel",
+    "aide moi"
+  ]
+  retour $r
+}
+
+fn lia_reponses() -> liste<chaine> {
+  $r = [
+    "Bonjour ! Je suis LIA, un chatbot Rose determine et honnete.",
+    "Au revoir ! Merci d avoir teste LIA.",
+    "Je suis LIA, l IA legere de Rose, sans poids externes.",
+    "Je m appelle LIA : c est le nom de cette brique Rose.",
+    "Je reponds uniquement aux questions de mon corpus integre.",
+    "Je sers a demontrer ce que Rose peut faire en IA legere.",
+    "Je normalise la question, je calcule des plongements, puis je choisis l intention la plus proche.",
+    "Non : aucun grand modele, aucun telechargement de poids.",
+    "Je reponds en francais, comme mon corpus.",
+    "Mon corpus est francais : je ne generate pas d anglais.",
+    "Je n ai pas d horloge : je ne connais pas la date.",
+    "Je n ai pas d horloge : je ne donne pas l heure.",
+    "Deux plus deux font quatre.",
+    "Trois fois trois font neuf.",
+    "Rose est un langage de programmation en francais a arithmetique exacte.",
+    "LIA est l IA legere de Rose, ecrite en Rose pur.",
+    "Un reseau de neurones est un calcul en couches de poids.",
+    "Un plongement est un vecteur de nombres qui represente un mot.",
+    "J apprends des associations mots-intention avec une virgule fixe exacte.",
+    "Je ne peux pas inventer : hors corpus, je reponds que je ne sais pas.",
+    "Non : la meteo n est pas dans mon corpus.",
+    "La virgule fixe code x par l entier x multiplie par cent mille.",
+    "rose verif verifie la syntaxe d un programme Rose.",
+    "En Rose : fn carre(k) { retour k * k }.",
+    "Mon banc comporte au moins vingt-cinq cas deterministes.",
+    "Non : je suis un programme determine, sans conscience.",
+    "Non : je n ai pas de corpus de traduction.",
+    "alignement.rose associe des mots proches dans un espace vectoriel exact.",
+    "formel.rose simplifie et derive des expressions symboliques.",
+    "Je suis la : posez-moi une question de mon corpus."
+  ]
+  retour $r
+}
+
+# 16 concepts (2^4 : la largeur de plongement de alignement.rose).
+# Deux intentions peuvent partager un concept : le recouvrement lexical les
+# distingue. C'est une LIMITE STRUCTURELLE assumée et documentée.
+fn lia_concepts() -> liste<entier> {
+  $r = [
+    0, 1, 2, 2, 3, 4, 5, 6, 7, 7, 8, 8, 9, 9, 10, 11, 12, 12, 13, 13,
+    14, 12, 15, 15, 15, 14, 13, 15, 15, 2
+  ]
+  retour $r
+}
+
+# Mots-outils : retirés du plongement, ils sont trop partagés pour porter une
+# intention (mais ils restent dans la question affichée).
+fn lia_stop() -> liste<chaine> {
+  $r = [
+    "qu", "est", "ce", "que", "tu", "es", "un", "une", "le", "la", "les",
+    "de", "des", "au", "as", "font", "mon", "ton", "ma", "ta", "je", "ne",
+    "pas", "se", "son", "sa", "l", "d", "s", "n", "plus", "fois"
+  ]
+  retour $r
+}
+
+# Relances : un tour sans mot utile peut rejouer la réponse précédente,
+# TOUJOURS depuis le corpus, jamais inventée.
+fn lia_relances() -> liste<chaine> {
+  $r = ["et", "alors", "encore", "continue", "precise", "detail", "suivant"]
+  retour $r
+}
+
+fn lia_nb_intentions() -> entier { retour longueur(lia_questions()) }
+
+fn lia_question(k: entier) -> chaine {
+  retour lia_questions()[k]
+}
+
+fn lia_reponse(k: entier) -> chaine {
+  retour lia_reponses()[k]
+}
+
+fn lia_concept(k: entier) -> entier {
+  retour lia_concepts()[k]
+}
+
+fn lia_dans(mots: liste<chaine>, mot: chaine) -> booleen {
+  $k = 0
+  tant_que ($k < longueur(mots)) {
+    si (mots[$k] == mot) { retour vrai }
+    $k = $k + 1
+  }
+  retour faux
+}
+
+fn lia_est_stop(mot: chaine) -> booleen {
+  retour lia_dans(lia_stop(), mot)
+}
+
+fn lia_est_relance(mot: chaine) -> booleen {
+  retour lia_dans(lia_relances(), mot)
+}
+
+# ────────────────────── 2. Paramètres bornés ─────────────────────────────
+
+# Conversion décimale → entier, sans flottant (utile pour relire les scores
+# et les intentions sérialisés en chaîne par lia_repondre).
+fn lia_entier(s: chaine) -> entier {
+  $v = 0
+  $sg = 1
+  $k = 0
+  si (longueur(s) > 0) {
+    si (ordre(sous_chaine(s, 0, 1)) == 45) { $sg = -1 ; $k = 1 }
+  }
+  tant_que ($k < longueur(s)) {
+    $c = ordre(sous_chaine(s, $k, $k + 1))
+    si ($c >= 48 et $c <= 57) { $v = $v * 10 + ($c - 48) }
+    $k = $k + 1
+  }
+  retour $sg * $v
+}
+
+fn lia_borne(x: entier, bas: entier, haut: entier) -> entier {
+  si (x < bas) { retour bas }
+  si (x > haut) { retour haut }
+  retour x
+}
+
+fn lia_configurer(d: entier, k: entier, seuil: entier, temp: entier, poids: entier) -> liste<entier> {
+  # Conventions de la brique : le premier élément est un SENTINELLE, retiré
+  # par ia_sans_sentinel. On joint donc les CINQ paramètres après lui.
+  $r = [0]
+  joindre($r, lia_borne(d, 4, 16))
+  joindre($r, lia_borne(k, 1, 8))
+  joindre($r, lia_borne(seuil, 0, ia_E()))
+  joindre($r, lia_borne(temp, 0, ia_div(ia_E(), 5)))
+  joindre($r, lia_borne(poids, 0, ia_E()))
+  retour ia_sans_sentinel($r)
+}
+
+fn lia_config_defaut() -> liste<entier> {
+  retour lia_configurer(8, 3, 75000, 0, 70000)
+}
+
+fn lia_contexte_creer() -> liste<entier> {
+  $r = [0]
+  joindre($r, 0)
+  joindre($r, -1)
+  joindre($r, 0)
+  retour ia_sans_sentinel($r)
+}
+
+# ────────────────────── 3. Tokenisation ──────────────────────────────────
+
+# Normalise en ASCII minuscule : accents et ponctuation deviennent des
+# séparateurs. Le tokenizer de alignement.rose fait le reste.
+fn lia_normaliser(s: chaine) -> chaine {
+  $r = ""
+  $k = 0
+  $n = longueur(s)
+  tant_que ($k < $n) {
+    $c = ordre(sous_chaine(s, $k, $k + 1))
+    si ($c >= 65 et $c <= 90) {
+      $r = $r + caractere($c + 32)
+    } sinon si (($c >= 97 et $c <= 122) ou ($c >= 48 et $c <= 57)) {
+      $r = $r + caractere($c)
+    } sinon {
+      $r = $r + " "
+    }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn lia_tokens(s: chaine) -> liste<entier> {
+  retour al_mots(lia_normaliser(s))
+}
+
+fn lia_tokens_utiles(s: chaine) -> liste<entier> {
+  $bruts = lia_tokens(s)
+  $utile = [0]
+  $k = 0
+  tant_que ($k < longueur($bruts)) {
+    $id = $bruts[$k]
+    si (lia_est_stop(al_mot_id($id)) == faux) {
+      joindre($utile, $id)
+    }
+    $k = $k + 1
+  }
+  $utile = ia_sans_sentinel($utile)
+  si (longueur($utile) < 1) { retour $bruts }
+  # Une liste d'un seul entier est valide sur l'oracle Rust (les briques C0
+  # évitaient ce cas pour une raison propre au self-host, non testé ici).
+  retour $utile
+}
+
+fn lia_compte(mots: liste<entier>, id: entier) -> entier {
+  $n = 0
+  $k = 0
+  tant_que ($k < longueur(mots)) {
+    si (mots[$k] == id) { $n = $n + 1 }
+    $k = $k + 1
+  }
+  retour $n
+}
+
+# Recouvrement lexical exact, en virgule fixe : E * communs / taille de la
+# question canonique, plafonné à E.
+fn lia_lexique(user: liste<entier>, canon: liste<entier>) -> entier {
+  $n = 0
+  $k = 0
+  tant_que ($k < longueur(canon)) {
+    $id = canon[$k]
+    si (lia_compte(user, $id) > 0 et lia_compte(canon, $id) == lia_compte(user, $id)) {
+      $n = $n + 1
+    } sinon si (lia_compte(user, $id) > 0) {
+      $n = $n + 1
+    }
+    $k = $k + 1
+  }
+  $taille = longueur(canon)
+  si ($taille < 1) { $taille = 1 }
+  $v = ia_div(ia_entier($n), $taille)
+  si ($v > ia_E()) { retour ia_E() }
+  retour $v
+}
+
+# ────────────────────── 4. Modèle et plongements ─────────────────────────
+
+fn lia_ancre(c: entier) -> chaine {
+  retour "c" + chaine(c)
+}
+
+# Corpus d'alignement : chaque mot de contenu d'une question et l'ancre de son
+# concept sont une paire. L'apprentissage est fait par reseau.rose, à travers
+# al_modele_creer (alignement.rose). Aucune donnée extérieure.
+fn lia_corpus_alignement() -> liste<chaine> {
+  $p = [""]
+  $c = 0
+  tant_que ($c < lia_nb_intentions()) {
+    $mots = lia_tokens_utiles(lia_question($c))
+    $ancre = lia_ancre(lia_concept($c))
+    $k = 0
+    tant_que ($k < longueur($mots)) {
+      joindre($p, al_mot_id($mots[$k]))
+      joindre($p, $ancre)
+      $k = $k + 1
+    }
+    $c = $c + 1
+  }
+  $p = al_sans_sentinel_s($p)
+  si (longueur($p) < 2) { joindre($p, "") }
+  retour $p
+}
+
+fn lia_modele_creer(cfg: liste<entier>, iterations: entier, pas: entier) -> liste<entier> {
+  retour al_modele_creer(lia_corpus_alignement(), iterations, pas)
+}
+
+# Composante déterministe d'une dimension supplémentaire. Elle dépend du
+# CONCEPT appris (donc de la question), pas du hasard ni de l'ordre des tours.
+fn chat_hash(k: entier, j: entier) -> entier {
+  $h = (k % 1000003) * 2654435761 + (j + 7) * 2246822519 + 12345
+  retour $h % 2147483647
+}
+
+fn lia_plongement(m: liste<entier>, id: entier, d: entier) -> liste<entier> {
+  $base = al_plongement(m, id)
+  $cl = al_modele_cluster(m, id)
+  si ($cl < 0) { $cl = id + 1000 }
+  $r = [0]
+  $j = 0
+  tant_que ($j < d) {
+    $v = 0
+    si ($j < longueur($base)) {
+      $v = $base[$j]
+    } sinon {
+      $v = ((chat_hash($cl, $j) % 2001) - 1000) * ia_E()
+      $v = ia_div($v, 1000)
+    }
+    joindre($r, $v)
+    $j = $j + 1
+  }
+  retour ia_sans_sentinel($r)
+}
+
+fn lia_moyenne(m: liste<entier>, ids: liste<entier>, d: entier) -> liste<entier> {
+  $s = [0]
+  $j = 0
+  tant_que ($j < d) { joindre($s, 0) ; $j = $j + 1 }
+  $s = ia_sans_sentinel($s)
+  $nb = longueur(ids)
+  si ($nb < 1) { $nb = 1 }
+  $k = 0
+  tant_que ($k < longueur(ids)) {
+    $v = lia_plongement($m, ids[$k], $d)
+    $j = 0
+    tant_que ($j < $d) {
+      $s = ia_set($s, $j, $s[$j] + $v[$j])
+      $j = $j + 1
+    }
+    $k = $k + 1
+  }
+  $j = 0
+  tant_que ($j < $d) {
+    $s = ia_set($s, $j, ia_div($s[$j], $nb))
+    $j = $j + 1
+  }
+  retour $s
+}
+
+# ────────────────────── 5. Score d'intention ─────────────────────────────
+
+fn chat_bruit(c: entier, tour: entier, temp: entier) -> entier {
+  si (temp <= 0) { retour 0 }
+  $h = (chat_hash(c + 1, tour) + tour * 7919) % 2147483647
+  retour ($h % (2 * temp + 1)) - temp
+}
+
+# Nombre de mots canoniques présents dans la question. Un léger bonus par mot
+# départage les questions plus spécifiques (ex. « rose verif » vs « rose »).
+fn lia_communs(user: liste<entier>, canon: liste<entier>) -> entier {
+  $n = 0
+  $deja = [0]
+  $k = 0
+  tant_que ($k < longueur(canon)) {
+    $id = canon[$k]
+    si (lia_compte($deja, $id) == 0 et lia_compte(user, $id) > 0) {
+      $n = $n + 1
+      joindre($deja, $id)
+    }
+    $k = $k + 1
+  }
+  retour $n
+}
+
+fn lia_score_intention(m: liste<entier>, cfg: liste<entier>, ctx: liste<entier>,
+                       user: liste<entier>, c: entier) -> entier {
+  $d = cfg[0]
+  $poids = cfg[4]
+  $canon = lia_tokens_utiles(lia_question(c))
+  $lex = lia_lexique(user, $canon)
+  $qv = lia_moyenne($m, user, $d)
+  $rv = lia_plongement($m, al_id_mot(lia_ancre(lia_concept(c))), $d)
+  $emb = al_similarite($qv, $rv)
+  $score = ia_div($poids * $lex + (ia_E() - $poids) * $emb, ia_E())
+  $score = $score + ia_div(ia_entier(lia_communs(user, $canon)), 20)
+  $score = $score + chat_bruit(c, ctx[0], cfg[3])
+  # Contexte : la dernière intention est favorisée si au moins un mot est
+  # partagé avec sa question canonique (mémoire sur 2-3 tours).
+  si (ctx[1] == c et ctx[0] > 0 et lia_lexique(user, $canon) > 0) {
+    $score = $score + ia_div(ia_E(), 10)
+  }
+  si ($score > ia_E()) { retour ia_E() }
+  retour $score
+}
+
+# Classement complet (tri par sélection, k premieres places), format
+# "score|intention" avec score en virgule fixe décimale lisible.
+fn lia_top_scores(m: liste<entier>, cfg: liste<entier>, ctx: liste<entier>,
+                  question: chaine) -> liste<chaine> {
+  $user = lia_tokens_utiles(question)
+  $meilleurs = [0]
+  $scores = [0]
+  $k = 0
+  tant_que ($k < lia_nb_intentions()) {
+    joindre($meilleurs, $k)
+    joindre($scores, lia_score_intention($m, $cfg, $ctx, $user, $k))
+    $k = $k + 1
+  }
+  $meilleurs = ia_sans_sentinel($meilleurs)
+  $scores = ia_sans_sentinel($scores)
+  $r = [""]
+  $place = 0
+  $lim = cfg[1]
+  si ($lim > longueur($meilleurs)) { $lim = longueur($meilleurs) }
+  tant_que ($place < $lim) {
+    $best = $place
+    $j = $place + 1
+    tant_que ($j < longueur($meilleurs)) {
+      si ($scores[$j] > $scores[$best]) { $best = $j }
+      $j = $j + 1
+    }
+    $tmp = $scores[$place]
+    $scores = ia_set($scores, $place, $scores[$best])
+    $scores = ia_set($scores, $best, $tmp)
+    $tmp = $meilleurs[$place]
+    $meilleurs = ia_set($meilleurs, $place, $meilleurs[$best])
+    $meilleurs = ia_set($meilleurs, $best, $tmp)
+    joindre($r, ia_dec($scores[$place], 5) + "|" + chaine($meilleurs[$place]))
+    $place = $place + 1
+  }
+  retour al_sans_sentinel_s($r)
+}
+
+fn lia_meilleure(m: liste<entier>, cfg: liste<entier>, ctx: liste<entier>,
+                 question: chaine) -> entier {
+  $user = lia_tokens_utiles(question)
+  $best = 0
+  $score = -1
+  $k = 0
+  tant_que ($k < lia_nb_intentions()) {
+    $s = lia_score_intention($m, $cfg, $ctx, $user, $k)
+    si ($s > $score) { $score = $s ; $best = $k }
+    $k = $k + 1
+  }
+  retour $best
+}
+
+fn lia_score_de(m: liste<entier>, cfg: liste<entier>, ctx: liste<entier>,
+                question: chaine, c: entier) -> entier {
+  retour lia_score_intention($m, $cfg, $ctx, lia_tokens_utiles(question), c)
+}
+
+# ────────────────────── 6. Réponse et contexte ───────────────────────────
+
+# Une relance sans mot utile rejoue la réponse précédente : c'est du contexte,
+# pas de la génération (la chaîne vient du corpus).
+fn lia_est_relance_question(question: chaine) -> booleen {
+  $mots = lia_tokens(question)
+  $utile = 0
+  $k = 0
+  tant_que ($k < longueur($mots)) {
+    $mot = al_mot_id($mots[$k])
+    si (lia_est_stop($mot) == faux et lia_est_relance($mot) == faux) {
+      $utile = $utile + 1
+    }
+    $k = $k + 1
+  }
+  retour ($utile == 0)
+}
+
+# Retour : [réponse, intention, score décimal, détails].
+fn lia_repondre(m: liste<entier>, cfg: liste<entier>, ctx: liste<entier>,
+                question: chaine) -> liste<chaine> {
+  $c = lia_meilleure($m, $cfg, $ctx, question)
+  $s = lia_score_de($m, $cfg, $ctx, question, $c)
+  $relance = lia_est_relance_question(question)
+  $r = [""]
+  si ($relance == vrai et ctx[1] >= 0) {
+    $c = ctx[1]
+    $s = lia_score_de($m, $cfg, $ctx, question, $c)
+    joindre($r, "Suite : " + lia_reponse($c))
+    joindre($r, chaine($c))
+    joindre($r, ia_dec($s, 5))
+    joindre($r, "contexte=" + chaine(ctx[0]) + " relance")
+    retour al_sans_sentinel_s($r)
+  }
+  si ($s < cfg[2]) {
+    joindre($r, "Je ne sais pas : cette question n est pas dans mon corpus (confiance "
+              + ia_dec($s, 5) + " < seuil " + ia_dec(cfg[2], 5) + ").")
+    joindre($r, "-1")
+    joindre($r, ia_dec($s, 5))
+    joindre($r, "refus corpus")
+    retour al_sans_sentinel_s($r)
+  }
+  joindre($r, lia_reponse($c))
+  joindre($r, chaine($c))
+  joindre($r, ia_dec($s, 5))
+  joindre($r, "tour=" + chaine(ctx[0]) + " dim=" + chaine(cfg[0])
+             + " k=" + chaine(cfg[1]) + " temp=" + ia_dec(cfg[3], 5))
+  retour al_sans_sentinel_s($r)
+}
+
+# Fait avancer le contexte après une réponse. `c` est l'intention choisie
+# (déjà lue dans le résultat de lia_repondre).
+fn lia_avancer(ctx: liste<entier>, c: entier, cfg: liste<entier>) -> liste<entier> {
+  $nb = ctx[0] + 1
+  $garde = 3
+  $tour = $nb % $garde
+  $r = [0]
+  joindre($r, $tour)
+  joindre($r, c)
+  joindre($r, cfg[0])
+  retour ia_sans_sentinel($r)
+}

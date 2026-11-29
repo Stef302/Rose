@@ -1,0 +1,67 @@
+# demo_chat.rose — conversation réelle scriptée avec LIA (Rose pur).
+#
+#   ROSE_SANS_JIT=1 rose briques/ia/demo_chat.rose
+#
+# Affiche pour chaque tour : la question, la réponse EXACTE du corpus (ou un
+# refus), l'intention, la confiance, le classement des voisins et l'état du
+# contexte. Aucune phrase n'est générée : tout vient des 30 paires intégrées.
+
+importer "briques/ia/chatbot.rose"
+
+afficher("════════════════════════════════════════════════════════════")
+afficher("LIA — démonstration d'un chatbot réel en Rose pur")
+afficher("Pas un grand modèle : 30 paires intégrées, refus explicite hors corpus.")
+afficher("════════════════════════════════════════════════════════════")
+
+$cfg = lia_configurer(8, 3, 75000, 0, 70000)
+$ctx = lia_contexte_creer()
+afficher("PARAMETRES : dim=" + chaine($cfg[0]) + " voisins=" + chaine($cfg[1])
+          + " seuil=" + ia_dec($cfg[2], 5) + " temperature=" + ia_dec($cfg[3], 5)
+          + " poids_lexical=" + ia_dec($cfg[4], 5))
+afficher("APPRENTISSAGE : 3 iterations, virgule fixe E=100000, corpus="
+          + chaine(longueur(lia_corpus_alignement()) / 2) + " paires mot-ancre")
+$m = lia_modele_creer($cfg, 3, ia_entier(3))
+afficher("MODELE : vocabulaire V=" + chaine($m[0]) + " plongements appris=4D"
+          + " + dimensions deterministes=" + chaine($cfg[0] - 4))
+
+$questions = [
+  "bonjour",
+  "qui es tu",
+  "bonjour rose",
+  "et alors",
+  "connais tu la meteo",
+  "combien font trois fois trois",
+  "parles tu allemand",
+  "qu est ce que rose",
+  "encore",
+  "au revoir"
+]
+
+$refus = 0
+$k = 0
+tant_que ($k < longueur($questions)) {
+  $q = $questions[$k]
+  $r = lia_repondre($m, $cfg, $ctx, $q)
+  $c = lia_entier($r[1])
+  afficher("")
+  afficher("TOUR " + chaine($k + 1) + " — MOI : " + $q)
+  afficher("  LIA      : " + $r[0])
+  afficher("  INTENTION: " + $r[1] + "  CONFIANCE: " + $r[2])
+  afficher("  ETAT     : " + $r[3])
+  $t = lia_top_scores($m, $cfg, $ctx, $q)
+  $j = 0
+  $ligne = "  VOISINS  : "
+  tant_que ($j < longueur($t)) {
+    si ($j > 0) { $ligne = $ligne + "  " }
+    $ligne = $ligne + $t[$j]
+    $j = $j + 1
+  }
+  afficher($ligne)
+  si ($c < 0) { $refus = $refus + 1 }
+  $ctx = lia_avancer($ctx, $c, $cfg)
+  $k = $k + 1
+}
+
+afficher("")
+afficher("TOTAL : " + chaine(longueur($questions)) + " echanges, "
+          + chaine($refus) + " refus explicite(s), aucune phrase inventee.")

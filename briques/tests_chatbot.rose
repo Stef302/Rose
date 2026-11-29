@@ -1,0 +1,119 @@
+# tests_chatbot.rose — banc de tests de LIA, chatbot Rose pur.
+#
+#   rose verif briques/tests_chatbot.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_chatbot.rose
+#
+# Un seul entraînement (3 itérations) sert à tous les cas. Chaque cas affiche
+# son numéro ; tout échec termine par quitter(num).
+
+importer "briques/ia/chatbot.rose"
+
+fn lia_t(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lia_ti(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + chaine(obtenu)
+              + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lia_ts(nom: chaine, obtenu: chaine, attendu: chaine, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + obtenu + " != " + attendu)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+$cfg = lia_configurer(8, 3, 75000, 0, 70000)
+$ctx = lia_contexte_creer()
+$m = lia_modele_creer($cfg, 3, ia_entier(3))
+$total = 0
+
+# ── Corpus et paramètres ─────────────────────────────────────────────────
+$total = $total + 1 ; lia_ti("30 questions", lia_nb_intentions(), 30, 1)
+$total = $total + 1 ; lia_ti("30 réponses", longueur(lia_reponses()), 30, 2)
+$total = $total + 1 ; lia_ti("30 concepts", longueur(lia_concepts()), 30, 3)
+$total = $total + 1 ; lia_ti("paires mot-ancre", longueur(lia_corpus_alignement()), 116, 4)
+$total = $total + 1 ; lia_ti("5 paramètres", longueur($cfg), 5, 5)
+$total = $total + 1 ; lia_ti("dimension par défaut", $cfg[0], 8, 6)
+$total = $total + 1 ; lia_ti("voisins par défaut", $cfg[1], 3, 7)
+$total = $total + 1 ; lia_ti("seuil par défaut", $cfg[2], 75000, 8)
+$total = $total + 1 ; lia_ti("température par défaut", $cfg[3], 0, 9)
+$total = $total + 1 ; lia_ti("poids lexical par défaut", $cfg[4], 70000, 10)
+$bor = lia_configurer(-5, 99, -1, 999999, 999999)
+$total = $total + 1 ; lia_ti("borne dim basse", $bor[0], 4, 11)
+$total = $total + 1 ; lia_ti("borne voisins haute", $bor[1], 8, 12)
+$total = $total + 1 ; lia_ti("borne seuil basse", $bor[2], 0, 13)
+$total = $total + 1 ; lia_ti("borne temp haute", $bor[3], 20000, 14)
+$total = $total + 1 ; lia_ti("borne poids haute", $bor[4], 100000, 15)
+$total = $total + 1 ; lia_ti("contexte 3 cases", longueur($ctx), 3, 16)
+$total = $total + 1 ; lia_ti("contexte intention initiale", $ctx[1], -1, 17)
+
+# ── Tokenisation ─────────────────────────────────────────────────────────
+$total = $total + 1 ; lia_ti("un mot", longueur(lia_tokens("bonjour")), 1, 18)
+$total = $total + 1 ; lia_ti("mots utiles", longueur(lia_tokens_utiles("qu est ce que rose")), 1, 19)
+$total = $total + 1 ; lia_ti("majuscules normalisées", longueur(lia_tokens("BONJOUR")), 1, 20)
+$total = $total + 1 ; lia_t("stop word exclu", lia_est_stop("que") == vrai, 21)
+$total = $total + 1 ; lia_t("relance reconnue", lia_est_relance("encore") == vrai, 22)
+
+# ── Intentions canoniques ────────────────────────────────────────────────
+$total = $total + 1 ; lia_ti("intention bonjour", lia_meilleure($m, $cfg, $ctx, "bonjour"), 0, 23)
+$total = $total + 1 ; lia_ti("intention au revoir", lia_meilleure($m, $cfg, $ctx, "au revoir"), 1, 24)
+$total = $total + 1 ; lia_ti("intention identité", lia_meilleure($m, $cfg, $ctx, "qui es tu"), 2, 25)
+$total = $total + 1 ; lia_ti("intention meteo", lia_meilleure($m, $cfg, $ctx, "connais tu la meteo"), 20, 26)
+$total = $total + 1 ; lia_ti("intention maths", lia_meilleure($m, $cfg, $ctx, "combien font trois fois trois"), 13, 27)
+$total = $total + 1 ; lia_ti("intention rose", lia_meilleure($m, $cfg, $ctx, "qu est ce que rose"), 14, 28)
+$total = $total + 1 ; lia_ti("intention refus", lia_meilleure($m, $cfg, $ctx, "peux tu mentir"), 19, 29)
+$total = $total + 1 ; lia_ti("intention calcul formel", lia_meilleure($m, $cfg, $ctx, "que fait le calcul formel"), 28, 30)
+
+# ── Paraphrase et dimensions ─────────────────────────────────────────────
+$total = $total + 1 ; lia_ti("paraphrase bonjour rose", lia_meilleure($m, $cfg, $ctx, "bonjour rose"), 0, 31)
+$c12 = lia_configurer(12, 8, 75000, 0, 70000)
+$total = $total + 1 ; lia_ti("dim 12 même intention", lia_meilleure($m, $c12, $ctx, "bonjour"), 0, 32)
+$total = $total + 1 ; lia_ti("top voisins = k", longueur(lia_top_scores($m, $c12, $ctx, "bonjour")), 8, 33)
+$total = $total + 1 ; lia_t("concepts bornés [0,15]", lia_concept(0) >= 0 et lia_concept(29) <= 15, 34)
+
+# ── Refus explicite ──────────────────────────────────────────────────────
+$r1 = lia_repondre($m, $cfg, $ctx, "salut")
+$total = $total + 1 ; lia_ts("refus hors corpus", $r1[1], "-1", 35)
+$total = $total + 1 ; lia_t("refus explicite", sous_chaine($r1[0], 0, 12) == "Je ne sais p", 36)
+$r2 = lia_repondre($m, $cfg, $ctx, "parles tu allemand")
+$total = $total + 1 ; lia_ts("refus langue inconnue", $r2[1], "-1", 37)
+$total = $total + 1 ; lia_t("score sous le seuil", lia_entier($r2[2]) < $cfg[2], 38)
+
+# ── Contexte multi-tours ─────────────────────────────────────────────────
+$ctx2 = lia_avancer($ctx, 14, $cfg)
+$total = $total + 1 ; lia_ti("tour suivant", $ctx2[0], 1, 39)
+$total = $total + 1 ; lia_ti("mémoire intention", $ctx2[1], 14, 40)
+$rl = lia_repondre($m, $cfg, $ctx2, "encore")
+$total = $total + 1 ; lia_ts("relance rejoue corpus", $rl[0], "Suite : " + lia_reponse(14), 41)
+$total = $total + 1 ; lia_ts("relance garde intention", $rl[1], "14", 42)
+$ctx3 = lia_avancer($ctx2, 14, $cfg)
+$ctx4 = lia_avancer($ctx3, 14, $cfg)
+$total = $total + 1 ; lia_ti("mémoire sur 3 tours", $ctx4[0], 0, 43)
+
+# ── Déterminisme, température, honnêteté ─────────────────────────────────
+$total = $total + 1 ; lia_ti("score déterministe", lia_meilleure($m, $cfg, $ctx, "bonjour"), lia_meilleure($m, $cfg, $ctx, "bonjour"), 44)
+$ct = lia_configurer(8, 3, 75000, 20000, 70000)
+$s0 = lia_score_de($m, $cfg, $ctx, "bonjour rose", 0)
+$st = lia_score_de($m, $ct, $ctx, "bonjour rose", 0)
+$total = $total + 1 ; lia_t("température change le score", $s0 != $st, 45)
+$total = $total + 1 ; lia_t("température déterministe", $st == lia_score_de($m, $ct, $ctx, "bonjour rose", 0), 46)
+$rb = lia_repondre($m, $cfg, $ctx, "bonjour")
+$total = $total + 1 ; lia_ts("réponse = corpus exact", $rb[0], lia_reponse(0), 47)
+$total = $total + 1 ; lia_t("confiance haute", lia_entier($rb[2]) > $cfg[2], 48)
+$top = lia_top_scores($m, $cfg, $ctx, "bonjour")
+$total = $total + 1 ; lia_t("classement décroissant", lia_entier(sous_chaine($top[0], 0, 7)) >= lia_entier(sous_chaine($top[1], 0, 7)), 49)
+$total = $total + 1 ; lia_t("plongement dimension configurable", longueur(lia_plongement($m, al_id_mot("bonjour"), 16)) == 16, 50)
+
+afficher("TESTS CHATBOT VERTS : " + chaine($total) + "/" + chaine($total) + " cas")
+quitter(0)
