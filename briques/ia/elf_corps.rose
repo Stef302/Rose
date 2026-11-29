@@ -1,0 +1,13 @@
+# elf_corps.rose — corps sans `importer`, à concaténer après `reseau.rose`
+# pour exécution sur le moteur self-hosté C0 (qui ne gère pas `importer`).
+# Les listes contenant des zéros sont passées EN EXPRESSION, jamais via une
+# variable : le backend C0 corrompt une liste à un seul élément nul (mesuré).
+
+>> reseau_creer([2, 1])
+>> reseau_avant(reseau_creer([2, 1]), ia_depuis_entiers([1, 0]))
+>> reseau_apprendre(
+     reseau_creer([2, 1]),
+     ia_fabriquer_exemples(1, 2, 1, [ia_entier(1), ia_entier(0), ia_entier(1)]),
+     1,
+     ia_div(ia_E(), 10))
+>> "ENTRAINE"

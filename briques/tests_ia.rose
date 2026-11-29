@@ -1,0 +1,119 @@
+# tests_ia.rose — banc de tests du réseau de neurones léger (Rose pur).
+#
+#   rose verif briques/tests_ia.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_ia.rose
+#
+# Chaque cas imprime son numéro ; tout échec termine par quitter(n).
+
+importer "briques/ia/reseau.rose"
+
+$ok = 0
+$total = 0
+
+fn ia_test(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + chaine(obtenu) + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn ia_test_b(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+# ── Arithmétique exacte ────────────────────────────────────────────────────
+$total = $total + 1 ; ia_test("echelle", ia_E(), 100000, 1)
+$total = $total + 1 ; ia_test("abs", ia_abs(-7), 7, 2)
+$total = $total + 1 ; ia_test("div", ia_div(7,2), 3, 3)
+$total = $total + 1 ; ia_test("div negatif", ia_div(-7,2), -3, 4)
+$total = $total + 1 ; ia_test("div zero", ia_div(7,0), 0, 5)
+$total = $total + 1 ; ia_test("mul fixe", ia_mul(ia_entier(1), ia_entier(1)), 100000, 6)
+$total = $total + 1 ; ia_test("add", ia_add(3,4), 7, 7)
+$total = $total + 1 ; ia_test("sous", ia_sous(3,7), -4, 8)
+$total = $total + 1 ; ia_test_b("type entier", type(ia_sig(0)) == "entier", 9)
+$total = $total + 1 ; ia_test_b("dec", ia_dec(50000,5) == "0.50000", 10)
+
+# ── Activation ─────────────────────────────────────────────────────────────
+$total = $total + 1 ; ia_test("sig(0)", ia_sig(0), 50000, 11)
+$total = $total + 1 ; ia_test("sig(1)", ia_sig(ia_entier(1)), 75000, 12)
+$total = $total + 1 ; ia_test("sig(-1)", ia_sig(ia_entier(-1)), 25000, 13)
+$total = $total + 1 ; ia_test("sig'(0)", ia_sig_der(0), 50000, 14)
+$total = $total + 1 ; ia_test("sig'(1)", ia_sig_der(ia_entier(1)), 12500, 15)
+$total = $total + 1 ; ia_test("relu neg", ia_relu(ia_entier(-1)), 0, 16)
+$total = $total + 1 ; ia_test("relu pos", ia_relu(ia_entier(2)), 200000, 17)
+$total = $total + 1 ; ia_test_b("croissance sig", ia_sig(ia_entier(2)) > ia_sig(ia_entier(1)), 18)
+
+# ── Structure / propagation ────────────────────────────────────────────────
+$r = reseau_creer([2, 2, 1])
+$total = $total + 1 ; ia_test("nb couches", ia_nb_couches($r), 2, 19)
+$total = $total + 1 ; ia_test("dim 0", ia_dim($r,0), 2, 20)
+$total = $total + 1 ; ia_test("dim 2", ia_dim($r,2), 1, 21)
+$total = $total + 1 ; ia_test("nb valeurs", ia_nb_valeurs($r), 9, 22)
+$total = $total + 1 ; ia_test("longueur reseau", longueur($r), 13, 23)
+$r2 = reseau_creer([2, 2, 1])
+$total = $total + 1 ; ia_test_b("determinisme init", $r2 == $r, 24)
+$x = ia_depuis_entiers([1, 0])
+$total = $total + 1 ; ia_test_b("entrees", $x[0] == 100000 et $x[1] == 0, 25)
+$y = reseau_avant($r, $x)
+$total = $total + 1 ; ia_test("sortie unique", longueur($y), 1, 26)
+$total = $total + 1 ; ia_test_b("sortie bornée", $y[0] > 0 et $y[0] < 100000, 27)
+$total = $total + 1 ; ia_test_b("avant deterministe", reseau_avant($r,$x) == $y, 28)
+$total = $total + 1 ; ia_test_b("erreur initiale > 0", ia_erreur($r, ia_fabriquer_exemples(1,2,1,[100000,0,100000])) > 0, 29)
+
+# ── Apprentissage ──────────────────────────────────────────────────────────
+$ex = ia_fabriquer_exemples(4, 2, 1, [
+  ia_entier(0), ia_entier(0), ia_entier(0),
+  ia_entier(0), ia_entier(1), ia_entier(1),
+  ia_entier(1), ia_entier(0), ia_entier(1),
+  ia_entier(1), ia_entier(1), ia_entier(0)])
+$e0 = ia_erreur($r, $ex)
+$appris = reseau_apprendre($r, $ex, 200, ia_entier(10))
+$e1 = ia_erreur($appris, $ex)
+$total = $total + 1 ; ia_test_b("erreur decroit", $e1 < $e0, 30)
+$total = $total + 1 ; ia_test_b("erreur < 1/10", $e1 * 10 < $e0, 31)
+$y00 = reseau_avant($appris, ia_depuis_entiers([0,0]))[0]
+$y01 = reseau_avant($appris, ia_depuis_entiers([0,1]))[0]
+$y10 = reseau_avant($appris, ia_depuis_entiers([1,0]))[0]
+$y11 = reseau_avant($appris, ia_depuis_entiers([1,1]))[0]
+$total = $total + 1 ; ia_test_b("XOR 00 bas", $y00 < 30000, 32)
+$total = $total + 1 ; ia_test_b("XOR 01 haut", $y01 > 70000, 33)
+$total = $total + 1 ; ia_test_b("XOR 10 haut", $y10 > 70000, 34)
+$total = $total + 1 ; ia_test_b("XOR 11 bas", $y11 < 30000, 35)
+
+# AND : convergence distincte
+$rand = reseau_creer([2, 3, 1])
+$exand = ia_fabriquer_exemples(4, 2, 1, [
+  ia_entier(0), ia_entier(0), ia_entier(0),
+  ia_entier(0), ia_entier(1), ia_entier(0),
+  ia_entier(1), ia_entier(0), ia_entier(0),
+  ia_entier(1), ia_entier(1), ia_entier(1)])
+$rand0 = ia_erreur($rand, $exand)
+$rand1 = reseau_apprendre($rand, $exand, 200, ia_entier(10))
+$total = $total + 1 ; ia_test_b("AND converge", ia_erreur($rand1,$exand) < $rand0, 36)
+$total = $total + 1 ; ia_test_b("AND(1,1) haut", reseau_avant($rand1, ia_depuis_entiers([1,1]))[0] > 60000, 37)
+
+# Régression linéaire y = x
+$rl = reseau_creer([1, 2, 1])
+$exlin = ia_fabriquer_exemples(3, 1, 1, [
+  ia_entier(0), ia_entier(0),
+  ia_entier(1), ia_entier(1),
+  ia_entier(2), ia_entier(2)])
+$rl0 = ia_erreur($rl, $exlin)
+$rl1 = reseau_apprendre($rl, $exlin, 200, ia_entier(5))
+$total = $total + 1 ; ia_test_b("regression converge", ia_erreur($rl1,$exlin) < $rl0, 38)
+
+# ── Persistance ────────────────────────────────────────────────────────────
+$chem = "/tmp/opencode/ia_v29ia_tests.net"
+$sauv = reseau_sauvegarder($appris, $chem)
+$charge = reseau_charger($chem)
+$total = $total + 1 ; ia_test_b("sauvegarde", $sauv, 39)
+$total = $total + 1 ; ia_test_b("chargement exact", $charge == $appris, 40)
+$total = $total + 1 ; ia_test_b("prediction chargee", reseau_avant($charge,$x) == reseau_avant($appris,$x), 41)
+
+afficher("TESTS IA VERTS : " + chaine($total) + "/" + chaine($total) + " cas")
+quitter(0)
