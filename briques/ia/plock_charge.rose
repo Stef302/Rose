@@ -1,0 +1,62 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# plock_charge.rose — recharge plock.net, prouve l'identité octet pour octet
+# ═══════════════════════════════════════════════════════════════════════════
+#
+#   ROSE_SANS_JIT=1 rose briques/ia/plock_charge.rose
+#
+# Preuve : charger -> sauvegarder -> charger -> sauvegarder donne deux fichiers
+# OCTET POUR OCTET identiques (comparaison de `lire_texte`, plus forte qu'un
+# md5). Puis inférence réelle sur le réseau rechargé : c'est sa sortie apprise
+# qui sert de vecteur de requête au RAG.
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/plock_outils.rose"
+
+fn oui_non_ch(b: booleen) -> chaine {
+  si (b == vrai) { retour "oui" }
+  retour "non"
+}
+
+$net = pp_charger(pp_chemin())
+afficher("FICHIER     : " + pp_chemin())
+afficher("TAILLE      : " + chaine(longueur(lire_texte(pp_chemin()))) + " caracteres")
+afficher("VALEURS     : " + chaine(longueur($net)))
+afficher("HEADER      : L=" + chaine($net[0]) + " d0=" + chaine($net[1])
+         + " d1=" + chaine($net[2]) + " d2=" + chaine($net[3]))
+
+$copie1 = "/tmp/opencode/plock_aller.net"
+$copie2 = "/tmp/opencode/plock_retour.net"
+$ok1 = pp_sauver($net, $copie1)
+$net2 = pp_charger($copie1)
+$ok2 = pp_sauver($net2, $copie2)
+$s1 = lire_texte($copie1)
+$s2 = lire_texte($copie2)
+afficher("ALLER/RETOUR: ecriture=" + oui_non_ch($ok1) + "/" + oui_non_ch($ok2))
+afficher("OCTETS      : " + chaine(longueur($s1)) + " = " + chaine(longueur($s2)))
+afficher("IDENTIQUES  : " + oui_non_ch($s1 == $s2))
+afficher("POIDS EGAUX : " + oui_non_ch($net == $net2))
+
+$p = savoir_charger()
+$ex = pp_exemples($p)
+$net0 = reseau_creer([pp_dim(), 12, pp_dim()])
+afficher("ERREUR INIT : " + ia_dec(ia_erreur($net0, $ex), 5))
+afficher("ERREUR RELU : " + ia_dec(ia_erreur($net, $ex), 5))
+
+# Inférence réelle depuis le fichier : la sortie apprise classifie une question
+# parmi les entrées du savoir par produit scalaire exact.
+$q = "qu est ce que rose"
+$idf = plock_idf(p)
+$y = pp_scores($net, $q)
+$meilleur = plock_meilleur($net, p, $idf, q)
+$meilleur_score = 0
+si ($meilleur >= 0) {
+  $meilleur_score = plock_score_requete(p, $meilleur, $idf, $y, q)
+}
+afficher("QUESTION    : " + $q)
+si ($meilleur < 0) {
+  afficher("REPONSE     : Je ne sais pas")
+} sinon {
+  afficher("REPONSE     : " + savoir_reponse(p, $meilleur))
+  afficher("SOURCE      : " + savoir_source(p, $meilleur))
+  afficher("SCORE       : " + ia_dec($meilleur_score, 5))
+}

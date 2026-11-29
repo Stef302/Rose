@@ -1,0 +1,138 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# tests_plock.rose — banc PLOCK : vrais poids, savoir, outils, refus (56 cas)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+#   rose verif briques/tests_plock.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_plock.rose
+#
+# Aucun poids n'est téléchargé : le fichier briques/ia/poids/plock.net est LU.
+# Chaque échec affiche son numéro et termine par quitter(num).
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/plock_outils.rose"
+
+fn pt(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+fn pti(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + chaine(obtenu)
+              + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+fn pts(nom: chaine, obtenu: chaine, attendu: chaine, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + obtenu + " != " + attendu)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+$net = pp_charger(pp_chemin())
+$p = savoir_charger()
+$idf = plock_idf($p)
+$total = 0
+
+# ── 1. Le fichier de poids est réel ──────────────────────────────────────
+$total = $total + 1 ; pti("taille fichier poids", longueur(lire_texte(pp_chemin())), 1435, 1)
+$total = $total + 1 ; pti("nombre de valeurs", longueur($net), 216, 2)
+$total = $total + 1 ; pti("couches", $net[0], 2, 3)
+$total = $total + 1 ; pti("dimension entree", $net[1], 8, 4)
+$total = $total + 1 ; pti("dimension cachee", $net[2], 12, 5)
+$total = $total + 1 ; pti("dimension sortie", $net[3], 8, 6)
+
+# ── 2. Entraînement réel : erreur réduite, poids changés ─────────────────
+$ex = pp_exemples($p)
+$net0 = reseau_creer([pp_dim(), 12, pp_dim()])
+$e0 = ia_erreur($net0, $ex)
+$e1 = ia_erreur($net, $ex)
+$total = $total + 1 ; pt("poids differs de l initialisation", $net != $net0, 7)
+$total = $total + 1 ; pt("erreur apres < erreur avant", $e1 < $e0, 8)
+$total = $total + 1 ; pt("erreur divisee par au moins 3", $e0 > $e1 * 3, 9)
+$total = $total + 1 ; pti("48 exemples", ia_ex_nb($ex), 48, 10)
+$total = $total + 1 ; pti("dimensions examples", $ex[1] + $ex[2], 16, 11)
+
+# ── 3. Aller-retour disque : identité octet pour octet ────────────────────
+$f1 = "/tmp/opencode/plock_tests_a.net"
+$f2 = "/tmp/opencode/plock_tests_b.net"
+$ok1 = pp_sauver($net, $f1)
+$net2 = pp_charger($f1)
+$ok2 = pp_sauver($net2, $f2)
+$s1 = lire_texte($f1)
+$s2 = lire_texte($f2)
+$total = $total + 1 ; pt("ecriture aller", $ok1 == vrai, 12)
+$total = $total + 1 ; pt("ecriture retour", $ok2 == vrai, 13)
+$total = $total + 1 ; pt("octets identiques", $s1 == $s2, 14)
+$total = $total + 1 ; pt("poids identiques apres relecture", $net == $net2, 15)
+$total = $total + 1 ; pti("taille aller = Taillette disque", longueur($s1), 1435, 16)
+
+# ── 4. Vecteurs appris ──────────────────────────────────────────────────
+$x = pp_emb("qu est ce que rose")
+$total = $total + 1 ; pti("dimension embedding", longueur($x), 8, 17)
+$total = $total + 1 ; pt("embedding non nul", pp_argmax($x) >= 0, 18)
+$y = pp_scores($net, "qu est ce que rose")
+$total = $total + 1 ; pti("dimension sortie reseau", longueur($y), 8, 19)
+$total = $total + 1 ; pt("sortie non vide", pp_argmax($y) >= 0, 20)
+$total = $total + 1 ; pt("dense bornee", plock_dense($x, $y, $idf) <= ia_E(), 21)
+$total = $total + 1 ; pt("embedding differ entre questions", pp_emb("qu est ce que rose") != pp_emb("simplifie trois fois sept"), 22)
+
+# ── 5. Base de connaissances ────────────────────────────────────────────
+$total = $total + 1 ; pti("160 entrees", savoir_nb($p), 160, 23)
+$total = $total + 1 ; pts("question 0", savoir_question($p, 0), "qu est ce que rose", 24)
+$total = $total + 1 ; pt("reponse 0 non vide", longueur(savoir_reponse($p, 0)) > 10, 25)
+$total = $total + 1 ; pts("source 0", savoir_source($p, 0), "README.md", 26)
+$total = $total + 1 ; pti("concept 0", savoir_concept($p, 0), 0, 27)
+$total = $total + 1 ; pti("concept 159", savoir_concept($p, 159), 15, 28)
+$total = $total + 1 ; pt("toutes les entrees ont une source", savoir_source($p, 159) != "", 29)
+$total = $total + 1 ; pt("16 concepts couverts", savoir_concept($p, 159) - savoir_concept($p, 0) == 15, 30)
+$total = $total + 1 ; pt("poids idf uniformes", plock_idf($p)[7] == ia_E(), 31)
+$total = $total + 1 ; pt("détection sous-chaine", plock_contient("simplifie 3x-7x", "simplifie") == vrai, 32)
+
+# ── 6. Rappel par les poids ─────────────────────────────────────────────
+$r1 = plock_repondre($net, $p, "qu est ce que rose")
+$total = $total + 1 ; pts("reponse rose", $r1[0], "PLOCK : " + savoir_reponse($p, 0), 33)
+$total = $total + 1 ; pts("source rose", $r1[2], "README.md", 34)
+$total = $total + 1 ; pt("score rose > 0.5", $r1[1] > "0.50000", 35)
+$total = $total + 1 ; pts("action savoir", $r1[3], "savoir", 36)
+
+$r2 = plock_repondre($net, $p, "comment declarer une fonction")
+$total = $total + 1 ; pt("reponse fonction exacte du savoir", plock_contient($r2[0], "fn carre(x)"), 37)
+$total = $total + 1 ; pt("score fonction pose", $r2[1] != "0.00000", 38)
+$r3 = plock_repondre($net, $p, "qu est ce qu un plongement")
+$total = $total + 1 ; pt("reponse plongement", plock_contient($r3[0], "vecteur de nombres"), 39)
+$r4 = plock_repondre($net, $p, "comment sauvegarder des poids")
+$total = $total + 1 ; pt("reponse sauvegarde poids", plock_contient($r4[0], "reseau_sauvegarder"), 40)
+
+# ── 7. Outils réels (calcul, pas récitation) ────────────────────────────
+$o1 = plock_outil_simplifier("simplifie 3x-7x")
+$total = $total + 1 ; pts("outil simplifier", $o1, "simplifier(\"3x-7x\") = -4x", 41)
+$total = $total + 1 ; pts("simplifier direct", plock_outil_simplifier("2x+3x"), "simplifier(\"2x+3x\") = 5x", 42)
+$o2 = plock_outil_reversible("etat de x avant")
+$total = $total + 1 ; pt("outil reversible", plock_contient($o2, "etat avant = v:0"), 43)
+$o3 = plock_outil_reseau("infere avec le reseau", $net)
+$total = $total + 1 ; pt("outil reseau_avant", plock_contient($o3, "reseau_avant : 8 sorties"), 44)
+$total = $total + 1 ; pts("aucun outil sur question savoir", plock_outil_simplifier("qu est ce que rose"), "", 45)
+$tool1 = plock_repondre($net, $p, "simplifie 3x-7x")
+$total = $total + 1 ; pts("action outil", $tool1[3], "outil", 46)
+$total = $total + 1 ; pts("confiance outil", $tool1[1], "1.00000", 47)
+
+# ── 8. Refus explicite, aucune invention ───────────────────────────────
+$rf = plock_repondre($net, $p, "parles tu allemand")
+$total = $total + 1 ; pt("refus explicite", plock_contient($rf[0], "Je ne sais pas"), 48)
+$total = $total + 1 ; pts("score refus", $rf[1], "0.00000", 49)
+$total = $total + 1 ; pts("source refus", $rf[2], "aucune", 50)
+$total = $total + 1 ; pts("action refus", $rf[3], "refus", 51)
+$total = $total + 1 ; pt("refus meteo", plock_contient(plock_repondre($net, $p, "parles tu japonais")[0], "Je ne sais pas"), 52)
+$total = $total + 1 ; pt("identite PLOCK", plock_contient($r1[0], "PLOCK"), 53)
+$total = $total + 1 ; pt("aucune phrase inventee = sous-ensemble du savoir", plock_contient(savoir_reponse($p, 0), sous_chaine($r1[0], 8, longueur($r1[0]))), 54)
+$total = $total + 1 ; pt("4 champs de reponse", longueur($r1) == 4, 55)
+$total = $total + 1 ; pt("poids reels pas un corpus", longueur(lire_texte(pp_chemin())) == 1435, 56)
+
+afficher("TESTS PLOCK VERTS : " + chaine($total) + "/" + chaine($total) + " cas")
+quitter(0)

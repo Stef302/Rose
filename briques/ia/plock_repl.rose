@@ -1,0 +1,105 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# plock_repl.rose — conversation réelle : poids chargés + savoir + outils
+# ═══════════════════════════════════════════════════════════════════════════
+#
+#   # un message, réponse immédiate
+#   rose plock_repl.rose "qu est ce que rose"
+#
+#   # conversation multi-tours (un message par ligne, fichier régulier)
+#   rose plock_repl.rose < messages.txt
+#
+# La décision vient du RÉSEAU APPRIS rechargé depuis briques/ia/poids/plock.net
+# (aucune liste de réponses codée en dur). Les outils calculent les réponses
+# formelles. Chaque réponse affiche son score et sa source. Refus explicite
+# hors base. La boucle s'arrête sur `quitter`/`quit`/`fin` ou fin d'entrée.
+#
+# ⚠ Limite moteur mesurée : `lire_texte("/dev/stdin")` est un mmap ; il lit un
+# FICHIER RÉGULIER (`< messages.txt`) mais rend 0 octet sur un tube
+# (`printf … | rose …`) ou un terminal. Il n'existe aucune primitive Rose
+# « lire une ligne de texte ». La voie interactive est le message en argument.
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/plock_outils.rose"
+
+$CTX = [""]
+
+fn repl_trim(s: chaine) -> chaine {
+  $d = 0
+  $f = longueur(s)
+  tant_que ($d < $f et sous_chaine(s, $d, $d + 1) == " ") { $d = $d + 1 }
+  tant_que ($f > $d et sous_chaine(s, $f - 1, $f) == " ") { $f = $f - 1 }
+  retour sous_chaine(s, $d, $f)
+}
+
+fn repl_lignes(s: chaine) -> liste<chaine> {
+  $r = [""]
+  $cur = ""
+  $i = 0
+  $n = longueur(s)
+  tant_que ($i < $n) {
+    $c = sous_chaine(s, $i, $i + 1)
+    si ($c == "\n") { joindre($r, $cur) ; $cur = "" }
+    sinon si ($c != "\r") { $cur = $cur + $c }
+    $i = $i + 1
+  }
+  si (longueur($cur) > 0 ou $n == 0) { joindre($r, $cur) }
+  retour $r
+}
+
+fn repl_sortie(s: chaine) -> booleen {
+  si (s == "quitter") { retour vrai }
+  si (s == "quit") { retour vrai }
+  si (s == "fin") { retour vrai }
+  retour faux
+}
+
+$net = pp_charger(pp_chemin())
+$p = savoir_charger()
+afficher("════════════════════════════════════════════════════════════════════")
+afficher("PLOCK — poids appris charges, " + chaine(savoir_nb($p))
+         + " entrees de savoir, outils Rose reels")
+afficher("════════════════════════════════════════════════════════════════════")
+afficher("RESEAU : " + chaine(longueur($net)) + " valeurs lues dans " + pp_chemin())
+afficher("Tapez `quitter` pour sortir. `encore` reprend la derniere question.")
+afficher("")
+
+$src = ""
+$un_message = faux
+si (nb_arguments() >= 1) { $src = argument(0) ; $un_message = vrai }
+sinon { $src = lire_texte("/dev/stdin") }
+
+$lines = repl_lignes($src)
+$tours = 0
+$refus = 0
+$outils = 0
+$i = 0
+tant_que ($i < longueur($lines)) {
+  $q = repl_trim($lines[$i])
+  si (longueur($q) > 0) {
+    si (repl_sortie($q)) {
+      afficher("MOI  : " + $q)
+      afficher("PLOCK : Au revoir ! Merci d avoir teste PLOCK.")
+      $i = longueur($lines)
+    } sinon {
+      $question = $q
+      # Contexte : `encore` rejoue la dernière question, avec un nouveau
+      # calcul depuis les poids (pas une phrase mémorisée).
+      si ($q == "encore" et longueur($CTX) > 1) { $question = $CTX[longueur($CTX) - 1] }
+      $r = plock_repondre($net, $p, $question)
+      afficher("MOI  : " + $q)
+      afficher($r[0])
+      afficher("       [confiance=" + $r[1] + " | source=" + $r[2] + " | " + $r[3] + "]")
+      afficher("")
+      si ($r[3] == "refus") { $refus = $refus + 1 }
+      si ($r[3] == "outil") { $outils = $outils + 1 }
+      joindre($CTX, $question)
+      $tours = $tours + 1
+      $i = $i + 1
+    }
+  } sinon { $i = $i + 1 }
+}
+
+afficher("FIN : " + chaine($tours) + " tour(s), " + chaine($outils)
+         + " outil(s), " + chaine($refus) + " refus explicite(s).")
+si ($un_message == vrai) { afficher("MODE : message unique en argument.") }
+sinon { afficher("MODE : /dev/stdin (fichier regulier).") }
