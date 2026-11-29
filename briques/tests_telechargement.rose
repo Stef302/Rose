@@ -1,0 +1,15 @@
+# Tests de la brique telechargement.rose (concaténation obligatoire).
+#   head -n -2 compilateur/sha256_rose.rose > /tmp/shaNoyau.rose
+#   cat /tmp/shaNoyau.rose briques/systeme/telechargement.rose \
+#       briques/tests_telechargement.rose > /tmp/telech.rose
+#   rose /tmp/telech.rose
+
+fn tl_ok($obtenu: chaine, $attendu: chaine) -> entier {
+  si ($obtenu == $attendu) { retour 1 }
+  retour 0
+}
+
+>> "http refusé=" + chaine(telechargement_est_http("http://x/y"))
+>> "https refusé=" + chaine(telechargement_est_http("https://x/y"))
+>> "file accepté=" + chaine(telechargement_est_http("file:///tmp/p"))
+>> "cause nommée=" + chaine(tl_ok(sous_chaine(telechargement_cause("https://x"), 0, 5), "rc=3 "))
