@@ -6190,7 +6190,10 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_branch(1, $g5_bigaddl)
         g5_branch_off(0, 2)                         # retour bigadd : enjamber la voie 64 bits
         g5_emit(subr(0, 1, 0))                      # voie 64 bits (petits entiers)
-      } sinon si ($op == "*") { g5_emit(mulr(0, 1, 0)); g5_emit(g5_lsr3(0, 0))
+      # CORRECTIF G5-NEG : (a<<3)*(b<<3) = (a*b)<<6 ; le rétablissement du tag
+      # doit être ARITHMÉTIQUE (ASR #3). LSR #3 rendait 2^58-n pour un produit
+      # négatif, y compris dans le C0 auto-hébergé qui en dérive.
+      } sinon si ($op == "*") { g5_emit(mulr(0, 1, 0)); g5_emit(g5_asr3(0, 0))
       } sinon si ($op == "/" ou $op == "//" ou $op == "div") {
         g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
         g5_emit(sdivr(0, 1, 0)); g5_emit(g5_lsl3(0, 0))
