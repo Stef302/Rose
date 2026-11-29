@@ -1,0 +1,5 @@
+# Refus attendu : primitive réseau, rc=3. La fonction locale porte le nom
+# d'une primitive réseau pour rendre le cas vérifiable par l'oracle Rose.
+fn socket($n: entier) -> entier { retour $n }
+rev_activer()
+>> socket(7)
