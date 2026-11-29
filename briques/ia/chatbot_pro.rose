@@ -1,0 +1,524 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# chatbot_pro.rose — LIA « PRO » : chatbot Rose pur, 13 paramètres, 60 paires
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# ⚠ HONNÊTETÉ — CE N'EST PAS UN GRAND MODÈLE.
+# LIA PRO ne génère AUCUNE phrase : elle ne rend QUE l'une des 60 réponses de
+# son corpus intégré, ou un refus explicite. Aucun poids n'est téléchargé,
+# aucun fichier extérieur n'est lu, aucun .rs n'est modifié. Tout est en
+# virgule fixe exacte (E = 100000) et déterministe.
+#
+# Ce module ÉTEND chatbot.rose (importé une seule fois) : il réutilise son
+# tokenizer, ses plongements, son lexique et ses relances, mais possède son
+# propre corpus (60 paires) et son propre score à 13 paramètres.
+#
+# LES 13 PARAMÈTRES (liste plate d'entiers, `lxp_configurer` / `lxp_configurer_mode`)
+#   [0]  dim              [4, 32]      dimensions du plongement
+#   [1]  voisins          [1, 16]      nombre de voisins affichés
+#   [2]  seuil            [0, E]       confiance minimale (refus si dessous)
+#   [3]  temperature      [0, E/2]     bruit déterministe sur le score
+#   [4]  poids_lexical    [0, E]       part du recouvrement de mots
+#   [5]  poids_semantique [0, E]       part de la similarité de plongements
+#   [6]  desactivation    [0, E]       masquage déterministe de dimensions
+#   [7]  taille_contexte  [0, 8]       profondeur de mémoire / relances
+#   [8]  longueur_max     [1, 64]      troncature de la réponse affichée
+#   [9]  seuil_redondance [0, E]       refus si 1er et 2e scores trop proches
+#   [10] pas_apprentissage[1, E/10]    pas du MLP (virgule fixe)
+#   [11] iterations       [1, 100]     itérations du MLP
+#   [12] mode             [0, 2]       0 strict | 1 equilibre | 2 creatif
+#
+# API PUBLIQUE
+#   lxp_questions() / lxp_reponses() / lxp_concepts() / lxp_nb()
+#   lxp_configurer(d,k,seuil,temp,plex,psem,desact,ctx,lmax,red,pas,iters,mode)
+#   lxp_configurer_mode(nom, ...) -> configuration avec mode appliqué
+#   lxp_mode_nom(m) / lxp_config_defaut()
+#   lxp_modele_creer(cfg) -> liste<entier> (pas et itérations LUS DANS cfg)
+#   lxp_repondre(m,cfg,ctx,question) -> [réponse, intention, score, détails]
+#   lxp_top_scores(m,cfg,ctx,question) -> liste<chaine> "score|intention"
+#   lxp_contexte_creer() / lxp_avancer(ctx,c,cfg)
+# ═══════════════════════════════════════════════════════════════════════════
+
+# Un seul import : doubler l'import écraserait la table des fonctions.
+importer "briques/ia/chatbot.rose"
+
+# ────────────────────── 1. Corpus intégré (60 paires) ────────────────────
+
+fn lxp_questions() -> liste<chaine> {
+  $r = [
+    # 0..29 : corpus historique (Rose, LIA, aide générale)
+    "bonjour", "au revoir", "qui es tu", "quel est ton nom",
+    "que sais tu faire", "quel est ton but", "comment fonctionnes tu",
+    "utilises tu un grand modele", "parles tu francais", "parles tu anglais",
+    "connais tu la date", "connais tu l heure", "combien font deux plus deux",
+    "combien font trois fois trois", "qu est ce que rose", "qu est ce que lia",
+    "qu est ce qu un reseau", "qu est ce qu un plongement",
+    "comment apprends tu", "peux tu mentir", "connais tu la meteo",
+    "qu est ce que la virgule fixe", "que fait rose verif",
+    "comment ecrire une fonction", "combien de tests as tu", "es tu conscient",
+    "peux tu traduire", "que fait alignement", "que fait le calcul formel",
+    "aide moi",
+    # 30..43 : réversibilité et maths formelles
+    "qu est ce que la reversibilite", "comment annuler une operation",
+    "qu est ce qu une porte reversible", "rose est elle reversible",
+    "combien font cinq plus sept", "combien font huit moins cinq",
+    "qu est ce que la multiplication", "qu est ce qu une derivee",
+    "comment simplifier une expression", "qu est ce qu un entier exact",
+    "qu est ce qu une fraction", "qu est ce qu une equation",
+    "qu est ce que l addition", "qu est ce que la soustraction",
+    # 44..51 : apprentissage, réseaux, IA légère
+    "comment entrainer un reseau", "qu est ce qu une fonction",
+    "comment declarer une variable", "qu est ce que la boucle tant que",
+    "qu est ce que le self host", "qu est ce que le determinisme",
+    "comment tester un programme", "pourquoi es tu honnete",
+    # 52..59 : aide générale et meta
+    "quels sujets connais tu", "que fait la memoire",
+    "qu est ce qu une intention", "qu est ce qu une activation",
+    "peux tu inventer une phrase", "merci beaucoup",
+    "qu est ce qu une couche", "quel est ton createur"
+  ]
+  retour $r
+}
+
+fn lxp_reponses() -> liste<chaine> {
+  $r = [
+    "Bonjour ! Je suis LIA, un chatbot Rose determine et honnete.",
+    "Au revoir ! Merci d avoir teste LIA.",
+    "Je suis LIA, l IA legere de Rose, sans poids externes.",
+    "Je m appelle LIA : c est le nom de cette brique Rose.",
+    "Je reponds uniquement aux questions de mon corpus integre.",
+    "Je sers a demontrer ce que Rose peut faire en IA legere.",
+    "Je normalise la question, je calcule des plongements, puis je choisis l intention la plus proche.",
+    "Non : aucun grand modele, aucun telechargement de poids.",
+    "Je reponds en francais, comme mon corpus.",
+    "Mon corpus est francais : je ne generate pas d anglais.",
+    "Je n ai pas d horloge : je ne connais pas la date.",
+    "Je n ai pas d horloge : je ne donne pas l heure.",
+    "Deux plus deux font quatre.",
+    "Trois fois trois font neuf.",
+    "Rose est un langage de programmation en francais a arithmetique exacte.",
+    "LIA est l IA legere de Rose, ecrite en Rose pur.",
+    "Un reseau de neurones est un calcul en couches de poids.",
+    "Un plongement est un vecteur de nombres qui represente un mot.",
+    "J apprends des associations mots-intention avec une virgule fixe exacte.",
+    "Je ne peux pas inventer : hors corpus, je reponds que je ne sais pas.",
+    "Non : la meteo n est pas dans mon corpus.",
+    "La virgule fixe code x par l entier x multiplie par cent mille.",
+    "rose verif verifie la syntaxe d un programme Rose.",
+    "En Rose : fn carre(k) { retour k * k }.",
+    "Mon banc comporte au moins soixante cas deterministes.",
+    "Non : je suis un programme determine, sans conscience.",
+    "Non : je n ai pas de corpus de traduction.",
+    "alignement.rose associe des mots proches dans un espace vectoriel exact.",
+    "formel.rose simplifie et derive des expressions symboliques.",
+    "Je suis la : posez-moi une question de mon corpus.",
+    "La reversibilite permet d annuler une operation et de retrouver l entree.",
+    "En Rose, on definit l inverse de chaque operation pour revenir en arriere.",
+    "Une porte reversible garde assez d information pour retrouver son entree.",
+    "Rose vise la reversibilite dans ses operations exactes.",
+    "Cinq plus sept font douze.",
+    "Huit moins cinq font trois.",
+    "La multiplication est une addition repetitive en arithmetique exacte.",
+    "Une derivee mesure la variation locale d une fonction.",
+    "formel.rose simplifie les expressions avec des regles symboliques exactes.",
+    "Un entier exact n arrondit jamais : il garde tous ses chiffres.",
+    "Une fraction represente un rapport de deux entiers, sans arrondi.",
+    "Une equation est une egalite a resoudre dans un domaine donne.",
+    "L addition compose deux nombres en un somme exacte.",
+    "La soustraction retire un nombre d un autre, en arithmetique exacte.",
+    "On ajuste les poids par iterations avec un pas, en virgule fixe exacte.",
+    "Une fonction Rose associe des arguments a une valeur, avec le mot fn.",
+    "En Rose, on ecrit $x = valeur pour declarer une variable.",
+    "tant que repete un bloc tant que sa condition est vraie.",
+    "Le self-host fait tourner Rose ecrit en Rose sur le moteur Rose.",
+    "Un programme deterministe donne toujours la meme sortie pour la meme entree.",
+    "rose verif verifie la syntaxe et les bancs testent le comportement.",
+    "Je refuse hors corpus : c est pour cela que je suis honnete.",
+    "Je connais Rose, LIA, les maths exactes, la reversibilite et les reseaux.",
+    "La memoire garde les derniers tours pour relancer la bonne intention.",
+    "Une intention est la paire question-reponse la plus proche de ta question.",
+    "Une activation est la sortie d un neurone, en virgule fixe exacte.",
+    "Non : je ne genere jamais de phrase hors de mon corpus integre.",
+    "De rien ! Je suis la pour aider avec mon corpus.",
+    "Une couche de reseau transforme une activation en une autre.",
+    "Je suis ecrit par la communaute Rose, en Rose pur."
+  ]
+  retour $r
+}
+
+# 16 concepts (2^4 : largeur du plongement appris par alignement.rose).
+# Les intentions d'un même domaine partagent un concept ; le recouvrement
+# lexical les départage. Limite structurelle assumée et documentée.
+fn lxp_concepts() -> liste<entier> {
+  $r = [
+    # 0..29
+    0, 1, 2, 2, 3, 4, 5, 6, 7, 7, 8, 8, 9, 9, 10, 11, 12, 12, 13, 13,
+    14, 12, 15, 15, 15, 14, 13, 15, 15, 2,
+    # 30..43 : réversibilité (0,1) et maths (9)
+    0, 1, 0, 0, 9, 9, 9, 9, 15, 9, 9, 9, 9, 9,
+    # 44..51 : apprentissage / langage
+    12, 14, 14, 14, 15, 13, 15, 13,
+    # 52..59 : aide, meta et général
+    2, 3, 5, 12, 13, 1, 3, 2
+  ]
+  retour $r
+}
+
+fn lxp_nb() -> entier { retour longueur(lxp_questions()) }
+
+fn lxp_question(k: entier) -> chaine { retour lxp_questions()[k] }
+fn lxp_reponse(k: entier) -> chaine { retour lxp_reponses()[k] }
+fn lxp_concept(k: entier) -> entier { retour lxp_concepts()[k] }
+
+# ────────────────────── 2. Paramètres bornés ─────────────────────────────
+
+fn lxp_borne(x: entier, bas: entier, haut: entier) -> entier {
+  si (x < bas) { retour bas }
+  si (x > haut) { retour haut }
+  retour x
+}
+
+# Les 13 paramètres, tous bornés et tous utilisés plus bas.
+fn lxp_configurer(d: entier, k: entier, seuil: entier, temp: entier,
+                  plex: entier, psem: entier, desact: entier, ctx: entier,
+                  lmax: entier, red: entier, pas: entier, iters: entier,
+                  mode: entier) -> liste<entier> {
+  $r = [0]
+  joindre($r, lxp_borne(d, 4, 32))
+  joindre($r, lxp_borne(k, 1, 16))
+  joindre($r, lxp_borne(seuil, 0, ia_E()))
+  joindre($r, lxp_borne(temp, 0, ia_div(ia_E(), 2)))
+  joindre($r, lxp_borne(plex, 0, ia_E()))
+  joindre($r, lxp_borne(psem, 0, ia_E()))
+  joindre($r, lxp_borne(desact, 0, ia_E()))
+  joindre($r, lxp_borne(ctx, 0, 8))
+  joindre($r, lxp_borne(lmax, 1, 64))
+  joindre($r, lxp_borne(red, 0, ia_E()))
+  joindre($r, lxp_borne(pas, 1, ia_div(ia_E(), 10)))
+  joindre($r, lxp_borne(iters, 1, 100))
+  joindre($r, lxp_borne(mode, 0, 2))
+  retour ia_sans_sentinel($r)
+}
+
+# `mode` combine réellement les autres paramètres : il les réécrit après
+# bornage, donc son effet se voit dans la configuration ET dans les scores.
+fn lxp_appliquer_mode(cfg: liste<entier>) -> liste<entier> {
+  $r = [0]
+  $m = cfg[12]
+  $i = 0
+  tant_que ($i < 13) { joindre($r, cfg[$i]) ; $i = $i + 1 }
+  $r = ia_sans_sentinel($r)
+  si ($m == 0) {
+    $r = ia_set($r, 2, lxp_borne(ia_div(ia_E() * 9, 10), 0, ia_E()))
+    $r = ia_set($r, 3, 0)
+    $r = ia_set($r, 9, lxp_borne(ia_div(ia_E(), 5), 0, ia_E()))
+    $r = ia_set($r, 8, lxp_borne(40, 1, 64))
+  }
+  si ($m == 2) {
+    $r = ia_set($r, 2, lxp_borne(ia_div(ia_E() * 4, 10), 0, ia_E()))
+    $r = ia_set($r, 3, lxp_borne(ia_div(ia_E(), 12), 0, ia_div(ia_E(), 2)))
+    $r = ia_set($r, 5, lxp_borne(ia_div(ia_E() * 6, 10), 0, ia_E()))
+    $r = ia_set($r, 9, 0)
+  }
+  retour $r
+}
+
+fn lxp_mode_nom(m: entier) -> chaine {
+  si (m == 0) { retour "strict" }
+  si (m == 2) { retour "creatif" }
+  retour "equilibre"
+}
+
+fn lxp_mode_configurer(nom: chaine, d: entier, k: entier, seuil: entier,
+                       temp: entier, plex: entier, psem: entier, desact: entier,
+                       ctx: entier, lmax: entier, red: entier, pas: entier,
+                       iters: entier) -> liste<entier> {
+  $m = 1
+  si (nom == "strict") { $m = 0 }
+  si (nom == "creatif") { $m = 2 }
+  $brut = lxp_configurer(d, k, seuil, temp, plex, psem, desact, ctx,
+                         lmax, red, pas, iters, $m)
+  retour lxp_appliquer_mode($brut)
+}
+
+fn lxp_config_defaut() -> liste<entier> {
+  retour lxp_mode_configurer("equilibre", 8, 5, 70000, 0, 75000, 25000,
+                             0, 3, 64, 1000, 3000, 1)
+}
+
+fn lxp_contexte_creer() -> liste<entier> {
+  $r = [0]
+  joindre($r, 0)
+  joindre($r, -1)
+  joindre($r, 0)
+  retour ia_sans_sentinel($r)
+}
+
+# ────────────────────── 3. Corpus d'apprentissage ────────────────────────
+
+fn lxp_ancre(c: entier) -> chaine {
+  retour "c" + chaine(c)
+}
+
+fn lxp_tokens_utiles(s: chaine) -> liste<entier> {
+  $bruts = lia_tokens(s)
+  $utile = [0]
+  $k = 0
+  tant_que ($k < longueur($bruts)) {
+    $id = $bruts[$k]
+    si (lia_est_stop(al_mot_id($id)) == faux) { joindre($utile, $id) }
+    $k = $k + 1
+  }
+  $utile = ia_sans_sentinel($utile)
+  si (longueur($utile) < 1) { retour $bruts }
+  retour $utile
+}
+
+fn lxp_corpus_alignement() -> liste<chaine> {
+  $p = [""]
+  $c = 0
+  tant_que ($c < lxp_nb()) {
+    $mots = lxp_tokens_utiles(lxp_question($c))
+    $ancre = lxp_ancre(lxp_concept($c))
+    $k = 0
+    tant_que ($k < longueur($mots)) {
+      joindre($p, al_mot_id($mots[$k]))
+      joindre($p, $ancre)
+      $k = $k + 1
+    }
+    $c = $c + 1
+  }
+  $p = al_sans_sentinel_s($p)
+  si (longueur($p) < 2) { joindre($p, "") }
+  retour $p
+}
+
+# Les paramètres [10] et [11] sont LUS ICI : changer le pas ou les itérations
+# change réellement le modèle appris, donc tous les scores.
+fn lxp_modele_creer(cfg: liste<entier>) -> liste<entier> {
+  retour al_modele_creer(lxp_corpus_alignement(), cfg[11], cfg[10])
+}
+
+# ────────────────────── 4. Score à 13 paramètres ─────────────────────────
+
+# [6] desactivation : masque déterministe de dimensions (identique pour la
+# question et l'ancre, donc reproductible et sans hasard).
+fn lxp_desactiver(v: liste<entier>, desact: entier) -> liste<entier> {
+  si (desact <= 0) { retour v }
+  $r = [0]
+  $j = 0
+  tant_que ($j < longueur(v)) {
+    $x = v[$j]
+    si ((chat_hash(1000 + $j, 7) % ia_E()) < desact) { $x = 0 }
+    joindre($r, $x)
+    $j = $j + 1
+  }
+  retour ia_sans_sentinel($r)
+}
+
+fn lxp_tranche(l: liste<entier>, debut: entier, n: entier) -> liste<entier> {
+  $r = [0]
+  $i = 0
+  tant_que ($i < n) { joindre($r, $l[$debut + $i]) ; $i = $i + 1 }
+  retour ia_sans_sentinel($r)
+}
+
+# Table des 16 ancrées de concepts, calculée UNE fois (au lieu de 60 appels
+# au réseau à chaque question). Format plat : 16 * dim entiers.
+fn lxp_ancres(m: liste<entier>, cfg: liste<entier>) -> liste<entier> {
+  $r = [0]
+  $c = 0
+  tant_que ($c < 16) {
+    $v = lxp_desactiver(lia_plongement($m, al_id_mot(lxp_ancre($c)), cfg[0]), cfg[6])
+    $j = 0
+    tant_que ($j < cfg[0]) { joindre($r, $v[$j]) ; $j = $j + 1 }
+    $c = $c + 1
+  }
+  retour ia_sans_sentinel($r)
+}
+
+# Score d'une intention, le plongement de la question étant calculé UNE SEULE
+# fois par question (voir lxp_scores_tries : sinon 60 fois le même calcul).
+fn lxp_score_qv(cfg: liste<entier>, ctx: liste<entier>, user: liste<entier>,
+                qv: liste<entier>, ancres: liste<entier>, c: entier) -> entier {
+  $canon = lxp_tokens_utiles(lxp_question($c))
+  $lex = lia_lexique(user, $canon)
+  $rv = lxp_tranche($ancres, lxp_concept($c) * cfg[0], cfg[0])
+  $emb = al_similarite($qv, $rv)
+  $tot = cfg[4] + cfg[5]
+  si ($tot <= 0) { $tot = 1 }
+  $score = ia_div(cfg[4] * $lex + cfg[5] * $emb, $tot)
+  $score = $score + ia_div(ia_entier(lia_communs(user, $canon)), 20)
+  $score = $score + chat_bruit(c, ctx[0], cfg[3])
+  # [7] taille_contexte : 0 désactive toute mémoire, sinon la dernière
+  # intention partageant un mot est favorisée.
+  si (cfg[7] > 0 et ctx[1] == c et ctx[0] > 0 et lia_lexique(user, $canon) > 0) {
+    $score = $score + ia_div(ia_E(), 10)
+  }
+  si ($score > ia_E()) { retour ia_E() }
+  retour $score
+}
+
+# Classement complet, liste PLATE [score0, intention0, score1, intention1, …],
+# triée par score décroissant. Un seul plongement de question par appel.
+fn lxp_scores_tries_avec(m: liste<entier>, ancres: liste<entier>, cfg: liste<entier>,
+                         ctx: liste<entier>, question: chaine) -> liste<entier> {
+  $user = lxp_tokens_utiles(question)
+  $qv = lxp_desactiver(lia_moyenne($m, $user, cfg[0]), cfg[6])
+  $ix = [0]
+  $sc = [0]
+  $k = 0
+  tant_que ($k < lxp_nb()) {
+    joindre($ix, $k)
+    joindre($sc, lxp_score_qv($cfg, $ctx, $user, $qv, $ancres, $k))
+    $k = $k + 1
+  }
+  $ix = ia_sans_sentinel($ix)
+  $sc = ia_sans_sentinel($sc)
+  $place = 0
+  tant_que ($place < lxp_nb()) {
+    $best = $place
+    $j = $place + 1
+    tant_que ($j < lxp_nb()) {
+      si ($sc[$j] > $sc[$best]) { $best = $j }
+      $j = $j + 1
+    }
+    $t = $sc[$place]
+    $sc = ia_set($sc, $place, $sc[$best])
+    $sc = ia_set($sc, $best, $t)
+    $t = $ix[$place]
+    $ix = ia_set($ix, $place, $ix[$best])
+    $ix = ia_set($ix, $best, $t)
+    $place = $place + 1
+  }
+  $r = [0]
+  $i = 0
+  tant_que ($i < lxp_nb()) {
+    joindre($r, $sc[$i])
+    joindre($r, $ix[$i])
+    $i = $i + 1
+  }
+  retour ia_sans_sentinel($r)
+}
+
+fn lxp_scores_tries(m: liste<entier>, cfg: liste<entier>, ctx: liste<entier>,
+                    question: chaine) -> liste<entier> {
+  retour lxp_scores_tries_avec($m, lxp_ancres($m, $cfg), $cfg, $ctx, $question)
+}
+
+# Compatibilité API : score d'UNE intention.
+fn lxp_score_intention(m: liste<entier>, cfg: liste<entier>, ctx: liste<entier>,
+                       question: chaine, c: entier) -> entier {
+  $t = lxp_scores_tries(m, cfg, ctx, question)
+  retour lxp_score_du($t, $c)
+}
+
+fn lxp_top_scores_avec(m: liste<entier>, ancres: liste<entier>, cfg: liste<entier>,
+                       ctx: liste<entier>, question: chaine) -> liste<chaine> {
+  $t = lxp_scores_tries_avec($m, $ancres, $cfg, $ctx, $question)
+  $r = [""]
+  $lim = cfg[1]
+  si ($lim > lxp_nb()) { $lim = lxp_nb() }
+  $i = 0
+  tant_que ($i < $lim) {
+    joindre($r, ia_dec($t[2 * $i], 5) + "|" + chaine($t[2 * $i + 1]))
+    $i = $i + 1
+  }
+  retour al_sans_sentinel_s($r)
+}
+
+# [1] voisins : nombre d'entrées de `lxp_top_scores`.
+fn lxp_top_scores(m: liste<entier>, cfg: liste<entier>, ctx: liste<entier>,
+                  question: chaine) -> liste<chaine> {
+  retour lxp_top_scores_avec($m, lxp_ancres($m, $cfg), $cfg, $ctx, $question)
+}
+
+# [9] seuil_redondance : écart entre le meilleur et le deuxième score.
+fn lxp_ecart(m: liste<entier>, cfg: liste<entier>, ctx: liste<entier>,
+             question: chaine) -> entier {
+  $t = lxp_scores_tries(m, cfg, ctx, question)
+  retour $t[0] - $t[2]
+}
+
+# ────────────────────── 5. Réponse et contexte ───────────────────────────
+
+fn lxp_tronquer(s: chaine, n: entier) -> chaine {
+  $l = longueur(s)
+  si ($l <= n) { retour s }
+  retour sous_chaine(s, 0, n)
+}
+
+fn lxp_choser(m: liste<entier>, cfg: liste<entier>, ctx: liste<entier>,
+              question: chaine) -> entier {
+  $top = lxp_top_scores(m, cfg, ctx, question)
+  si (longueur($top) < 1) { retour -1 }
+  $partie = sous_chaine($top[0], 8, longueur($top[0]))
+  retour lia_entier($partie)
+}
+
+fn lxp_score_du(t: liste<entier>, c: entier) -> entier {
+  $k = 0
+  tant_que ($k < lxp_nb()) {
+    si ($t[2 * $k + 1] == c) { retour $t[2 * $k] }
+    $k = $k + 1
+  }
+  retour 0
+}
+
+fn lxp_repondre(m: liste<entier>, cfg: liste<entier>, ctx: liste<entier>,
+                question: chaine) -> liste<chaine> {
+  retour lxp_repondre_avec($m, lxp_ancres($m, $cfg), $cfg, $ctx, $question)
+}
+
+fn lxp_repondre_avec(m: liste<entier>, ancres: liste<entier>, cfg: liste<entier>,
+                     ctx: liste<entier>, question: chaine) -> liste<chaine> {
+  $t = lxp_scores_tries_avec($m, $ancres, $cfg, $ctx, question)
+  $c = $t[1]
+  $s = $t[0]
+  $r = [""]
+  # [7] taille_contexte : aucune relance possible à 0.
+  si (cfg[7] > 0 et lia_est_relance_question(question) == vrai et ctx[1] >= 0) {
+    $c = ctx[1]
+    $s = lxp_score_du($t, $c)
+    joindre($r, "Suite : " + lxp_tronquer(lxp_reponse($c), cfg[8]))
+    joindre($r, chaine($c))
+    joindre($r, ia_dec($s, 5))
+    joindre($r, "contexte=" + chaine(ctx[0]) + " relance mode="
+               + lxp_mode_nom(cfg[12]))
+    retour al_sans_sentinel_s($r)
+  }
+  # [2] seuil : refus EN TIÊTE, avant même le contrôle de redondance.
+  si ($s < cfg[2]) {
+    joindre($r, lxp_tronquer("Je ne sais pas : cette question n est pas dans mon corpus (confiance "
+               + ia_dec($s, 5) + " < seuil " + ia_dec(cfg[2], 5) + ").", cfg[8]))
+    joindre($r, "-1")
+    joindre($r, ia_dec($s, 5))
+    joindre($r, "refus corpus")
+    retour al_sans_sentinel_s($r)
+  }
+  # [9] seuil_redondance : deux réponses quasi égales = refus explicite.
+  $ec = $t[0] - $t[2]
+  si ($ec < cfg[9]) {
+    joindre($r, lxp_tronquer("Je ne sais pas : deux reponses trop proches (ecart "
+               + ia_dec($ec, 5) + " < redondance " + ia_dec(cfg[9], 5) + ").", cfg[8]))
+    joindre($r, "-1")
+    joindre($r, ia_dec($s, 5))
+    joindre($r, "refus redondance")
+    retour al_sans_sentinel_s($r)
+  }
+  joindre($r, lxp_tronquer(lxp_reponse($c), cfg[8]))
+  joindre($r, chaine($c))
+  joindre($r, ia_dec($s, 5))
+  joindre($r, "tour=" + chaine(ctx[0]) + " dim=" + chaine(cfg[0])
+             + " k=" + chaine(cfg[1]) + " temp=" + ia_dec(cfg[3], 5)
+             + " desact=" + ia_dec(cfg[6], 5)
+             + " mode=" + lxp_mode_nom(cfg[12]))
+  retour al_sans_sentinel_s($r)
+}
+
+fn lxp_avancer(ctx: liste<entier>, c: entier, cfg: liste<entier>) -> liste<entier> {
+  $r = [0]
+  joindre($r, (ctx[0] + 1) % (cfg[7] + 1))
+  joindre($r, c)
+  joindre($r, cfg[0])
+  retour ia_sans_sentinel($r)
+}

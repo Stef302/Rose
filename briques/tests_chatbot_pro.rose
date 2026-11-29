@@ -1,0 +1,206 @@
+# tests_chatbot_pro.rose — banc de tests de LIA PRO (Rose pur, 60 paires, 13 paramètres).
+#
+#   rose verif briques/tests_chatbot_pro.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_chatbot_pro.rose
+#
+# Un seul entraînement principal (1 itération, corpus de 60 paires) sert à
+# tous les cas ; deux modèles supplémentaires servent aux effets de
+# `pas_apprentissage` et `iterations`. Chaque cas affiche son numéro ; tout
+# échec termine par quitter(num).
+
+importer "briques/ia/chatbot_pro.rose"
+
+fn lxp_t(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lxp_ti(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + chaine(obtenu)
+              + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lxp_ts(nom: chaine, obtenu: chaine, attendu: chaine, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + obtenu + " != " + attendu)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+$cfg = lxp_config_defaut()
+$ctx = lxp_contexte_creer()
+$m = lxp_modele_creer($cfg)
+$an = lxp_ancres($m, $cfg)
+$total = 0
+
+# ── 1. Corpus élargi ─────────────────────────────────────────────────────
+$total = $total + 1 ; lxp_ti("60 questions", lxp_nb(), 60, 1)
+$total = $total + 1 ; lxp_ti("60 réponses", longueur(lxp_reponses()), 60, 2)
+$total = $total + 1 ; lxp_ti("60 concepts", longueur(lxp_concepts()), 60, 3)
+$total = $total + 1 ; lxp_t("corpus alignement > 200", longueur(lxp_corpus_alignement()) > 200, 4)
+$total = $total + 1 ; lxp_t("corpus alignement pair", longueur(lxp_corpus_alignement()) % 2 == 0, 5)
+$total = $total + 1 ; lxp_t("vocabulaire V > 60", $m[0] > 60, 6)
+$total = $total + 1 ; lxp_ts("question 0", lxp_question(0), "bonjour", 7)
+$total = $total + 1 ; lxp_ts("réponse Rose", lxp_reponse(14), "Rose est un langage de programmation en francais a arithmetique exacte.", 8)
+$total = $total + 1 ; lxp_t("concepts bornés", lxp_concept(0) >= 0 et lxp_concept(59) <= 15, 9)
+$total = $total + 1 ; lxp_t("réponse 59 non vide", longueur(lxp_reponse(59)) > 0, 10)
+
+# ── 2. Les 13 paramètres : valeurs par défaut ────────────────────────────
+$total = $total + 1 ; lxp_ti("13 paramètres", longueur($cfg), 13, 11)
+$total = $total + 1 ; lxp_ti("défaut dim", $cfg[0], 8, 12)
+$total = $total + 1 ; lxp_ti("défaut voisins", $cfg[1], 5, 13)
+$total = $total + 1 ; lxp_ti("défaut seuil", $cfg[2], 70000, 14)
+$total = $total + 1 ; lxp_ti("défaut température", $cfg[3], 0, 15)
+$total = $total + 1 ; lxp_ti("défaut poids lexical", $cfg[4], 75000, 16)
+$total = $total + 1 ; lxp_ti("défaut poids sémantique", $cfg[5], 25000, 17)
+$total = $total + 1 ; lxp_ti("défaut désactivation", $cfg[6], 0, 18)
+$total = $total + 1 ; lxp_ti("défaut taille contexte", $cfg[7], 3, 19)
+$total = $total + 1 ; lxp_ti("défaut longueur max", $cfg[8], 64, 20)
+$total = $total + 1 ; lxp_ti("défaut redondance", $cfg[9], 1000, 21)
+$total = $total + 1 ; lxp_ti("défaut pas", $cfg[10], 3000, 22)
+$total = $total + 1 ; lxp_ti("défaut itérations", $cfg[11], 1, 23)
+$total = $total + 1 ; lxp_ti("défaut mode", $cfg[12], 1, 24)
+
+# ── 3. Bornage des 13 paramètres ─────────────────────────────────────────
+$bor = lxp_configurer(-9, 99, -5, 999999, 999999, 999999, 999999, 99, -9,
+                      999999, 999999, 999, 9)
+$total = $total + 1 ; lxp_ti("borne dim basse", $bor[0], 4, 25)
+$total = $total + 1 ; lxp_ti("borne voisins haute", $bor[1], 16, 26)
+$total = $total + 1 ; lxp_ti("borne seuil basse", $bor[2], 0, 27)
+$total = $total + 1 ; lxp_ti("borne temp haute", $bor[3], 50000, 28)
+$total = $total + 1 ; lxp_ti("borne plex haute", $bor[4], 100000, 29)
+$total = $total + 1 ; lxp_ti("borne psem haute", $bor[5], 100000, 30)
+$total = $total + 1 ; lxp_ti("borne desact haute", $bor[6], 100000, 31)
+$total = $total + 1 ; lxp_ti("borne contexte haute", $bor[7], 8, 32)
+$total = $total + 1 ; lxp_ti("borne longueur basse", $bor[8], 1, 33)
+$total = $total + 1 ; lxp_ti("borne redond haute", $bor[9], 100000, 34)
+$total = $total + 1 ; lxp_ti("borne pas haute", $bor[10], 10000, 35)
+$total = $total + 1 ; lxp_ti("borne itérations haute", $bor[11], 100, 36)
+$total = $total + 1 ; lxp_ti("borne mode haute", $bor[12], 2, 37)
+
+# ── 4. Tokenisation et contexte ──────────────────────────────────────────
+$total = $total + 1 ; lxp_ti("contexte 3 cases", longueur($ctx), 3, 38)
+$total = $total + 1 ; lxp_ti("intention initiale", $ctx[1], -1, 39)
+$ctxp = lxp_avancer($ctx, 14, $cfg)
+$total = $total + 1 ; lxp_ti("tour suivant", $ctxp[0], 1, 40)
+$total = $total + 1 ; lxp_ti("mémoire intention", $ctxp[1], 14, 41)
+$cfg0 = lxp_configurer(8,5,70000,0,75000,25000,0,0,64,1000,3000,1,1)
+$total = $total + 1 ; lxp_ti("contexte 0 = tour 0", lxp_avancer($ctx,14,$cfg0)[0], 0, 42)
+$total = $total + 1 ; lxp_ti("un mot", longueur(lia_tokens("bonjour")), 1, 43)
+$total = $total + 1 ; lxp_ti("mots utiles", longueur(lxp_tokens_utiles("qu est ce que rose")), 1, 44)
+$total = $total + 1 ; lxp_ti("majuscules", longueur(lia_tokens("BONJOUR")), 1, 45)
+$total = $total + 1 ; lxp_t("stop word", lia_est_stop("que") == vrai, 46)
+$total = $total + 1 ; lxp_t("relance connue", lia_est_relance("encore") == vrai, 47)
+
+# ── 5. Dix questions canoniques sur tout le corpus ───────────────────────
+$idx = [0, 1, 14, 23, 30, 35, 44, 57, 58, 59]
+$i = 0
+tant_que ($i < longueur($idx)) {
+  $k = $idx[$i]
+  $r = lxp_repondre_avec($m, $an, $cfg, $ctx, lxp_question($k))
+  lxp_ts("canonique " + chaine($k), $r[1], chaine($k), 48 + $i)
+  $total = $total + 1
+  $i = $i + 1
+}
+
+# ── 6. Paraphrase, refus, honnêteté, déterminisme ────────────────────────
+$rp = lxp_repondre_avec($m, $an, $cfg, $ctx, "bonjour rose")
+$total = $total + 1 ; lxp_ts("paraphrase bonjour rose", $rp[1], "14", 58)
+$rs = lxp_repondre_avec($m, $an, $cfg, $ctx, "salut")
+$total = $total + 1 ; lxp_ts("refus salut", $rs[1], "-1", 59)
+$ra = lxp_repondre_avec($m, $an, $cfg, $ctx, "parles tu allemand")
+$total = $total + 1 ; lxp_ts("refus langue", $ra[1], "-1", 60)
+$total = $total + 1 ; lxp_t("refus explicite", sous_chaine($rs[0], 0, 12) == "Je ne sais p", 61)
+$rb = lxp_repondre_avec($m, $an, $cfg, $ctx, "bonjour")
+$total = $total + 1 ; lxp_ts("réponse = corpus", $rb[0], lxp_reponse(0), 62)
+$total = $total + 1 ; lxp_t("score déterministe",
+  lia_entier(lxp_repondre_avec($m,$an,$cfg,$ctx,"bonjour")[2])
+  == lia_entier($rb[2]), 63)
+$total = $total + 1 ; lxp_t("confiance > seuil", lia_entier($rb[2]) > $cfg[2], 64)
+
+# ── 7. Effet MESURABLE des 13 paramètres ────────────────────────────────
+# [0] dim
+$cdim4 = lxp_configurer(4,5,70000,0,75000,25000,0,3,64,1000,3000,1,1)
+$cdim32 = lxp_configurer(32,5,70000,0,75000,25000,0,3,64,1000,3000,1,1)
+$total = $total + 1 ; lxp_t("dim change le score",
+  lxp_score_intention($m,$cdim4,$ctx,"bonjour rose",0)
+  != lxp_score_intention($m,$cdim32,$ctx,"bonjour rose",0), 65)
+
+# [1] voisins
+$ck1 = lxp_configurer(8,1,70000,0,75000,25000,0,3,64,1000,3000,1,1)
+$ck16 = lxp_configurer(8,16,70000,0,75000,25000,0,3,64,1000,3000,1,1)
+$total = $total + 1 ; lxp_ti("voisins 1", longueur(lxp_top_scores($m,$ck1,$ctx,"bonjour")), 1, 66)
+$total = $total + 1 ; lxp_ti("voisins 16", longueur(lxp_top_scores($m,$ck16,$ctx,"bonjour")), 16, 67)
+
+# [2] seuil
+$cseuil = lxp_configurer(8,5,100000,0,75000,25000,0,3,64,1000,3000,1,1)
+$total = $total + 1 ; lxp_ts("seuil E = refus", lxp_repondre($m,$cseuil,$ctx,"bonjour")[1], "-1", 68)
+
+# [3] température
+$ctemp = lxp_configurer(8,5,70000,50000,75000,25000,0,3,64,1000,3000,1,1)
+$total = $total + 1 ; lxp_t("température change le score",
+  lxp_score_intention($m,$cfg,$ctx,"bonjour rose",0)
+  != lxp_score_intention($m,$ctemp,$ctx,"bonjour rose",0), 69)
+
+# [4] poids lexical / [5] poids sémantique
+$clex = lxp_configurer(8,5,70000,0,0,100000,0,3,64,1000,3000,1,1)
+$csem = lxp_configurer(8,5,70000,0,0,0,0,3,64,1000,3000,1,1)
+$total = $total + 1 ; lxp_t("poids lexical change le score",
+  lxp_score_intention($m,$cfg,$ctx,"bonjour rose",0)
+  != lxp_score_intention($m,$clex,$ctx,"bonjour rose",0), 70)
+$total = $total + 1 ; lxp_t("poids sémantique change le score",
+  lxp_score_intention($m,$cfg,$ctx,"bonjour rose",0)
+  != lxp_score_intention($m,$csem,$ctx,"bonjour rose",0), 71)
+
+# [6] désactivation
+$cdes = lxp_configurer(8,5,70000,0,75000,25000,50000,3,64,1000,3000,1,1)
+$total = $total + 1 ; lxp_t("désactivation change le score",
+  lxp_score_intention($m,$cfg,$ctx,"bonjour rose",0)
+  != lxp_score_intention($m,$cdes,$ctx,"bonjour rose",0), 72)
+
+# [7] taille_contexte
+$rl = lxp_repondre_avec($m,$an,$cfg,$ctxp,"encore")[0]
+$rl0 = lxp_repondre_avec($m,$an,$cfg0,$ctxp,"encore")[0]
+$total = $total + 1 ; lxp_t("contexte 3 → relance", sous_chaine($rl,0,8) == "Suite : ", 73)
+$total = $total + 1 ; lxp_t("contexte 0 → plus de relance", $rl != $rl0, 74)
+
+# [8] longueur_max
+$clmax = lxp_configurer(8,5,70000,0,75000,25000,0,3,10,1000,3000,1,1)
+$total = $total + 1 ; lxp_ti("longueur max 10",
+  longueur(lxp_repondre_avec($m,$an,$clmax,$ctx,"bonjour")[0]), 10, 75)
+
+# [9] seuil_redondance
+$cred = lxp_configurer(8,5,70000,0,75000,25000,0,3,64,100000,3000,1,1)
+$total = $total + 1 ; lxp_ts("redondance E = refus",
+  lxp_repondre_avec($m,$an,$cred,$ctx,"bonjour")[1], "-1", 76)
+
+# [10] pas_apprentissage / [11] iterations : deux modèles supplémentaires
+$mpas = lxp_modele_creer(lxp_configurer(8,5,70000,0,75000,25000,0,3,64,1000,10000,1,1))
+$total = $total + 1 ; lxp_t("pas change le score",
+  lxp_score_intention($m,$cfg,$ctx,"bonjour rose",0)
+  != lxp_score_intention($mpas,$cfg,$ctx,"bonjour rose",0), 77)
+$mit = lxp_modele_creer(lxp_configurer(8,5,70000,0,75000,25000,0,3,64,1000,3000,3,1))
+$total = $total + 1 ; lxp_t("itérations changent le score",
+  lxp_score_intention($m,$cfg,$ctx,"bonjour rose",0)
+  != lxp_score_intention($mit,$cfg,$ctx,"bonjour rose",0), 78)
+
+# [12] mode
+$strict = lxp_mode_configurer("strict",8,5,70000,0,75000,25000,0,3,64,1000,3000,1)
+$creatif = lxp_mode_configurer("creatif",8,5,70000,0,75000,25000,0,3,64,1000,3000,1)
+$total = $total + 1 ; lxp_ti("mode strict réécrit seuil", $strict[2], 90000, 79)
+$total = $total + 1 ; lxp_ti("mode creatif réécrit seuil", $creatif[2], 40000, 80)
+$total = $total + 1 ; lxp_t("mode change le score",
+  lxp_score_intention($m,$strict,$ctx,"bonjour rose",0)
+  != lxp_score_intention($m,$creatif,$ctx,"bonjour rose",0), 81)
+$total = $total + 1 ; lxp_ts("nom du mode", lxp_mode_nom($strict[12]), "strict", 82)
+
+afficher("TESTS CHATBOT PRO VERTS : " + chaine($total) + "/" + chaine($total) + " cas")
+quitter(0)
