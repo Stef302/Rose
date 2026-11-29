@@ -138,6 +138,14 @@ MD5_C0="$(md5sum "$C0" | cut -d' ' -f1)"
 MD5_SRC="$(md5sum "$SOURCE" | cut -d' ' -f1)"
 
 # ── 1. Compilation du moteur par C0, sous garde-fou mémoire ─────────────
+# Cache d'ELF : si l'ELF déjà produit a été généré depuis EXACTEMENT la même
+# source (md5 mémorisé à côté), le recompiler ne changerait rien. Cela évite
+# ~15 min de C0 sur les rebuilds qui ne touchent pas au moteur (ex. changement
+# d'icône ou de version affichée uniquement dans un autre fichier).
+if [[ $REUTILISER -eq 0 && -x "$ELF" && -s "$ELF.md5" ]] &&
+   [[ "$(cat "$ELF.md5")" == "$MD5_SRC" ]]; then
+  REUTILISER=1
+fi
 if [[ $REUTILISER -eq 1 ]]; then
   [[ -x "$ELF" ]] || { echo "ERREUR : --reutiliser sans $ELF" >&2; exit 1; }
   est_elf_aarch64 "$ELF" || { echo "ERREUR : $ELF n'est pas un ELF64 aarch64" >&2; exit 1; }
@@ -161,6 +169,7 @@ else
     exit 1
   fi
   mv "$ELF.tmp" "$ELF"
+  printf '%s\n' "$MD5_SRC" > "$ELF.md5"
   echo "  ELF : $(stat -c%s "$ELF") octets, stderr $(stat -c%s "$ERR") octets"
 fi
 chmod 755 "$ELF"
@@ -293,11 +302,25 @@ if [[ $WINDOWS -eq 1 ]]; then
   rc_rir=0
   # ROSE_REUTILISER_RIR=1 permet de reprendre une émission PE interrompue
   # par un timeout sans refaire la génération du RIR (coûteuse sous charge).
+  RIR_MD5="$WIN/moteur_complet.rir.md5"
+  # Même raisonnement que pour l'ELF : un RIR produit depuis la source exacte
+  # (md5 identique) est réutilisé. Cette étape est le vrai goulot (~50 min).
+  rir_valide=0
+  if [[ -s "$WIN/moteur_complet.rir" && -s "$RIR_MD5" ]] &&
+     [[ "$(cat "$RIR_MD5")" == "$MD5_SRC" ]]; then
+    rir_valide=1
+  fi
   if [[ "${ROSE_REUTILISER_RIR:-0}" == "1" && -s "$WIN/moteur_complet.rir" ]]; then
+    rir_valide=1
+  fi
+  if [[ $rir_valide -eq 1 ]]; then
     echo "RÉUTILISATION RIR : $(stat -c%s "$WIN/moteur_complet.rir") octets" >> "$TENT"
   else
     timeout "$RIR_TIMEOUT" "$ELF" rir "$SOURCE" > "$WIN/moteur_complet.rir" \
         2> "$WIN/moteur_complet.rir.err" || rc_rir=$?
+    if [[ $rc_rir -eq 0 && -s "$WIN/moteur_complet.rir" ]]; then
+      printf '%s\n' "$MD5_SRC" > "$RIR_MD5"
+    fi
   fi
   if [[ $rc_rir -ne 0 || ! -s "$WIN/moteur_complet.rir" ]]; then
     printf 'RIR COMPLET refusé (rc=%s) : %s — BLOQUÉ, aucun repli\n' "$rc_rir" \
