@@ -30,7 +30,7 @@
       pret = true;
       if (typeof window !== 'undefined') window.roseOctets = null;
       var version = Rose.version();
-      v_definir_versions(v_etat, 'CLI Rose 0.1.73 | moteur WASM ' + version);
+      v_definir_versions(v_etat, 'CLI Rose 0.1.97 | moteur WASM ' + version);
       rendre();
       return version;
     });

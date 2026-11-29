@@ -6,7 +6,7 @@
 # Le JS généré tourne dans la WebView Android. Le shell Java ne contient
 # AUCUNE logique d'écran.
 #
-# ⚠ Contraintes du transpileur Rose 0.1.73 (vérifiées, voir le doc) :
+# ⚠ Contraintes du transpileur Rose 0.1.97 (vérifiées, voir le doc) :
 #   • il émet `let` pour toute variable affectée dans une fonction : un état
 #     global mutable serait donc MASQUÉ. L'état est un TABLE passé par
 #     référence et muté avec `inserer` — jamais réaffecté ;
@@ -70,7 +70,7 @@ fn exemple(cle, nom, description, source) -> table {
 }
 
 $exemples = table()
-inserer($exemples, "0", exemple("0", "Calcul formel", "3x - 7x avec x = 5", "x = 5\n>> 3x - 7x"))
+inserer($exemples, "0", exemple("0", "Calcul formel", "3x - 7x avec x = 5", "x = 5\n>> 3*x - 7*x"))
 inserer($exemples, "1", exemple("1", "Réversibilité", "(x + 5) - 5 rend x", "x = 17\n>> (x + 5) - 5"))
 inserer($exemples, "2", exemple("2", "PGCD récursif", "pgcd(48, 18)", "fn pgcd(a: entier, b: entier) -> entier {\n si (b == 0) { retour a }\n retour pgcd(b, a % b)\n}\n>> pgcd(48, 18)"))
 inserer($exemples, "3", exemple("3", "Factorielle exacte", "40!", ">> 40!"))
@@ -84,7 +84,7 @@ $nav_noms = ["Éditeur", "Console", "Exemples", "Fichiers", "À propos"]
 
 $etat = table()
 inserer($etat, "ecran", 0)
-inserer($etat, "code", "x = 5\n>> 3x - 7x")
+inserer($etat, "code", "x = 5\n>> 3*x - 7*x")
 inserer($etat, "sortie", "")
 inserer($etat, "statut", "Prêt — chargement du moteur WASM…")
 inserer($etat, "theme", "sombre")
