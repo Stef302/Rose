@@ -1,0 +1,88 @@
+# jardins/ascii_ui.rose — couche interface réutilisable au-dessus du noyau ASCII
+# ═══════════════════════════════════════════════════════════════════════════
+# Bibliothèque Rose pour construire des interfaces ASCII/TUI avec le même
+# moteur que asciiverse.py — mais sans dépendre d'aucune scène : on dessine
+# directement dans le framebuffer (différentiel ANSI, couleurs 24/256/16/mono).
+#
+#   importer "jardins/ascii_ui.rose"
+#   ui_init(80, 24, -1)
+#   ui_begin()
+#   ui_rect(1, 1, 78, 22, UI_BLOC, UI_CYAN)
+#   ui_text(3, 2, UI_BLANC, "Bienvenue")
+#   ui_bar(3, 20, 40, 17, UI_BLOC, UI_VERT)
+#   ui_present()
+#   ui_end()
+#
+# Nécessite ROSE_SANS_JIT=1. Le .so est le backend, l'API est 100 % Rose.
+
+@dll("briques/console/libasciiverse_exact.so")
+@sym("asciiverse_exact")
+fn ui_exact(s: chaine) -> flottant
+
+# ── couleurs (uint32 0xRRGGBB) ────────────────────────────────────────────
+fn ui_rgb(r: entier, g: entier, b: entier) -> entier {
+  retour (r % 256) * 65536 + (g % 256) * 256 + (b % 256)
+}
+fn ui_gris(v: entier) -> entier { retour ui_rgb(v, v, v) }
+fn UI_NOIR() -> entier { retour ui_rgb(0, 0, 0) }
+fn UI_BLANC() -> entier { retour ui_rgb(229, 229, 229) }
+fn UI_ROUGE() -> entier { retour ui_rgb(230, 32, 42) }
+fn UI_VERT() -> entier { retour ui_rgb(140, 224, 38) }
+fn UI_BLEU() -> entier { retour ui_rgb(60, 215, 255) }
+fn UI_CYAN() -> entier { retour ui_rgb(60, 215, 255) }
+fn UI_JAUNE() -> entier { retour ui_rgb(255, 220, 90) }
+fn UI_GRIS() -> entier { retour ui_rgb(88, 94, 106) }
+fn UI_BLOC() -> entier { retour 9608 }       # █
+fn UI_MOYEN() -> entier { retour 9617 }      # ▒
+fn UI_POINT() -> entier { retour 8226 }      # •
+
+# ── cycle de vie ──────────────────────────────────────────────────────────
+fn ui_init(w, h, mode) -> entier {
+  retour partie_entiere(ui_exact("init " + chaine(w) + " " + chaine(h) + " 60 " + chaine(mode)))
+}
+fn ui_begin() -> entier { retour partie_entiere(ui_exact("begin")) }
+fn ui_end() -> entier { retour partie_entiere(ui_exact("end")) }
+fn ui_key(k) -> entier { retour partie_entiere(ui_exact("key " + chaine(k))) }
+fn ui_silence(on) -> entier { retour partie_entiere(ui_exact("silence " + chaine(on))) }
+fn ui_nouvelle_page() -> entier { retour partie_entiere(ui_exact("force")) }
+
+# ── dessin ────────────────────────────────────────────────────────────────
+fn ui_clear() -> entier { retour partie_entiere(ui_exact("ui_clear")) }
+fn ui_put(x, y, cp, col) -> entier {
+  retour partie_entiere(ui_exact("ui_put " + chaine(x) + " " + chaine(y) + " "
+                                 + chaine(cp) + " " + chaine(col)))
+}
+fn ui_text(x, y, col, s: chaine) -> entier {
+  retour partie_entiere(ui_exact("ui_text " + chaine(x) + " " + chaine(y) + " "
+                                 + chaine(col) + " " + s))
+}
+fn ui_rect(x0, y0, x1, y1, cp, col) -> entier {
+  retour partie_entiere(ui_exact("ui_rect " + chaine(x0) + " " + chaine(y0) + " "
+                                 + chaine(x1) + " " + chaine(y1) + " "
+                                 + chaine(cp) + " " + chaine(col)))
+}
+fn ui_fill(x0, y0, x1, y1, cp, col) -> entier {
+  retour partie_entiere(ui_exact("ui_fill " + chaine(x0) + " " + chaine(y0) + " "
+                                 + chaine(x1) + " " + chaine(y1) + " "
+                                 + chaine(cp) + " " + chaine(col)))
+}
+fn ui_hline(x0, y, x1, cp, col) -> entier {
+  retour partie_entiere(ui_exact("ui_hline " + chaine(x0) + " " + chaine(y) + " "
+                                 + chaine(x1) + " " + chaine(cp) + " " + chaine(col)))
+}
+fn ui_bar(x, y, n, v, cp, col) -> entier {
+  retour partie_entiere(ui_exact("ui_bar " + chaine(x) + " " + chaine(y) + " "
+                                 + chaine(n) + " " + chaine(v) + " "
+                                 + chaine(cp) + " " + chaine(col)))
+}
+fn ui_present() -> entier { retour partie_entiere(ui_exact("ui_present")) }
+
+# ── helper de interface ───────────────────────────────────────────────────
+fn ui_panneau(x0, y0, x1, y1, titre: chaine, col) -> entier {
+  ui_rect($x0, $y0, $x1, $y1, UI_BLOC(), $col)
+  ui_text($x0 + 2, $y0, $col, " " + $titre + " ")
+  retour 0
+}
+fn ui_ligne(x, y, texte: chaine, col) -> entier {
+  retour ui_text($x, $y, $col, $texte)
+}

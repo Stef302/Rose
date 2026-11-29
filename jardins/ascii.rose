@@ -1,0 +1,73 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# jardins/ascii.rose — JARDIN (bibliothèque Rose) D'AFFICHAGE ASCII ANIMÉ
+# ═══════════════════════════════════════════════════════════════════════════
+# ⚠ CE JARDIN PILOTE UN AUTRE MOTEUR (libjardin_core.so) : SON RENDU EST
+#   DIFFÉRENT DE asciiverse.py. Pour un rendu IDENTIQUE (0 case différente),
+#   utiliser jardins/asciiverse.rose + exemples/asciiverse.rose.
+#   Voir ETAT-DES-LIEUX-ASCII.md.
+#
+# Bibliothèque chargeable :
+#     importer "jardins/ascii.rose"
+#
+# Fournit une API Rose de haut niveau pour rendre des scènes ASCII denses
+# (truecolor/256, z-buffer, Blinn-Phong, fil Braille, bloom, nébuleuse,
+# explosion, capture .ans, clavier) à cadence vidéo. Le calcul lourd est
+# délégué au noyau natif (briques/console/jardin_core.c / jardin_core.zig) ;
+# le pilote, les scènes et les effets restent exprimés en Rose.
+#
+# ⚠ ROSE_SANS_JIT=1 requis : le JIT 0.1.73 corrompt les globals et casse le
+#   FFI depuis un fichier importé (mesuré).
+
+fn ascii_flot(x) -> flottant { retour flottant(chaine(x)) }
+fn flot(x) -> flottant { retour ascii_flot(x) }
+
+@dll("briques/console/libjardin_core.so")
+@sym("jardin_core")
+fn av(s: chaine) -> flottant
+
+fn ascii_cmd(s: chaine) -> flottant { retour av(s) }
+fn ascii_init(largeur, hauteur, fps, mode) -> entier {
+  retour partie_entiere(ascii_cmd("init " + chaine(largeur) + " " + chaine(hauteur)
+                                  + " " + chaine(fps) + " " + chaine(mode)))
+}
+fn ascii_scene(saison, pluie) -> entier {
+  retour partie_entiere(ascii_cmd("scene " + chaine(saison) + " " + chaine(pluie)))
+}
+fn ascii_mode(mode) -> entier {
+  retour partie_entiere(ascii_cmd("mode " + chaine(mode)))
+}
+fn ascii_frame(t: flottant, hud) -> entier {
+  retour partie_entiere(ascii_cmd("frame " + chaine(t) + " " + chaine(hud)))
+}
+fn ascii_present() -> flottant { retour ascii_cmd("present") }
+fn ascii_key() -> entier { retour partie_entiere(ascii_cmd("key")) }
+fn ascii_fps() -> flottant { retour ascii_cmd("fps") }
+fn ascii_wire(on) -> entier { retour partie_entiere(ascii_cmd("wire " + chaine(on))) }
+fn ascii_bloom(on) -> entier { retour partie_entiere(ascii_cmd("bloom " + chaine(on))) }
+fn ascii_neb(on) -> entier { retour partie_entiere(ascii_cmd("neb " + chaine(on))) }
+fn ascii_quality(n) -> entier { retour partie_entiere(ascii_cmd("quality " + chaine(n))) }
+fn ascii_explode() -> entier { retour partie_entiere(ascii_cmd("explode")) }
+fn ascii_shot() -> entier { retour partie_entiere(ascii_cmd("shot")) }
+fn ascii_put(x, y, cp, r, v, b) -> entier {
+  retour partie_entiere(ascii_cmd("put " + chaine(x) + " " + chaine(y) + " "
+                                  + chaine(cp) + " " + chaine(r) + " "
+                                  + chaine(v) + " " + chaine(b)))
+}
+fn ascii_text(x, y, r, v, b, s: chaine) -> entier {
+  retour partie_entiere(ascii_cmd("text " + chaine(x) + " " + chaine(y) + " "
+                                  + chaine(r) + " " + chaine(v) + " "
+                                  + chaine(b) + " " + s))
+}
+fn ascii_box(x, y, w, h, r, v, b) -> entier {
+  retour partie_entiere(ascii_cmd("box " + chaine(x) + " " + chaine(y) + " "
+                                  + chaine(w) + " " + chaine(h) + " "
+                                  + chaine(r) + " " + chaine(v) + " " + chaine(b)))
+}
+fn ascii_bar(x, y, w, pct: flottant, r, v, b) -> entier {
+  retour partie_entiere(ascii_cmd("bar " + chaine(x) + " " + chaine(y) + " "
+                                  + chaine(w) + " " + chaine(pct) + " "
+                                  + chaine(r) + " " + chaine(v) + " " + chaine(b)))
+}
+fn ascii_largeur() -> entier { retour partie_entiere(ascii_cmd("w")) }
+fn ascii_hauteur() -> entier { retour partie_entiere(ascii_cmd("h")) }
+fn ascii_end() -> entier { retour partie_entiere(ascii_cmd("end")) }
