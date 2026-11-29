@@ -1,0 +1,11 @@
+importer "briques/maths/formel.rose"
+# Exemple complet : calcul formel Rose
+# Usage : rose exemple_formel.rose
+
+afficher("=== CALCUL FORMEL ===")
+afficher("3x - 7x        = " + simplifier("3x-7x"))
+afficher("2x + 3x        = " + simplifier("2x+3x"))
+afficher("x^2 + 2x^2     = " + simplifier("x^2+2x^2"))
+afficher("(x+1)*(x-1)    = " + simplifier("(x+1)*(x-1)"))
+afficher("derivee x^2+2x = " + formel_deriver("x^2+2x", "x"))
+afficher("integrale 2x   = " + formel_integrer("2x", "x"))
