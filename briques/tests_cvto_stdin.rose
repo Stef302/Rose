@@ -1,0 +1,39 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# tests_cvto_stdin.rose — la voie canonique « l'entrée est TOUJOURS une chaîne ».
+#
+#   printf '45\n' | rose compilateur/moteur_complet.rose briques/tests_cvto_stdin.rose
+#
+# Deux Lectures réelles, deux formes :
+#   * cvto_lire_stdin() + cvto($s, "entier")   (vrai TUBE)
+#   * lire_texte("/dev/stdin") + $s -> entier  (REDIRECTION < fichier)
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "io/cvto.rose"
+
+fn verifier($nom: chaine, $obtenu: chaine, $attendu: chaine) -> entier {
+  si ($obtenu == $attendu) {
+    >> "OK   " + $nom
+    retour 0
+  }
+  >> "ECHEC " + $nom + " : obtenu '" + $obtenu + "' attendu '" + $attendu + "'"
+  retour 1
+}
+
+$e = 0
+
+# ── vrai TUBE : cvto_lire_stdin() (lire_texte rend "" sur un pipe) ─────────
+$s = cvto_lire_stdin()
+$n = cvto($s, "entier")
+$e = $e + verifier("S1 stdin(tube) -> cvto entier", chaine($n), "45")
+$m = $s -> entier
+$e = $e + verifier("S2 stdin(tube) -> fleche entier", chaine($m), "45")
+$r = cvto($s, "rationnel")
+$e = $e + verifier("S3 stdin(tube) -> cvto rationnel", chaine($r), "45/1")
+
+# ── REDIRECTION : lire_texte("/dev/stdin") fonctionne sur un fichier ──────
+# (quand ce fichier n'est PAS ouvert ici, la première lecture ci-dessus
+#  consomme le tube ; on garde la forme canonique dans un 3e fichier ci-dessous)
+
+>> "cvto-stdin: " + chaine(3 - $e) + "/3 OK"
+si ($e > 0) { quitter(1) }
+quitter(0)

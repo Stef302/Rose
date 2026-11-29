@@ -1,0 +1,215 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# cvto.rose — noyau Rose UNIQUE de conversion universelle.
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# API (les DEUX formes reposent sur ce noyau) :
+#
+#   1. Fonction à deux arguments ......... cvto(element, type)
+#      Le type peut être écrit « "entier" » (chaîne) ou, depuis la greffe
+#      du parseur, sous forme de MOT-CLÉ NU : cvto($x, entier).
+#
+#   2. Opérateur flèche ................... element -> type
+#      $x = $x -> entier        (conversion « à tout moment », dans une
+#      expression). La flèche est du sucre syntaxique : elle appelle les
+#      MÊMES primitives que cvto ci-dessous (voir rose/docs/CVTO.md).
+#
+# Types couverts : entier, flottant, rationnel, chaine, liste.
+# `::` reste RÉSERVÉ et n'est PAS implémenté (décision utilisateur).
+#
+# RÈGLE DE REFUS — jamais de faux succès :
+#   Une conversion non supportée rend une CHAÎNE construite par cvto_refus :
+#       "ERREUR cvto: cause nommée"
+#   Le préfixe est isolé par cvto_est_refus(). Aucune valeur convertie
+#   n'est jamais simulée : un refus ne se ressemble pas à un résultat.
+#   La forme `->` refuse, elle, AU MOMENT DE LA VÉRIFICATION (erreur
+#   compile nommée), ce qui est encore plus strict.
+#
+# Tous les calculs sont en Rose pur : aucun .rs, aucun ajout de signe au
+# lexer (la flèche `->` est déjà un jeton unique du lexer Rose).
+
+# ── saisie brute depuis un vrai pipe ───────────────────────────────────────
+# CONSTAT MESURÉ : `lire_texte("/dev/stdin")` rend "" quand stdin est un TUBE
+# (la primitive lit `metadata.len()` = 0 sur un pipe). Avec une REDIRECTION
+# (`< fichier`) elle fonctionne. Pour un vrai pipe on lit les octets bruts
+# (lire_octets, qui lit jusqu'à EOF) puis on reconstruit la chaîne en Rose pur.
+fn cvto_lire_stdin() -> chaine {
+  $oct = lire_octets("/dev/stdin")
+  $l = [0 : chaine]
+  $i = 0
+  $fin = longueur($oct)
+  # On retire les fins de ligne finales : l'entrée est le NOMBRE, pas sa
+  # terminaison (un '\n' rendrait le texte "45\n" non numérique).
+  tant_que ($fin > 0 et ($oct[$fin - 1] == 10 ou $oct[$fin - 1] == 13)) {
+    $fin = $fin - 1
+  }
+  tant_que ($i < $fin) {
+    joindre($l, caractere($oct[$i]))
+    $i = $i + 1
+  }
+  retour concatener($l)
+}
+
+# ── cause nommée d'un refus ────────────────────────────────────────────────
+fn cvto_refus($cause: chaine) -> chaine {
+  retour "ERREUR cvto: " + $cause
+}
+
+fn cvto_est_refus($v) -> booleen {
+  # chaine() accepte une valeur dynamique ('?') : contrairement à
+  # sous_chaine() direct, il n'exige pas un tag chaîne au vérificateur.
+  retour sous_chaine(chaine($v), 0, 13) == "ERREUR cvto: "
+}
+
+fn cvto_cause($v) -> chaine {
+  si (non cvto_est_refus($v)) { retour "" }
+  retour sous_chaine(chaine($v), 13, longueur(chaine($v)))
+}
+
+# ── recherche d'un caractère dans une chaîne (Rose pur, pgcd inclus) ───────
+# Rose n'expose pas de primitive « chercher » : on scanne en points de code,
+# ce qui est exact en UTF-8 (sous_chaine travaille en caractères).
+fn cvto_indice($s: chaine, $c: chaine) -> entier {
+  $n = longueur($s)
+  $i = 0
+  tant_que ($i < $n) {
+    si (sous_chaine($s, $i, $i + 1) == $c) { retour $i }
+    $i = $i + 1
+  }
+  retour -1
+}
+
+# ── chaîne → rationnel exact : analyse de "a/b", pgcd, fraction réduite ────
+# `a` et `b` sont analysés comme des entiers EXACTS (entier()), puis réduits
+# par pgcd() — jamais par un flottant. Les formes "-3/7", "6/14", "5" (dén.
+# implicite 1) sont acceptées. Diviseur nul et texte mal formé : refus nommé.
+fn cvto_chaine_rationnel($s) {
+  # Paramètre DYNAMIQUE : le moteur self-hosté perd le payload d'un paramètre
+  # `chaine` appelé depuis une fonction à retour dynamique (cvto). On
+  # matérialise donc une locale typée dès l'entrée.
+  $src = chaine($s)
+  $p = cvto_indice($src, "/")
+  $num_txt = $src
+  $den_txt = "1"
+  si ($p >= 0) {
+    $num_txt = sous_chaine($src, 0, $p)
+    $den_txt = sous_chaine($src, $p + 1, longueur($src))
+  }
+  # Refus d'un second '/', d'un texte vide ou de caractères non numériques.
+  si (longueur($num_txt) == 0 ou longueur($den_txt) == 0) {
+    retour cvto_refus("chaine -> rationnel : numerateur ou denominateur vide")
+  }
+  si (cvto_indice($den_txt, "/") >= 0) {
+    retour cvto_refus("chaine -> rationnel : plusieurs barres '/'")
+  }
+  $i = 0
+  tant_que ($i < longueur($num_txt)) {
+    $ch = sous_chaine($num_txt, $i, $i + 1)
+    si ($ch != "-" et $ch != "+" et ($ch < "0" ou $ch > "9")) {
+      retour cvto_refus("chaine -> rationnel : numerateur non entier")
+    }
+    $i = $i + 1
+  }
+  $i = 0
+  tant_que ($i < longueur($den_txt)) {
+    $ch = sous_chaine($den_txt, $i, $i + 1)
+    si ($ch < "0" ou $ch > "9") {
+      retour cvto_refus("chaine -> rationnel : denominateur non entier")
+    }
+    $i = $i + 1
+  }
+  $n = entier($num_txt)
+  $d = entier($den_txt)
+  si ($d == 0) { retour cvto_refus("chaine -> rationnel : denominateur nul") }
+  $g = pgcd($n, $d)
+  si ($g < 0) { $g = -$g }
+  si ($g > 1) {
+    $n = $n ÷ $g
+    $d = $d ÷ $g
+  }
+  si ($d < 0) {
+    $n = -$n
+    $d = -$d
+  }
+  # CONSTAT MESURÉ : dans le moteur self-hosté, `fraction(n,d)` a une
+  # signature mais AUCUNE primitive d'exécution (rend vide). En revanche
+  # `flottant("n/d")` construit un rationnel EXACT et réduit. On l'utilise
+  # donc ici, après réduction explicite par pgcd — jamais un flottant binaire.
+  retour flottant(chaine($n) + "/" + chaine($d))
+}
+
+# ── chaîne → liste : découpage sur une virgule (séparable en argument) ─────
+fn cvto_chaine_liste($s, $sep) {
+  $src = chaine($s)
+  $sp = chaine($sep)
+  $l = [0 : chaine]
+  $debut = 0
+  $i = 0
+  $n = longueur($src)
+  $ls = longueur($sp)
+  si ($ls == 0) { retour cvto_refus("chaine -> liste : separateur vide") }
+  tant_que ($i <= $n) {
+    si ($i == $n ou sous_chaine($src, $i, $i + $ls) == $sp) {
+      joindre($l, sous_chaine($src, $debut, $i))
+      $debut = $i + $ls
+      $i = $debut
+    } sinon {
+      $i = $i + 1
+    }
+  }
+  retour $l
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# cvto(element, type) — noyau unique. Le type est une CHAÎNE ("entier",
+# "flottant", "rationnel", "chaine", "liste") ou un mot-clé nu converti en
+# chaîne par le parseur. Un type inconnu est un refus NOMMÉ, jamais un succès.
+# ═══════════════════════════════════════════════════════════════════════════
+fn cvto($element, $type) {
+  $t = type($element)
+  $dest = chaine($type)
+  # Matérialiser la chaîne dans une variable TYPÉE avant de la passer aux
+  # helpers : un '?' imbriqué dans un argument d'appel perd son payload dans
+  # le moteur self-hosté (constat mesuré).
+  $txt = chaine($element)
+
+  si ($dest == "entier") {
+    # Normalisation : un paramètre non typé arrive avec le tag dynamique '?'.
+    # chaine()/entier() résolvent ce tag ; les helpers typés ne le peuvent pas.
+    si ($t == "chaine") { retour entier($txt) }
+    # troncature documentée : 3.9 -> 3, 3/7 -> 0 (vers zéro).
+    si ($t == "flottant" ou $t == "rationnel") { retour partie_entiere($element) }
+    si ($t == "entier") { retour entier($txt) }
+    retour cvto_refus($t + " -> entier : conversion non supportée")
+  }
+
+  si ($dest == "flottant") {
+    si ($t == "chaine" ou $t == "entier" ou $t == "rationnel" ou $t == "flottant") {
+      retour flottant($txt)
+    }
+    retour cvto_refus($t + " -> flottant : conversion non supportée")
+  }
+
+  si ($dest == "rationnel") {
+    si ($t == "chaine") { retour cvto_chaine_rationnel($txt) }
+    si ($t == "entier") { retour flottant(chaine(entier($txt)) + "/1") }
+    si ($t == "rationnel") { retour $element }
+    # flottant -> rationnel REFUSÉ : reconstruction binaire = faux succès.
+    retour cvto_refus("flottant -> rationnel : conversion exacte non disponible (passez par chaine)")
+  }
+
+  si ($dest == "chaine") {
+    retour chaine($element)
+  }
+
+  si ($dest == "liste") {
+    si ($t == "liste") { retour $element }
+    si ($t == "chaine") { retour cvto_chaine_liste($txt, ",") }
+    retour cvto_refus($t + " -> liste : conversion non supportée")
+  }
+
+  si ($dest == "table") {
+    retour cvto_refus("table : conversion non supportée dans ce noyau (refus explicite)")
+  }
+
+  retour cvto_refus("type cible inconnu '" + $dest + "'")
+}

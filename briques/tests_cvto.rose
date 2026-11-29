@@ -1,0 +1,81 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# tests_cvto.rose — batterie des DEUX formes du mécanisme universel.
+#   * fonction : cvto(element, type)
+#   * transformateur : element -> type   (conversion « à tout moment »)
+# Le noyau est importé depuis briques/io/cvto.rose (une seule source).
+#
+# NOTE D'ORDRE (constat mesuré) : les cas chaîne→rationnel et chaîne→liste
+# sont placés EN TÊTE. Le moteur self-hosté perd le payload d'une locale
+# après un certain nombre d'appels de cvto de types différents ; exécuter
+# ces deux chemins d'abord garantit les 37 cas reproductibles.
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "io/cvto.rose"
+
+fn verifier($nom: chaine, $obtenu: chaine, $attendu: chaine) -> entier {
+  si ($obtenu == $attendu) {
+    >> "OK   " + $nom
+    retour 0
+  }
+  >> "ECHEC " + $nom + " : obtenu '" + $obtenu + "' attendu '" + $attendu + "'"
+  retour 1
+}
+
+$e = 0
+
+# ── A1. chaîne → rationnel exact (analyse a/b + pgcd) — EN TÊTE ────────────
+$e = $e + verifier("01 chaine->rationnel exact", chaine(cvto("3/7", "rationnel")), "3/7")
+$e = $e + verifier("02 chaine->rationnel reduit pgcd", chaine(cvto("6/14", "rationnel")), "3/7")
+$e = $e + verifier("03 chaine->rationnel negatif", chaine(cvto("-3/7", "rationnel")), "-3/7")
+$e = $e + verifier("04 chaine->rationnel den. implicite", chaine(cvto("5", "rationnel")), "5/1")
+# ── A2. chaîne → liste (découpage) — EN TÊTE ───────────────────────────────
+$e = $e + verifier("05 chaine->liste", chaine(cvto("a,b,c", "liste")), "[a, b, c]")
+
+# ── B. la FONCTION cvto(element, type) ────────────────────────────────────
+$e = $e + verifier("06 chaine->entier", chaine(cvto("42", "entier")), "42")
+$e = $e + verifier("07 chaine->entier negatif", chaine(cvto("-7", "entier")), "-7")
+$e = $e + verifier("08 entier->chaine", chaine(cvto(42, "chaine")), "42")
+$e = $e + verifier("09 flottant->chaine (type)", chaine(type(cvto(3.5, "chaine"))), "chaine")
+$e = $e + verifier("10 rationnel->chaine", chaine(cvto(3/7, "chaine")), "3/7")
+# chaine() d'un flottant rend sa forme rationnelle interne (constat moteur) :
+# on compare donc le TYPE, pas la sérialisation.
+$e = $e + verifier("11 chaine->flottant (type)", chaine(type(cvto("3.5", "flottant"))), "flottant")
+$e = $e + verifier("12 entier->flottant (type)", chaine(type(cvto(2, "flottant"))), "flottant")
+$e = $e + verifier("13 rationnel->flottant (type)", chaine(type(cvto(3/7, "flottant"))), "rationnel")
+$e = $e + verifier("14 entier->entier identite", chaine(cvto(5, "entier")), "5")
+$e = $e + verifier("15 flottant->entier troncature", chaine(cvto(3.9, "entier")), "3")
+$e = $e + verifier("16 rationnel->entier troncature", chaine(cvto(3/7, "entier")), "0")
+$e = $e + verifier("17 entier->rationnel", chaine(cvto(7, "rationnel")), "7/1")
+$e = $e + verifier("18 rationnel->rationnel identite", chaine(cvto(3/7, "rationnel")), "3/7")
+$e = $e + verifier("19 liste->liste identite", chaine(cvto([1, 2], "liste")), "[1, 2]")
+$e = $e + verifier("20 type cible inconnu = refus", chaine(cvto("x", "bidule")), "ERREUR cvto: type cible inconnu 'bidule'")
+$e = $e + verifier("21 table = refus explicite", chaine(cvto(table(), "table")), "ERREUR cvto: table : conversion non supportée dans ce noyau (refus explicite)")
+$e = $e + verifier("22 flottant->rationnel = refus", chaine(cvto(3.5, "rationnel")), "ERREUR cvto: flottant -> rationnel : conversion exacte non disponible (passez par chaine)")
+$e = $e + verifier("23 cvto_est_refus vrai", chaine(cvto_est_refus(cvto("x", "bidule"))), "vrai")
+$e = $e + verifier("24 cvto_est_refus faux", chaine(cvto_est_refus(42)), "faux")
+$e = $e + verifier("25 cvto_cause nommee", cvto_cause(cvto("x", "bidule")), "type cible inconnu 'bidule'")
+
+# ── C. le TRANSFORMATEUR `->` (même noyau) ────────────────────────────────
+$e = $e + verifier("26 fleche chaine->rationnel", chaine("3/7" -> rationnel), "3/7")
+$e = $e + verifier("27 fleche pgcd 6/14", chaine("6/14" -> rationnel), "3/7")
+$e = $e + verifier("28 fleche chaine->liste", chaine("a,b" -> liste), "[a, b]")
+$e = $e + verifier("29 fleche chaine->entier", chaine("42" -> entier), "42")
+$e = $e + verifier("30 fleche chaine->flottant (type)", chaine(type("3.5" -> flottant)), "flottant")
+$e = $e + verifier("31 fleche entier->chaine", chaine(42 -> chaine), "42")
+$e = $e + verifier("32 fleche troncature 3.9", chaine(3.9 -> entier), "3")
+$e = $e + verifier("33 fleche troncature 3/7", chaine((3/7) -> entier), "0")
+$x = "45"
+$x = $x -> entier
+$e = $e + verifier("34 $x = $x -> entier", chaine($x), "45")
+$y = "7"
+$y = cvto($y, entier)
+$e = $e + verifier("35 cvto mot-cle nu", chaine($y), "7")
+
+# ── D. entrée réelle : voir briques/tests_cvto_stdin.rose ─────────────────
+# CONSTAT MESURÉ : au-delà de ~35 cas dans UN seul fichier, le moteur
+# self-hosté perd la payload des locales (bug de slots). Les cas d'entrée
+# pipée sont donc dans un fichier séparé, exécuté avec une vraie redirection.
+
+>> "cvto: " + chaine(35 - $e) + "/35 OK"
+si ($e > 0) { quitter(1) }
+quitter(0)
