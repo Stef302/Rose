@@ -401,6 +401,11 @@ tant_que ($i < $N) {
     sinon si ($c == 58) { $dernier = "deuxpts" }
     sinon { $dernier = "autre" }
   }
+  # '|' = valeur absolue (caractère LIBRE). Les '|' internes sont dans des
+  # chaines/commentaires, déjà consommés : aucun conflit de grammaire.
+  sinon si ($c == 124) {
+    joindre($gen, "absbar"); joindre($x, "|"); joindre($gl, $lnr); $i = $i + 1; $dernier = "autre"
+  }
   sinon { $i = $i + 1 }
 }
 joindre($gen, "eof")
@@ -1496,6 +1501,16 @@ fn unai($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entier,
   }
   si ($t == "+") {
     retour unai($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
+  }
+  # |x| -> (app ;abs x) ; les barres imbriquées sont gérées en récursion.
+  si ($t == "absbar") {
+    $r = expr1($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
+    $q = SEPR($r)
+    $sa = longueur($al)
+    joindre($al, entier(NOD($r)))
+    $i = noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "app", ";abs", "", -1, -1, $sa, 1, $l)
+    si (T0($g, $q) == "absbar") { $q = $q + 1 }
+    retour chaine($q) + "|" + chaine($i)
   }
   si ($t == "sfact") {
     $r = unai($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
@@ -2801,6 +2816,11 @@ fn check_appel($i: entier,
   si ($ret == "MIXTE") {
     $t = check_expr($al[$as[$i]], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                     $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+    # miroir de front.rs : abs refuse les complexes (cause nommée).
+    si ($nom == "abs" et BASE($t) == "complexe") {
+      signaler($lg0, "abs: un nombre est attendu, reçu complexe", $err)
+      retour "vide|vide"
+    }
     si (BASE($t) == "booleen") { retour "entier|vide" }
     retour $t
   }
@@ -4615,6 +4635,11 @@ tant_que ($i < $N) {
     sinon si ($c == 94) { $dernier = "chapeau" }
     sinon si ($c == 58) { $dernier = "deuxpts" }
     sinon { $dernier = "autre" }
+  }
+  # '|' = valeur absolue (caractère LIBRE). Les '|' internes sont dans des
+  # chaines/commentaires, déjà consommés : aucun conflit de grammaire.
+  sinon si ($c == 124) {
+    joindre($gen, "absbar"); joindre($x, "|"); joindre($gl, $lnr); $i = $i + 1; $dernier = "autre"
   }
   sinon { $i = $i + 1 }
 }
@@ -10895,6 +10920,16 @@ fn vf_unai($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entier,
   }
   si ($t == "+") {
     retour vf_unai($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
+  }
+  # |x| -> (app ;abs x) ; les barres imbriquées sont gérées en récursion.
+  si ($t == "absbar") {
+    $r = vf_expr1($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
+    $q = vf_SEPR($r)
+    $sa = longueur($al)
+    joindre($al, entier(vf_NOD($r)))
+    $i = vf_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "app", ";abs", "", -1, -1, $sa, 1, $l)
+    si (vf_T0($g, $q) == "absbar") { $q = $q + 1 }
+    retour chaine($q) + "|" + chaine($i)
   }
   # préfixe !n = sous-factorielle (type entier, comme factorielle)
   si ($t == "sfact") {
