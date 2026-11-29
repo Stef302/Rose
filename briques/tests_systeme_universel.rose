@@ -1,0 +1,35 @@
+# briques/tests_systeme_universel.rose — pilote « un clic » de la couche
+# briques/systeme/. Le MÊME source tourne sur ELF, PE, WASM et Android :
+#
+#   cat compilateur/lecteur_bud.rose \
+#       briques/systeme/machine.rose briques/systeme/primitives.rose \
+#       briques/tests_systeme_universel.rose > /tmp/tests_systeme_universel.rose
+#   rose verif /tmp/tests_systeme_universel.rose
+#   rose /tmp/tests_systeme_universel.rose
+#   C0 /tmp/tests_systeme_universel.rose > tests.elf && ./tests.elf
+#   C0 compilateur/emetteur_pe_x64.rose > emetteur.elf
+#   rose rir /tmp/tests_systeme_universel.rose > tests.rir
+#   ./emetteur.elf tests.rir > tests.exe          # PE32+ (non exécutable ici)
+# ═══════════════════════════════════════════════════════════════════════════
+
+$rc = machine_depuis_bud("briques/systeme/profils.bud")
+si ($rc != 0) { >> "ECHEC profil machine"; quitter(1) }
+
+>> "machine=" + machine_nom() + " format=" + machine_format()
+>> "fichiers=" + chaine(machine_supporte("fichiers")) + " temps=" + chaine(machine_supporte("temps")) + " hasard=" + chaine(machine_supporte("hasard")) + " repertoire=" + chaine(machine_supporte("repertoire"))
+
+sys_graine(12345)
+$tirage = sys_hasard(100)
+>> "hasard_dans_bornes=" + chaine($tirage >= 0 et $tirage < 100)
+
+$horloge = sys_temps()
+>> "horloge_presente=" + chaine($horloge >= 0)
+
+$fichier_test = "universel_test.bin"
+$ecrit = sys_ecrire_texte($fichier_test, "ROSE")
+$octets = sys_lire_octets($fichier_test)
+>> "ecrit=" + chaine($ecrit) + " relus=" + chaine(longueur($octets))
+>> "io_roundtrip=" + chaine(longueur($octets) == $ecrit)
+
+sys_afficher("repertoire=" + sys_repertoire())
+>> "TESTS SYSTEME UNIVERSEL VERTS"

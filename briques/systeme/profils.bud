@@ -1,0 +1,11 @@
+# profils.bud — la machine active est une DONNÉE, pas du code Rose.
+# Changer `machine` suffit : le même source Rose est compilé pour une autre
+# cible. Les quatre profils sont déclarés dans briques/systeme/machine.rose.
+
+machine: "elf"
+
+# Valeurs possibles : "elf", "pe", "wasm", "android".
+#   elf     -> ELF64 AArch64 (syscalls Linux, tas à 0x60000000)
+#   pe      -> PE32+ AMD64 (KERNEL32.DLL + ADVAPI32.DLL via IAT)
+#   wasm    -> WASM32 (sortie seule, pas de système de fichiers hôte)
+#   android -> ELF64 AArch64 sur Bionic (même ABI noyau que elf)

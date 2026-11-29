@@ -366,6 +366,90 @@ fn x_ldq_rax($reg: entier, $disp: entier) -> entier {
 # shl rax, imm8 / sar rax, imm8  (REX.W C1 /4|/7)
 fn x_shl_rax($n: entier) -> entier { xb(72); xb(193); xb(224); xb($n % 256); retour 0 }
 fn x_sar_rax($n: entier) -> entier { xb(72); xb(193); xb(248); xb($n % 256); retour 0 }
+
+# ── Encodeurs génériques (helpers Win32, chantier UNIVERSALITE) ────────────
+# and reg64, imm8  (REX.W 83 /4 imm8). Sert à retirer le tag d'une valeur.
+fn x_and_imm8($reg: entier, $v: entier) -> entier {
+  $b = 0; si ($reg >= 8) { $b = 1 }
+  x_rex(1, 0, 0, $b); xb(131); xb(224 + ($reg % 8)); xb($v % 256)
+  retour 0
+}
+# shl / shr / sar reg64, imm8  (REX.W C1 /4, /5, /7)
+fn x_shl($reg: entier, $n: entier) -> entier {
+  $b = 0; si ($reg >= 8) { $b = 1 }
+  x_rex(1, 0, 0, $b); xb(193); xb(224 + ($reg % 8)); xb($n % 256)
+  retour 0
+}
+fn x_shr($reg: entier, $n: entier) -> entier {
+  $b = 0; si ($reg >= 8) { $b = 1 }
+  x_rex(1, 0, 0, $b); xb(193); xb(232 + ($reg % 8)); xb($n % 256)
+  retour 0
+}
+fn x_sar($reg: entier, $n: entier) -> entier {
+  $b = 0; si ($reg >= 8) { $b = 1 }
+  x_rex(1, 0, 0, $b); xb(193); xb(248 + ($reg % 8)); xb($n % 256)
+  retour 0
+}
+# mov eax, eax : zéro-extension du résultat 32 bits d'un appel Win32.
+fn x_zext_eax() -> entier { xb(137); xb(192); retour 0 }
+# mov reg64, qword [base + disp32]  (REX.W 8B /r, mod=10)
+fn x_ldq($reg: entier, $base: entier, $disp: entier) -> entier {
+  $r = 0; si ($reg >= 8) { $r = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(1, $r, 0, $b); xb(139)
+  xb(128 + ($reg % 8) * 8 + ($base % 8))
+  x_imm32($disp)
+  retour 0
+}
+# mov qword [base + disp32], reg64  (REX.W 89 /r, mod=10)
+fn x_stq($base: entier, $disp: entier, $reg: entier) -> entier {
+  $r = 0; si ($reg >= 8) { $r = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(1, $r, 0, $b); xb(137)
+  xb(128 + ($reg % 8) * 8 + ($base % 8))
+  x_imm32($disp)
+  retour 0
+}
+# movzx dst32, byte [base + idx]  (0F B6 /r, SIB scale=1)
+fn x_ldbyte_idx($dst: entier, $base: entier, $idx: entier) -> entier {
+  $r = 0; si ($dst >= 8) { $r = 1 }
+  $x = 0; si ($idx >= 8) { $x = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(0, $r, $x, $b); xb(15); xb(182)
+  xb(4 + ($dst % 8) * 8)
+  xb(($idx % 8) * 8 + ($base % 8))
+  retour 0
+}
+# mov byte [base + idx], src8  (88 /r, SIB scale=1)
+fn x_stbyte_idx($base: entier, $idx: entier, $src: entier) -> entier {
+  $r = 0; si ($src >= 8) { $r = 1 }
+  $x = 0; si ($idx >= 8) { $x = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(0, $r, $x, $b); xb(136)
+  xb(4 + ($src % 8) * 8)
+  xb(($idx % 8) * 8 + ($base % 8))
+  retour 0
+}
+# mov reg64, qword [base + idx*8]  (REX.W 8B /r, SIB scale=8)
+fn x_ldq_idx($reg: entier, $base: entier, $idx: entier) -> entier {
+  $r = 0; si ($reg >= 8) { $r = 1 }
+  $x = 0; si ($idx >= 8) { $x = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(1, $r, $x, $b); xb(139)
+  xb(4 + ($reg % 8) * 8)
+  xb(192 + ($idx % 8) * 8 + ($base % 8))
+  retour 0
+}
+# mov qword [base + idx*8], reg64  (REX.W 89 /r, SIB scale=8)
+fn x_stq_idx($base: entier, $idx: entier, $src: entier) -> entier {
+  $r = 0; si ($src >= 8) { $r = 1 }
+  $x = 0; si ($idx >= 8) { $x = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(1, $r, $x, $b); xb(137)
+  xb(4 + ($src % 8) * 8)
+  xb(192 + ($idx % 8) * 8 + ($base % 8))
+  retour 0
+}
 # test al, imm8  (A8 imm8)
 fn x_test_al($m: entier) -> entier { xb(168); xb($m % 256); retour 0 }
 fn x_prologue($frame: entier) -> entier {
@@ -548,6 +632,13 @@ $prim_erreur_lbl = 0
 $prim_supprimer_lbl = 0
 $prim_ecriretexte_lbl = 0
 $prim_cleexiste_lbl = 0
+$prim_lireoct_lbl = 0
+$prim_ecrirebin_lbl = 0
+$prim_repertoire_lbl = 0
+$prim_creerrep_lbl = 0
+$x_helper_pathbuf = 0
+$x_helper_alloc = 0
+$x_helper_mkstr = 0
 
 fn x_prim_lbl($nom: chaine) -> entier {
   si ($nom == "longueur") { retour $prim_longueur_lbl }
@@ -573,6 +664,10 @@ fn x_prim_lbl($nom: chaine) -> entier {
   si ($nom == "supprimer") { retour $prim_supprimer_lbl }
   si ($nom == "ecrire_texte") { retour $prim_ecriretexte_lbl }
   si ($nom == "cle_existe") { retour $prim_cleexiste_lbl }
+  si ($nom == "lire_octets") { retour $prim_lireoct_lbl }
+  si ($nom == "ecrire_binaire") { retour $prim_ecrirebin_lbl }
+  si ($nom == "repertoire") { retour $prim_repertoire_lbl }
+  si ($nom == "creer_repertoire") { retour $prim_creerrep_lbl }
   retour -1
 }
 
@@ -766,6 +861,20 @@ fn x_compile_fonction($f: entier, $principal: entier, $printl: entier) -> entier
   tant_que ($i < $x_fparam[$f] et $i < 4) {
     x_mem(137, $argregs[$i], x_slot_off($i))
     $i = $i + 1
+  }
+  # UNIVERSALITE : les noms `repertoire` / `creer_repertoire` sont des
+  # conventions de la couche briques/systeme. Le corps Rose (renvoyant "."
+  # sur ELF/WASM/Android) est REMPLACÉ ici par l'appel Win32 réel sur PE.
+  si ($x_fn[$f] == "repertoire") {
+    x_call_lbl($h_dir_current)
+    x_epilogue()
+    retour 0
+  }
+  si ($x_fn[$f] == "creer_repertoire") {
+    x_mem(139, 1, x_slot_off(0))
+    x_call_lbl($h_dir_create)
+    x_epilogue()
+    retour 0
   }
   $i = 0
   tant_que ($i < $x_fnop[$f]) {
@@ -1946,8 +2055,302 @@ $h_cle = 0
 $h_suppr = 0
 $h_ordre = 0
 $h_car = 0
+$h_clock = 0
+$h_random = 0
+$h_seed = 0
+$h_pathbuf = 0
+$h_lire_chaine = 0
+$h_lire_octets = 0
+$h_ecrire_chaine = 0
+$h_ecrire_liste = 0
+$h_dir_current = 0
+$h_dir_create = 0
 
 # Affichage d'une valeur étiquetée : chaîne -> octets, entier -> décimal.
+# ── Helpers Win32 réels (chantier UNIVERSALITE) ────────────────────────────
+# Aucun de ces helpers n'est un stub : tous appellent une API KERNEL32.DLL
+# ou ADVAPI32.DLL via l'IAT émise par x_pe(). Le même source Rose est donc
+# compilable vers ELF (syscalls Linux) et vers PE (API Win32).
+#
+# Conventions : une chaîne Rose est [tag=1][ncp][noct][octets…] | 1 ; une
+# liste d'entiers est [tag=2][len][cap][valeur i = entier<<3 à +32+8i] | 2.
+# Les locaux [rbp-8]…[rbp-96] sont réservés aux helpers ; l'espace d'appel
+# Win64 est [rsp+0..31] (shadow) puis [rsp+32], [rsp+40], [rsp+48].
+
+# x_emit_path_buf : depuis une chaîne étiquetée dans [rbp-8], émet un tampon
+# NUL-terminé. Sortie : RAX = pointeur, R11 = nombre d'octets (sans le NUL).
+fn x_emit_path_buf($lbl: entier, $alloc: entier) -> entier {
+  $Lloop = x_new()
+  $Ldone = x_new()
+  x_mark($lbl)
+  x_prologue(64)
+  x_mem(137, 1, -8)                  # RCX = chaîne étiquetée
+  x_mov(0, 1)
+  x_and_imm8(0, 248)                 # rax = pointeur du descripteur
+  x_ldq(9, 0, 16)                    # r9 = noct
+  x_mem(137, 9, -32)
+  x_mov(1, 9); x_addi(1, 1)
+  x_call_lbl($alloc)                 # HeapAlloc(noct+1)
+  x_mem(137, 0, -16)                 # [−16] = tampon
+  x_mem(139, 10, -8)
+  x_and_imm8(10, 248)
+  x_addi(10, 24)                     # r10 = octets de la chaîne
+  x_mem(137, 10, -24)
+  x_movimm(9, 0)
+  x_mark($Lloop)
+  x_mem(139, 8, -16)                 # r8 = tampon
+  x_mem(139, 10, -24)                # r10 = source
+  x_ldbyte_idx(11, 10, 9)
+  x_stbyte_idx(8, 9, 11)
+  x_addi(9, 1)
+  x_mem(139, 10, -32)
+  x_cmp(9, 10)
+  x_branch(140, $Lloop)              # tant que i < noct
+  x_movimm(11, 0)
+  x_stbyte_idx(8, 9, 11)             # NUL final
+  x_mem(139, 0, -16)
+  x_mem(139, 11, -32)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_read_file : CreateFileA + GetFileSize + ReadFile + CloseHandle.
+# $comme_chaine = 1 -> chaîne Rose ; 0 -> liste<entier> d'octets bruts.
+fn x_emit_read_file($lbl: entier, $alloc: entier, $pathbuf: entier, $mkstr: entier, $comme_chaine: entier) -> entier {
+  $Lerr = x_new()
+  $Lloop = x_new()
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_mem(137, 0, -8)
+  x_call_lbl($pathbuf)               # RAX = chemin NUL-terminé
+  x_mem(137, 0, -40)
+  x_mov(1, 0)
+  x_movimm(2, 2147483648)            # GENERIC_READ
+  x_movimm(8, 1)                     # FILE_SHARE_READ
+  x_movimm(9, 0)
+  x_movimm(10, 3); x_stq_rsp(32, 10) # OPEN_EXISTING
+  x_movimm(10, 128); x_stq_rsp(40, 10) # FILE_ATTRIBUTE_NORMAL
+  x_movimm(10, 0); x_stq_rsp(48, 10)
+  x_call_iat(6)                      # CreateFileA
+  x_movimm(10, -1)
+  x_cmp(0, 10)
+  x_branch(132, $Lerr)               # INVALID_HANDLE_VALUE
+  x_mem(137, 0, -48)                 # handle
+  x_mov(1, 0); x_movimm(2, 0)
+  x_call_iat(9)                      # GetFileSize
+  x_zext_eax()
+  x_mem(137, 0, -56)                 # taille
+  x_mov(1, 0); x_addi(1, 1)
+  x_call_lbl($alloc)
+  x_mem(137, 0, -64)                 # tampon brut
+  x_mem(139, 1, -48)
+  x_mov(2, 0)
+  x_mem(139, 8, -56)
+  x_mem(141, 9, -72)                 # &octets_lus
+  x_movimm(10, 0); x_stq_rsp(32, 10)
+  x_call_iat(7)                      # ReadFile
+  x_mem(139, 1, -48); x_call_iat(8)  # CloseHandle
+  si ($comme_chaine == 1) {
+    x_mem(139, 1, -64)
+    x_mov(2, 0)
+    x_mem(139, 8, -56)
+    x_call_lbl($mkstr)
+  } sinon {
+    x_mem(139, 9, -56)               # r9 = taille
+    x_mov(1, 9); x_addi(1, 8); x_shl(1, 3); x_addi(1, 32)
+    x_call_lbl($alloc)
+    x_mem(137, 0, -80)               # descripteur de liste
+    x_movimm(10, 2); x_stq_rax(0, 10)
+    x_mem(139, 10, -56); x_stq_rax(8, 10)
+    x_addi(10, 8); x_stq_rax(16, 10)
+    x_mem(139, 10, -80); x_addi(10, 32); x_mem(137, 10, -88) # données
+    x_movimm(9, 0)
+    x_mark($Lloop)
+    x_mem(139, 8, -64)               # r8 = brut
+    x_mem(139, 10, -88)              # r10 = données
+    x_ldbyte_idx(11, 8, 9)
+    x_shl(11, 3)
+    x_stq_idx(10, 9, 11)
+    x_addi(9, 1)
+    x_mem(139, 10, -56)
+    x_cmp(9, 10)
+    x_branch(140, $Lloop)
+    x_mem(139, 0, -80)
+    xb(72); xb(131); xb(200); xb(2)  # or rax, 2
+  }
+  x_epilogue()
+  x_mark($Lerr)
+  si ($comme_chaine == 1) {
+    x_movimm(0, 0)                   # chaîne vide
+  } sinon {
+    x_movimm(1, 32 + 8 * 8)
+    x_call_lbl($alloc)
+    x_movimm(10, 2); x_stq_rax(0, 10)
+    x_movimm(10, 0); x_stq_rax(8, 10)
+    x_movimm(10, 8); x_stq_rax(16, 10)
+    x_mov(10, 0); x_addi(10, 32); x_stq_rax(24, 10)
+    xb(72); xb(131); xb(200); xb(2)
+  }
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_write_file : CreateFileA + WriteFile + CloseHandle.
+# $depuis_liste = 1 -> liste<entier> ; 0 -> descripteur de chaîne.
+fn x_emit_write_file($lbl: entier, $alloc: entier, $pathbuf: entier, $depuis_liste: entier) -> entier {
+  $Lskip = x_new()
+  $Lloop = x_new()
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_mem(137, 1, -8)                  # chemin (attendu par pathbuf)
+  x_mem(137, 2, -96)                 # données (hors zone pathbuf -16/-24/-32)
+  x_mov(0, 1)
+  x_call_lbl($pathbuf)
+  x_mem(137, 0, -24)                 # chemin NUL-terminé
+  si ($depuis_liste == 1) {
+    x_mem(139, 0, -96)
+    x_and_imm8(0, 248)
+    x_ldq(9, 0, 8)                   # r9 = len
+    x_mem(137, 9, -32)
+    x_mov(1, 9)
+    x_call_lbl($alloc)
+    x_mem(137, 0, -48)               # tampon brut
+    x_mem(139, 10, -96)
+    x_and_imm8(10, 248)
+    x_addi(10, 32)
+    x_mem(137, 10, -40)              # données de la liste
+    x_movimm(9, 0)
+    x_mark($Lloop)
+    x_mem(139, 8, -40)
+    x_mem(139, 10, -48)
+    x_ldq_idx(11, 8, 9)
+    x_sar(11, 3)
+    x_stbyte_idx(10, 9, 11)
+    x_addi(9, 1)
+    x_mem(139, 10, -32)
+    x_cmp(9, 10)
+    x_branch(140, $Lloop)
+    x_branch(233, $Lskip)
+  } sinon {
+    x_mem(139, 0, -96)
+    x_and_imm8(0, 248)
+    x_ldq(9, 0, 16)                  # noct
+    x_mem(137, 9, -32)
+    x_addi(0, 24)                    # octets de la chaîne
+    x_mem(137, 0, -48)
+  }
+  x_mark($Lskip)
+  x_mem(139, 1, -24)
+  x_movimm(2, 1073741824)            # GENERIC_WRITE
+  x_movimm(8, 0)                     # MODE_CREATE
+  x_movimm(9, 0)
+  x_movimm(10, 2); x_stq_rsp(32, 10) # CREATE_ALWAYS
+  x_movimm(10, 128); x_stq_rsp(40, 10)
+  x_movimm(10, 0); x_stq_rsp(48, 10)
+  x_call_iat(6)                      # CreateFileA
+  x_mem(137, 0, -56)                 # handle
+  x_mem(139, 1, -56)
+  x_mem(139, 2, -48)
+  x_mem(139, 8, -32)
+  x_mem(141, 9, -64)                 # &octets_ecrits
+  x_movimm(10, 0); x_stq_rsp(32, 10)
+  x_call_iat(1)                      # WriteFile
+  x_mem(139, 1, -56); x_call_iat(8)  # CloseHandle
+  x_mem(139, 0, -32)
+  x_shl_rax(3)                       # résultat étiqueté
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_clock : GetTickCount64 (ms depuis le démarrage) -> entier étiqueté.
+fn x_emit_clock($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(64)
+  x_call_iat(11)
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_random : RtlGenRandom (ADVAPI32) -> entier étiqueté dans [0,n).
+# Repli xorshift64 si le générateur cryptographique échoue ; la graine
+# ($graine) initialise l'état de repli.
+fn x_emit_random($lbl: entier) -> entier {
+  $Lbound = x_new()
+  $Lfall = x_new()
+  x_mark($lbl)
+  x_prologue(64)
+  x_mem(137, 0, -8)                  # n étiqueté
+  x_mem(141, 1, -16)                 # tampon 8 octets
+  x_movimm(2, 8)
+  x_call_iat(16)                     # SystemFunction036 / RtlGenRandom
+  x_test_al(255)
+  x_branch(132, $Lfall)
+  x_ldq_rax(10, -16)
+  x_branch(233, $Lbound)
+  x_mark($Lfall)
+  x_movimm(9, 5368709120 + 8192 + 24) # image_base + .data + état
+  x_ldq(10, 9, 0)
+  x_mov(11, 10); x_shr(11, 12); x_rr(49, 10, 11) # state ^= state >> 12
+  x_mov(11, 10); x_shl(11, 25); x_rr(49, 10, 11) # state ^= state << 25
+  x_mov(11, 10); x_shr(11, 27); x_rr(49, 10, 11) # state ^= state >> 27
+  x_stq(9, 0, 10)
+  x_mark($Lbound)
+  x_mov(0, 10)                       # rax = tirage brut
+  x_mem(139, 11, -8); x_sar(11, 3)   # r11 = n
+  xb(73); xb(247); xb(235)           # mul r11 -> RDX = partie haute
+  x_mov(0, 2)
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_seed : graine(n) initialise l'état de repli du PRNG.
+fn x_emit_seed($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(64)
+  x_sar_rax(3)
+  x_movimm(9, 5368709120 + 8192 + 24)
+  x_stq(9, 0, 0)
+  x_movimm(0, 0)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_dir_current : GetCurrentDirectoryA -> chaîne Rose.
+fn x_emit_dir_current($lbl: entier, $mkstr: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_movimm(1, 260)
+  x_mem(141, 2, -288)                # tampon 260 octets sous RBP
+  x_call_iat(12)                     # GetCurrentDirectoryA
+  x_zext_eax()
+  x_mov(1, 2)                        # src
+  x_mov(2, 0)                        # ncp
+  x_mov(8, 0)                        # noct (ASCII)
+  x_call_lbl($mkstr)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_dir_create : CreateDirectoryA -> booléen Rose.
+fn x_emit_dir_create($lbl: entier, $pathbuf: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_mem(137, 1, -8)
+  x_mov(0, 1)
+  x_call_lbl($pathbuf)
+  x_mem(137, 0, -24)
+  x_mov(1, 0); x_movimm(2, 0)
+  x_call_iat(14)                     # CreateDirectoryA
+  x_test_al(255)
+  xb(15); xb(149); xb(192)           # setne al
+  xb(15); xb(182); xb(192)           # movzx eax, al
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+
 fn x_emit_print_val($lbl: entier) -> entier {
   x_mark($lbl)
   x_prologue(176)
@@ -2050,9 +2453,10 @@ fn x_emit_prim($nom: chaine, $lbl: entier) -> entier {
   } sinon si ($nom == "quitter") {
     x_mem(139, 1, -8); xb(72); xb(131); xb(233); xb(248); x_mov(1, 0)
     x_call_iat(2)
-  } sinon si ($nom == "temps" ou $nom == "hasard") {
-    x_call_iat(11)
-    x_shl_rax(3)
+  } sinon si ($nom == "temps") {
+    x_call_lbl($h_clock)
+  } sinon si ($nom == "hasard" ou $nom == "prng") {
+    x_call_lbl($h_random)
   } sinon si ($nom == "partie_entiere" ou $nom == "flottant") {
     x_mem(139, 0, -8)
     xb(73); xb(131); xb(226); xb(7)
@@ -2061,7 +2465,7 @@ fn x_emit_prim($nom: chaine, $lbl: entier) -> entier {
     x_call_lbl($h_entier)
     x_mark($Lpf)
   } sinon si ($nom == "graine") {
-    x_movimm(0, 0)
+    x_call_lbl($h_seed)
   } sinon si ($nom == "nb_arguments") {
     x_movimm(0, 0)
   } sinon si ($nom == "argument") {
@@ -2083,11 +2487,18 @@ fn x_emit_prim($nom: chaine, $lbl: entier) -> entier {
     xb(72); xb(199); xb(68); xb(36); xb(32); x_imm32(0)
     x_call_iat(1)
     x_movimm(0, 0)
-  } sinon si ($nom == "lire_texte" ou $nom == "ecrire_bytes" ou $nom == "ecrire_texte") {
-    x_movimm(1, 0)
-    x_movimm(2, 0)
-    x_movimm(8, 0)
-    x_call_lbl($h_make_str)
+  } sinon si ($nom == "lire_texte") {
+    x_call_lbl($h_lire_chaine)
+  } sinon si ($nom == "lire_octets") {
+    x_call_lbl($h_lire_octets)
+  } sinon si ($nom == "ecrire_bytes" ou $nom == "ecrire_texte") {
+    x_call_lbl($h_ecrire_chaine)
+  } sinon si ($nom == "ecrire_binaire") {
+    x_call_lbl($h_ecrire_liste)
+  } sinon si ($nom == "repertoire") {
+    x_call_lbl($h_dir_current)
+  } sinon si ($nom == "creer_repertoire") {
+    x_call_lbl($h_dir_create)
   } sinon {
     x_movimm(0, 0)
   }
@@ -2136,7 +2547,7 @@ fn x_parse($src: chaine) -> entier {
 # ── Patch des sauts et des appels IAT ──────────────────────────────────────
 $rva_text = 4096
 $x_rva_data = 8192
-$x_iat_off = 200
+$x_iat_off = 240                 # 17 entrées ILT/IAT: 96..228, IAT 240..372
 fn x_patch() -> chaine {
   # Jointure équilibrée : l'accumulation `+` octet par octet devient O(n^2)
   # dans le runtime natif (mesuré sur le RIR complet de 795 634 octets).
@@ -2201,20 +2612,25 @@ fn pe_raw($s: chaine) -> chaine {
 fn x_pe($bin: chaine) -> chaine {
   $rva_data = $x_rva_data
   $image_base = 5368709120        # 0x140000000
-  $imp_off = 32                   # 0x20
-  $ilt_off = 96                   # 0x60 : 12 entrées + terminateur -> 200
-  $iat_off = $x_iat_off           # 0xC8 : 12 entrées + terminateur -> 304
-  $hint_base = 320                # 0x140 (12 × 32 octets : les noms longs dépassent 16)
-  $dll_off = 704                  # 0x2C0
-  $nimports = 12
-  $data_sz = 1024                 # .data : ILT/IAT + 12 noms + DLL name
+  $imp_off = 32                   # 0x20 : descripteur KERNEL32
+  $imp2_off = 52                  # 0x34 : descripteur ADVAPI32
+  $ilt_off = 96                   # 0x60 : 17 entrées + terminateur -> 240
+  $iat_off = $x_iat_off           # 0xF0 : 17 entrées + terminateur -> 384
+  $hint_base = 384                # 0x180 (17 × 32 octets)
+  $dll_off = 928                  # 0x3A0 (17 × 32 = 544 -> 928)
+  $dll2_off = 941                 # 0x3AD ("KERNEL32.DLL\0" = 13 octets)
+  $nimports = 17
+  $nkernel = 16                   # la 17e entrée appartient à ADVAPI32
+  $data_sz = 1024                 # .data : ILT/IAT + noms + 2 DLL names
   $text_len = longueur($bin)
   $text_raw = partie_entiere(($text_len + 511) / 512) * 512
   $off_text = 1024
   $off_data = $off_text + $text_raw
   $off_pdata = $off_data + 512
+  $off_rsrc = $off_pdata + 512
   $rva_pdata = partie_entiere(($rva_data + 512 + 4095) / 4096) * 4096
-  $size_image = $rva_pdata + 4096
+  $rva_rsrc = $rva_pdata + 4096
+  $size_image = $rva_rsrc + 4096
 
   $out = "MZ"
   $out = pe_c($out, 60)
@@ -2225,7 +2641,7 @@ fn x_pe($bin: chaine) -> chaine {
 
   # COFF
   $out = $out + u16le(34404)      # 0x8664 AMD64
-  $out = $out + u16le(3)
+  $out = $out + u16le(4)          # .text, .data, .pdata, .rsrc
   $out = $out + u32le(0) + u32le(0) + u32le(0)
   $out = $out + u16le(240)        # SizeOfOptionalHeader
   $out = $out + u16le(34)         # 0x22 EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE
@@ -2243,11 +2659,11 @@ fn x_pe($bin: chaine) -> chaine {
   $out = $out + u64le(1048576) + u64le(4096) + u64le(1048576) + u64le(4096)
   $out = $out + u32le(0) + u32le(16)
   $out = $out + pe_z(8)
-  $out = $out + u32le($rva_data + $imp_off) + u32le(40)
-  $out = $out + pe_z(8)
+  $out = $out + u32le($rva_data + $imp_off) + u32le(60)  # 2 DLL + descripteur nul
+  $out = $out + u32le($rva_rsrc) + u32le(512)            # .rsrc vide mais valide
   $out = $out + u32le($rva_pdata) + u32le(12)
   $out = $out + pe_z(64)
-  $out = $out + u32le($rva_data + $iat_off) + u32le(8 * $nimports)
+  $out = $out + u32le($rva_data + $iat_off) + u32le(8 * ($nimports + 1))
   $out = $out + pe_z(24)
 
   # Section headers
@@ -2261,20 +2677,28 @@ fn x_pe($bin: chaine) -> chaine {
   $out = $out + ".pdata" + pe_z(2)
   $out = $out + u32le(36) + u32le($rva_pdata) + u32le(512) + u32le($off_pdata)
   $out = $out + u32le(0) + u32le(0) + u16le(0) + u16le(0) + u32le(1073741888)
+  $out = $out + ".rsrc" + pe_z(3)
+  $out = $out + u32le(512) + u32le($rva_rsrc) + u32le(512) + u32le($off_rsrc)
+  $out = $out + u32le(0) + u32le(0) + u16le(0) + u16le(0) + u32le(1073741888)
   $out = pe_c($out, 1024)
 
   # .data
   $noms = ["GetStdHandle", "WriteFile", "ExitProcess", "GetProcessHeap",
            "HeapAlloc", "HeapFree", "CreateFileA", "ReadFile", "CloseHandle",
-           "GetFileSize", "GetCommandLineA", "GetTickCount64"]
+           "GetFileSize", "GetCommandLineA", "GetTickCount64",
+           "GetCurrentDirectoryA", "SetCurrentDirectoryA", "CreateDirectoryA",
+           "GetTempPathA", "SystemFunction036"]
   $dat = pe_c("", 32)
   $dat = $dat + u32le($rva_data + $ilt_off) + u32le(0) + u32le(0) + u32le($rva_data + $dll_off) + u32le($rva_data + $iat_off)
+  # Second descripteur : ADVAPI32 (les entrées 16 et suivantes de l'ILT/IAT).
+  $dat = $dat + u32le($rva_data + $ilt_off + 8 * $nkernel) + u32le(0) + u32le(0)
+  $dat = $dat + u32le($rva_data + $dll2_off) + u32le($rva_data + $iat_off + 8 * $nkernel)
   $dat = pe_c($dat, 72)                  # descripteur nul
   $dat = pe_c($dat, 96)
   $i = 0
   tant_que ($i < $nimports) { $dat = $dat + u64le($rva_data + $hint_base + 32 * $i); $i = $i + 1 }
   $dat = $dat + u64le(0)                 # terminateur ILT
-  $dat = pe_c($dat, $iat_off)            # alignement IAT (12 entrées)
+  $dat = pe_c($dat, $iat_off)            # alignement IAT (17 entrées)
   $i = 0
   tant_que ($i < $nimports) { $dat = $dat + u64le($rva_data + $hint_base + 32 * $i); $i = $i + 1 }
   $dat = $dat + u64le(0)                 # terminateur IAT
@@ -2287,6 +2711,7 @@ fn x_pe($bin: chaine) -> chaine {
   }
   $dat = pe_c($dat, $dll_off)
   $dat = $dat + "KERNEL32.DLL" + caractere(0)
+  $dat = $dat + "ADVAPI32.DLL" + caractere(0)
   $dat = pe_c($dat, $data_sz)
 
   $out = $out + $bin
@@ -2306,6 +2731,9 @@ fn x_pe($bin: chaine) -> chaine {
   $pd = $pd + u16le($frame % 65536) + u16le(partie_entiere($frame / 65536) % 65536)
   $pd = pe_c($pd, 512)
   $out = $out + $pd
+  # .rsrc vide (arbre de ressources à zéro) : `verifier-res.py` peut ainsi
+  # contrôler la section exactement comme sur un PE lié par lld-link.
+  $out = $out + pe_z(512)
   retour $out
 }
 
@@ -2328,6 +2756,10 @@ si (nb_arguments() >= 1) {
     $i = 0
     tant_que ($i < 14) { joindre($x_bin_lbl, x_new()); $i = $i + 1 }
     $printl = x_new()
+    # Labels des conventions de répertoire : nécessaires AVANT la compilation
+    # des fonctions (x_compile_fonction intercepte ces deux noms).
+    $h_dir_current = x_new()
+    $h_dir_create = x_new()
     x_compile_fonction($principal, $principal, $printl)
     $i = 0
     tant_que ($i < $nfn) {
@@ -2354,6 +2786,18 @@ si (nb_arguments() >= 1) {
   $h_suppr = x_new()
   $h_ordre = x_new()
   $h_car = x_new()
+  $h_clock = x_new()
+  $h_random = x_new()
+  $h_seed = x_new()
+  $h_pathbuf = x_new()
+  $h_lire_chaine = x_new()
+  $h_lire_octets = x_new()
+  $h_ecrire_chaine = x_new()
+  $h_ecrire_liste = x_new()
+  $prim_lireoct_lbl = x_new()
+  $prim_ecrirebin_lbl = x_new()
+  $prim_repertoire_lbl = x_new()
+  $prim_creerrep_lbl = x_new()
   x_emit_alloc($h_alloc)
   x_emit_free($h_free)
   x_emit_make_str($h_make_str, $h_alloc)
@@ -2373,6 +2817,17 @@ si (nb_arguments() >= 1) {
   x_emit_supprimer($h_suppr)
   x_emit_ordre($h_ordre)
   x_emit_caractere($h_car, $h_make_str)
+  # Helpers Win32 réels : aucune primitive d'E/S n'est un stub.
+  x_emit_path_buf($h_pathbuf, $h_alloc)
+  x_emit_read_file($h_lire_chaine, $h_alloc, $h_pathbuf, $h_make_str, 1)
+  x_emit_read_file($h_lire_octets, $h_alloc, $h_pathbuf, $h_make_str, 0)
+  x_emit_write_file($h_ecrire_chaine, $h_alloc, $h_pathbuf, 0)
+  x_emit_write_file($h_ecrire_liste, $h_alloc, $h_pathbuf, 1)
+  x_emit_clock($h_clock)
+  x_emit_random($h_random)
+  x_emit_seed($h_seed)
+  x_emit_dir_current($h_dir_current, $h_make_str)
+  x_emit_dir_create($h_dir_create, $h_pathbuf)
   $i = 0
   tant_que ($i < longueur($x_bin_lbl)) {
     x_emit_bin_helper($i, $x_bin_lbl[$i], $h_truth, $h_concat, $h_strcmp, $h_chaine)
@@ -2382,7 +2837,8 @@ si (nb_arguments() >= 1) {
            "lire_texte", "ordre", "argument", "ecrire_bytes", "inserer",
            "caractere", "nb_arguments", "table", "partie_entiere", "hasard",
            "temps", "flottant", "graine", "afficher_erreur", "supprimer",
-           "ecrire_texte", "cle_existe"]
+           "ecrire_texte", "cle_existe", "lire_octets", "ecrire_binaire",
+           "repertoire", "creer_repertoire"]
   $i = 0
   tant_que ($i < longueur($noms)) {
     $l = x_prim_lbl($noms[$i])
