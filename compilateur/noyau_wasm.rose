@@ -318,7 +318,7 @@ fn facteur() -> entier {
   si (estch($c) == 1) {
     $v = lire_nb(0)
     # Rose N'IMPLIQUE PAS la multiplication : `3x` est le nombre 3 suivi
-    # d'un identifiant que l'analyseur ignore (vérifié sur l'oracle 0.1.93 :
+    # d'un identifiant que l'analyseur ignore (vérifié sur l'oracle 0.1.97 :
     # `>> 3x` rend 3, `>> 3x - 7x` rend 3). L'ancienne multiplication
     # implicite rendait -20 et cassait le cas canonique c1.
     retour postfixe($v)

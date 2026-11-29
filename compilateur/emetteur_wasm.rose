@@ -868,7 +868,7 @@ fn ew_module($rir: chaine) -> chaine {
   $secCode = ew_section(10, $scode, longueur($scode))
 
   # Data : version Rose Courante, message d'erreur, signature.
-  $version = "0.1.93"
+  $version = "0.1.97"
   $d1 = ew_octet(0) + ew_octet(65) + ew_sleb(131072) + ew_octet(11)
       + ew_uleb(longueur($version) + 4) + ew_u32le(longueur($version)) + $version
   $msg = "Rose : erreur : identifiant inconnu" + ew_octet(0)
