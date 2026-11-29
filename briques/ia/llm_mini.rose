@@ -1,0 +1,392 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# llm_mini.rose — EXPLORATION : mécanisme d'attention en ROSE PUR, virgule fixe
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# ⚠ CECI EST UNE EXPLORATION, PAS UN LLM FONCTIONNEL.
+# Le but est de démontrer que le MÉCANISME (embeddings, Q/K/V, produit
+# scalaire mis à l'échelle, softmax stable, agrégation, tête de sortie,
+# descente sur la tête) tourne dans le langage Rose, avec une arithmétique
+# entière exacte et déterministe — sans flottant natif, sans primitive Rust,
+# sans bibliothèque, sans poids externes.
+#
+# REPRÉSENTATION — virgule fixe, E = 100000 (comme briques/ia/reseau.rose) :
+#   x réel  <->  X entier = x * E, arrondi de façon DÉTERMINISTE.
+#   lm_mul(a,b) = a*b ÷ E   (troncature vers zéro, signe normalisé).
+#   lm_exp(x) pour x <= 0 : (1 + x/2^8)^2^8  (8 carrés), sans exp native.
+#   lm_softmax : soustrait le max (stabilité), exp, puis normalise à E.
+#   Tout tient dans i64 : |a*b| <= 10^10, E^3 = 10^15 << 2^63.
+#
+# MODÈLE — liste plate d'entiers (aucune table, aucun type composite) :
+#   [ V, d, emb(V*d), Wq(d*d), Wk(d*d), Wv(d*d), Wout(V*d) ]
+#   V = vocabulaire, d = dimension (8 ici). Matrices en lignes.
+#   Les poids sont initialisés par un LCG entier : mêmes V,d,graine =>
+#   octets identiques sur l'oracle Rust, l'ELF self-hosté, PE et WASM.
+#
+# ATTENTION — 1 tête, causale :
+#   x_t      = emb(tok_t) + pos(t)                 (pos : fonction entière)
+#   q_t      = Wq · x_t ; k_s = Wk · x_s ; v_s = Wv · x_s
+#   score(t,s) = (q_t · k_s)/sqrt(8)   ssi s <= t ; -1000 sinon (masque)
+#   ctx_t    = Σ_s softmax_s(score(t,s)) · v_s
+#   logits   = Wout · ctx_t ; distribution = softmax(logits)
+#
+# CE QUI MANQUE POUR UN VRAI LLM (voir rose/docs/LLM_FAISABILITE.md) :
+#   multi-têtes, couches empilées, régularisation, optimisation Q/K/V/W,
+#   tokenisation, corpus massif, précision > 1/100000, accélération.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ─── 0. Arithmétique entière exacte ──────────────────────────────────────
+
+fn lm_E() -> entier {
+  retour 100000
+}
+
+fn lm_div(a: entier, b: entier) -> entier {
+  si (b == 0) { retour 0 }
+  $x = a
+  $y = b
+  $sg = 1
+  si ($x < 0) { $sg = -$sg ; $x = -$x }
+  si ($y < 0) { $sg = -$sg ; $y = -$y }
+  retour $sg * partie_entiere($x / $y)
+}
+
+fn lm_mul(a: entier, b: entier) -> entier {
+  retour lm_div(a * b, 100000)
+}
+
+#(exp(x) pour x <= 0, x en virgule fixe. (1+x/256)^256, 8 carrés exacts.)
+fn lm_exp(x: entier) -> entier {
+  $xx = x
+  si ($xx > 0) { $xx = 0 }
+  si ($xx < -1600000) { $xx = -1600000 }
+  $y = 100000 + lm_div($xx, 256)
+  $k = 0
+  tant_que ($k < 8) { $y = lm_mul($y, $y) ; $k = $k + 1 }
+  retour $y
+}
+
+# ─── 1. Utilitaires de listes (le moteur interdit l'affectation par index) ──
+
+fn lm_sans_sentinel(l: liste<entier>) -> liste<entier> {
+  $o = [l[1]]
+  $k = 2
+  tant_que ($k < longueur(l)) { joindre($o, l[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+fn lm_zeros(n: entier) -> liste<entier> {
+  si (n == 1) { $z = [0, 0] ; retour $z }
+  $r = [0]
+  $k = 0
+  tant_que ($k < n) { joindre($r, 0) ; $k = $k + 1 }
+  retour lm_sans_sentinel($r)
+}
+
+fn lm_set(lst: liste<entier>, idx: entier, v: entier) -> liste<entier> {
+  $o = [0]
+  $k = 0
+  tant_que ($k < longueur(lst)) {
+    $x = lst[$k]
+    si ($k == idx) { $x = v }
+    joindre($o, $x)
+    $k = $k + 1
+  }
+  retour lm_sans_sentinel($o)
+}
+
+# ─── 2. Softmax stable ──────────────────────────────────────────────────
+
+fn lm_max(l: liste<entier>, n: entier) -> entier {
+  $m = l[0]
+  $k = 1
+  tant_que ($k < n) { si (l[$k] > $m) { $m = l[$k] } ; $k = $k + 1 }
+  retour $m
+}
+
+# Soustraire une constante : sert au test d'invariance par translation.
+fn lm_decal(l: liste<entier>, n: entier, c: entier) -> liste<entier> {
+  $o = [0]
+  $k = 0
+  tant_que ($k < n) { joindre($o, l[$k] + c) ; $k = $k + 1 }
+  retour lm_sans_sentinel($o)
+}
+
+fn lm_softmax(l: liste<entier>, n: entier) -> liste<entier> {
+  $mx = lm_max(l, n)
+  $e = [0]
+  $tot = 0
+  $k = 0
+  tant_que ($k < n) {
+    $z = lm_exp(l[$k] - $mx)
+    joindre($e, $z)
+    $tot = $tot + $z
+    $k = $k + 1
+  }
+  $e = lm_sans_sentinel($e)
+  $p = [0]
+  $k = 0
+  tant_que ($k < n) {
+    joindre($p, lm_div($e[$k] * 100000, $tot))
+    $k = $k + 1
+  }
+  retour lm_sans_sentinel($p)
+}
+
+# ─── 3. Structure du modèle ─────────────────────────────────────────────
+
+fn lm_vocab(m: liste<entier>) -> entier { retour m[0] }
+fn lm_dim(m: liste<entier>) -> entier { retour m[1] }
+fn lm_off_emb(m: liste<entier>) -> entier { retour 2 }
+fn lm_off_q(m: liste<entier>) -> entier { retour 2 + m[0] * m[1] }
+fn lm_off_k(m: liste<entier>) -> entier { retour lm_off_q(m) + m[1] * m[1] }
+fn lm_off_v(m: liste<entier>) -> entier { retour lm_off_k(m) + m[1] * m[1] }
+fn lm_off_out(m: liste<entier>) -> entier { retour lm_off_v(m) + m[1] * m[1] }
+fn lm_taille(m: liste<entier>) -> entier { retour lm_off_out(m) + m[0] * m[1] }
+
+fn lm_w(m: liste<entier>, off: entier, lig: entier, col: entier) -> entier {
+  retour m[off + lig * m[1] + col]
+}
+
+fn lm_emb(m: liste<entier>, tok: entier, j: entier) -> entier {
+  retour m[lm_off_emb(m) + tok * m[1] + j]
+}
+
+# Position déterministe, sans table : fonction entière bornée [-0.5, 0.5].
+fn lm_pos(t: entier, j: entier) -> entier {
+  $x = ((t + 1) * (j + 3) * 37) % 101
+  retour lm_div(($x - 50) * 100000, 100)
+}
+
+fn lm_creer(vocab: entier, d: entier, graine: entier) -> liste<entier> {
+  $m = [vocab, d]
+  $etat = graine
+  $n = vocab * d
+  $k = 0
+  tant_que ($k < n) {
+    $etat = ($etat * 1103515245 + 12345) % 2147483648
+    $v = ($etat % 2001) - 1000
+    joindre($m, lm_div($v * 100000, 1000))
+    $k = $k + 1
+  }
+  $b = 0
+  tant_que ($b < 3) {
+    $k = 0
+    tant_que ($k < d * d) {
+      $etat = ($etat * 1103515245 + 12345) % 2147483648
+      $v = ($etat % 2001) - 1000
+      joindre($m, lm_div($v * 100000, 2000))
+      $k = $k + 1
+    }
+    $b = $b + 1
+  }
+  $k = 0
+  tant_que ($k < vocab * d) {
+    $etat = ($etat * 1103515245 + 12345) % 2147483648
+    $v = ($etat % 2001) - 1000
+    joindre($m, lm_div($v * 100000, 2000))
+    $k = $k + 1
+  }
+  retour $m
+}
+
+# ─── 4. Produit matriciel et attention ───────────────────────────────────
+
+fn lm_dot(a: liste<entier>, b: liste<entier>, d: entier) -> entier {
+  $s = 0
+  $k = 0
+  tant_que ($k < d) { $s = $s + lm_mul(a[$k], b[$k]) ; $k = $k + 1 }
+  retour $s
+}
+
+# vecteur W[lig,:] · (emb(tok)+pos(t)), de dimension d.
+fn lm_vec(m: liste<entier>, tok: entier, t: entier, off: entier) -> liste<entier> {
+  $o = [0]
+  $j = 0
+  tant_que ($j < m[1]) {
+    $acc = 0
+    $k = 0
+    tant_que ($k < m[1]) {
+      $x = lm_emb(m, tok, $k) + lm_pos(t, $k)
+      $acc = $acc + lm_mul(lm_w(m, off, $j, $k), $x)
+      $k = $k + 1
+    }
+    joindre($o, $acc)
+    $j = $j + 1
+  }
+  retour lm_sans_sentinel($o)
+}
+
+# Scores q_t·k_s/sqrt(8), avec ou sans masque causal (causal = 1 / 0).
+fn lm_scores(m: liste<entier>, toks: liste<entier>, n: entier, t: entier, causal: entier) -> liste<entier> {
+  $d = m[1]
+  $q = lm_vec(m, toks[$t], $t, lm_off_q(m))
+  $sc = [0]
+  $s = 0
+  tant_que ($s < n) {
+    $ks = lm_vec(m, toks[$s], $s, lm_off_k(m))
+    $dot = lm_dot($q, $ks, $d)
+    $z = lm_mul($dot, 35355)
+    si (causal == 1 et $s > t) { $z = -100000000 }
+    joindre($sc, $z)
+    $s = $s + 1
+  }
+  retour lm_sans_sentinel($sc)
+}
+
+# Contexte attentionnel à la position t (masque causal s <= t).
+fn lm_attn(m: liste<entier>, toks: liste<entier>, n: entier, t: entier) -> liste<entier> {
+  $d = m[1]
+  $sc = lm_scores(m, toks, n, t, 1)
+  $w = lm_softmax($sc, n)
+  $vs = [0]
+  $s = 0
+  tant_que ($s < n) {
+    $v = lm_vec(m, toks[$s], $s, lm_off_v(m))
+    $j = 0
+    tant_que ($j < $d) { joindre($vs, $v[$j]) ; $j = $j + 1 }
+    $s = $s + 1
+  }
+  $vs = lm_sans_sentinel($vs)
+  $ctx = [0]
+  $j = 0
+  tant_que ($j < $d) {
+    $acc = 0
+    $s = 0
+    tant_que ($s < n) { $acc = $acc + lm_mul($w[$s], $vs[$s * $d + $j]) ; $s = $s + 1 }
+    joindre($ctx, $acc)
+    $j = $j + 1
+  }
+  retour lm_sans_sentinel($ctx)
+}
+
+# ─── 5. Tête de sortie, inférence ───────────────────────────────────────
+
+fn lm_logits(m: liste<entier>, ctx: liste<entier>) -> liste<entier> {
+  $o = [0]
+  $v = 0
+  tant_que ($v < m[0]) {
+    $acc = 0
+    $j = 0
+    tant_que ($j < m[1]) {
+      $acc = $acc + lm_mul(lm_w(m, lm_off_out(m), $v, $j), ctx[$j])
+      $j = $j + 1
+    }
+    joindre($o, $acc)
+    $v = $v + 1
+  }
+  retour lm_sans_sentinel($o)
+}
+
+fn lm_dist(m: liste<entier>, toks: liste<entier>, n: entier, t: entier) -> liste<entier> {
+  retour lm_softmax(lm_logits(m, lm_attn(m, toks, n, t)), m[0])
+}
+
+fn lm_argmax(l: liste<entier>, n: entier) -> entier {
+  $best = 0
+  $k = 1
+  tant_que ($k < n) { si (l[$k] > l[$best]) { $best = $k } ; $k = $k + 1 }
+  retour $best
+}
+
+fn lm_pred(m: liste<entier>, toks: liste<entier>, n: entier, t: entier) -> entier {
+  retour lm_argmax(lm_dist(m, toks, n, t), m[0])
+}
+
+# Nombre de prédictions justes du token suivant sur le corpus (t = 0..n-2).
+fn lm_correct(m: liste<entier>, toks: liste<entier>, n: entier) -> entier {
+  $c = 0
+  $t = 0
+  tant_que ($t < n - 1) {
+    si (lm_pred(m, toks, n, $t) == toks[$t + 1]) { $c = $c + 1 }
+    $t = $t + 1
+  }
+  retour $c
+}
+
+# ─── 6. Entraînement de la TÊTE UNIQUEMENT (Q/K/V restent fixes) ─────────
+
+fn lm_entrainer(m: liste<entier>, toks: liste<entier>, n: entier, iterations: entier, pas: entier) -> liste<entier> {
+  $res = m
+  $V = m[0]
+  $d = m[1]
+  $nb = n - 1
+  $it = 0
+  tant_que ($it < iterations) {
+    $grad = lm_zeros($V * $d)
+    $t = 0
+    tant_que ($t < $nb) {
+      $ctx = lm_attn($res, toks, n, $t)
+      $p = lm_softmax(lm_logits($res, $ctx), $V)
+      $cible = toks[$t + 1]
+      $v = 0
+      tant_que ($v < $V) {
+        $cv = 0
+        si ($v == $cible) { $cv = 100000 }
+        $err = $p[$v] - $cv
+        $j = 0
+        tant_que ($j < $d) {
+          $idx = $v * $d + $j
+          $g = lm_mul($err, $ctx[$j])
+          $grad = lm_set($grad, $idx, $grad[$idx] + $g)
+          $j = $j + 1
+        }
+        $v = $v + 1
+      }
+      $t = $t + 1
+    }
+    $nouv = $res
+    $idx = 0
+    tant_que ($idx < $V * $d) {
+      $moy = lm_div($grad[$idx], $nb)
+      $pas_grad = lm_mul($pas, $moy)
+      $pos = lm_off_out($res) + $idx
+      $nouv = lm_set($nouv, $pos, $res[$pos] - $pas_grad)
+      $idx = $idx + 1
+    }
+    $res = $nouv
+    $it = $it + 1
+  }
+  retour $res
+}
+
+# ─── 7. Persistance ─────────────────────────────────────────────────────
+
+fn lm_sauvegarder(m: liste<entier>, chemin: chaine) -> booleen {
+  $s = ""
+  $k = 0
+  tant_que ($k < longueur(m)) {
+    si ($k > 0) { $s = $s + " " }
+    $s = $s + chaine(m[$k])
+    $k = $k + 1
+  }
+  ecrire_texte(chemin, $s)
+  retour vrai
+}
+
+fn lm_charger(chemin: chaine) -> liste<entier> {
+  $s = lire_texte(chemin)
+  $r = [0]
+  $n = 0
+  $sg = 1
+  $dedans = 0
+  $k = 0
+  tant_que ($k < longueur($s)) {
+    $c = ordre(sous_chaine($s, $k, $k + 1))
+    si ($c == 45) { $sg = -1 ; $dedans = 1 }
+    sinon si ($c >= 48 et $c <= 57) { $n = $n * 10 + ($c - 48) ; $dedans = 1 }
+    sinon {
+      si ($dedans == 1) { joindre($r, $sg * $n) }
+      $n = 0 ; $sg = 1 ; $dedans = 0
+    }
+    $k = $k + 1
+  }
+  si ($dedans == 1) { joindre($r, $sg * $n) }
+  retour lm_sans_sentinel($r)
+}
+
+# ─── 8. Corpus minuscule intégré (16 tokens < 200) ──────────────────────
+
+fn lm_corpus() -> liste<entier> {
+  $c = [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]
+  retour $c
+}

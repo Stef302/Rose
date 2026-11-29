@@ -1,0 +1,125 @@
+# tests_llm_mini.rose — banc de tests du prototype d'attention Rose pur.
+#
+#   ROSE_SANS_JIT=1 ./docs/telechargements/rose-aarch64-linux verif briques/tests_llm_mini.rose
+#   ROSE_SANS_JIT=1 ./docs/telechargements/rose-aarch64-linux briques/tests_llm_mini.rose
+#
+# Mode interprète IMPÉRATIF : dans l'oracle 0.1.73, le JIT écrit les
+# arguments calculés d'un appel imbriqué dans les variables de l'appelant
+# (reproduit dans rose/docs/LLM_FAISABILITE.md). Les tests tournent donc
+# avec ROSE_SANS_JIT=1, comme le protocole briques/ia/valider.sh.
+#
+# Chaque cas imprime son numéro ; tout échec termine par quitter(num).
+
+importer "briques/ia/llm_mini.rose"
+
+$total = 0
+
+fn lm_test(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + chaine(obtenu) + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lm_test_b(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lm_ecart(a: entier, b: entier) -> entier {
+  si (a > b) { retour a - b }
+  retour b - a
+}
+
+fn lm_somme(l: liste<entier>, n: entier) -> entier {
+  $s = 0
+  $k = 0
+  tant_que ($k < n) { $s = $s + l[$k] ; $k = $k + 1 }
+  retour $s
+}
+
+# ── 1. Arithmétique virgule fixe ────────────────────────────────────────
+$total = $total + 1 ; lm_test("echelle E", lm_E(), 100000, 1)
+$total = $total + 1 ; lm_test("div positif", lm_div(7, 2), 3, 2)
+$total = $total + 1 ; lm_test("div negatif", lm_div(-7, 2), -3, 3)
+$total = $total + 1 ; lm_test("div zero", lm_div(7, 0), 0, 4)
+$total = $total + 1 ; lm_test("mul fixe", lm_mul(100000, 100000), 100000, 5)
+$total = $total + 1 ; lm_test_b("mul exact", lm_mul(50000, 20000) == 10000, 6)
+
+# ── 2. exp fixe et softmax stable ───────────────────────────────────────
+$total = $total + 1 ; lm_test("exp(0)", lm_exp(0), 100000, 7)
+$total = $total + 1 ; lm_test_b("exp(-1) ~ 0.3679", lm_ecart(lm_exp(-100000), 36788) < 200, 8)
+$total = $total + 1 ; lm_test_b("exp decroit", lm_exp(-100000) < lm_exp(0), 9)
+$total = $total + 1 ; lm_test_b("exp borne", lm_exp(-5000000) == lm_exp(-1600000), 10)
+$probs = lm_softmax([0, 100000, -100000], 3)
+$total = $total + 1 ; lm_test("softmax longueur", longueur($probs), 3, 11)
+$total = $total + 1 ; lm_test_b("softmax somme ~ E", lm_ecart(lm_somme($probs, 3), 100000) <= 2, 12)
+$total = $total + 1 ; lm_test("softmax argmax", lm_argmax($probs, 3), 1, 13)
+$uniforme = lm_softmax([0, 0, 0, 0], 4)
+$total = $total + 1 ; lm_test_b("softmax uniforme", $uniforme[0] == 25000 et $uniforme[3] == 25000, 14)
+$brut = [0, 50000, -30000, 10000]
+$decale = lm_decal($brut, 4, 60000)
+$p1 = lm_softmax($brut, 4)
+$p2 = lm_softmax($decale, 4)
+$total = $total + 1 ; lm_test_b("softmax invariant translation",
+  lm_ecart($p1[0], $p2[0]) <= 2 et lm_ecart($p1[2], $p2[2]) <= 2, 15)
+
+# ── 3. Modèle et déterminisme ───────────────────────────────────────────
+$m = lm_creer(4, 8, 12345)
+$m2 = lm_creer(4, 8, 12345)
+$total = $total + 1 ; lm_test_b("type modele", type($m) == "liste", 16)
+$total = $total + 1 ; lm_test("taille modele", lm_taille($m), 258, 17)
+$total = $total + 1 ; lm_test("longueur modele", longueur($m), 258, 18)
+$total = $total + 1 ; lm_test_b("creation deterministe", $m == $m2, 19)
+$total = $total + 1 ; lm_test_b("graine change poids", lm_creer(4, 8, 12346) != $m, 20)
+$total = $total + 1 ; lm_test_b("embeddings bornes", lm_emb($m, 0, 0) >= -100000 et lm_emb($m, 3, 7) <= 100000, 21)
+$total = $total + 1 ; lm_test_b("position bornee", lm_pos(15, 7) >= -50000 et lm_pos(15, 7) <= 50000, 22)
+$t = lm_corpus()
+$total = $total + 1 ; lm_test("corpus tokens", longueur($t), 16, 23)
+
+# ── 4. Scores, masque causal, attention ─────────────────────────────────
+$sc = lm_scores($m, $t, 16, 2, 1)
+$total = $total + 1 ; lm_test("scores longueur", longueur($sc), 16, 24)
+$total = $total + 1 ; lm_test_b("scores masques", $sc[3] < -1000000 et $sc[15] < -1000000, 25)
+$w = lm_softmax($sc, 16)
+$total = $total + 1 ; lm_test_b("poids masques nuls", $w[3] == 0 et $w[15] == 0, 26)
+$total = $total + 1 ; lm_test_b("poids somme ~ E", lm_ecart(lm_somme($w, 16), 100000) <= 16, 27)
+$sc0 = lm_scores($m, $t, 16, 2, 0)
+$total = $total + 1 ; lm_test_b("sans masque: score futur libre", $sc0[3] > -1000000, 28)
+$ctx = lm_attn($m, $t, 16, 2)
+$total = $total + 1 ; lm_test("contexte longueur", longueur($ctx), 8, 29)
+$total = $total + 1 ; lm_test_b("contexte borne", lm_ecart($ctx[0], 0) < 200000 et lm_ecart($ctx[7], 0) < 200000, 30)
+$total = $total + 1 ; lm_test_b("attention deterministe", lm_attn($m, $t, 16, 2) == $ctx, 31)
+$tmod = lm_set($t, 15, 0)
+$total = $total + 1 ; lm_test_b("causal: futur ignore", lm_attn($m, $tmod, 16, 2) == $ctx, 32)
+$total = $total + 1 ; lm_test_b("causal: present pris", lm_attn($m, $tmod, 16, 15) != lm_attn($m, $t, 16, 15), 33)
+
+# ── 5. Tête de sortie et propagation ────────────────────────────────────
+$lg = lm_logits($m, $ctx)
+$total = $total + 1 ; lm_test("logits longueur", longueur($lg), 4, 34)
+$dist = lm_dist($m, $t, 16, 2)
+$total = $total + 1 ; lm_test("distribution longueur", longueur($dist), 4, 35)
+$total = $total + 1 ; lm_test_b("distribution somme ~ E", lm_ecart(lm_somme($dist, 4), 100000) <= 4, 36)
+$total = $total + 1 ; lm_test_b("prediction bornee", lm_pred($m, $t, 16, 2) >= 0 et lm_pred($m, $t, 16, 2) < 4, 37)
+$total = $total + 1 ; lm_test_b("prediction deterministe", lm_pred($m, $t, 16, 2) == lm_argmax($dist, 4), 38)
+
+# ── 6. Apprentissage de la tête + persistance ───────────────────────────
+$c0 = lm_correct($m, $t, 16)
+$mA = lm_entrainer($m, $t, 16, 10, 100000)
+$c1 = lm_correct($mA, $t, 16)
+$total = $total + 1 ; lm_test_b("apprentissage progresse", $c1 >= $c0, 39)
+$total = $total + 1 ; lm_test_b("apprentissage change poids", $mA != $m, 40)
+$mB = lm_entrainer($m, $t, 16, 10, 100000)
+$total = $total + 1 ; lm_test_b("apprentissage deterministe", $mA == $mB, 41)
+$chem = "/tmp/opencode/llm_mini_tests.modele"
+$total = $total + 1 ; lm_test_b("sauvegarde", lm_sauvegarder($mA, $chem), 42)
+$mC = lm_charger($chem)
+$total = $total + 1 ; lm_test_b("chargement exact", $mC == $mA, 43)
+$total = $total + 1 ; lm_test_b("prediction chargee", lm_pred($mC, $t, 16, 2) == lm_pred($mA, $t, 16, 2), 44)
+
+afficher("TESTS LLM MINI VERTS : " + chaine($total) + "/" + chaine($total) + " cas")
+quitter(0)
