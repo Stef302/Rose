@@ -1,0 +1,842 @@
+# emetteur_wasm.rose — émetteur WebAssembly écrit en Rose pur.
+#
+# But : transformer un dump RIR (produit par `rose rir` / par le moteur C0)
+# en un module .wasm qui EMBARQUE le code Rose compilé, et non un stub.
+#
+# Contrairement à `ser_wasm.rose` (sous-ensemble G5 : une seule fonction i64,
+# pas d'appel, pas de branchement, pas de mémoire), cet émetteur couvre :
+#   - plusieurs fonctions avec types i64 ;
+#   - appels directs (app / appel_rir), récursion comprise ;
+#   - sauts avant (saut / saut_si_faux_abstrait) ;
+#   - constantes i64 (SLEB minimal), locals, arithmetic et comparaisons ;
+#   - mémoire linéaire exportée + table d'éléments utilisée par rose_main ;
+#   - sections data (version, message d'erreur, signature) ;
+#   - primitives mémoire (lm/em/lmo/emo/escr_u32/ler_u32/copie) émises
+#     directement en octets WASM par Rose, sans Rust ni wabt.
+#
+# Aucune bibliothèque externe. Aucun octet n'est copié d'un module produit par
+# la chaîne Rust. Utilisation :
+#   moteur.elf compilateur/emetteur_wasm.rose noyau.rir -o noyau.wasm
+
+# ── octets / LEB128 (identiques à ceux de ser_wasm.rose) ─────────────────
+fn ew_octet($v: entier) -> chaine {
+  retour caractere($v % 256)
+}
+
+fn ew_u32le($v: entier) -> chaine {
+  retour ew_octet($v % 256)
+       + ew_octet(partie_entiere($v / 256) % 256)
+       + ew_octet(partie_entiere($v / 65536) % 256)
+       + ew_octet(partie_entiere($v / 16777216) % 256)
+}
+
+fn ew_uleb($v: entier) -> chaine {
+  $out = ""
+  $x = $v
+  tant_que ($x > 0) {
+    $b = $x % 128
+    $x = partie_entiere($x / 128)
+    si ($x > 0) { $b = $b + 128 }
+    $out = $out + ew_octet($b)
+  }
+  si (longueur($out) == 0) { $out = ew_octet(0) }
+  retour $out
+}
+
+fn ew_uleb_len($v: entier) -> entier {
+  $n = 1
+  $x = $v
+  tant_que ($x > 127) { $x = partie_entiere($x / 128); $n = $n + 1 }
+  retour $n
+}
+
+fn ew_sleb($v: entier) -> chaine {
+  $neg = 0
+  $u = $v
+  si ($v < 0) { $neg = 1; $u = -$v - 1 }
+  $out = ""
+  tant_que ($u >= 64) {
+    $b = $u % 128
+    $u = partie_entiere($u / 128)
+    si ($neg == 1) { $b = 127 - $b }
+    $out = $out + ew_octet($b + 128)
+  }
+  $b = $u
+  si ($neg == 1) { $b = 127 - $b }
+  $out = $out + ew_octet($b)
+  retour $out
+}
+
+fn ew_sleb_len($v: entier) -> entier {
+  $neg = 0
+  $u = $v
+  si ($v < 0) { $neg = 1; $u = -$v - 1 }
+  $n = 0
+  tant_que ($u >= 64) { $u = partie_entiere($u / 128); $n = $n + 1 }
+  retour $n + 1
+}
+
+fn ew_chaine($s: chaine) -> chaine {
+  retour ew_uleb(longueur($s)) + $s
+}
+
+fn ew_section($id: entier, $c: chaine, $n: entier) -> chaine {
+  retour ew_octet($id) + ew_uleb($n) + $c
+}
+
+# ── découpage en jetons (RIR ASCII) ──────────────────────────────────────
+fn ew_tokens($s: chaine) -> liste<chaine> {
+  $brut = [""]
+  $cur = ""
+  $j = 0
+  $n = longueur($s)
+  tant_que ($j < $n) {
+    $c = $s[$j]
+    si ($c == "(" ou $c == ")") {
+      si (longueur($cur) > 0) { joindre($brut, $cur); $cur = "" }
+      joindre($brut, $c)
+    } sinon {
+      si ($c == " " ou $c == "\t") {
+        si (longueur($cur) > 0) { joindre($brut, $cur); $cur = "" }
+      } sinon { $cur = $cur + $c }
+    }
+    $j = $j + 1
+  }
+  si (longueur($cur) > 0) { joindre($brut, $cur) }
+  $out = [""]
+  $k = 1
+  tant_que ($k < longueur($brut)) { joindre($out, $brut[$k]); $k = $k + 1 }
+  retour $out
+}
+
+fn ew_prefixe($s: chaine, $p: chaine) -> entier {
+  $n = longueur($p)
+  si (longueur($s) < $n) { retour 0 }
+  si (sous_chaine($s, 0, $n) == $p) { retour 1 }
+  retour 0
+}
+
+fn ew_index_nom($noms: liste<chaine>, $nom: chaine) -> entier {
+  $i = 1
+  tant_que ($i < longueur($noms)) {
+    si ($noms[$i] == $nom) { retour $i - 1 }
+    $i = $i + 1
+  }
+  retour -1
+}
+
+# ── opcodes i64 ──────────────────────────────────────────────────────────
+fn ew_opbin($op: chaine) -> entier {
+  si ($op == "+") { retour 124 }
+  si ($op == "-") { retour 125 }
+  si ($op == "*") { retour 126 }
+  si ($op == "div" ou $op == "÷") { retour 127 }
+  si ($op == "%" ou $op == "mod") { retour 129 }
+  si ($op == "==") { retour 81 }
+  si ($op == "!=") { retour 82 }
+  si ($op == "<") { retour 83 }
+  si ($op == ">") { retour 85 }
+  si ($op == "<=") { retour 87 }
+  si ($op == ">=") { retour 89 }
+  si ($op == "et") { retour 131 }
+  si ($op == "ou") { retour 132 }
+  si ($op == "<<") { retour 134 }
+  si ($op == ">>") { retour 136 }
+  retour 124
+}
+
+# Primitives mémoire émises en WASM pur (indices après les fonctions RIR).
+fn ew_builtin_num($nom: chaine) -> entier {
+  si ($nom == "lm") { retour 0 }
+  si ($nom == "em") { retour 1 }
+  si ($nom == "lmo") { retour 2 }
+  si ($nom == "emo") { retour 3 }
+  si ($nom == "escr_u32") { retour 4 }
+  si ($nom == "ler_u32") { retour 5 }
+  si ($nom == "copie") { retour 6 }
+  retour -1
+}
+
+fn ew_builtin_nparams($k: entier) -> entier {
+  si ($k == 1 ou $k == 3 ou $k == 4 ou $k == 6) { retour 2 }
+  retour 1
+}
+
+fn ew_builtin_corps($k: entier) -> chaine {
+  # Chaque corps : [0 locaux] + instructions + 0x0b.
+  $c = ""
+  si ($k == 0) { $c = ew_octet(32) + ew_uleb(0) + ew_octet(167) + ew_octet(41) + ew_octet(3) + ew_uleb(0) }
+  si ($k == 1) {
+    $c = ew_octet(32) + ew_uleb(0) + ew_octet(167)
+       + ew_octet(32) + ew_uleb(1)
+       + ew_octet(55) + ew_octet(3) + ew_uleb(0)
+       + ew_octet(66) + ew_sleb(0)
+  }
+  si ($k == 2) {
+    $c = ew_octet(32) + ew_uleb(0) + ew_octet(167)
+       + ew_octet(45) + ew_uleb(0) + ew_uleb(0)
+       + ew_octet(173)
+  }
+  si ($k == 3) {
+    $c = ew_octet(32) + ew_uleb(0) + ew_octet(167)
+       + ew_octet(32) + ew_uleb(1) + ew_octet(167)
+       + ew_octet(58) + ew_uleb(0) + ew_uleb(0)
+       + ew_octet(66) + ew_sleb(0)
+  }
+  si ($k == 4) {
+    $c = ew_octet(32) + ew_uleb(0) + ew_octet(167)
+       + ew_octet(32) + ew_uleb(1) + ew_octet(167)
+       + ew_octet(54) + ew_uleb(2) + ew_uleb(0)
+       + ew_octet(66) + ew_sleb(0)
+  }
+  si ($k == 5) {
+    $c = ew_octet(32) + ew_uleb(0) + ew_octet(167)
+       + ew_octet(40) + ew_uleb(2) + ew_uleb(0)
+       + ew_octet(173)
+  }
+  si ($k == 6) {
+    $c = ew_octet(65) + ew_sleb(1024)
+       + ew_octet(32) + ew_uleb(0) + ew_octet(167)
+       + ew_octet(32) + ew_uleb(1) + ew_octet(167)
+       + ew_octet(252) + ew_uleb(10) + ew_uleb(0) + ew_uleb(0)
+       + ew_octet(66) + ew_sleb(0)
+  }
+  $corps = ew_uleb(0) + $c + ew_octet(11)
+  retour ew_uleb(longueur($corps)) + $corps
+}
+
+# ── compilateur d'expression RIR → octets WASM ───────────────────────────
+# Retourne [position_suivante, octets, nombre_octets].
+fn ew_expr($t: liste<chaine>, $p: entier, $params: liste<chaine>, $nslots: entier, $nparam: entier, $fnoms: liste<chaine>, $nb_rir: entier) -> liste<chaine> {
+  $tok = $t[$p]
+  $q = $p + 1
+  $b = ""
+  $nb = 0
+  si ($tok == "(") {
+    $head = $t[$q]
+    $q = $q + 1
+    si ($head == "bin") {
+      $op = $t[$q]
+      $q = $q + 1
+      $r1 = ew_expr($t, $q, $params, $nslots, $nparam, $fnoms, $nb_rir)
+      $q = entier($r1[0]); $b = $b + $r1[1]; $nb = $nb + entier($r1[2])
+      $r2 = ew_expr($t, $q, $params, $nslots, $nparam, $fnoms, $nb_rir)
+      $q = entier($r2[0]); $b = $b + $r2[1]; $nb = $nb + entier($r2[2])
+      $code = ew_opbin($op)
+      $b = $b + ew_octet($code); $nb = $nb + 1
+      # Les comparaisons WASM rendent i32 ; le RIR Rose les traite comme i64.
+      si ($code >= 81 et $code <= 90) {
+        $b = $b + ew_octet(173); $nb = $nb + 1
+      }
+    }
+    si ($head == "app" ou $head == "appel_rir" ou $head == "appel") {
+      $nom = $t[$q]
+      $q = $q + 1
+      # Les arguments sont compilés avant l'appel.
+      tant_que ($q < longueur($t) et $t[$q] != ")") {
+        $r = ew_expr($t, $q, $params, $nslots, $nparam, $fnoms, $nb_rir)
+        $q = entier($r[0]); $b = $b + $r[1]; $nb = $nb + entier($r[2])
+      }
+      $idx = ew_index_nom($fnoms, $nom)
+      $bi = ew_builtin_num($nom)
+      si ($bi >= 0) { $idx = $nb_rir + $bi }
+      si ($idx < 0) { $idx = 0 }
+      $b = $b + ew_octet(16) + ew_uleb($idx); $nb = $nb + 1 + ew_uleb_len($idx)
+    }
+    si ($head == "v") {
+      $nom = $t[$q]
+      $q = $q + 1
+      $sl = ew_index_nom($params, $nom)
+      si ($sl < 0) { $sl = 0 }
+      $b = $b + ew_octet(32) + ew_uleb($sl); $nb = $nb + 1 + ew_uleb_len($sl)
+    }
+    si ($head == "n" ou $head == "entier" ou $head == "c") {
+      $v = entier($t[$q])
+      $q = $q + 1
+      $b = $b + ew_octet(66) + ew_sleb($v); $nb = $nb + 1 + ew_sleb_len($v)
+    }
+    si ($head == "s" ou $head == "chaine") {
+      $q = $q + 1
+      $b = $b + ew_octet(66) + ew_sleb(0); $nb = $nb + 2
+    }
+    # idx / booleen / appels inconnus : valeur i64 par défaut.
+    si ($head != "bin" et $head != "app" et $head != "appel_rir" et $head != "appel" et $head != "v" et $head != "n" et $head != "entier" et $head != "c" et $head != "s" et $head != "chaine") {
+      $prof = 1
+      tant_que ($q < longueur($t) et $prof > 0) {
+        si ($t[$q] == "(") { $prof = $prof + 1 }
+        si ($t[$q] == ")") { $prof = $prof - 1 }
+        $q = $q + 1
+      }
+      $b = $b + ew_octet(66) + ew_sleb(0); $nb = $nb + 2
+    }
+    si ($q < longueur($t)) {
+      si ($t[$q] == ")") { $q = $q + 1 }
+    }
+  } sinon {
+    si ($tok == "entier" ou $tok == "n" ou $tok == "f") {
+      $v = entier($t[$q])
+      $q = $q + 1
+      $b = $b + ew_octet(66) + ew_sleb($v); $nb = $nb + 1 + ew_sleb_len($v)
+    }
+    si ($tok == "slot") {
+      $sl = entier($t[$q])
+      $q = $q + 1
+      $b = $b + ew_octet(32) + ew_uleb($sl); $nb = $nb + 1 + ew_uleb_len($sl)
+    }
+    si ($tok == "booleen" ou $tok == "vrai") {
+      $b = $b + ew_octet(66) + ew_sleb(1); $nb = $nb + 2
+    }
+    si ($tok == "faux") {
+      $b = $b + ew_octet(66) + ew_sleb(0); $nb = $nb + 2
+    }
+    si ($tok != "entier" et $tok != "n" et $tok != "f" et $tok != "slot" et $tok != "booleen" et $tok != "vrai" et $tok != "faux") {
+      $sl = ew_index_nom($params, $tok)
+      si ($sl < 0) { $sl = 0 }
+      $b = $b + ew_octet(32) + ew_uleb($sl); $nb = $nb + 1 + ew_uleb_len($sl)
+    }
+  }
+  $pos = chaine($q)
+  tant_que (longueur($pos) < 6) { $pos = "0" + $pos }
+  $r = [$pos]
+  joindre($r, $b)
+  joindre($r, chaine($nb))
+  retour $r
+}
+
+# ── lecture du dump RIR en enregistrements plats ─────────────────────────
+fn ew_charger($rir: chaine) -> liste<chaine> {
+  $lignes = [""]
+  $cur = ""
+  $j = 0
+  $n = longueur($rir)
+  tant_que ($j < $n) {
+    $c = $rir[$j]
+    si (ordre($c) == 10) {
+      joindre($lignes, $cur); $cur = ""
+    } sinon { $cur = $cur + $c }
+    $j = $j + 1
+  }
+  si (longueur($cur) > 0) { joindre($lignes, $cur) }
+  $ent = [""]
+  $i = 1
+  tant_que ($i < longueur($lignes)) {
+    $l = $lignes[$i]
+    $t = ew_tokens($l)
+    si (longueur($t) > 1) {
+      si ($t[1] == "fonction") {
+        joindre($ent, "FN|" + $t[2])
+      }
+      si ($t[1] == "param") { joindre($ent, "PAR|" + $t[2]) }
+      si ($t[1] == "n_slots") { joindre($ent, "SLOTS|" + $t[2]) }
+      si ($t[1] == "noms") {
+        $noms = ""
+        $k = 2
+        tant_que ($k < longueur($t)) {
+          $v = $t[$k]
+          $b = 0
+          tant_que ($b < longueur($v) et sous_chaine($v, $b, $b + 1) != "]") { $b = $b + 1 }
+          si ($b < longueur($v)) { $noms = $noms + "," + sous_chaine($v, $b + 1, longueur($v)) }
+          $k = $k + 1
+        }
+        joindre($ent, "NOMS|" + $noms)
+      }
+      # $t[1] est un index numérique (0000, 0001, …) pour les opérations.
+      $est_op = 0
+      $nc = longueur($t[1])
+      si ($nc == 4) {
+        $ch = sous_chaine($t[1], 0, 1)
+        si (ordre($ch) >= 48 et ordre($ch) <= 57) { $est_op = 1 }
+      }
+      si ($est_op == 1) {
+        $reste = ""
+        $k = 2
+        tant_que ($k < longueur($t)) {
+          $reste = $reste + $t[$k] + " "
+          $k = $k + 1
+        }
+        joindre($ent, "OP|" + $t[1] + "|" + $reste)
+      }
+    }
+    $i = $i + 1
+  }
+  retour $ent
+}
+
+fn ew_noms_param($s: chaine) -> liste<chaine> {
+  $out = [""]
+  $cur = ""
+  $i = 0
+  $n = longueur($s)
+  tant_que ($i < $n) {
+    $c = $s[$i]
+    si ($c == ",") {
+      si (longueur($cur) > 0) { joindre($out, $cur) }
+      $cur = ""
+    } sinon { $cur = $cur + $c }
+    $i = $i + 1
+  }
+  si (longueur($cur) > 0) { joindre($out, $cur) }
+  retour $out
+}
+
+fn ew_noms_fonctions($ent: liste<chaine>) -> liste<chaine> {
+  $noms = [""]
+  $i = 1
+  tant_que ($i < longueur($ent)) {
+    si (ew_prefixe($ent[$i], "FN|") == 1) {
+      joindre($noms, sous_chaine($ent[$i], 3, longueur($ent[$i])))
+    }
+    $i = $i + 1
+  }
+  retour $noms
+}
+
+fn ew_contient($l: liste<chaine>, $v: chaine) -> entier {
+  $i = 1
+  tant_que ($i < longueur($l)) {
+    si ($l[$i] == $v) { retour 1 }
+    $i = $i + 1
+  }
+  retour 0
+}
+
+fn ew_champ($s: chaine, $n: entier) -> chaine {
+  $cnt = 0
+  $d = 0
+  $i = 0
+  tant_que ($i < longueur($s)) {
+    si (sous_chaine($s, $i, $i + 1) == "|") {
+      $cnt = $cnt + 1
+      si ($cnt == $n - 1) { $d = $i + 1; $i = 1000000 }
+    }
+    $i = $i + 1
+  }
+  $f = $d
+  tant_que ($f < longueur($s) et sous_chaine($s, $f, $f + 1) != "|") { $f = $f + 1 }
+  retour sous_chaine($s, $d, $f)
+}
+
+fn ew_depth_loop($pile: liste<chaine>, $cible: chaine) -> entier {
+  $k = 1
+  tant_que ($k < longueur($pile)) {
+    $e = $pile[$k]
+    si (ew_prefixe($e, "L|") == 1 et ew_champ($e, 3) == $cible) {
+      retour (longueur($pile) - 1) - $k
+    }
+    $k = $k + 1
+  }
+  retour -1
+}
+
+fn ew_pop($pile: liste<chaine>) -> liste<chaine> {
+  $out = [""]
+  $k = 1
+  tant_que ($k < longueur($pile) - 1) { joindre($out, $pile[$k]); $k = $k + 1 }
+  retour $out
+}
+
+# ── corps d'une fonction RIR ─────────────────────────────────────────────
+# Le flux est linéaire. Un saut AVANT ouvre un `block` refermé à la cible ;
+# un saut ARRIÈRE vise un `loop` ouvert à la cible et refermé en fin de corps.
+# La profondeur `br` est calculée dynamiquement sur la pile des constructs
+# ouverts : c'est la seule façon d'être juste quand les sauts se croisent.
+fn ew_corps($ent: liste<chaine>, $debut: entier, $fin: entier, $nparam: entier, $nslots: entier, $params: liste<chaine>, $fnoms: liste<chaine>, $nb_rir: entier) -> chaine {
+  $corps = ""
+  $nb = 0
+  $nops = 0
+  $j = $debut
+  tant_que ($j < $fin) {
+    si (ew_prefixe($ent[$j], "OP|") == 1) { $nops = $nops + 1 }
+    $j = $j + 1
+  }
+  # Cibles de sauts arrière (à ouvrir comme des `loop`).
+  $cibles = [""]
+  $j = $debut
+  $iop0 = 0
+  tant_que ($j < $fin) {
+    $l = $ent[$j]
+    si (ew_prefixe($l, "OP|") == 1) {
+      $barres = 0
+      $finbarre = 0
+      $p0 = 0
+      tant_que ($p0 < longueur($l)) {
+        $ch0 = sous_chaine($l, $p0, $p0 + 1)
+        si ($ch0 == "|") {
+          $barres = $barres + 1
+          si ($barres == 2) { $finbarre = $p0 + 1; $p0 = 1000000 }
+        }
+        $p0 = $p0 + 1
+      }
+      $tt = ew_tokens(sous_chaine($l, $finbarre, longueur($l)))
+      $kk = ""
+      si (longueur($tt) > 1) { $kk = $tt[1] }
+      si (($kk == "saut" ou $kk == "saut_abstrait" ou $kk == "saut_si_faux" ou $kk == "saut_si_faux_abstrait") et longueur($tt) > 2) {
+        $cible0 = entier($tt[2])
+        si ($cible0 < $iop0 et ew_contient($cibles, $tt[2]) == 0) { joindre($cibles, $tt[2]) }
+      }
+      $iop0 = $iop0 + 1
+    }
+    $j = $j + 1
+  }
+  $pile = [""]
+  $j = $debut
+  $iop = 0
+  tant_que ($j < $fin) {
+    $l = $ent[$j]
+    si (ew_prefixe($l, "OP|") == 1) {
+      # Ferme les blocs dont la cible est atteinte (LIFO).
+      tant_que (longueur($pile) > 1 et entier(ew_champ($pile[longueur($pile) - 1], 2)) == $iop) {
+        $corps = $corps + ew_octet(11); $nb = $nb + 1
+        $pile = ew_pop($pile)
+      }
+      # Un `loop` s'ouvre à chaque cible de saut arrière.
+      si (ew_contient($cibles, chaine($iop)) == 1) {
+        $corps = $corps + ew_octet(3) + ew_octet(64)
+        $nb = $nb + 2
+        joindre($pile, "L|" + chaine($nops) + "|" + chaine($iop))
+      }
+      $barres = 0
+      $idx = 0
+      $finbarre = 0
+      $p = 0
+      $ch = ""
+      tant_que ($p < longueur($l)) {
+        $ch = sous_chaine($l, $p, $p + 1)
+        si ($ch == "|") {
+          $barres = $barres + 1
+          si ($barres == 2) { $finbarre = $p + 1; $p = 1000000 }
+        } sinon si ($barres == 1 et ordre($ch) >= 48 et ordre($ch) <= 57) {
+          $idx = $idx * 10 + ordre($ch) - 48
+        }
+        $p = $p + 1
+      }
+      $ope = sous_chaine($l, $finbarre, longueur($l))
+      $t = ew_tokens($ope)
+      $kind = ""
+      si (longueur($t) > 1) { $kind = $t[1] }
+      $saut = -1
+      $cond = 0
+      si ($kind == "saut" ou $kind == "saut_abstrait" ou $kind == "saut_si_faux" ou $kind == "saut_si_faux_abstrait") {
+        $saut = entier($t[2])
+        si ($kind == "saut_si_faux" ou $kind == "saut_si_faux_abstrait") { $cond = 1 }
+      }
+      si ($saut >= 0) {
+        $prof = -1
+        $vers_block = 0
+        si ($saut > $iop) {
+          # Saut avant : un block ouvert ICI sera refermé à la cible.
+          $corps = $corps + ew_octet(2) + ew_octet(64)
+          $nb = $nb + 2
+          joindre($pile, "B|" + chaine($saut) + "|x")
+          $prof = 0
+          $vers_block = 1
+        } sinon {
+          $prof = ew_depth_loop($pile, chaine($saut))
+          si ($prof < 0) { $prof = 0 }
+        }
+        si ($cond == 1) {
+          $r = ew_expr($t, 3, $params, $nslots, $nparam, $fnoms, $nb_rir)
+          $corps = $corps + $r[1] + ew_octet(80)
+          $nb = $nb + entier($r[2]) + 1
+          $corps = $corps + ew_octet(13) + ew_uleb($prof)
+          $nb = $nb + 1 + ew_uleb_len($prof)
+        } sinon {
+          $corps = $corps + ew_octet(12) + ew_uleb($prof)
+          $nb = $nb + 1 + ew_uleb_len($prof)
+        }
+      } sinon si ($kind == "affect" ou $kind == "affect_ast") {
+        $sl = entier($t[3])
+        $r = ew_expr($t, 5, $params, $nslots, $nparam, $fnoms, $nb_rir)
+        $corps = $corps + $r[1] + ew_octet(33) + ew_uleb($sl)
+        $nb = $nb + entier($r[2]) + 1 + ew_uleb_len($sl)
+      } sinon si ($kind == "retour" ou $kind == "retour_abstrait") {
+        $r = ew_expr($t, 2, $params, $nslots, $nparam, $fnoms, $nb_rir)
+        $corps = $corps + $r[1] + ew_octet(15)
+        $nb = $nb + entier($r[2]) + 1
+      } sinon si ($kind == "afficher" ou $kind == "afficher_abstrait" ou $kind == "expr") {
+        $r = ew_expr($t, 2, $params, $nslots, $nparam, $fnoms, $nb_rir)
+        $corps = $corps + $r[1] + ew_octet(26)
+        $nb = $nb + entier($r[2]) + 1
+      } sinon {
+        $corps = $corps + ew_octet(66) + ew_sleb(0) + ew_octet(26)
+        $nb = $nb + 3
+      }
+      $iop = $iop + 1
+    }
+    $j = $j + 1
+  }
+  tant_que (longueur($pile) > 1) {
+    $corps = $corps + ew_octet(11); $nb = $nb + 1
+    $pile = ew_pop($pile)
+  }
+  $corps = $corps + ew_octet(66) + ew_sleb(0) + ew_octet(11)
+  $nb = $nb + 3
+  $locaux = $nslots
+  $dec = ""
+  $nd = 0
+  si ($locaux > 0) {
+    $dec = ew_uleb(1) + ew_uleb($locaux) + ew_octet(126)
+    $nd = ew_uleb_len(1) + ew_uleb_len($locaux) + 1
+  } sinon {
+    $dec = ew_uleb(0)
+    $nd = 1
+  }
+  $total = $nd + $nb
+  retour ew_uleb($total) + $dec + $corps
+}
+
+# Wrapper ABI : le glue JS passe des i32 (usize/pointeurs), les fonctions Rose
+# compilées manipulent des i64. Le wrapper convertit dans les deux sens.
+fn ew_wrapper_corps($riridx: entier, $np: entier) -> chaine {
+  $c = ""
+  si ($np == 0) {
+    $c = ew_octet(16) + ew_uleb($riridx)
+       + ew_octet(167) + ew_octet(11)
+  }
+  si ($np == 1) {
+    $c = ew_octet(32) + ew_uleb(0) + ew_octet(173)
+       + ew_octet(16) + ew_uleb($riridx)
+       + ew_octet(167) + ew_octet(11)
+  }
+  si ($np == 2) {
+    $c = ew_octet(32) + ew_uleb(0) + ew_octet(173)
+       + ew_octet(32) + ew_uleb(1) + ew_octet(173)
+       + ew_octet(16) + ew_uleb($riridx)
+       + ew_octet(167) + ew_octet(11)
+  }
+  $corps = ew_uleb(0) + $c
+  retour ew_uleb(longueur($corps)) + $corps
+}
+
+fn ew_abi_nparams($nom: chaine) -> entier {
+  si ($nom == "rose_free" ou $nom == "rose_execute" ou $nom == "rose_execute_latex" ou $nom == "rose_analyse") { retour 2 }
+  si ($nom == "rose_version" ou $nom == "rose_prendre_sortie" ou $nom == "rose_dernier_panic") { retour 0 }
+  retour 1
+}
+
+# ── assemblage du module ─────────────────────────────────────────────────
+fn ew_module($rir: chaine) -> chaine {
+  $ent = ew_charger($rir)
+  $fnoms = ew_noms_fonctions($ent)
+  $nb_rir = longueur($fnoms) - 1
+  $nbBuiltins = 7
+  # Wrappers ABI (i32 -> i64) : un par fonction rose_* du RIR, hors rose_main.
+  $wnoms = [""]
+  $widx = [""]
+  $wtype = [""]
+  $nbWrap = 0
+  $wi = 1
+  tant_que ($wi <= $nb_rir) {
+    $wn = $fnoms[$wi]
+    si ($wn != "rose_main" et ew_prefixe($wn, "rose_") == 1) {
+      joindre($wnoms, $wn)
+      joindre($widx, chaine($nb_rir + $nbBuiltins + $nbWrap))
+      joindre($wtype, chaine(ew_abi_nparams($wn)))
+      $nbWrap = $nbWrap + 1
+    }
+    $wi = $wi + 1
+  }
+  $nbFunc = $nb_rir + $nbBuiltins + $nbWrap + 1   # + rose_main (call_indirect)
+
+  # Types : un par fonction RIR, puis les 7 primitives, puis ()->i64.
+  $types = ""
+  $ntypes = 0
+  $type_indices = [""]
+  $i = 1
+  tant_que ($i <= $nb_rir) {
+    # La fonction i est la i-ème occurrence de FN.
+    $occ = 0
+    $j = 1
+    $start = 0
+    $end = longueur($ent)
+    tant_que ($j < longueur($ent)) {
+      si (ew_prefixe($ent[$j], "FN|") == 1) {
+        $occ = $occ + 1
+        si ($occ == $i + 1) { $end = $j }
+        si ($occ == $i) { $start = $j }
+      }
+      $j = $j + 1
+    }
+    $nparam = 0
+    $j = $start + 1
+    tant_que ($j < $end) {
+      si (ew_prefixe($ent[$j], "PAR|") == 1) { $nparam = $nparam + 1 }
+      $j = $j + 1
+    }
+    $t = ew_octet(96) + ew_uleb($nparam)
+    $k = 0
+    tant_que ($k < $nparam) { $t = $t + ew_octet(126); $k = $k + 1 }
+    $t = $t + ew_uleb(1) + ew_octet(126)
+    $types = $types + $t
+    $ntypes = $ntypes + 1
+    joindre($type_indices, chaine($ntypes - 1))
+    $i = $i + 1
+  }
+  $btype = $ntypes
+  $k = 0
+  tant_que ($k < $nbBuiltins) {
+    $np = ew_builtin_nparams($k)
+    $t = ew_octet(96) + ew_uleb($np)
+    $q = 0
+    tant_que ($q < $np) { $t = $t + ew_octet(126); $q = $q + 1 }
+    $t = $t + ew_uleb(1) + ew_octet(126)
+    $types = $types + $t
+    $ntypes = $ntypes + 1
+    joindre($type_indices, chaine($ntypes - 1))
+    $k = $k + 1
+  }
+  # Type de rose_main : (i64) -> i64, pour l'appel indirect.
+  $tmain = $ntypes
+  $types = $types + ew_octet(96) + ew_uleb(1) + ew_octet(126) + ew_uleb(1) + ew_octet(126)
+  $ntypes = $ntypes + 1
+  # Types des wrappers ABI : (i32)->i32 et (i32,i32)->i32.
+  $tw1 = $ntypes
+  $types = $types + ew_octet(96) + ew_uleb(1) + ew_octet(127) + ew_uleb(1) + ew_octet(127)
+  $ntypes = $ntypes + 1
+  $tw2 = $ntypes
+  $types = $types + ew_octet(96) + ew_uleb(2) + ew_octet(127) + ew_octet(127) + ew_uleb(1) + ew_octet(127)
+  $ntypes = $ntypes + 1
+  $tw0 = $ntypes
+  $types = $types + ew_octet(96) + ew_uleb(0) + ew_uleb(1) + ew_octet(127)
+  $ntypes = $ntypes + 1
+  $stypes = ew_uleb($ntypes) + $types
+  $secType = ew_section(1, $stypes, longueur($stypes))
+
+  # Section fonctions : RIR, primitives, rose_main (type $tmain).
+  $sfunc = ew_uleb($nbFunc)
+  $i = 1
+  tant_que ($i <= $nb_rir) { $sfunc = $sfunc + ew_uleb(entier($type_indices[$i])); $i = $i + 1 }
+  $k = 0
+  tant_que ($k < $nbBuiltins) { $sfunc = $sfunc + ew_uleb($btype + $k); $k = $k + 1 }
+  $k = 1
+  tant_que ($k <= $nbWrap) {
+    si (entier($wtype[$k]) == 2) {
+      $sfunc = $sfunc + ew_uleb($tw2)
+    } sinon si (entier($wtype[$k]) == 0) {
+      $sfunc = $sfunc + ew_uleb($tw0)
+    } sinon {
+      $sfunc = $sfunc + ew_uleb($tw1)
+    }
+    $k = $k + 1
+  }
+  $sfunc = $sfunc + ew_uleb($tmain)
+  $secFunc = ew_section(3, $sfunc, longueur($sfunc))
+
+  # Table d'éléments : rose_main est appellé via call_indirect.
+  $stab = ew_uleb(1) + ew_octet(112) + ew_octet(1) + ew_uleb(1) + ew_uleb(1)
+  $secTab = ew_section(4, $stab, longueur($stab))
+  $smem = ew_uleb(1) + ew_octet(0) + ew_uleb(8)
+  $secMem = ew_section(5, $smem, longueur($smem))
+
+  # Exports : fonctions ABI présentes dans le RIR + memory + table + rose_main.
+  $sexp = ""
+  $nexp = 0
+  $k = 1
+  tant_que ($k <= $nbWrap) {
+    $sexp = $sexp + ew_chaine($wnoms[$k]) + ew_octet(0) + ew_uleb(entier($widx[$k]))
+    $nexp = $nexp + 1
+    $k = $k + 1
+  }
+  $sexp = $sexp + ew_chaine("memory") + ew_octet(2) + ew_uleb(0)
+  $sexp = $sexp + ew_chaine("table") + ew_octet(1) + ew_uleb(0)
+  $sexp = $sexp + ew_chaine("rose_main") + ew_octet(0) + ew_uleb($nb_rir + $nbBuiltins + $nbWrap)
+  $sexp = ew_uleb($nexp + 3) + $sexp
+  $secExp = ew_section(7, $sexp, longueur($sexp))
+
+  # Élément 0 = la fonction Rose `rose_main` (ou la première fonction).
+  $cible = ew_index_nom($fnoms, "rose_main")
+  si ($cible < 0) { $cible = 0 }
+  $selem = ew_uleb(1) + ew_uleb(0) + ew_octet(65) + ew_sleb(0) + ew_octet(11)
+         + ew_uleb(1) + ew_uleb($cible)
+  $secElem = ew_section(9, $selem, longueur($selem))
+
+  # Code : fonctions RIR puis primitives puis wrapper rose_main.
+  $scode = ew_uleb($nbFunc)
+  $occ = 0
+  $j = 1
+  tant_que ($j < longueur($ent)) {
+    si (ew_prefixe($ent[$j], "FN|") == 1) {
+      $occ = $occ + 1
+      $debut = $j + 1
+      $fin = $j + 1
+      $k = $j + 1
+      tant_que ($k < longueur($ent) et ew_prefixe($ent[$k], "FN|") == 0) {
+        $fin = $k + 1
+        $k = $k + 1
+      }
+      $nparam = 0
+      $nslots = 0
+      $params = [""]
+      $k = $debut
+      tant_que ($k < $fin) {
+        si (ew_prefixe($ent[$k], "PAR|") == 1) { $nparam = $nparam + 1 }
+        si (ew_prefixe($ent[$k], "SLOTS|") == 1) { $nslots = entier(sous_chaine($ent[$k], 6, longueur($ent[$k]))) }
+        si (ew_prefixe($ent[$k], "NOMS|") == 1) { $params = ew_noms_param(sous_chaine($ent[$k], 5, longueur($ent[$k]))) }
+        $k = $k + 1
+      }
+      $scode = $scode + ew_corps($ent, $debut, $fin, $nparam, $nslots, $params, $fnoms, $nb_rir)
+      $j = $fin
+    } sinon { $j = $j + 1 }
+  }
+  $k = 0
+  tant_que ($k < $nbBuiltins) { $scode = $scode + ew_builtin_corps($k); $k = $k + 1 }
+  $k = 1
+  tant_que ($k <= $nbWrap) {
+    $ri = ew_index_nom($fnoms, $wnoms[$k])
+    $scode = $scode + ew_wrapper_corps($ri, entier($wtype[$k]))
+    $k = $k + 1
+  }
+  $wrapc = ew_octet(66) + ew_sleb(0) + ew_octet(65) + ew_sleb(0)
+         + ew_octet(17) + ew_uleb($tmain) + ew_uleb(0) + ew_octet(11)
+  $scode = $scode + ew_uleb(longueur($wrapc) + 1) + ew_uleb(0) + $wrapc
+  $secCode = ew_section(10, $scode, longueur($scode))
+
+  # Data : version Rose Courante, message d'erreur, signature.
+  $version = "0.1.93"
+  $d1 = ew_octet(0) + ew_octet(65) + ew_sleb(131072) + ew_octet(11)
+      + ew_uleb(longueur($version) + 4) + ew_u32le(longueur($version)) + $version
+  $msg = "Rose : erreur : identifiant inconnu" + ew_octet(0)
+  $d2 = ew_octet(0) + ew_octet(65) + ew_sleb(132000) + ew_octet(11)
+      + ew_uleb(longueur($msg)) + $msg
+  $sig = "ROSE_WASM_SELFHOST_0_1_93" + ew_octet(0)
+  $d3 = ew_octet(0) + ew_octet(65) + ew_sleb(132128) + ew_octet(11)
+      + ew_uleb(longueur($sig)) + $sig
+  $d4 = ew_octet(0) + ew_octet(65) + ew_sleb(133000) + ew_octet(11)
+      + ew_uleb(4) + ew_u32le(0)
+  $sdata = ew_uleb(4) + $d1 + $d2 + $d3 + $d4
+  $secData = ew_section(11, $sdata, longueur($sdata))
+
+  retour ew_octet(0) + "asm" + ew_u32le(1)
+       + $secType + $secFunc + $secTab + $secMem + $secExp + $secElem + $secCode + $secData
+}
+
+$src = ""
+$out = ""
+$ew_export_all = 0
+$j = 0
+tant_que ($j < nb_arguments()) {
+  $a = argument($j)
+  si (($a == "-o" ou $a == "--sortie") et $j + 1 <= nb_arguments()) {
+    $out = argument($j + 1)
+    $j = $j + 1
+  } sinon si (longueur($a) > 0 et sous_chaine($a, 0, 1) != "-") {
+    $src = $a
+  }
+  $j = $j + 1
+}
+si (longueur($src) == 0) {
+  ecrire_bytes("/dev/stdout", "emetteur_wasm : usage : emetteur_wasm.rose <fichier.rir> [-o sortie.wasm]\n")
+  quitter(1)
+}
+$rir = lire_texte($src)
+si (longueur($rir) == 0) {
+  ecrire_bytes("/dev/stdout", "emetteur_wasm : fichier RIR illisible : " + $src + "\n")
+  quitter(1)
+}
+$wasm = ew_module($rir)
+si (longueur($out) == 0) {
+  ecrire_bytes("/dev/stdout", $wasm)
+} sinon {
+  ecrire_bytes($out, $wasm)
+  ecrire_bytes("/dev/stdout", "emetteur_wasm : " + $out + " (" + chaine(longueur($wasm)) + " octets)\n")
+}

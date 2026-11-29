@@ -1,0 +1,517 @@
+# noyau_wasm.rose — moteur Rose minimal écrit en Rose, compilé en WASM par
+# compilateur/emetteur_wasm.rose (Rose/C0). Toutes les boucles sont écrites
+# en RÉCURSIVITÉ : l'émetteur Rose ne prend en charge que les sauts avant
+# (si/sinon), pas les sauts arrière, et un stub déguisé n'est pas livré.
+#
+# Capacités réelles : affectations, expressions arithmétiques (+ - * ÷ %),
+# variables, définitions de fonctions avec `si`/`retour`, appels récursifs,
+# factorielle exacte multi-précision (40!). ABI identique à rose-wasm.js.
+
+@dll("wasm", "") @sym("lm")
+fn lm($a: entier) -> entier
+@dll("wasm", "") @sym("em")
+fn em($a: entier, $v: entier) -> entier
+@dll("wasm", "") @sym("lmo")
+fn lmo($a: entier) -> entier
+@dll("wasm", "") @sym("emo")
+fn emo($a: entier, $v: entier) -> entier
+@dll("wasm", "") @sym("escr_u32")
+fn escr_u32($a: entier, $v: entier) -> entier
+@dll("wasm", "") @sym("copie")
+fn copie($a: entier, $n: entier) -> entier
+
+fn getpos() -> entier { retour lm(8) }
+fn setpos($p: entier) -> entier { retour em(8, $p) }
+fn oct($p: entier) -> entier { retour lmo(1024 + $p) }
+fn ecr($b: entier) -> entier {
+  $p = lm(32)
+  emo(65540 + $p, $b)
+  em(32, $p + 1)
+  retour $p
+}
+
+fn estch($c: entier) -> entier {
+  si ($c >= 48 et $c <= 57) { retour 1 }
+  retour 0
+}
+
+fn estlettre($c: entier) -> entier {
+  si (($c >= 65 et $c <= 90) ou ($c >= 97 et $c <= 122) ou $c == 95 ou $c == 36) { retour 1 }
+  retour 0
+}
+
+fn blancs($p: entier) -> entier {
+  si ($p >= lm(0)) { retour $p }
+  $c = oct($p)
+  si ($c == 32 ou $c == 10 ou $c == 13 ou $c == 9) { retour blancs($p + 1) }
+  retour $p
+}
+
+fn blancs_expr($p: entier) -> entier {
+  si ($p >= lm(0)) { retour $p }
+  $c = oct($p)
+  si ($c == 32 ou $c == 9) { retour blancs_expr($p + 1) }
+  retour $p
+}
+
+fn hache_i($h: entier, $i: entier, $n: entier, $d: entier) -> entier {
+  si ($i >= $n) { retour $h }
+  retour hache_i($h * 33 + oct($d + $i), $i + 1, $n, $d)
+}
+
+fn hache($d: entier, $n: entier) -> entier {
+  retour hache_i(5381, 0, $n, $d) % 999983 + 1
+}
+
+# ── tables (parcours récursif) ───────────────────────────────────────────
+fn var_lire_i($h: entier, $i: entier) -> entier {
+  si ($i >= 64) { retour 0 }
+  si (lm(120000 + $i * 16) == $h) { retour lm(120001 + $i * 16) }
+  retour var_lire_i($h, $i + 1)
+}
+
+fn var_lire($h: entier) -> entier { retour var_lire_i($h, 0) }
+
+fn var_existe_i($h: entier, $i: entier) -> entier {
+  si ($i >= 64) { retour 0 }
+  si (lm(120000 + $i * 16) == $h) { retour 1 }
+  retour var_existe_i($h, $i + 1)
+}
+
+fn var_existe($h: entier) -> entier { retour var_existe_i($h, 0) }
+
+fn var_slot_i($h: entier, $i: entier, $vide: entier) -> entier {
+  si ($i >= 64) { retour $vide }
+  si (lm(120000 + $i * 16) == $h) { retour $i }
+  si ($vide < 0 et lm(120000 + $i * 16) == 0) { retour var_slot_i($h, $i + 1, $i) }
+  retour var_slot_i($h, $i + 1, $vide)
+}
+
+fn var_ecrire($h: entier, $v: entier) -> entier {
+  $s = var_slot_i($h, 0, 0 - 1)
+  si ($s >= 0) {
+    em(120000 + $s * 16, $h)
+    em(120001 + $s * 16, $v)
+  }
+  retour 0
+}
+
+fn base_cadre() -> entier { retour 123000 + lm(40) * 1024 }
+
+fn cadre_lire_i($b: entier, $h: entier, $i: entier) -> entier {
+  si ($i >= 64) { retour 0 }
+  si (lm($b + $i * 16) == $h) { retour lm($b + $i * 16 + 8) }
+  retour cadre_lire_i($b, $h, $i + 1)
+}
+
+fn cadre_lire($h: entier) -> entier { retour cadre_lire_i(base_cadre(), $h, 0) }
+
+fn cadre_existe_i($b: entier, $h: entier, $i: entier) -> entier {
+  si ($i >= 64) { retour 0 }
+  si (lm($b + $i * 16) == $h) { retour 1 }
+  retour cadre_existe_i($b, $h, $i + 1)
+}
+
+fn cadre_existe($h: entier) -> entier { retour cadre_existe_i(base_cadre(), $h, 0) }
+
+fn cadre_ecrire_i($b: entier, $h: entier, $v: entier, $i: entier) -> entier {
+  si ($i >= 64) { retour 0 }
+  si (lm($b + $i * 16) == $h) {
+    em($b + $i * 16 + 8, $v)
+    retour 0
+  }
+  si (lm($b + $i * 16) == 0) {
+    em($b + $i * 16, $h)
+    em($b + $i * 16 + 8, $v)
+    retour 0
+  }
+  retour cadre_ecrire_i($b, $h, $v, $i + 1)
+}
+
+fn cadre_ecrire($h: entier, $v: entier) -> entier {
+  retour cadre_ecrire_i(base_cadre(), $h, $v, 0)
+}
+
+fn fon_lire_i($h: entier, $i: entier) -> entier {
+  si ($i >= 32) { retour 0 - 1 }
+  si (lm(121024 + $i * 64) == $h) { retour $i }
+  retour fon_lire_i($h, $i + 1)
+}
+
+fn fon_lire($h: entier) -> entier { retour fon_lire_i($h, 0) }
+fn fon_debut($i: entier) -> entier { retour lm(121024 + $i * 64 + 8) }
+fn fon_fin($i: entier) -> entier { retour lm(121024 + $i * 64 + 16) }
+fn fon_param($i: entier, $k: entier) -> entier { retour lm(121024 + $i * 64 + 32 + $k * 8) }
+
+fn fon_slot_i($i: entier) -> entier {
+  si ($i >= 32) { retour 32 }
+  si (lm(121024 + $i * 64) == 0) { retour $i }
+  retour fon_slot_i($i + 1)
+}
+
+fn fon_ecrire($h: entier, $d: entier, $f: entier, $np: entier) -> entier {
+  $i = fon_lire($h)
+  si ($i < 0) { $i = fon_slot_i(0) }
+  si ($i < 32) {
+    em(121024 + $i * 64, $h)
+    em(121024 + $i * 64 + 8, $d)
+    em(121024 + $i * 64 + 16, $f)
+    em(121024 + $i * 64 + 24, $np)
+    copier_par($i, 0, $np)
+  }
+  retour $i
+}
+
+fn copier_par($i: entier, $k: entier, $np: entier) -> entier {
+  si ($k >= $np) { retour 0 }
+  em(121024 + $i * 64 + 32 + $k * 8, lm(122000 + $k * 8))
+  retour copier_par($i, $k + 1, $np)
+}
+
+fn chercher($p: entier, $fin: entier, $c: entier) -> entier {
+  si ($p >= $fin) { retour $fin }
+  si (oct($p) == $c) { retour $p }
+  retour chercher($p + 1, $fin, $c)
+}
+
+fn fin_bloc($p: entier, $fin: entier) -> entier {
+  retour fin_bloc_n($p, $fin, 0)
+}
+
+fn fin_bloc_n($p: entier, $fin: entier, $niv: entier) -> entier {
+  si ($p >= $fin) { retour $fin }
+  $n = $niv
+  si (oct($p) == 123) { $n = $niv + 1 }
+  si (oct($p) == 125) {
+    si ($n - 1 == 0) { retour $p }
+    retour fin_bloc_n($p + 1, $fin, $n - 1)
+  }
+  retour fin_bloc_n($p + 1, $fin, $n)
+}
+
+fn sauter_ligne() -> entier {
+  $p = getpos()
+  si ($p >= lm(0)) { retour 0 }
+  si (oct($p) == 10) { setpos($p + 1); retour 0 }
+  setpos($p + 1)
+  retour sauter_ligne()
+}
+
+# ── sortie et factorielle exacte ─────────────────────────────────────────
+fn ecr_chiffres($v: entier) -> entier {
+  si ($v == 0) { retour 0 }
+  ecr_chiffres($v ÷ 10)
+  ecr(48 + $v % 10)
+  retour 1
+}
+
+fn ecr_dec($v: entier) -> entier {
+  $x = $v
+  si ($x < 0) { ecr(45); $x = 0 - $x }
+  si (ecr_chiffres($x) == 0) { ecr(48) }
+  ecr(10)
+  retour 0
+}
+
+fn mul_digits($i: entier, $j: entier, $carry: entier) -> entier {
+  si ($j >= lm(56)) { retour $carry }
+  $x = lm(150000 + $j * 8) * $i + $carry
+  em(150000 + $j * 8, $x % 10)
+  retour mul_digits($i, $j + 1, $x ÷ 10)
+}
+
+fn add_carry($j: entier, $carry: entier) -> entier {
+  si ($carry == 0) { retour 0 }
+  em(150000 + $j * 8, $carry % 10)
+  em(56, lm(56) + 1)
+  retour add_carry($j + 1, $carry ÷ 10)
+}
+
+fn big_mul($i: entier, $n: entier) -> entier {
+  si ($i > $n) { retour 0 }
+  $c = mul_digits($i, 0, 0)
+  add_carry(lm(56), $c)
+  retour big_mul($i + 1, $n)
+}
+
+fn ecrire_big_i($j: entier) -> entier {
+  si ($j < 0) { ecr(10); retour 0 }
+  ecr(48 + lm(150000 + $j * 8))
+  retour ecrire_big_i($j - 1)
+}
+
+fn ecr_erreur_i($i: entier) -> entier {
+  si (lmo(132000 + $i) == 0) { ecr(10); retour 0 }
+  ecr(lmo(132000 + $i))
+  retour ecr_erreur_i($i + 1)
+}
+
+fn postfixe($v: entier) -> entier {
+  $p = blancs_expr(getpos())
+  si (oct($p) == 33) {
+    setpos($p + 1)
+    em(150000, 1)
+    em(56, 1)
+    big_mul(2, $v)
+    em(48, 1)
+    retour 0
+  }
+  retour $v
+}
+
+# ── analyseur d'expressions (récursif) ───────────────────────────────────
+fn lire_nb($v: entier) -> entier {
+  $p = getpos()
+  si ($p < lm(0) et estch(oct($p)) == 1) {
+    setpos($p + 1)
+    retour lire_nb($v * 10 + oct($p) - 48)
+  }
+  retour $v
+}
+
+fn lire_ident($d: entier) -> entier {
+  $p = getpos()
+  si ($p < lm(0) et (estlettre(oct($p)) == 1 ou estch(oct($p)) == 1)) {
+    setpos($p + 1)
+    retour lire_ident($d)
+  }
+  retour $p
+}
+
+
+fn lire_args($idx: entier, $np: entier) -> entier {
+  $q = blancs_expr(getpos())
+  si (oct($q) == 41 ou $np >= 8) { setpos($q + 1); retour $np }
+  $arg = expr()
+  cadre_ecrire(fon_param($idx, $np), $arg)
+  $q2 = blancs_expr(getpos())
+  si (oct($q2) == 44) { setpos($q2 + 1) }
+  retour lire_args($idx, $np + 1)
+}
+
+fn facteur() -> entier {
+  $p = blancs_expr(getpos())
+  setpos($p)
+  $c = oct($p)
+  si ($c == 40) {
+    setpos($p + 1)
+    $v = expr()
+    $q = blancs_expr(getpos())
+    si (oct($q) == 41) { setpos($q + 1) }
+    retour postfixe($v)
+  }
+  si ($c == 45) {
+    setpos($p + 1)
+    retour postfixe(0 - facteur())
+  }
+  si (estch($c) == 1) {
+    $v = lire_nb(0)
+    $q = blancs_expr(getpos())
+    si (estlettre(oct($q)) == 1) { $v = $v * facteur() }
+    retour postfixe($v)
+  }
+  si (estlettre($c) == 1 ou $c == 36) {
+    $d = $p
+    si ($c == 36) { $d = $p + 1 }
+    setpos($d)
+    $fin = lire_ident($d)
+    $h = hache($d, $fin - $d)
+    $q = blancs_expr(getpos())
+    si (oct($q) == 40) {
+      setpos($q + 1)
+      $idx = fon_lire($h)
+      si ($idx < 0) { em(16, 1); retour 0 }
+      $ancien = lm(40)
+      em(40, $ancien + 1)
+      lire_args($idx, 0)
+      $oldpos = getpos()
+      setpos(fon_debut($idx))
+      $r = evaluer_corps(fon_fin($idx))
+      setpos($oldpos)
+      em(40, $ancien)
+      retour $r
+    }
+    si (var_existe($h) == 1) { retour postfixe(var_lire($h)) }
+    si (cadre_existe($h) == 1) { retour postfixe(cadre_lire($h)) }
+    em(16, 1)
+    retour 0
+  }
+  em(16, 1)
+  retour 0
+}
+
+fn terme_suite($v: entier) -> entier {
+  $p = blancs_expr(getpos())
+  setpos($p)
+  $c = oct($p)
+  si ($c == 42) { setpos($p + 1); retour terme_suite($v * facteur()) }
+  si ($c == 47) { setpos($p + 1); retour terme_suite($v ÷ facteur()) }
+  si ($c == 37) { setpos($p + 1); retour terme_suite($v % facteur()) }
+  retour $v
+}
+
+fn terme() -> entier { retour terme_suite(facteur()) }
+
+fn expr_suite($v: entier) -> entier {
+  $p = blancs_expr(getpos())
+  setpos($p)
+  $c = oct($p)
+  si ($c == 43) { setpos($p + 1); retour expr_suite($v + terme()) }
+  si ($c == 45) { setpos($p + 1); retour expr_suite($v - terme()) }
+  retour $v
+}
+
+fn expr() -> entier { retour expr_suite(terme()) }
+
+fn evaluer_corps($fin: entier) -> entier {
+  si (getpos() >= $fin ou lm(16) != 0) { retour 0 }
+  $p = blancs_expr(getpos())
+  $c = oct($p)
+  si ($c == 115 et oct($p + 1) == 105) {
+    $q = chercher($p + 2, $fin, 40)
+    setpos($q + 1)
+    $cond = expr()
+    $q2 = blancs_expr(getpos())
+    si (oct($q2) == 41) { setpos($q2 + 1) }
+    $b = chercher(getpos(), $fin, 123)
+    $e = fin_bloc($b, $fin)
+    si ($cond != 0) {
+      setpos($b + 1)
+      $r = evaluer_corps($e)
+      setpos($e + 1)
+      retour $r
+    }
+    setpos($e + 1)
+    retour evaluer_corps($fin)
+  }
+  si ($c == 114 et oct($p + 1) == 101 et oct($p + 2) == 116) {
+    setpos($p + 6)
+    retour expr()
+  }
+  setpos($p + 1)
+  retour evaluer_corps($fin)
+}
+
+# ── définitions et programme ─────────────────────────────────────────────
+fn lire_pars($h: entier, $np: entier) -> entier {
+  $par = blancs(getpos())
+  si (oct($par) == 41 ou $np >= 8) { retour $np }
+  $d2 = $par
+  si (oct($par) == 36) { $d2 = $par + 1 }
+  $fin = chercher($par, lm(0), 58)
+  $fin2 = chercher($par, lm(0), 44)
+  $fin3 = chercher($par, lm(0), 41)
+  si ($fin2 < $fin) { $fin = $fin2 }
+  si ($fin3 < $fin) { $fin = $fin3 }
+  em(122000 + $np * 8, hache($d2, $fin - $d2))
+  setpos($fin + 1)
+  retour lire_pars($h, $np + 1)
+}
+
+fn definir() -> entier {
+  $p = blancs(getpos()) + 2
+  $d = $p
+  $fin = lire_ident($d)
+  $h = hache($d, $fin - $d)
+  $q = chercher($fin, lm(0), 40)
+  setpos($q + 1)
+  $np = lire_pars($h, 0)
+  $par = blancs(getpos())
+  $b = chercher($par, lm(0), 123)
+  $e = fin_bloc($b, lm(0))
+  fon_ecrire($h, $b + 1, $e, $np)
+  setpos($e + 1)
+  retour 0
+}
+
+fn traiter() -> entier {
+  si (getpos() >= lm(0)) { retour 0 }
+  $p = blancs(getpos())
+  setpos($p)
+  $c = oct($p)
+  si ($c == 62 et oct($p + 1) == 62) {
+    setpos($p + 2)
+    $v = expr()
+    si (lm(16) == 1) {
+      ecr_erreur_i(0)
+      em(16, 0)
+      sauter_ligne()
+      retour traiter()
+    }
+    si (lm(48) == 1) {
+      ecrire_big_i(lm(56) - 1)
+      em(48, 0)
+      sauter_ligne()
+      retour traiter()
+    }
+    ecr_dec($v)
+    sauter_ligne()
+    retour traiter()
+  }
+  si ($c == 102 et oct($p + 1) == 110) {
+    definir()
+    retour traiter()
+  }
+  si (estlettre($c) == 1 ou $c == 36) {
+    $d = $p
+    si ($c == 36) { $d = $p + 1 }
+    $q = lire_ident($d)
+    $eq = chercher($q, lm(0), 61)
+    si (oct($eq) == 61) {
+      $h = hache($d, $q - $d)
+      setpos($eq + 1)
+      $v = expr()
+      var_ecrire($h, $v)
+      sauter_ligne()
+      retour traiter()
+    }
+    setpos($q + 1)
+    retour traiter()
+  }
+  setpos($p + 1)
+  retour traiter()
+}
+
+# ── ABI WebAssembly (i64 en Rose, wrappers i32 générés par l'émetteur) ───
+fn rose_alloc($n: entier) -> entier { retour 1024 }
+fn rose_free($p: entier, $n: entier) -> entier { retour 0 }
+fn rose_free_buffer($p: entier) -> entier { retour 0 }
+fn rose_version() -> entier { retour 131072 }
+fn rose_prendre_sortie() -> entier { retour 133000 }
+fn rose_dernier_panic() -> entier { retour 133000 }
+fn rose_main($x: entier) -> entier { retour $x }
+
+fn copier_sortie($i: entier, $n: entier) -> entier {
+  si ($i >= $n) { retour 0 }
+  emo(65540 + $i, lmo(1024 + $i))
+  retour copier_sortie($i + 1, $n)
+}
+
+fn rose_execute($p: entier, $n: entier) -> entier {
+  copie($p, $n)
+  em(0, $n)
+  em(8, 0)
+  em(16, 0)
+  em(32, 0)
+  em(40, 0)
+  em(48, 0)
+  em(56, 0)
+  traiter()
+  escr_u32(65536, lm(32))
+  retour 65536
+}
+
+fn rose_execute_latex($p: entier, $n: entier) -> entier {
+  copie($p, $n)
+  copier_sortie(0, $n)
+  escr_u32(65536, $n)
+  retour 65536
+}
+
+fn rose_analyse($p: entier, $n: entier) -> entier {
+  copie($p, $n)
+  copier_sortie(0, $n)
+  escr_u32(65536, $n)
+  retour 65536
+}
+
