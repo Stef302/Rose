@@ -1,0 +1,48 @@
+# jardins/asciiverse_donnees.rose — accès aux données binaires du jardin
+# ═══════════════════════════════════════════════════════════════════════════
+# Utilise la primitive native `lire_octets` via la brique portable
+# `briques/systeme/primitives.rose`. Nécessite un moteur Rose qui expose
+# `lire_octets` (C0 v0.1.93+ / commit d8c263b). Sous l'ancien binaire Rust
+# 0.1.73, la fonction est absente : ce jardin ne peut pas être importé.
+#
+# Fournit :
+#   avd_octets(chemin)   -> liste<entier> (0..255, octets bruts)
+#   avd_longueur(chemin) -> entier
+#   avd_somme(chemin)    -> entier (empreinte deterministe simple)
+#   avd_entete(chemin,n) -> liste<entier> (n premiers octets)
+#
+# Limite mesurée : lire_octets est rapide sur de petits fichiers (stars.bin,
+# 10 880 octets) mais sature au-delà de ~65 Ko et fait segmenter le moteur C0
+# sur scenes.bin (12,5 Mo). Ne pas l'appliquer aux grandes données de scènes.
+
+# Appel direct : `briques/systeme/primitives.rose` doit être concaténé avec
+# `machine.rose` (dépendance bud), ce qui n'est pas possible via `importer`.
+fn avd_octets(chemin: chaine) -> liste<entier> {
+  retour lire_octets($chemin)
+}
+fn avd_longueur(chemin: chaine) -> entier {
+  retour longueur(avd_octets($chemin))
+}
+fn avd_somme(chemin: chaine) -> entier {
+  $o = avd_octets($chemin)
+  $s = 0
+  $k = 0
+  tant_que ($k < longueur($o)) {
+    $s = $s + $o[$k] * ($k % 251 + 1)
+    $k = $k + 1
+  }
+  retour $s
+}
+fn avd_entete(chemin: chaine, n: entier) -> liste<entier> {
+  $o = avd_octets($chemin)
+  $lim = $n
+  si ($lim > longueur($o)) { $lim = longueur($o) }
+  si ($lim < 1) { $lim = 1 }
+  $r = [$o[0]]
+  $k = 1
+  tant_que ($k < $lim) {
+    joindre($r, $o[$k])
+    $k = $k + 1
+  }
+  retour $r
+}

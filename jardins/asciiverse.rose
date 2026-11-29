@@ -1,0 +1,45 @@
+# jardins/asciiverse.rose — bibliothèque Rose du moteur ASCIIVERSE (10 scènes, rendu IDENTIQUE
+# à asciiverse.py : 0 case différente sur 10 scènes × 240 images + tour auto de 3 040 images,
+# voir scripts/diff_exact.py).  Noyau natif : briques/console/libasciiverse_exact.so.
+# Nécessite ROSE_SANS_JIT=1.
+#
+#   importer "jardins/asciiverse.rose"
+#   $n = av_init(100, 32, 50, 0 - 1)     # 0-1 = mode couleur détecté comme le Python
+#   av_begin()
+#   tant_que (av_tick(50) == 0) { }      # une itération de Engine.run (touches, rendu, ANSI, sommeil)
+#   av_end()
+#
+# ⚠ jardins/ascii.rose pilote un AUTRE moteur (libjardin_core.so) : rendu différent du Python.
+@dll("briques/console/libasciiverse_exact.so")
+@sym("asciiverse_exact")
+fn av_exact(s: chaine) -> flottant
+
+fn av_init(w, h, fps, mode) -> entier {
+  retour partie_entiere(av_exact("init " + chaine(w) + " " + chaine(h) + " " + chaine(fps) + " " + chaine(mode)))
+}
+fn av_begin() -> entier { retour partie_entiere(av_exact("begin")) }
+fn av_end() -> entier { retour partie_entiere(av_exact("end")) }
+# 0 = continuer, 1 = quitter (q / Échap)
+fn av_tick(fps) -> entier { retour partie_entiere(av_exact("tick " + chaine(fps))) }
+# pilotage fin (tests, rendu hors temps réel)
+fn av_step(dt: flottant) -> entier { retour partie_entiere(av_exact("step " + chaine(dt))) }
+fn av_present() -> entier { retour partie_entiere(av_exact("present")) }
+#Une commande FFI au lieu de deux : avance à l'instant t puis construit le flux ANSI.
+fn av_frame(t: flottant, dt: flottant) -> entier {
+  retour partie_entiere(av_exact("framepresent " + chaine(t) + " " + chaine(dt)))
+}
+fn av_scene(n) -> entier { retour partie_entiere(av_exact("scene " + chaine(n))) }
+fn av_ramp(n) -> entier { retour partie_entiere(av_exact("ramp " + chaine(n))) }
+fn av_quality(n) -> entier { retour partie_entiere(av_exact("quality " + chaine(n))) }
+fn av_auto(n) -> entier { retour partie_entiere(av_exact("auto " + chaine(n))) }
+fn av_scan(n) -> entier { retour partie_entiere(av_exact("scan " + chaine(n))) }
+fn av_hud(n) -> entier { retour partie_entiere(av_exact("hud " + chaine(n))) }
+fn av_wire(n) -> entier { retour partie_entiere(av_exact("wire " + chaine(n))) }
+# touche : code ASCII (113 = q) ou 1001 haut, 1002 bas, 1003 gauche, 1004 droite
+fn av_key(k) -> entier { retour partie_entiere(av_exact("key " + chaine(k))) }
+fn av_pts() -> entier { retour partie_entiere(av_exact("pts")) }
+# turbo 0 = fidèle, 1 = Q2 sans nébuleuse, 2 = Q3 ultra (sans bloom/fil)
+fn av_turbo(n) -> entier { retour partie_entiere(av_exact("turbo " + chaine(n))) }
+# run N FPS : N images dans le noyau ; FPS=0 = raw (aucune attente)
+fn av_run(n, fps) -> flottant { retour av_exact("run " + chaine(n) + " " + chaine(fps)) }
+fn av_silence(on) -> entier { retour partie_entiere(av_exact("silence " + chaine(on))) }

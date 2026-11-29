@@ -240,3 +240,8 @@ candidats naturels : rien n'oblige le langage à porter ces noms.
    3,65 s à **0,57 s** (6×) ; une boucle nue de 2 M tours de 1 660 ms à
    **826 ms** ; `it(30000)` de 44-62 ms à **31 ms** ; le jardin avec JIT de
    50 ms à **47 ms**.
+
+`exemples/asciiverse_rose.rose` : port complet de `asciiverse.py` avec le
+jardin `ascii` — 10 scènes (DONUT, PLANETE, ADN, NOEUD, COEUR, GALAXIE,
+HYPERSPACE, CRISTAL, MORPHING, CHAOS), HUD, bannière, auto-cycle 15 s,
+touches d'origine (TAB, 1-0, W, B, X, S, espace, Q), capture `.ans`.

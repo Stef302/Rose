@@ -1,0 +1,7 @@
+# jardins/ascii_exact.rose — ancien nom, conservé : préférer jardins/asciiverse.rose
+importer "jardins/asciiverse.rose"
+fn avx_init(w, h, fps, mode) -> entier { retour av_init(w, h, fps, mode) }
+fn avx_begin() -> entier { retour av_begin() }
+fn avx_end() -> entier { retour av_end() }
+fn avx_frame(t: flottant, dt: flottant) -> entier { retour partie_entiere(av_exact("frame " + chaine(t) + " " + chaine(dt))) }
+fn avx_present() -> entier { retour av_present() }

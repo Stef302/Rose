@@ -1,0 +1,39 @@
+# jardins/asciiverse_briques.rose — jardin ASCIIVERSE + briques universelles
+# ═══════════════════════════════════════════════════════════════════════════
+# Importe le moteur (API av_*) et les briques livrées :
+#   cadence/av_run.rose    → mesure déterministe de cadence
+#   temps/horloge.rose     → horloge simulée / native (µs)
+#   evenements/file.rose   → file d'événements non bloquante
+#   execution/mode.rose    → sélecteur de mode d'exécution
+#
+# Exemple : exemples/asciiverse_briques.rose
+# ⚠ ROSE_SANS_JIT=1 requis.
+
+importer "jardins/asciiverse.rose"
+importer "briques/cadence/av_run.rose"
+importer "briques/temps/horloge.rose"
+importer "briques/evenements/file.rose"
+importer "briques/execution/mode.rose"
+
+# Cadence calculée par la brique, sans horloge réelle : reproductible.
+fn avb_cadence(n: entier, debut_us: entier, fin_us: entier) -> entier {
+  retour av_cadence_hz(n, debut_us, fin_us)
+}
+# Mesure groupée (travail, durée, Hz) à partir d'instants fournis.
+fn avb_mesure(id: entier, n: entier, debut_us: entier, fin_us: entier) -> liste<entier> {
+  retour av_executer(id, n, debut_us, fin_us)
+}
+# Horloge simulée deterministe pour rejeux de séquences.
+fn avb_horloge(debut_us: entier) -> liste<entier> { retour clk_sim_creer($debut_us) }
+fn avb_avance(hor: liste<entier>, microsecondes: entier) -> liste<entier> {
+  retour clk_sim_avancer($hor, $microsecondes)
+}
+# File d'événements (non bloquante).
+fn avb_file(capacite: entier) -> liste<entier> { retour eve_creer($capacite) }
+fn avb_pousser(q: liste<entier>, genre: entier, code: entier, valeur: entier) -> liste<entier> {
+  retour eve_pousser($q, $genre, $code, $valeur)
+}
+fn avb_lire(q: liste<entier>) -> liste<entier> { retour eve_essayer($q) }
+fn avb_file_depuis(r: liste<entier>) -> liste<entier> { retour eve_file_depuis($r) }
+# Mode canonique pour les comparaisons.
+fn avb_mode_parite() -> chaine { retour mode_pour_parite() }
