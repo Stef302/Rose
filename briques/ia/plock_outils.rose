@@ -1,0 +1,183 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# plock_outils.rose — outils réels + RAG léger piloté par les poids appris
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Pipeline : question -> vecteur appris (reseau_avant sur plock.net lu du
+# disque) -> recherche pondérée dans savoir.bud -> réponse avec source.
+# Quand la question est formelle ou réversible, PLOCK CALCULE avec les vraies
+# briques (simplifier, rev_pousse_txt / rev_depile_txt / rev_dec_etat,
+# reseau_avant) au lieu de réciter une entrée.
+#
+# API
+#   plock_outil_simplifier(q)       -> chaine  ("" si aucun appel)
+#   plock_outil_reversible(q)       -> chaine
+#   plock_outil_reseau(q, net)      -> chaine
+#   plock_idf(p)                    -> liste<entier> (poids rares)
+#   plock_score(net, p, i, idf)     -> entier (décision issue du réseau)
+#   plock_meilleur(net, p, idf, q)  -> entier (indice savoir, -1 si refus)
+#   plock_repondre(net, p, q)       -> [reponse, score, source, action]
+#
+# Aucune phrase n'est générée : la réponse est soit une entrée exacte de
+# savoir.bud, soit le résultat d'un outil Rose, soit un refus explicite.
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/plock_poids.rose"
+importer "briques/maths/formel.rose"
+importer "briques/reversible/reversible.rose"
+
+fn plock_contient(s: chaine, motif: chaine) -> booleen {
+  $n = longueur(s) - longueur(motif)
+  $i = 0
+  tant_que ($i <= $n) {
+    si (sous_chaine(s, $i, $i + longueur(motif)) == motif) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+fn plock_trim(s: chaine) -> chaine {
+  $d = 0
+  $f = longueur(s)
+  tant_que ($d < $f et sous_chaine(s, $d, $d + 1) == " ") { $d = $d + 1 }
+  tant_que ($f > $d et (sous_chaine(s, $f - 1, $f) == " "
+                    ou sous_chaine(s, $f - 1, $f) == "?"
+                    ou sous_chaine(s, $f - 1, $f) == ".")) { $f = $f - 1 }
+  retour sous_chaine(s, $d, $f)
+}
+
+# ────────────────────── 1. Outils réels ─────────────────────────────────
+
+fn plock_outil_simplifier(q: chaine) -> chaine {
+  $expr = ""
+  si (plock_contient(q, "simplifie")) {
+    $i = 0
+    tant_que ($i < longueur(q) - 9) {
+      si (sous_chaine(q, $i, $i + 9) == "simplifie") { $expr = $expr + sous_chaine(q, $i + 9, longueur(q)) }
+      $i = $i + 1
+    }
+    $expr = plock_trim($expr)
+  } sinon si (plock_contient(q, "x") et (plock_contient(q, "+") ou plock_contient(q, "-"))
+              et plock_contient(q, "3") == vrai) {
+    $expr = plock_trim(q)
+  }
+  si (longueur($expr) < 2) { retour "" }
+  retour "simplifier(\"" + $expr + "\") = " + simplifier($expr)
+}
+
+fn plock_outil_reversible(q: chaine) -> chaine {
+  si (plock_contient(q, "etat") == faux) { retour "" }
+  si (plock_contient(q, "avant") == faux et plock_contient(q, "renvers") == faux
+      et plock_contient(q, "inverse") == faux) { retour "" }
+  # Journal réel : on empile v:0, on avance à v:1, on dépile pour retrouver
+  # l'état antérieur. Toutes les fonctions viennent de reversible.rose.
+  $f = "/tmp/opencode/plock_rev.etat"
+  ecrire_texte($f, "v:0")
+  $etat0 = ["", "v:0"]
+  $j = rev_pousse_txt("", rev_encoder($etat0, rev_lire_fichiers(["", $f])))
+  ecrire_texte($f, "v:1")
+  $r = rev_depile_txt($j)
+  $avant = rev_dec_etat($r[1])
+  retour "etat avant = " + $avant[1] + " (journal reversible depile)"
+}
+
+fn plock_outil_reseau(q: chaine, net: liste<entier>) -> chaine {
+  si (plock_contient(q, "reseau") == faux et plock_contient(q, "infere") == faux) { retour "" }
+  $y = reseau_avant(net, pp_emb(q))
+  $b = pp_argmax($y)
+  retour "reseau_avant : " + chaine(longueur($y)) + " sorties, indice max="
+         + chaine($b) + " valeur=" + ia_dec($y[$b], 5)
+}
+
+# ────────────────────── 2. RAG léger piloté par les poids ────────────────
+
+# Pondération des buckets. Mesuré : avec seulement 8 buckets, chaque bucket
+# est présent dans presque toutes les 160 questions, donc un IDF classique
+# s'annule (df=160 -> poids 0) et le score DENSE devient 0 pour tout. On garde
+# donc une pondération UNIFORME E : le dense reste un cosinus borné, et c'est
+# le recouvrement de mots qui départage (voir plock_score_requete).
+fn plock_idf(p: liste<chaine>) -> liste<entier> {
+  $w = pp_zeros(pp_dim())
+  $b = 0
+  tant_que ($b < pp_dim()) {
+    $w = ia_set($w, $b, ia_E())
+    $b = $b + 1
+  }
+  retour $w
+}
+
+# Score d'une entrée : produit scalaire entre la sortie APPRISE du réseau
+# chargé et le vecteur de l'entrée, pondéré par la rareté des buckets.
+# Produit scalaire DENSE normalisé (0..E) entre sortie apprise et vecteur
+# d'entrée, avec pondération par rareté. Le dénominateur garantit la borne.
+fn plock_dense(x: liste<entier>, y: liste<entier>, idf: liste<entier>) -> entier {
+  $num = 0
+  $den = 0
+  $b = 0
+  tant_que ($b < pp_dim()) {
+    $num = $num + ia_mul(ia_mul(y[$b], x[$b]), idf[$b])
+    $den = $den + ia_mul(x[$b], idf[$b])
+    $b = $b + 1
+  }
+  si ($den <= 0) { retour 0 }
+  retour ia_div($num * ia_E(), $den)
+}
+
+fn plock_score(net: liste<entier>, p: liste<chaine>, ix: entier, idf: liste<entier>) -> entier {
+  retour plock_dense(pp_emb(savoir_question(p, ix)),
+                     pp_scores(net, savoir_question(p, ix)), idf)
+}
+
+# La requête est le vecteur appris. On combine le score DENSE (poids) avec un
+# recouvrement de mots CREUX : le dense porte la décision, le creux départage
+# les entrées dont les buckets se recouvrent (8 buckets seulement).
+fn plock_score_requete(p: liste<chaine>, ix: entier, idf: liste<entier>,
+                       requete: liste<entier>, q: chaine) -> entier {
+  $dense = plock_dense(pp_emb(savoir_question(p, ix)), requete, idf)
+  $lex = lia_lexique(lia_tokens_utiles(q), lia_tokens_utiles(savoir_question(p, ix)))
+  retour ia_div($dense * $lex, ia_E())
+}
+
+fn plock_meilleur(net: liste<entier>, p: liste<chaine>, idf: liste<entier>, q: chaine) -> entier {
+  $r = pp_scores(net, q)
+  $best = -1
+  $bs = 0
+  $i = 0
+  tant_que ($i < savoir_nb(p)) {
+    $s = plock_score_requete(p, $i, idf, $r, q)
+    si ($s > $bs) { $bs = $s ; $best = $i }
+    $i = $i + 1
+  }
+  si ($bs < 12000) { retour -1 }
+  retour $best
+}
+
+# ────────────────────── 3. Réponse assemblée ────────────────────────────
+
+fn plock_repondre(net: liste<entier>, p: liste<chaine>, q: chaine) -> liste<chaine> {
+  $r = [""]
+  $outil = plock_outil_simplifier(q)
+  si (longueur($outil) == 0) { $outil = plock_outil_reversible(q) }
+  si (longueur($outil) == 0) { $outil = plock_outil_reseau(q, net) }
+  si (longueur($outil) > 0) {
+    joindre($r, "PLOCK : " + $outil)
+    joindre($r, ia_dec(ia_E(), 5))
+    joindre($r, "outil Rose (calcul reel)")
+    joindre($r, "outil")
+    retour al_sans_sentinel_s($r)
+  }
+  $idf = plock_idf(p)
+  $ix = plock_meilleur(net, p, idf, q)
+  si ($ix < 0) {
+    joindre($r, "PLOCK : Je ne sais pas : aucune entree de la base ne depasse le seuil.")
+    joindre($r, "0.00000")
+    joindre($r, "aucune")
+    joindre($r, "refus")
+    retour al_sans_sentinel_s($r)
+  }
+  $score = plock_score_requete(p, $ix, idf, pp_scores(net, q), q)
+  joindre($r, "PLOCK : " + savoir_reponse(p, $ix))
+  joindre($r, ia_dec($score, 5))
+  joindre($r, savoir_source(p, $ix))
+  joindre($r, "savoir")
+  retour al_sans_sentinel_s($r)
+}

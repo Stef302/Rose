@@ -1,0 +1,50 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# demo_plock.rose — transcript réel : connaissances + outils + poids appris
+# ═══════════════════════════════════════════════════════════════════════════
+#
+#   ROSE_SANS_JIT=1 rose briques/ia/demo_plock.rose
+#
+# 13 échanges scriptés. Les réponses de savoir viennent de savoir.bud via le
+# réseau appris rechargé depuis plock.net ; les réponses formelles sont
+# CALCULÉES par simplifier / rev_* / reseau_avant ; hors base, refus explicite.
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/plock_outils.rose"
+
+fn demo_tour(net: liste<entier>, p: liste<chaine>, q: chaine) {
+  afficher("MOI  : " + q)
+  si (q == "quitter") {
+    afficher("PLOCK : Au revoir ! Merci d avoir teste PLOCK.")
+  } sinon {
+    $r = plock_repondre(net, p, q)
+    afficher($r[0])
+    afficher("       [confiance=" + $r[1] + " | source=" + $r[2] + " | " + $r[3] + "]")
+  }
+  afficher("")
+}
+
+$net = pp_charger(pp_chemin())
+$p = savoir_charger()
+afficher("════════════════════════════════════════════════════════════════════")
+afficher("PLOCK — assistant compact : " + chaine(savoir_nb($p))
+         + " entrees, " + chaine(longueur($net)) + " poids appris, outils Rose")
+afficher("════════════════════════════════════════════════════════════════════")
+afficher("POIDS : " + pp_chemin() + " relu du disque (aucun telechargement).")
+afficher("")
+
+demo_tour($net, $p, "qu est ce que rose")
+demo_tour($net, $p, "comment declarer une fonction")
+demo_tour($net, $p, "simplifie 3x-7x")
+demo_tour($net, $p, "3x-7x")
+demo_tour($net, $p, "etat de x avant")
+demo_tour($net, $p, "qu est ce qu un plongement")
+demo_tour($net, $p, "comment sauvegarder des poids")
+demo_tour($net, $p, "qu est ce que la reversibilite")
+demo_tour($net, $p, "qu est ce qu un ELF")
+demo_tour($net, $p, "qu est ce que le self host")
+demo_tour($net, $p, "parles tu allemand")
+demo_tour($net, $p, "qu est ce que wasm")
+demo_tour($net, $p, "quitter")
+
+afficher("════════════════════════════════════════════════════════════════════")
+afficher("FIN : 13 echanges. Assistant compact en Rose pur, pas un LLM.")

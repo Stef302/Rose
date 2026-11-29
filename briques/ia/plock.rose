@@ -1,0 +1,231 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# plock.rose — PLOCK : l'IA légère de Rose, en Rose pur, identité incluse
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# ⚠ HONNÊTETÉ — PLOCK N'EST PAS UN GRAND MODÈLE.
+# PLOCK ne génère AUCUNE phrase : elle rend uniquement l'une des 60 réponses
+# du corpus de chatbot_pro.rose, ou un refus explicite « Je ne sais pas ».
+# Aucun poids, aucun téléchargement, aucun .rs modifié. Virgule fixe exacte
+# (E = 100000), déterministe, identique sur l'oracle Rust.
+#
+# Ce module RÉUTILISE chatbot_pro.rose (donc chatbot.rose, alignement.rose et
+# reseau.rose) sans les réécrire. Il ajoute l'identité PLOCK dans les réponses,
+# une API unique à quatre fonctions avec mémoire entre les tours, et le score
+# de confiance affiché en clair.
+#
+# API PUBLIQUE
+#   plock_initialiser(config)        -> chaine   (prépare modèle + état)
+#   plock_dire(texte)                -> chaine   (réponse + score + confiance)
+#   plock_configurer(param, valeur)  -> chaine   (change un des 13 paramètres)
+#   plock_historique()               -> liste<chaine> (transcription des tours)
+#
+# FORMAT DE `plock_dire` (une ligne)
+#   PLOCK : <réponse>   [confiance=<0.xxxxx> | intention=<id> | <etat>]
+# `intention=-1` et une réponse commençant par « Je ne sais pas » = refus.
+#
+# ⚠ AMORÇAGE (deux lignes à mettre AU DÉBUT DU PROGRAMME QUI IMPORTE).
+# Le moteur exécute les instructions d'un fichier importé APRÈS celles du
+# fichier principal : ses globales ne sont donc pas prêtes quand le programme
+# principal appelle une fonction. En revanche une fonction PEUT muter une
+# liste globale créée par le principal (`joindre` sur l'objet partagé, mesuré),
+# mais elle ne PEUT PAS créer ni remplacer une globale (shadow local, mesuré).
+# D'où ces deux déclarations, à recopier telles quelles dans le consommateur :
+#
+#     $PL_ETAT = [0]        # journal d'enregistrements [marqueur, lon, valeurs…]
+#     $PL_HIST = [""]       # liste<chaine> (sentinel « » en tête, convention Rose)
+#
+# L'état est un journal « append-only » dans $PL_ETAT : config (marqueur
+# 999999999), contexte (999999998), modèle (999999997), ancrages (999999996).
+# Chaque lecture prend le DERNIER enregistrement du marqueur voulu. Les
+# valeurs sont lues avec `lxp_tranche`, qui rend une liste<entier> TYPÉE :
+# une valeur lue dans une `table` est `?` et refuse les fonctions typées.
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/chatbot_pro.rose"
+
+# Ces deux déclarations ne servent qu'à l'exécution directe de ce fichier.
+# Quand il est IMPORTÉ, elles sont exécutées en fin de programme (sans effet
+# sur la conversation déjà produite) ; le consommateur doit les déclarer lui-
+# même au début, comme indiqué ci-dessus.
+$PL_ETAT = [0]
+$PL_HIST = [""]
+
+# ────────────────────── 1. Marqueurs et lecture de l'état ────────────────
+
+fn plock_marqueur_cfg() -> entier { retour 999999999 }
+fn plock_marqueur_ctx() -> entier { retour 999999998 }
+fn plock_marqueur_mod() -> entier { retour 999999997 }
+fn plock_marqueur_anc() -> entier { retour 999999996 }
+
+fn plock_dernier(l: liste<entier>, marqueur: entier) -> entier {
+  $r = -1
+  $i = 0
+  tant_que ($i < longueur(l)) {
+    si (l[$i] == marqueur) { $r = $i }
+    $i = $i + 1
+  }
+  retour $r
+}
+
+fn plock_bloc(l: liste<entier>, marqueur: entier) -> liste<entier> {
+  $p = plock_dernier(l, marqueur)
+  $vide = [0]
+  si ($p < 0) { retour $vide }
+  retour lxp_tranche(l, $p + 2, l[$p + 1])
+}
+
+fn plock_config() -> liste<entier> {
+  retour plock_bloc($PL_ETAT, plock_marqueur_cfg())
+}
+
+fn plock_ctx() -> liste<entier> {
+  retour plock_bloc($PL_ETAT, plock_marqueur_ctx())
+}
+
+fn plock_modele() -> liste<entier> {
+  retour plock_bloc($PL_ETAT, plock_marqueur_mod())
+}
+
+fn plock_ancres() -> liste<entier> {
+  retour plock_bloc($PL_ETAT, plock_marqueur_anc())
+}
+
+# ────────────────────── 2. Écriture de l'état ────────────────────────────
+
+fn plock_ecrire(cible: liste<entier>, marqueur: entier, valeurs: liste<entier>, debut: entier) {
+  joindre(cible, marqueur)
+  joindre(cible, longueur(valeurs) - debut)
+  $k = debut
+  tant_que ($k < longueur(valeurs)) {
+    joindre(cible, valeurs[$k])
+    $k = $k + 1
+  }
+}
+
+fn plock_pret() -> booleen {
+  si (plock_dernier($PL_ETAT, plock_marqueur_cfg()) >= 0) { retour vrai }
+  retour faux
+}
+
+# ────────────────────── 3. Identité PLOCK ────────────────────────────────
+
+# Renommage EXACT du nom propre LIA → PLOCK. « l IA legere de Rose » est une
+# description, pas un nom : elle reste inchangée, pour rester honnête.
+fn plock_renommer(s: chaine) -> chaine {
+  $r = ""
+  $i = 0
+  $n = longueur(s)
+  tant_que ($i < $n) {
+    si (sous_chaine(s, $i, $i + 3) == "LIA") {
+      $r = $r + "PLOCK"
+      $i = $i + 3
+    } sinon {
+      $r = $r + sous_chaine(s, $i, $i + 1)
+      $i = $i + 1
+    }
+  }
+  retour $r
+}
+
+# ────────────────────── 4. Initialisation ────────────────────────────────
+
+fn plock_initialiser(config: liste<entier>) -> chaine {
+  $cfg = lxp_appliquer_mode(config)
+  plock_ecrire($PL_ETAT, plock_marqueur_cfg(), $cfg, 0)
+  $m = lxp_modele_creer($cfg)
+  plock_ecrire($PL_ETAT, plock_marqueur_mod(), $m, 0)
+  plock_ecrire($PL_ETAT, plock_marqueur_anc(), lxp_ancres($m, $cfg), 0)
+  $ctx = lxp_contexte_creer()
+  plock_ecrire($PL_ETAT, plock_marqueur_ctx(), $ctx, 0)
+  retour "PLOCK prete : 60 paires, 13 parametres, mode=" + lxp_mode_nom($cfg[12])
+         + ", seuil=" + ia_dec($cfg[2], 5) + ", E=100000."
+}
+
+# ────────────────────── 5. Parole ────────────────────────────────────────
+
+fn plock_ligne(rep: chaine, intention: chaine, score: chaine, etat: chaine) -> chaine {
+  retour "PLOCK : " + rep + "   [confiance=" + score
+         + " | intention=" + intention + " | " + etat + "]"
+}
+
+fn plock_dire(texte: chaine) -> chaine {
+  si (plock_pret() == faux) {
+    $auto = plock_initialiser(lxp_config_defaut())
+  }
+  $cfg = plock_config()
+  $ctx = plock_ctx()
+  $r = lxp_repondre_avec(plock_modele(), plock_ancres(), $cfg, $ctx, texte)
+  $rep = plock_renommer($r[0])
+  # Le refus du corpus est plus long que lmax=64 et arrive donc TRONQUÉ.
+  # On le remplace par sa PREMIÈRE PHRASE exacte (découpe du corpus, aucune
+  # phrase inventée) : « Je ne sais pas » reste lisible en entier.
+  si (lia_entier($r[1]) < 0) {
+    $rep = "Je ne sais pas : cette question n est pas dans mon corpus."
+  }
+  $ligne = plock_ligne($rep, $r[1], $r[2], $r[3])
+  $nouveau = lxp_avancer($ctx, lia_entier($r[1]), $cfg)
+  plock_ecrire($PL_ETAT, plock_marqueur_ctx(), $nouveau, 0)
+  joindre($PL_HIST, "MOI : " + texte)
+  joindre($PL_HIST, $ligne)
+  retour $ligne
+}
+
+# ────────────────────── 6. Configuration dynamique ───────────────────────
+
+fn plock_indice(param: chaine) -> entier {
+  si (param == "dim") { retour 0 }
+  si (param == "voisins") { retour 1 }
+  si (param == "seuil") { retour 2 }
+  si (param == "temperature" ou param == "temp") { retour 3 }
+  si (param == "plex") { retour 4 }
+  si (param == "psem") { retour 5 }
+  si (param == "desact") { retour 6 }
+  si (param == "contexte") { retour 7 }
+  si (param == "lmax") { retour 8 }
+  si (param == "redondance" ou param == "red") { retour 9 }
+  si (param == "pas") { retour 10 }
+  si (param == "iters") { retour 11 }
+  si (param == "mode") { retour 12 }
+  retour -1
+}
+
+fn plock_borne_param(idx: entier, v: entier) -> entier {
+  si (idx == 0) { retour lxp_borne(v, 4, 32) }
+  si (idx == 1) { retour lxp_borne(v, 1, 16) }
+  si (idx == 2) { retour lxp_borne(v, 0, ia_E()) }
+  si (idx == 3) { retour lxp_borne(v, 0, ia_div(ia_E(), 2)) }
+  si (idx == 4) { retour lxp_borne(v, 0, ia_E()) }
+  si (idx == 5) { retour lxp_borne(v, 0, ia_E()) }
+  si (idx == 6) { retour lxp_borne(v, 0, ia_E()) }
+  si (idx == 7) { retour lxp_borne(v, 0, 8) }
+  si (idx == 8) { retour lxp_borne(v, 1, 64) }
+  si (idx == 9) { retour lxp_borne(v, 0, ia_E()) }
+  si (idx == 10) { retour lxp_borne(v, 1, ia_div(ia_E(), 10)) }
+  si (idx == 11) { retour lxp_borne(v, 1, 100) }
+  retour lxp_borne(v, 0, 2)
+}
+
+fn plock_configurer(param: chaine, valeur: entier) -> chaine {
+  $idx = plock_indice(param)
+  si ($idx < 0) {
+    retour "PLOCK : je ne connais pas le parametre « " + param + " »."
+  }
+  $cfg = plock_config()
+  $cfg = ia_set($cfg, $idx, plock_borne_param($idx, valeur))
+  $cfg = lxp_appliquer_mode($cfg)
+  plock_ecrire($PL_ETAT, plock_marqueur_cfg(), $cfg, 0)
+  $m = lxp_modele_creer($cfg)
+  plock_ecrire($PL_ETAT, plock_marqueur_mod(), $m, 0)
+  plock_ecrire($PL_ETAT, plock_marqueur_anc(), lxp_ancres($m, $cfg), 0)
+  retour "PLOCK : " + param + "=" + chaine(valeur)
+         + " (mode=" + lxp_mode_nom($cfg[12])
+         + ", seuil=" + ia_dec($cfg[2], 5) + ")."
+}
+
+# ────────────────────── 7. Mémoire de la conversation ────────────────────
+
+# Convention du dépôt : une liste<chaine> ne peut pas être vide, donc le
+# premier élément est le sentinel « » (comme dans le reste de briques/ia).
+fn plock_historique() -> liste<chaine> {
+  retour $PL_HIST
+}

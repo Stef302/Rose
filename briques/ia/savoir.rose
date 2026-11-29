@@ -1,0 +1,50 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# savoir.rose — accès Rose pur à la base de connaissances savoir.bud
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# `savoir.bud` est un manifeste DONNÉES SEULES : 160 entrées structurées
+# (concept 0..15, question-type, réponse, source-module), aucun code, aucun
+# projet applicatif. Le lecteur générique `compilateur/lecteur_bud.rose`
+# l'aplatit en paires « cle=valeur » ; ce module n'ajoute que des accesseurs.
+#
+# API (les paires sont PASSÉES EN PARAMÈTRE : un module importé ne peut pas
+# initialiser ses globales avant le programme principal dans ce moteur) :
+#   savoir_nb(p)             -> entier
+#   savoir_question(p, i)    -> chaine
+#   savoir_reponse(p, i)     -> chaine
+#   savoir_source(p, i)      -> chaine
+#   savoir_concept(p, i)     -> entier
+#
+# ⚠ Ce module ne décide RIEN : il ne fait que lire. Le choix de la réponse
+# vient du réseau appris chargé depuis plock.net (voir plock_outils.rose).
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "compilateur/lecteur_bud.rose"
+
+fn savoir_chemin() -> chaine {
+  retour "briques/ia/savoir.bud"
+}
+
+fn savoir_charger() -> liste<chaine> {
+  retour bud_parse(bud_lire(savoir_chemin()))
+}
+
+fn savoir_nb(p: liste<chaine>) -> entier {
+  retour bud_entier(p, "nb")
+}
+
+fn savoir_question(p: liste<chaine>, ix: entier) -> chaine {
+  retour bud_champ(p, "entrees." + chaine(ix) + ".question")
+}
+
+fn savoir_reponse(p: liste<chaine>, ix: entier) -> chaine {
+  retour bud_champ(p, "entrees." + chaine(ix) + ".reponse")
+}
+
+fn savoir_source(p: liste<chaine>, ix: entier) -> chaine {
+  retour bud_champ(p, "entrees." + chaine(ix) + ".source")
+}
+
+fn savoir_concept(p: liste<chaine>, ix: entier) -> entier {
+  retour bud_entier(p, "entrees." + chaine(ix) + ".concept")
+}

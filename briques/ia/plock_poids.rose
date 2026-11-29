@@ -1,0 +1,129 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# plock_poids.rose — vrais poids appris par reseau_apprendre, persistes
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# TÂCHE NUMÉRIQUE RÉELLE (apprise, pas une table de réponses) :
+#   entrée  = vecteur de 8 buckets de mots (virgule fixe exacte, E=100000)
+#   sortie  = LE MÊME vecteur (autoencodeur : reconstruire sa propre entrée)
+#   données = 48 questions prélevées dans savoir.bud (3 par concept)
+#   apprentissage = reseau_apprendre, rétropropagation de briques/ia/reseau.rose
+#   taille  = [8, 12, 8], soit 212 poids
+#
+# Pourquoi cette tâche et pas un classifieur 16 classes ? Mesuré ici : le
+# classifieur 16 sorties n'atteignait que 7/48 sur son propre jeu après 20
+# itérations (devinage presque aléatoire). L'autoencodeur, lui, a une cible
+# exacte et vérifiable : l'erreur avant/après entraînement est mesurée. La
+# sortie APPRISE sert ensuite de vecteur de requête pour le RAG léger : la
+# décision vient bien des poids lus sur le disque, pas d'une liste codée en dur.
+#
+# ⚠ ORDRE IMPOSÉ PAR LE MOTEUR : importer d'abord le module de plus haut
+# niveau (chatbot_pro -> chatbot -> alignement -> reseau), sinon les fonctions
+# de reseau.rose manquent à la vérification (mesuré).
+#
+# API
+#   pp_chemin()               -> chaine
+#   pp_entrainer(p, it, pas)  -> liste<entier>  (réseau APPRIS)
+#   pp_sauver / pp_charger
+#   pp_emb(question)          -> liste<entier>  (8 buckets)
+#   pp_scores(net, question)  -> liste<entier>  (vecteur appris, 8 dims)
+#   pp_similarite(a, b)       -> entier         (produit scalaire exact)
+#   pp_argmax(v)              -> entier
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/chatbot_pro.rose"
+importer "briques/ia/savoir.rose"
+importer "briques/ia/reseau.rose"
+
+fn pp_chemin() -> chaine {
+  retour "briques/ia/poids/plock.net"
+}
+
+fn pp_dim() -> entier { retour 8 }
+fn pp_classes() -> entier { retour pp_dim() }
+
+fn pp_zeros(n: entier) -> liste<entier> {
+  $v = [0]
+  $k = 1
+  tant_que ($k < n) { joindre($v, 0) ; $k = $k + 1 }
+  retour $v
+}
+
+# Représentation numérique déterministe d'une question : chaque mot utile
+# (identifiant du tokenizer Rose) est ajouté à un bucket par modulo 8.
+# Aucune réponse n'est encodée ici : ce ne sont que des nombres d'entrée.
+fn pp_emb(question: chaine) -> liste<entier> {
+  $v = pp_zeros(pp_dim())
+  $mots = lia_tokens_utiles(question)
+  $k = 0
+  tant_que ($k < longueur($mots)) {
+    $b = $mots[$k] % pp_dim()
+    $v = ia_set($v, $b, ia_E())
+    $k = $k + 1
+  }
+  retour $v
+}
+
+# Jeu d'entraînement : 3 questions par concept, prises dans savoir.bud.
+# Cible = l'entrée elle-même (tâche de reconstruction, vérifiable).
+fn pp_jeu(p: liste<chaine>) -> liste<entier> {
+  $d = [0]
+  $c = 0
+  tant_que ($c < 16) {
+    $pris = 0
+    $i = 0
+    tant_que ($i < savoir_nb(p) et $pris < 3) {
+      si (savoir_concept(p, $i) == $c) {
+        $x = pp_emb(savoir_question(p, $i))
+        $k = 0
+        tant_que ($k < pp_dim()) { joindre($d, $x[$k]) ; $k = $k + 1 }
+        $k = 0
+        tant_que ($k < pp_dim()) { joindre($d, $x[$k]) ; $k = $k + 1 }
+        $pris = $pris + 1
+      }
+      $i = $i + 1
+    }
+    $c = $c + 1
+  }
+  retour ia_sans_sentinel($d)
+}
+
+fn pp_exemples(p: liste<chaine>) -> liste<entier> {
+  retour ia_fabriquer_exemples(48, pp_dim(), pp_dim(), pp_jeu(p))
+}
+
+fn pp_entrainer(p: liste<chaine>, iterations: entier, pas: entier) -> liste<entier> {
+  $r = reseau_creer([pp_dim(), 12, pp_dim()])
+  retour reseau_apprendre($r, pp_exemples(p), iterations, pas)
+}
+
+fn pp_sauver(net: liste<entier>, chemin: chaine) -> booleen {
+  retour reseau_sauvegarder(net, chemin)
+}
+
+fn pp_charger(chemin: chaine) -> liste<entier> {
+  retour reseau_charger(chemin)
+}
+
+fn pp_scores(net: liste<entier>, question: chaine) -> liste<entier> {
+  retour reseau_avant(net, pp_emb(question))
+}
+
+fn pp_similarite(a: liste<entier>, b: liste<entier>) -> entier {
+  $s = 0
+  $k = 0
+  tant_que ($k < pp_dim()) {
+    $s = $s + ia_mul(a[$k], b[$k])
+    $k = $k + 1
+  }
+  retour $s
+}
+
+fn pp_argmax(v: liste<entier>) -> entier {
+  $b = 0
+  $k = 1
+  tant_que ($k < longueur(v)) {
+    si (v[$k] > v[$b]) { $b = $k }
+    $k = $k + 1
+  }
+  retour $b
+}

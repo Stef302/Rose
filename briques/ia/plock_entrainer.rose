@@ -1,0 +1,33 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# plock_entrainer.rose — lanceur : entraîne puis sauvegarde les poids PLOCK
+# ═══════════════════════════════════════════════════════════════════════════
+#
+#   ROSE_SANS_JIT=1 rose briques/ia/plock_entrainer.rose
+#
+# Écrit briques/ia/poids/plock.net. Aucun téléchargement, aucun poids
+# extérieur touché : le fichier est produit uniquement par reseau_apprendre.
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/plock_poids.rose"
+
+fn oui_non(b: booleen) -> chaine {
+  si (b == vrai) { retour "oui" }
+  retour "non"
+}
+
+$p = savoir_charger()
+$ex = pp_exemples($p)
+$net0 = reseau_creer([pp_dim(), 12, pp_dim()])
+afficher("SAVOIR       : " + chaine(savoir_nb($p)) + " entrees, "
+         + chaine(ia_ex_nb($ex)) + " exemples d apprentissage.")
+afficher("POIDS INITIAUX: " + chaine(longueur($net0)) + " valeurs")
+afficher("ERREUR AVANT  : " + ia_dec(ia_erreur($net0, $ex), 5))
+
+$net = pp_entrainer($p, 30, 20000)
+afficher("POIDS APPRIS  : " + chaine(longueur($net)) + " valeurs")
+afficher("ERREUR APRES  : " + ia_dec(ia_erreur($net, $ex), 5))
+afficher("DIFFERENTS    : " + oui_non($net0 != $net))
+afficher("SAUVEGARDE    : " + pp_chemin())
+$ok = pp_sauver($net, pp_chemin())
+afficher("ECRIT         : " + oui_non($ok))
+afficher("TAILLE        : " + chaine(longueur(lire_texte(pp_chemin()))) + " caracteres.")
