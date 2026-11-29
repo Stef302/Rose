@@ -1,0 +1,14 @@
+# Exemple canonique de l'énoncé : l'entrée est lue sous forme de CHAÎNE,
+# puis convertie. À lancer avec une REDIRECTION :
+#   rose compilateur/moteur_complet.rose briques/tests_cvto_lire_texte.rose < entree.txt
+# (sur un vrai TUBE, lire_texte("/dev/stdin") rend "" — voir CVTO.md).
+
+importer "io/cvto.rose"
+
+$s = lire_texte("/dev/stdin")
+$x = cvto($s, "entier")
+>> "cvto entier = " + chaine($x)
+$x = "45"
+$x = $x -> entier
+>> "$x = $x -> entier = " + chaine($x)
+>> "3/7 -> rationnel = " + chaine("3/7" -> rationnel)

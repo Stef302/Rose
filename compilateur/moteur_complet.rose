@@ -934,6 +934,99 @@ fn lsrc_can_nud($k: liste<chaine>, $ac: liste<entier>, $e: entier) -> booleen {
   retour $kk == "app" et $ac[$e] == 0
 }
 
+# ══════════════════ CVTO — transformateur `->` (Rose pur) ══════════════════
+# Les six mots-clés de type acceptés après la flèche. `::` n'est PAS ici :
+# il reste réservé (décision utilisateur) et n'a aucune sémantique.
+fn lsrc_cvto_est_type($s: chaine) -> booleen {
+  retour $s == "entier" ou $s == "flottant" ou $s == "rationnel" ou
+         $s == "chaine" ou $s == "liste" ou $s == "table"
+}
+
+# Un mot-clé de type employé comme 2e argument de cvto() est ramené à une
+# chaîne littérale : cvto($x, entier) == cvto($x, "entier").
+fn lsrc_cvto_mot_en_chaine($k: liste<chaine>, $tx: liste<chaine>, $tf: liste<chaine>,
+                          $a: liste<entier>, $b: liste<entier>, $as: liste<entier>, $ac: liste<entier>,
+                          $lg: liste<entier>, $e: entier, $l: entier) -> entier {
+  si ($k[$e] == "v" et lsrc_cvto_est_type($tx[$e])) {
+    retour lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "ch", $tx[$e], "", -1, -1, 0, 0, $l)
+  }
+  retour $e
+}
+
+# Analyse compile-time de "a/b" en entiers EXACTS + réduction par pgcd.
+# Produit un nœud littéral rationnel (tx = "n/d", drapeau vide) que
+# l'émetteur RIR écrit "(f n/d)" — donc AUCUN flottant n'intervient.
+fn lsrc_cvto_rat_lit($k: liste<chaine>, $tx: liste<chaine>, $tf: liste<chaine>,
+                     $a: liste<entier>, $b: liste<entier>, $as: liste<entier>, $ac: liste<entier>,
+                     $lg: liste<entier>, $s: chaine, $l: entier) -> entier {
+  $n = longueur($s)
+  $bar = -1
+  $i = 0
+  tant_que ($i < $n) {
+    si (ordre($s[$i]) == 47 et $bar < 0) { $bar = $i }
+    $i = $i + 1
+  }
+  si ($bar < 0) {
+    retour lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "lit", $s, "", -1, -1, 0, 0, $l)
+  }
+  # refus d'une barre supplémentaire : nœud de refus nommé (erreur au verif).
+  $j = $bar + 1
+  tant_que ($j < $n) {
+    si (ordre($s[$j]) == 47) {
+      retour lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "cvto_refus",
+                         "chaine -> rationnel : plusieurs barres '/'", "", -1, -1, 0, 0, $l)
+    }
+    $j = $j + 1
+  }
+  $nt = sous_chaine($s, 0, $bar)
+  $dt = sous_chaine($s, $bar + 1, $n)
+  $p = entier($nt)
+  $q = entier($dt)
+  si ($q == 0) {
+    retour lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "cvto_refus",
+                       "chaine -> rationnel : denominateur nul", "", -1, -1, 0, 0, $l)
+  }
+  $g = pgcd($p, $q)
+  si ($g < 0) { $g = -$g }
+  si ($g > 1) {
+    $p = $p ÷ $g
+    $q = $q ÷ $g
+  }
+  si ($q < 0) { $p = -$p; $q = -$q }
+  # On garde TOUJOURS la barre : "(f 5/1)" est un RATIONNEL exact, alors
+  # que "(n 5)" serait un entier. C'est le même choix que cvto() au runtime.
+  $texte = chaine($p) + "/" + chaine($q)
+  retour lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "lit", $texte, "", -1, -1, 0, 0, $l)
+}
+
+# "a,b,c" -> liste : découpage compile-time en nœud 'lst' de chaînes.
+fn lsrc_cvto_lst_lit($k: liste<chaine>, $tx: liste<chaine>, $tf: liste<chaine>,
+                     $a: liste<entier>, $b: liste<entier>, $as: liste<entier>, $ac: liste<entier>,
+                     $lg: liste<entier>, $al: liste<entier>, $s: chaine, $l: entier) -> entier {
+  $col = [0 : entier]
+  $nc = 0
+  $debut = 0
+  $n = longueur($s)
+  $i = 0
+  tant_que ($i <= $n) {
+    si ($i == $n ou sous_chaine($s, $i, $i + 1) == ",") {
+      joindre($col, lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "ch",
+                                sous_chaine($s, $debut, $i), "", -1, -1, 0, 0, $l))
+      $nc = $nc + 1
+      $debut = $i + 1
+    }
+    $i = $i + 1
+  }
+  $sa = longueur($al)
+  $u = 0
+  tant_que ($u < $nc) {
+    joindre($al, $col[$u])
+    $u = $u + 1
+  }
+  retour lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "lst", "", "", -1, -1, $sa, $nc, $l)
+}
+
+
 fn lsrc_post($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entier,
         $k: liste<chaine>, $tx: liste<chaine>, $tf: liste<chaine>,
         $a: liste<entier>, $b: liste<entier>, $as: liste<entier>, $ac: liste<entier>,
@@ -956,6 +1049,12 @@ fn lsrc_post($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entie
         $v2 = 1
         tant_que ($v2 == 1) {
           $rr = lsrc_expr1($g, $x, $gl, $q, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
+          $qarg = lsrc_SEPR($rr)
+          $argn = entier(lsrc_NOD($rr))
+          si ($nom == "cvto" et $mod == "") {
+            $argn = lsrc_cvto_mot_en_chaine($k, $tx, $tf, $a, $b, $as, $ac, $lg, $argn, $lp)
+          }
+          $rr = chaine($qarg) + "|" + chaine($argn)
           joindre($col, entier(lsrc_NOD($rr)))
           $nc = $nc + 1
           $q = lsrc_SEPR($rr)
@@ -1024,6 +1123,51 @@ fn lsrc_post($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entie
       }
     }
     sinon { $ok = 0 }
+  }
+  # ══════════════════ TRANSFORMATEUR `->` ══════════════════
+  # `valeur -> type` est un sucre : il appelle les MÊMES primitives que le
+  # noyau cvto() de briques/io/cvto.rose. Aucun nouveau signe n'est ajouté au
+  # lexer (le jeton "->" existe déjà) et `::` n'est pas touché.
+  si (lsrc_T0($g, $q) == "->") {
+    $dest = lsrc_VX0($x, $q + 1)
+    $lf = lsrc_GL0($gl, $q)
+    $valeur = -1
+    $refus = 0
+    $cause = ""
+    $prim = $dest
+    si ($dest == "entier") {
+      # Un littéral flottant/rationnel doit être TRONQUÉ par partie_entiere :
+      # `entier(3.9)` est un piège du moteur (rend 3.9 étiqueté entier).
+      $prim = "entier"
+      si ($k[$e] == "lit" et ($tf[$e] == "1" ou lsrc_contient_barre($tx[$e]))) {
+        $prim = "partie_entiere"
+      }
+      sinon si ($k[$e] == "bin" et $tx[$e] == "/") {
+        $prim = "partie_entiere"
+      }
+      $valeur = $e
+    } sinon si ($dest == "flottant" ou $dest == "chaine") {
+      # Une seule primitive, déjà émise par le RIR et le backend G5.
+      $valeur = $e
+    } sinon si ($dest == "rationnel" et $k[$e] == "ch") {
+      # chaîne littérale "a/b" → analyse exacte + pgcd à la compilation.
+      $valeur = lsrc_cvto_rat_lit($k, $tx, $tf, $a, $b, $as, $ac, $lg, $tx[$e], $lf)
+    } sinon si ($dest == "liste" et $k[$e] == "ch") {
+      $valeur = lsrc_cvto_lst_lit($k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $tx[$e], $lf)
+    } sinon {
+      $refus = 1
+      $cause = "transformation -> non supportée pour la cible '" + $dest + "'"
+      si (non lsrc_cvto_est_type($dest)) { $cause = "type cible inconnu '" + $dest + "'" }
+    }
+    si ($refus == 1) {
+      $e = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "cvto_refus", $cause, "", -1, -1, 0, 0, $lf)
+    } sinon {
+      # Le nœud 'cvto' porte la cible et l'enfant. Son type STATIQUE est '?'
+      # (dynamique) : c'est ce qui permet `$x = $x -> entier` même si $x
+      # avait été déclaré chaîne. L'émission délègue à la primitive idoine.
+      $e = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "cvto", $prim, "", $valeur, -1, 0, 0, $lf)
+    }
+    $q = $q + 2
   }
   retour chaine($q) + "|" + chaine($e)
 }
@@ -1850,6 +1994,16 @@ fn lsrc_ce_raw($i: entier,
   si ($vue != "0") { retour lsrc_t_entree(lsrc_vue_flag($vue)) }
   $kd = $k[$i]
   $lg0 = $lg[$i]
+  # CVTO — refus STATIQUE du transformateur `->` : cause nommée, jamais un
+  # faux succès ni une valeur convertie par défaut.
+  si ($kd == "cvto_refus") {
+    lsrc_signaler($lg0, "Transformateur -> : " + $tx[$i], $err)
+    retour "vide|vide"
+  }
+  # CVTO : le résultat du transformateur est DYNAMIQUE — le tag réel est
+  # posé à l'exécution par la primitive déléguée. Cela autorise la forme
+  # canonique `$x = $x -> entier` même quand $x était une chaîne.
+  si ($kd == "cvto") { retour "?|vide" }
   si ($kd == "lit") { retour lsrc_t_from_texte($tx[$i], $tf[$i]) }
   si ($kd == "ch") { retour "chaine|vide" }
   si ($kd == "c") { retour "complexe|vide" }
@@ -2270,14 +2424,17 @@ fn lsrc_vargs($i: entier, $codes: chaine, $nom: chaine,
                      $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
     $code = lsrc_piece($codes, 44, $j + 1)
     si ($code == "chaine") {
+      si (lsrc_BASE($ta) == "?") { $ta = "chaine|vide" }
       si (lsrc_BASE($ta) != "chaine") { lsrc_signaler($lg[$i], $nom + ": une chaine est attendue", $err) }
     }
     sinon si ($code == "num") {
+      si (lsrc_BASE($ta) == "?") { $ta = "entier|vide" }
       si (non lsrc_estnum($ta)) {
         lsrc_signaler($lg[$i], $nom + ": un nombre est attendu, reçu " + lsrc_nomty($ta), $err)
       }
     }
     sinon si ($code == "entier") {
+      si (lsrc_BASE($ta) == "?") { $ta = "entier|vide" }
       si (lsrc_BASE($ta) != "entier") {
         lsrc_signaler($lg[$i], $nom + ": un entier est attendu, reçu " + lsrc_nomty($ta), $err)
       }
@@ -2354,6 +2511,7 @@ fn lsrc_check_appel($i: entier,
       lsrc_signaler($lg0, "Conversion chaine → rationnel non disponible, passez par flottant", $err)
       retour "vide|vide"
     }
+    si (lsrc_BASE($t) == "?") { $t = "entier|vide" }
     si (non lsrc_estnum($t)) {
       lsrc_signaler($lg0, "Conversion " + lsrc_nomty($t) + " → " + lsrc_nomty(lsrc_tyb($nom)) + " impossible", $err)
       retour "vide|vide"
@@ -2428,6 +2586,7 @@ fn lsrc_check_appel($i: entier,
         $ent = lsrc_piece($ps, 59, $j)
         $t_att = sous_chaine($ent, lsrc_premier_pipe($ent) + 1, longueur($ent))
         $bad = 0
+        si (lsrc_BASE($ta) == "?") { $ta = $t_att }
         si ($ta != $t_att) {
           # front.rs:2157 — un paramètre sans annotation (Dyn) accepte tout.
           si (lsrc_BASE($t_att) != "?") {
@@ -2978,6 +3137,19 @@ fn lsrc_em_ast_expr($i: entier,
     retour "(n " + $txt + ")"
   }
   si ($kd == "ch") { retour "(s \"" + lsrc_ast_echapper($txt) + "\")" }
+  # CVTO : nœud de refus statique — le vérificateur s'arrête avant l'émission ;
+  # cette branche garde un RIR lisible si on demande tout de même le dump.
+  si ($kd == "cvto_refus") { retour "(s \"" + lsrc_ast_echapper("ERREUR cvto: " + $txt) + "\")" }
+  # CVTO : délégation à la MÊME primitive que le noyau cvto(element, type).
+  si ($kd == "cvto") {
+    $enf = lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+    si ($txt == "entier" ou $txt == "flottant" ou $txt == "chaine" ou $txt == "partie_entiere") {
+      retour "(app " + $txt + " " + $enf + ")"
+    }
+    # rationnel / liste : l'enfant est déjà un littéral du type cible,
+    # produit par l'analyse compile-time (pgcd exact, aucun flottant).
+    retour $enf
+  }
   si ($kd == "c") { retour "(c " + $txt + ")" }
   si ($kd == "bol") {
     si ($txt == "1") { retour "(b vraie)" }
