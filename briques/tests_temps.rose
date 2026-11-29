@@ -1,0 +1,98 @@
+# tests_temps.rose — batterie de 43 cas du TEMPS RÉVERSIBLE en Rose pur.
+#
+#   rose verif briques/tests_temps.rose
+#   rose briques/tests_temps.rose
+#
+# Aucun Rust, aucun .rs : seule la bibliothèque briques/reversible/temps.rose.
+# Aucun appel à inv_executer : les états anciens sont LUS, jamais rejoués.
+
+importer "briques/reversible/temps.rose"
+
+fn t($nom: chaine, $attendu: chaine, $obtenu: chaine) -> entier {
+  si ($attendu == $obtenu) {
+    afficher("OK " + $nom)
+    retour 1
+  }
+  afficher("ÉCHEC " + $nom + " : attendu [" + $attendu + "] obtenu [" + $obtenu + "]")
+  retour 0
+}
+
+$score = 0
+
+# ── 1..7 : chrono (trace datée) et journal (pile de versions) ───────────────
+$c0 = tmp_trace(inv_ent(7))
+$score = $score + t("chrono-initial", "i:7", inv_etat_a($c0, 0))
+$c1 = tmp_noter($c0, inv_ent(9))
+$score = $score + t("chrono-note", "i:9", inv_etat_a($c1, 1))
+$score = $score + t("chrono-longueur", "2", chaine(tmp_longueur($c1)))
+$score = $score + t("chrono-hors-index", "", inv_etat_a($c1, 5))
+$p0 = tmp_journal_pousser("", inv_ent(4))
+$score = $score + t("journal-sommet", "i:4", tmp_etat_journal($p0, 1))
+$p1 = tmp_journal_pousser($p0, inv_ent(9))
+$score = $score + t("journal-pas1", "i:9", tmp_etat_journal($p1, 1))
+$score = $score + t("journal-pas2", "i:4", tmp_etat_journal($p1, 2))
+$score = $score + t("journal-hors", "", tmp_etat_journal($p1, 3))
+
+# ── 9..15 : variable à 10 changements (+3), interrogation aux pas 1/5/9/10 ─
+$x = tmp_variable("x", inv_ent(0))
+$score = $score + t("variable-nom", "x", $x[1])
+$score = $score + t("variable-champs", "5", chaine(longueur($x)))
+$score = $score + t("variable-avant", "0", chaine(tmp_changements($x)))
+$score = $score + t("historique-vide", "[, i:0]", chaine(inv_historique($x)))
+$compteur = 1
+tant_que ($compteur <= 10) { $x = tmp_changer_delta($x, 1, "3"); $compteur = $compteur + 1 }
+$score = $score + t("variable-changements", "10", chaine(tmp_changements($x)))
+$score = $score + t("variable-courant", "i:30", tmp_valeur_courante($x))
+$score = $score + t("historique-10", "[, i:0, i:3, i:6, i:9, i:12, i:15, i:18, i:21, i:24, i:27, i:30]",
+                    chaine(inv_historique($x)))
+
+# ── 15..19 : inv_etat_a — accès INDEXÉ, sans exécuter les inverses ─────────
+$score = $score + t("etat-index-0", "i:0", inv_etat_a($x[3], 0))
+$score = $score + t("etat-index-1", "i:3", inv_etat_a($x[3], 1))
+$score = $score + t("etat-index-5", "i:15", inv_etat_a($x[3], 5))
+$score = $score + t("etat-index-9", "i:27", inv_etat_a($x[3], 9))
+$score = $score + t("etat-index-10", "i:30", inv_etat_a($x[3], 10))
+
+# ── 20..23 : rev_etat aux pas 1, 5, 9, 10 ─────────────────────────────────
+$score = $score + t("rev-etat-pas1", "i:27", rev_etat($x, 1))
+$score = $score + t("rev-etat-pas5", "i:15", rev_etat($x, 5))
+$score = $score + t("rev-etat-pas9", "i:3", rev_etat($x, 9))
+$score = $score + t("rev-etat-pas10", "i:0", rev_etat($x, 10))
+
+# ── 24..29 : COEXISTENCE journal/trace — même valeur des deux mécanismes ───
+$score = $score + t("accord-pas1", "vrai", chaine(tmp_accord($x, 1)))
+$score = $score + t("accord-pas5", "vrai", chaine(tmp_accord($x, 5)))
+$score = $score + t("accord-pas9", "vrai", chaine(tmp_accord($x, 9)))
+$score = $score + t("accord-pas10", "vrai", chaine(tmp_accord($x, 10)))
+$score = $score + t("journal-pas5", "i:15", tmp_etat_journal($x[2], 5))
+$score = $score + t("journal-pas9", "i:3", tmp_etat_journal($x[2], 9))
+
+# ── 30..33 : prédicat inv_est_avant ───────────────────────────────────────
+$score = $score + t("pred-vrai", "vrai", chaine(inv_est_avant($x[3], 5, "x", "15")))
+$score = $score + t("pred-faux", "faux", chaine(inv_est_avant($x[3], 5, "x", "18")))
+$score = $score + t("pred-tague", "vrai", chaine(inv_est_avant($x[3], 10, "x", "i:30")))
+$score = $score + t("pred-debut", "vrai", chaine(inv_est_avant($x[3], 0, "x", "0")))
+
+# ── 34..36 : la trace d'inverses projetée redonne le chrono ───────────────
+$chrono_avant = $x[3]
+$score = $score + t("trace-10-codes", "10", chaine(inv_longueur(rev_dec($x[4]))))
+$score = $score + t("projection-deltas", "vrai",
+  chaine(tmp_chrono_depuis_deltas(rev_dec($x[4]), inv_ent(0)) == $chrono_avant))
+$score = $score + t("lecture-sans-mutation", $chrono_avant, $x[3])
+
+# ── 37..38 : bornes ───────────────────────────────────────────────────────
+$score = $score + t("pas-hors", "", rev_etat($x, 11))
+$score = $score + t("pas-zero", "", rev_etat($x, 0))
+
+# ── 39..42 : une variable CHAÎNE, indépendante de la première ─────────────
+$y = tmp_variable("y", inv_chaine("zero"))
+$y = tmp_changer($y, inv_chaine("un"), inv_code_affect(2, inv_chaine("zero")))
+$y = tmp_changer($y, inv_chaine("deux"), inv_code_affect(2, inv_chaine("un")))
+$y = tmp_changer($y, inv_chaine("trois"), inv_code_affect(2, inv_chaine("deux")))
+$score = $score + t("chaine-courant", "s:trois", tmp_valeur_courante($y))
+$score = $score + t("chaine-pas2", "s:un", rev_etat($y, 2))
+$score = $score + t("chaine-accord", "vrai", chaine(tmp_accord($y, 3)))
+$score = $score + t("independance", "i:15", rev_etat($x, 5))
+
+afficher("TEMPS : " + chaine($score) + "/43 cas réussis")
+si ($score != 43) { inv_refuser("tests du temps réversible : cas en échec") }

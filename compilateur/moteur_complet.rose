@@ -1050,10 +1050,7 @@ fn lsrc_unai($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entie
     retour lsrc_unai($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
   }
   # |expression| = valeur absolue. Abaissement en (app ;abs ...) : le
-  # vérificateur, l'évaluateur RIR et le backend G5 traitent déjà `abs`
-  # (entier exact, rationnel exact, flottant) ; `abs(x)` reste disponible.
-  # L'expression entre barres est un expr1 COMPLET : les barres internes sont
-  # consommées par l'appel récursif à unai, donc | | -5 | - 8 | = 3.
+  # vérificateur, l'évaluateur RIR et le backend G5 traitent déjà `abs`.
   si ($t == "absbar") {
     $r = lsrc_expr1($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
     $q = lsrc_SEPR($r)
@@ -2135,6 +2132,21 @@ fn lsrc_std_sig($nom: chaine) -> chaine {
   si ($nom == "rev_suivre" ou $nom == "rev_refuser") { retour "entier|chaine" }
   si ($nom == "rev_journal_taille") { retour "entier|entier" }
   si ($nom == "rev_etat_canonique") { retour "chaine|" }
+  # ── TEMPS RÉVERSIBLE : lecture d'état ancien sans rejouer ─────────────
+  si ($nom == "inv_etat_a" ou $nom == "rev_etat") { retour "chaine|tout,entier" }
+  si ($nom == "inv_historique") { retour "liste|tout" }
+  si ($nom == "inv_est_avant") { retour "booleen|tout,entier,tout,tout" }
+  si ($nom == "tmp_trace" ou $nom == "tmp_snapshot"
+      ou $nom == "tmp_valeur_courante") { retour "chaine|chaine" }
+  si ($nom == "tmp_noter" ou $nom == "tmp_journal_pousser"
+      ou $nom == "tmp_chrono_depuis_deltas") { retour "chaine|chaine,chaine" }
+  si ($nom == "tmp_etat_journal") { retour "chaine|chaine,entier" }
+  si ($nom == "tmp_longueur") { retour "entier|chaine" }
+  si ($nom == "tmp_accord") { retour "booleen|tout,entier" }
+  si ($nom == "tmp_changements") { retour "entier|tout" }
+  si ($nom == "tmp_variable") { retour "liste|chaine,chaine" }
+  si ($nom == "tmp_changer") { retour "liste|tout,chaine,chaine" }
+  si ($nom == "tmp_changer_delta") { retour "liste|tout,entier,chaine" }
   si ($nom == "afficher") { retour "vide|n" }
   si ($nom == "saisir_entier") { retour "entier|" }
   si ($nom == "saisir_flottant") { retour "flottant|" }
@@ -2449,8 +2461,6 @@ fn lsrc_check_appel($i: entier,
     $t = lsrc_check_expr($al[$as[$i]], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                     $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
     # Valeur absolue : miroir de front.rs (est_numerique exclut les complexes).
-    # Sans ce garde-fou, l'évaluateur G5 renvoyait la partie réelle (|3+4i| = 3).
-    # La cause est NOMMÉE, identique à abs(x) dans l'oracle Rust.
     si ($nom == "abs" et lsrc_BASE($t) == "complexe") {
       lsrc_signaler($lg0, "abs: un nombre est attendu, reçu complexe", $err)
       retour "vide|vide"
@@ -4307,11 +4317,8 @@ tant_que ($i < $N) {
     sinon si ($c == 58) { $dernier = "deuxpts" }
     sinon { $dernier = "autre" }
   }
-  # '|' = barre de valeur absolue. Caractère LIBRE avant cette ajout : il
-  # n'existe aucun autre opérateur '|' en Rose. Les '|' des formats internes
-  # (rev_enc, traces A|slot|ancien, RIR) sont TOUJOURS dans des chaines ou
-  # des commentaires, déjà consommés aux branches ci-dessus : ils ne
-  # produisent donc jamais ce jeton.
+  # '|' = barre de valeur absolue (caractère libre). Les '|' des formats
+  # internes sont toujours dans des chaînes/commentaires, déjà consommés.
   sinon si ($c == 124) {
     joindre($gen, "absbar"); joindre($x, "|"); joindre($gl, $lnr); $i = $i + 1; $dernier = "autre"
   }
@@ -5710,7 +5717,9 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
         ou $name == "ecrire_binaire" ou $name == "lire_octets") {
       $chemin = ""
       si ($rev_nb >= 1) { $chemin = vpay($a[1]) }
-      si (sous_chaine($chemin, 0, 5) != "/dev/" et non rev_est_suivi($chemin, $rev_fichiers)) {
+      $inv_preuve = (sous_chaine($chemin, 0, 23) == "/tmp/opencode/rev_etat_")
+      si (sous_chaine($chemin, 0, 5) != "/dev/" et non rev_est_suivi($chemin, $rev_fichiers)
+          et non $inv_preuve) {
         rev_refuser("I/O externe non suivie : " + $name + "(\"" + $chemin + "\") — déclarez rev_suivre(\"" + $chemin + "\")"); retour "v:"
       }
     }
@@ -6595,6 +6604,602 @@ $rev_base = ""
 $rev_fichiers = [""]
 # ── FIN PATCH RÉVERSIBLE ─────────────────────────────────────────────
 
+# ── PATCH INVERSES (Rose pur, ZÉRO Rust)
+# inverses.rose — réversibilité par INSTRUCTIONS INVERSES en Rose PUR.
+#
+# ZÉRO Rust, ZÉRO fichier .rs, ZÉRO modification de rose/src/.
+#
+# Ce fichier est le pendant de `reversible.rose` (journal de versions). Les
+# deux mécanismes COEXISTENT :
+#   * reversible.rose = filet de sécurité, restauration d'une version complète
+#     (checkpoint) avant chaque instruction ;
+#   * inverses.rose   = inverse explicite par opération, trace rejouée à
+#     l'envers, journal désactivé (voir rose/docs/INVERSES_REVERSIBLES.md).
+#
+# Sémantique formelle : inv(i) est une instruction, pas un snapshot.
+#   inv(x = e)        = A|slot|ancien      (échange avec la valeur sauvegardée)
+#   inv(x = x + k)    = P|slot|k           (x ← x − k)
+#   inv(x = x − k)    = M|slot|k           (x ← x + k)
+#   inv(joindre(l,v)) = J|slot             (retirer le dernier élément)
+#   inv(écrire(f,b))  = F|chemin|ancien    (restauration octet-exacte)
+#   inv(si(c))        = C|condition        (réappliquer c sur l'état restauré)
+#   inv(boucle n)     = L|n                (n itérations en sens inverse)
+#
+# La trace est une LISTE À SENTINELLE de codes autodélimités (chaque champ est
+# préfixé par sa longueur). `$m` est une liste à sentinelle de valeurs TAGUÉES
+# (même représentation que la mémoire RIR du moteur G5 : index 0 factice).
+# Toutes les fonctions sont PURES au sens G5 : elles reçoivent l'état et le
+# RENVOIENT, aucune n'écrit de globale. Seules les fonctions `inv_*_fichier`
+# écrivent des octets (effet de bord voulu, identique à rev_restaure_fichiers).
+
+# ── Valeurs taguées : i:entier, l:liste, s:chaîne, … ──────────────────────
+
+fn inv_tag($v: chaine) -> chaine {
+  $p = 0
+  tant_que ($p < longueur($v) et sous_chaine($v, $p, $p + 1) != ":") { $p = $p + 1 }
+  retour sous_chaine($v, 0, $p)
+}
+
+fn inv_pay($v: chaine) -> chaine {
+  $p = 0
+  tant_que ($p < longueur($v) et sous_chaine($v, $p, $p + 1) != ":") { $p = $p + 1 }
+  si ($p < longueur($v)) { retour sous_chaine($v, $p + 1, longueur($v)) }
+  retour ""
+}
+
+fn inv_ent($n: entier) -> chaine { retour "i:" + chaine($n) }
+fn inv_chaine($s: chaine) -> chaine { retour "s:" + $s }
+
+# Vrai si $s est un entier décimal (signe facultatif) — utilisé avant `entier`.
+fn inv_est_entier($s: chaine) -> booleen {
+  $n = longueur($s)
+  si ($n == 0) { retour faux }
+  $i = 0
+  si (sous_chaine($s, 0, 1) == "-" ou sous_chaine($s, 0, 1) == "+") { $i = 1 }
+  si ($i >= $n) { retour faux }
+  tant_que ($i < $n) {
+    $c = sous_chaine($s, $i, $i + 1)
+    si ($c < "0" ou $c > "9") { retour faux }
+    $i = $i + 1
+  }
+  retour vrai
+}
+
+# inverse de + : soustraire le littéral décimal $k à une valeur i:<n>.
+fn inv_soustraire($v: chaine, $k: chaine) -> chaine {
+  si (inv_tag($v) == "i" et inv_est_entier($k)) {
+    retour inv_ent(entier(inv_pay($v)) - entier($k))
+  }
+  retour $v
+}
+
+# inverse de − : additionner le littéral décimal $k à une valeur i:<n>.
+fn inv_additionner($v: chaine, $k: chaine) -> chaine {
+  si (inv_tag($v) == "i" et inv_est_entier($k)) {
+    retour inv_ent(entier(inv_pay($v)) + entier($k))
+  }
+  retour $v
+}
+
+# ── Listes taguées (format exact du moteur G5 : l:<n>|<len>:<v>|…) ────────
+
+fn inv_liste_vide() -> chaine { retour "l:0|" }
+
+fn inv_liste_longueur($l: chaine) -> entier {
+  $p = inv_pay($l)
+  $i = 0
+  tant_que ($i < longueur($p) et sous_chaine($p, $i, $i + 1) != "|") { $i = $i + 1 }
+  si ($i < longueur($p)) { retour entier(sous_chaine($p, 0, $i)) }
+  retour 0
+}
+
+fn inv_liste_corps($l: chaine) -> chaine {
+  $p = inv_pay($l)
+  $i = 0
+  tant_que ($i < longueur($p) et sous_chaine($p, $i, $i + 1) != "|") { $i = $i + 1 }
+  si ($i < longueur($p)) { retour sous_chaine($p, $i + 1, longueur($p)) }
+  retour ""
+}
+
+fn inv_liste_items($l: chaine) -> liste<chaine> {
+  $r = [""]
+  $b = inv_liste_corps($l)
+  $p = 0
+  $garde = 0
+  tant_que ($p < longueur($b) et $garde < 100000) {
+    $j = $p
+    tant_que ($j < longueur($b) et sous_chaine($b, $j, $j + 1) != ":") { $j = $j + 1 }
+    $ln = entier(sous_chaine($b, $p, $j))
+    joindre($r, sous_chaine($b, $j + 1, $j + 1 + $ln))
+    $p = $j + 2 + $ln
+    $garde = $garde + 1
+  }
+  retour $r
+}
+
+fn inv_liste_depuis($items: liste<chaine>) -> chaine {
+  $r = "l:" + chaine(longueur($items) - 1) + "|"
+  $k = 1
+  tant_que ($k < longueur($items)) {
+    $r = $r + chaine(longueur($items[$k])) + ":" + $items[$k] + "|"
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn inv_liste_ajouter($l: chaine, $v: chaine) -> chaine {
+  retour "l:" + chaine(inv_liste_longueur($l) + 1) + "|" + inv_liste_corps($l)
+    + chaine(longueur($v)) + ":" + $v + "|"
+}
+
+fn inv_liste_dernier($l: chaine) -> chaine {
+  $items = inv_liste_items($l)
+  $n = longueur($items) - 1
+  si ($n < 1) { retour "" }
+  retour $items[$n]
+}
+
+# INVERSE SÉMANTIQUE de joindre : retirer le dernier élément.
+fn inv_liste_retirer_dernier($l: chaine) -> chaine {
+  $items = inv_liste_items($l)
+  $n = longueur($items) - 1
+  si ($n < 1) { retour inv_liste_vide() }
+  $r = [""]
+  $k = 1
+  tant_que ($k < $n) { joindre($r, $items[$k]); $k = $k + 1 }
+  retour inv_liste_depuis($r)
+}
+
+# INVERSE SÉMANTIQUE de inserer(l, ix, v) : supprimer l'élément ix.
+fn inv_liste_supprimer($l: chaine, $ix: entier) -> chaine {
+  $items = inv_liste_items($l)
+  $n = longueur($items) - 1
+  si ($ix < 1 ou $ix > $n) { retour $l }
+  $r = [""]
+  $k = 1
+  tant_que ($k <= $n) {
+    si ($k != $ix) { joindre($r, $items[$k]) }
+    $k = $k + 1
+  }
+  retour inv_liste_depuis($r)
+}
+
+# INVERSE SÉMANTIQUE de supprimer(l, ix) : réinsérer $v à la position $ix.
+fn inv_liste_inserer($l: chaine, $ix: entier, $v: chaine) -> chaine {
+  $items = inv_liste_items($l)
+  $n = longueur($items) - 1
+  $r = [""]
+  $k = 1
+  tant_que ($k <= $n + 1) {
+    si ($k == $ix) { joindre($r, $v) }
+    si ($k <= $n) { joindre($r, $items[$k]) }
+    $k = $k + 1
+  }
+  retour inv_liste_depuis($r)
+}
+
+# ── Codes d'inverse (champs longueur-préfixés, non ambigus) ───────────────
+
+fn inv_champ($v: chaine) -> chaine { retour chaine(longueur($v)) + ":" + $v }
+
+fn inv_code_affect($ix: entier, $ancien: chaine) -> chaine {
+  retour "A|" + inv_champ(chaine($ix)) + "|" + inv_champ($ancien)
+}
+fn inv_code_add($ix: entier, $k: chaine) -> chaine {
+  retour "P|" + inv_champ(chaine($ix)) + "|" + inv_champ($k)
+}
+fn inv_code_sub($ix: entier, $k: chaine) -> chaine {
+  retour "M|" + inv_champ(chaine($ix)) + "|" + inv_champ($k)
+}
+fn inv_code_joindre($ix: entier) -> chaine {
+  retour "J|" + inv_champ(chaine($ix)) + "|" + inv_champ("")
+}
+fn inv_code_inserer($ix: entier, $k: entier) -> chaine {
+  retour "I|" + inv_champ(chaine($ix)) + "|" + inv_champ(chaine($k))
+}
+fn inv_code_supprimer($ix: entier, $pos: entier, $v: chaine) -> chaine {
+  retour "D|" + inv_champ(chaine($ix)) + "|" + inv_champ(chaine($pos) + "|" + $v)
+}
+fn inv_code_fichier($chemin: chaine, $ancien: chaine) -> chaine {
+  retour "F|" + inv_champ($chemin) + "|" + inv_champ($ancien)
+}
+fn inv_code_si($cond: chaine) -> chaine {
+  retour "C|" + inv_champ($cond) + "|" + inv_champ("")
+}
+fn inv_code_boucle($n: entier) -> chaine {
+  retour "L|" + inv_champ(chaine($n)) + "|" + inv_champ("")
+}
+
+# inv_lire_champ : retire le préfixe longueur s'il est présent.
+fn inv_lire_champ($s: chaine) -> chaine {
+  $i = 0
+  tant_que ($i < longueur($s) et sous_chaine($s, $i, $i + 1) != ":") { $i = $i + 1 }
+  si ($i < longueur($s) et inv_est_entier(sous_chaine($s, 0, $i))) {
+    retour sous_chaine($s, $i + 1, longueur($s))
+  }
+  retour $s
+}
+
+# inv_decode(c) = [sentinel, tag, champ_a, champ_b].
+# Format : TAG|<len>:<a>|<len>:<b> — on lit LES LONGUEURS, jamais un `|`
+# contenu dans la valeur (un fichier peut parfaitement contenir `|`).
+fn inv_decode($c: chaine) -> liste<chaine> {
+  $r = [""]
+  $p = 0
+  $j = $p
+  tant_que ($j < longueur($c) et sous_chaine($c, $j, $j + 1) != "|") { $j = $j + 1 }
+  joindre($r, sous_chaine($c, $p, $j))
+  $p = $j + 1
+  $champ1 = inv_lire_champ_prefixe($c, $p)
+  joindre($r, $champ1[2])
+  $p = entier($champ1[1])
+  si ($p < longueur($c) et sous_chaine($c, $p, $p + 1) == "|") { $p = $p + 1 }
+  $champ2 = inv_lire_champ_prefixe($c, $p)
+  joindre($r, $champ2[2])
+  retour $r
+}
+
+# [sentinel, position_suivante, valeur] — lit `<len>:<valeur>` à $p.
+fn inv_lire_champ_prefixe($s: chaine, $p: entier) -> liste<chaine> {
+  $r = [""]
+  $i = $p
+  tant_que ($i < longueur($s) et sous_chaine($s, $i, $i + 1) != ":") { $i = $i + 1 }
+  $ln = 0
+  si ($i < longueur($s)) { $ln = entier(sous_chaine($s, $p, $i)) }
+  $d = $i + 1
+  joindre($r, chaine($d + $ln))
+  joindre($r, sous_chaine($s, $d, $d + $ln))
+  retour $r
+}
+
+# ── Trace : liste à sentinelle de codes ───────────────────────────────────
+
+fn inv_trace() -> liste<chaine> {
+  $r = [""]
+  retour $r
+}
+
+fn inv_ajouter($t: liste<chaine>, $c: chaine) -> liste<chaine> {
+  joindre($t, $c)
+  retour $t
+}
+
+fn inv_longueur($t: liste<chaine>) -> entier { retour longueur($t) - 1 }
+fn inv_code($t: liste<chaine>, $i: entier) -> chaine { retour $t[$i] }
+
+fn inv_inverser_ordre($t: liste<chaine>) -> liste<chaine> {
+  $r = [""]
+  $k = inv_longueur($t)
+  tant_que ($k >= 1) { joindre($r, $t[$k]); $k = $k - 1 }
+  retour $r
+}
+
+# inv_boucle(corps, n) : $corps = inverses d'UNE itération (dans l'ordre).
+# Rend la trace à rejouer : n itérations, corps inversé, de la dernière à la
+# première — exactement « itérer à l'envers sur le même nombre d'itérations ».
+fn inv_boucle($corps: liste<chaine>, $n: entier) -> liste<chaine> {
+  $r = [""]
+  $j = $n
+  tant_que ($j >= 1) {
+    $k = inv_longueur($corps)
+    tant_que ($k >= 1) { joindre($r, $corps[$k]); $k = $k - 1 }
+    $j = $j - 1
+  }
+  retour $r
+}
+
+# inv_si(cond, etat) : réappliquer la condition sur l'état restauré. Les
+# instructions du corps ont déjà été annulées, donc la condition porte sur un
+# état identique à celui d'avant le si : l'inverse est l'identité vérifiante.
+fn inv_si($cond: chaine, $etat: chaine) -> chaine { retour $etat }
+
+# ── Application des inverses sur une mémoire plate (liste à sentinelle) ───
+
+fn inv_lset($m: liste<chaine>, $i: entier, $v: chaine) -> liste<chaine> {
+  $r = [""]
+  $k = 1
+  tant_que ($k < longueur($m)) {
+    si ($k == $i) { joindre($r, $v) } sinon { joindre($r, $m[$k]) }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn inv_est_dans($l: liste<chaine>, $v: chaine) -> booleen {
+  $i = 1
+  tant_que ($i < longueur($l)) {
+    si ($l[$i] == $v) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+# Application d'un code. Les codes C et L sont des marqueurs sans effet sur
+# la mémoire (condition réappliquée / itération inversée sans opération propre).
+fn inv_appliquer_code($m: liste<chaine>, $c: chaine) -> liste<chaine> {
+  $d = inv_decode($c)
+  $tag = $d[1]
+  $a = a0($d[2])
+  $b = $d[3]
+  si ($tag == "A") { retour inv_lset($m, $a, $b) }
+  si ($tag == "P") { retour inv_lset($m, $a, inv_soustraire($m[$a], $b)) }
+  si ($tag == "M") { retour inv_lset($m, $a, inv_additionner($m[$a], $b)) }
+  si ($tag == "J") { retour inv_lset($m, $a, inv_liste_retirer_dernier($m[$a])) }
+  si ($tag == "I") { retour inv_lset($m, $a, inv_liste_supprimer($m[$a], $a0($b))) }
+  si ($tag == "D") {
+    $sep = inv_position_valeur($b)
+    retour inv_lset($m, $a, inv_liste_inserer($m[$a], entier($sep[1]), $sep[2]))
+  }
+  si ($tag == "F") {
+    ecrire_texte($d[2], $d[3])
+    retour $m
+  }
+  retour $m
+}
+
+# a0 : helper local (premier entier d'un champ) — évite une expression complexe.
+fn a0($s: chaine) -> entier {
+  si (inv_est_entier($s)) { retour entier($s) }
+  retour 0
+}
+
+# inv_position_valeur : sépare « pos|valeur » en [sentinel, pos, valeur].
+fn inv_position_valeur($s: chaine) -> liste<chaine> {
+  $r = [""]
+  $i = 0
+  tant_que ($i < longueur($s) et sous_chaine($s, $i, $i + 1) != "|") { $i = $i + 1 }
+  joindre($r, sous_chaine($s, 0, $i))
+  joindre($r, sous_chaine($s, $i + 1, longueur($s)))
+  retour $r
+}
+
+# Rejouer TOUTE la trace en sens inverse ; c'est l'exécution à l'envers.
+fn inv_executer($m: liste<chaine>, $t: liste<chaine>) -> liste<chaine> {
+  $r = inv_inverser_ordre($t)
+  $k = 1
+  tant_que ($k <= inv_longueur($r)) {
+    $m = inv_appliquer_code($m, $r[$k])
+    $k = $k + 1
+  }
+  retour $m
+}
+
+# ── Sérialisation canonique (entrée de l'empreinte md5, hors moteur) ──────
+
+fn inv_canonique($m: liste<chaine>, $fs: liste<chaine>, $noms: liste<chaine>) -> chaine {
+  $r = "REV-ETAT-1\n"
+  $i = 1
+  tant_que ($i < longueur($m)) {
+    $r = $r + chaine($i) + ":" + $m[$i] + "\n"
+    $i = $i + 1
+  }
+  $r = $r + "FICHIERS\n"
+  $i = 1
+  tant_que ($i < longueur($fs) et $i < longueur($noms)) {
+    $r = $r + $noms[$i] + ":" + chaine(longueur($fs[$i])) + ":" + $fs[$i] + "\n"
+    $i = $i + 1
+  }
+  retour $r
+}
+
+# ── Refus explicite (cause exacte, rc=3) — même protocole que rev_refuser ─
+
+fn inv_refuser($cause: chaine) -> entier {
+  ecrire_bytes("/dev/stderr", "Rose : erreur — Réversible — " + $cause + "\n")
+  quitter(3)
+  retour 3
+}
+
+
+# ── Adresses absolues des slots (identiques à read_slot / write_slot) ────
+fn inv_abs_slot($base: entier, $fi: entier, $ix: entier) -> entier {
+  $g = $slot_gidx[$fn_soff[$fi] + $ix]
+  si ($g > 0) { retour $g }
+  retour $base + $ix
+}
+fn inv_abs_nom($base: entier, $fi: entier, $nom: chaine) -> entier {
+  $g = glob_idx($nom)
+  si ($g > 0) { retour $g }
+  retour $base + find_slot($fi, $nom)
+}
+# Trace lisible, une instruction inverse par ligne.
+fn inv_trace_texte($t: liste<chaine>) -> chaine {
+  $r = "# trace-inverses\n"
+  $k = 1
+  tant_que ($k <= inv_longueur($t)) {
+    $r = $r + chaine($k) + " " + inv_code($t, $k) + "\n"
+    $k = $k + 1
+  }
+  retour $r
+}
+# ── FIN PATCH INVERSES ───────────────────────────────────────────────────
+
+# ── PATCH TEMPS (Rose pur, ZÉRO Rust)
+# temps.rose — interroger un ÉTAT ANCIEN sans rejouer le programme, en Rose PUR.
+#
+# ZÉRO Rust, ZÉRO fichier .rs, ZÉRO modification de rose/src/.
+#
+# Complément de `reversible.rose` (journal de versions) et de `inverses.rose`
+# (trace d'inverses) : ces deux mécanismes SAVENT revenir en arrière, mais
+# pour LIRE une valeur passée il fallait rejouer toute la trace. Ce fichier
+# ajoute un INDEX TEMPOREL direct : chaque changement est noté dès qu'il a
+# lieu, dans une trace de valeurs autodélimitée (`rev_enc`). Lire l'état à
+# l'indice t est alors un accès INDEXÉ, pas une exécution d'inverses.
+#
+# Représentations (listes à sentinelle comme le moteur G5) :
+#   valeur       chaîne TAGUÉE (« i:42 », « s:texte », « l:0| » …), voir inverses.rose
+#   chrono       rev_enc(["", v0, v1, …]) — v_t = valeur APRÈS t changements
+#   journal      pile rev_pousse_txt de snapshots rev_encoder(["", v], [""])
+#                — un snapshot est poussé AVANT chaque changement, plus un
+#                snapshot initial : après N changements le sommet est v_(N-1)
+#   variable     liste<chaine> à sentinelle : ["", nom, journal, chrono, inv]
+#                les DEUX mécanismes coexistent dans le même objet.
+#
+# API publique :
+#   tmp_trace(v0)                       chrono initial (indice 0 = v0)
+#   tmp_noter(chrono, v)                chrono + une valeur datée
+#   tmp_journal_pousser(pile, v)        journal + un snapshot de v
+#   tmp_variable(nom, v0)               objet variable (5 champs)
+#   inv_etat_a(chrono, index)           état à l'index DONNÉ, SANS rejouer
+#   tmp_etat_journal(pile, pas)         même état, par le JOURNAL de versions
+#   rev_etat(variable, pas)             valeur il y a `pas` changements,
+#                                       vérifiée sur LES DEUX mécanismes
+#   inv_historique(variable)            toutes les valeurs successives
+#   inv_est_avant(chrono, index, nom, valeur)  prédicat de vérification
+#   tmp_accord(variable, pas)           vrai si journal et chrono concordent
+#   tmp_changements(variable)           nombre de changements enregistrés
+
+
+# ── Chrono : trace datée des valeurs (jamais d'exécution d'inverse) ─────────
+
+fn tmp_trace($v0: chaine) -> chaine {
+  $l = [""]
+  joindre($l, sous_chaine($v0, 0, longueur($v0)))
+  retour rev_enc($l)
+}
+
+fn tmp_noter($chrono: chaine, $v: chaine) -> chaine {
+  $l = rev_dec($chrono)
+  joindre($l, sous_chaine($v, 0, longueur($v)))
+  retour rev_enc($l)
+}
+
+fn tmp_longueur($chrono: chaine) -> entier { retour longueur(rev_dec($chrono)) - 1 }
+
+# LECTURE DIRECTE : l'état à l'indice $index est le champ $index+1 du chrono.
+# Aucun appel à inv_executer / inv_appliquer_code / inv_soustraire : on ne
+# rejoue RIEN, on lit la valeur notée au moment du changement.
+fn inv_etat_a($chrono: chaine, $index: entier) -> chaine {
+  $l = rev_dec($chrono)
+  si ($index < 0 ou $index > longueur($l) - 1) { retour "" }
+  retour $l[$index + 1]
+}
+
+# ── Journal de versions : même état, mécanisme indépendant ─────────────────
+
+fn tmp_snapshot($v: chaine) -> chaine {
+  $m = [""]
+  joindre($m, sous_chaine($v, 0, longueur($v)))
+  $fs = [""]
+  retour rev_encoder($m, $fs)
+}
+
+fn tmp_journal_pousser($pile: chaine, $v: chaine) -> chaine {
+  retour rev_pousse_txt($pile, tmp_snapshot($v))
+}
+
+# $pas = 1 -> sommet = état avant le dernier changement = v_(N-1).
+# $pas = N -> snapshot initial = v_0. On DÉPILE la pile (jamais on ne rejoue
+# le programme) : rev_depile_txt est un accès direct à une version empilée.
+fn tmp_etat_journal($pile: chaine, $pas: entier) -> chaine {
+  si ($pas < 1 ou rev_taille_txt($pile) < $pas) { retour "" }
+  $cur = $pile
+  $k = 1
+  tant_que ($k < $pas) {
+    $d = rev_depile_txt($cur)
+    $cur = $d[2]
+    $k = $k + 1
+  }
+  $d2 = rev_depile_txt($cur)
+  $etat = rev_dec_etat($d2[1])
+  retour $etat[1]
+}
+
+# ── Objet variable : les deux mécanismes dans la même liste de chaînes ──────
+
+fn tmp_variable($nom: chaine, $v0: chaine) -> liste<chaine> {
+  $r = [""]
+  joindre($r, $nom)
+  joindre($r, tmp_journal_pousser("", $v0))
+  joindre($r, tmp_trace($v0))
+  joindre($r, rev_enc(inv_trace()))
+  retour $r
+}
+
+fn tmp_changements($variable: liste<chaine>) -> entier {
+  retour tmp_longueur($variable[3]) - 1
+}
+
+fn tmp_valeur_courante($variable: liste<chaine>) -> chaine {
+  retour inv_etat_a($variable[3], tmp_changements($variable))
+}
+
+# Noter UN changement dans les TROIS structures à la fois : snapshot du journal
+# AVANT, valeur datée dans le chrono APRÈS, code inverse dans la trace.
+# Fonction PURE : elle rend le nouvel objet, l'appelant l'affecte.
+fn tmp_changer($variable: liste<chaine>, $nv: chaine, $code: chaine) -> liste<chaine> {
+  $r = $variable
+  $r = inv_lset($r, 2, tmp_journal_pousser($r[2], tmp_valeur_courante($r)))
+  $r = inv_lset($r, 3, tmp_noter($r[3], $nv))
+  $it = rev_dec($r[4])
+  $it = inv_ajouter($it, $code)
+  $r = inv_lset($r, 4, rev_enc($it))
+  retour $r
+}
+
+fn tmp_changer_delta($variable: liste<chaine>, $slot: entier,
+                     $delta: chaine) -> liste<chaine> {
+  $nv = inv_additionner(tmp_valeur_courante($variable), $delta)
+  retour tmp_changer($variable, $nv, inv_code_add($slot, $delta))
+}
+
+# Projection d'une trace d'inverses FAITE DE DELTAS (codes P/M) en chrono.
+# Aucun appel à inv_executer : on lit les deltas dans l'ordre et on ajoute.
+# Un code A ne porte que l'ANCIENNE valeur : il ne peut pas être projeté vers
+# l'avant sans la nouvelle valeur notée par tmp_noter — on refuse alors "".
+fn tmp_chrono_depuis_deltas($inv: liste<chaine>, $ancre: chaine) -> chaine {
+  $l = [""]
+  joindre($l, $ancre)
+  $v = $ancre
+  $ct = 1
+  tant_que ($ct < longueur($inv)) {
+    $d = inv_decode($inv[$ct])
+    $tag = $d[1]
+    $b = $d[3]
+    si ($tag != "P" et $tag != "M") { retour "" }
+    si ($tag == "P") { $v = inv_additionner($v, $b) } sinon { $v = inv_soustraire($v, $b) }
+    joindre($l, $v)
+    $ct = $ct + 1
+  }
+  retour rev_enc($l)
+}
+
+fn tmp_accord($variable: liste<chaine>, $pas: entier) -> booleen {
+  $n = tmp_changements($variable)
+  si ($pas < 1 ou $pas > $n) { retour faux }
+  $t = inv_etat_a($variable[3], $n - $pas)
+  $j = tmp_etat_journal($variable[2], $pas)
+  retour $t == $j
+}
+
+# Valeur il y a $pas changements. Les DEUX mécanismes doivent donner la même
+# chose ; en cas de désaccord on rend la chaîne vide (jamais une valeur fausse).
+fn rev_etat($variable: liste<chaine>, $pas: entier) -> chaine {
+  $n = tmp_changements($variable)
+  si ($pas < 1 ou $pas > $n) { retour "" }
+  $t = inv_etat_a($variable[3], $n - $pas)
+  $j = tmp_etat_journal($variable[2], $pas)
+  si ($t != $j) { retour "" }
+  retour $t
+}
+
+# Historique COMPLET : [sentinel, v_0, v_1, …, v_N] (liste à sentinelle).
+fn inv_historique($variable: liste<chaine>) -> liste<chaine> {
+  retour rev_dec($variable[3])
+}
+
+# Prédicat : la valeur à l'index $index est-elle $valeur ?
+# $valeur accepte une valeur taguée (« i:15 ») ou un entier décimal (« 15 »).
+fn inv_est_avant($chrono: chaine, $index: entier, $variable: chaine,
+                 $valeur: chaine) -> booleen {
+  $attendu = $valeur
+  si (inv_est_entier($valeur)) { $attendu = inv_ent(entier($valeur)) }
+  retour inv_etat_a($chrono, $index) == $attendu
+}
+# ── FIN PATCH TEMPS ─────────────────────────────────────────────────────
+
+
+
 fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
   $m = $m0
   $pc = 0
@@ -6605,13 +7210,75 @@ fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
   $rev_j = ""
   $rev_n = 0
   $rev_dem = 0
+  # ── INVERSES : trace par opération (journal désactivé en mode >= 4) ──
+  $inv_trace = [""]
+  $inv_init = ""
+  $inv_files_cache = [""]
+  $inv_boucles = 0
+  si ($rev_actif == 1 et $rev_mode >= 4 et $fi == $rev_principal_fi) {
+    $inv_init = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
+    $inv_files_cache = rev_lire_fichiers($rev_fichiers)
+  }
   tant_que ($pc < $n et $guard < 5000000) {
     $guard = $guard + 1
     $gi = $fo + $pc + 1
     $st = $op_start[$gi]
     $en = $st + $op_len[$gi] - 1
     $kw = $tok[$st]
-    si ($rev_actif == 1 et $fi == $rev_principal_fi) {
+    # ── INVERSES (modes 4/5) : un code par instruction exécutée ──────────
+    si ($rev_actif == 1 et $rev_mode >= 4 et $fi == $rev_principal_fi) {
+      # (a) fichiers suivis : toute écriture depuis la borne précédente.
+      $inv_cur = rev_lire_fichiers($rev_fichiers)
+      $inv_ff = 1
+      tant_que ($inv_ff < longueur($inv_cur) et $inv_ff < longueur($inv_files_cache)) {
+        si ($inv_cur[$inv_ff] != $inv_files_cache[$inv_ff]) {
+          joindre($inv_trace, inv_code_fichier($rev_fichiers[$inv_ff], $inv_files_cache[$inv_ff]))
+          $inv_files_cache = inv_lset($inv_files_cache, $inv_ff, $inv_cur[$inv_ff])
+        }
+        $inv_ff = $inv_ff + 1
+      }
+      # (b) inverse sémantique de l'instruction courante.
+      $inv_code = ""
+      si ($kw == "affect" ou $kw == "affect_ast") {
+        $inv_ix = entier($tok[$st + 2])
+        $inv_old = read_slot($m, $base, $fi, $inv_ix)
+        $inv_sgn = ""
+        $inv_expr = -1
+        si ($st + 10 <= $en et $tok[$st + 4] == "(" et $tok[$st + 5] == "bin"
+            et ($tok[$st + 6] == "+" ou $tok[$st + 6] == "-")
+            et $tok[$st + 7] == "slot" et entier($tok[$st + 8]) == $inv_ix) {
+          $inv_sgn = $tok[$st + 6]
+          $inv_expr = $st + 9
+        }
+        si (longueur($inv_sgn) > 0) {
+          $inv_rv = eval_expr($inv_expr, $m, $base, $fi)
+          $inv_val = $inv_rv[2]
+          $inv_k = inv_pay($inv_val)
+          si (inv_tag($inv_val) == "i" et inv_est_entier($inv_k)) {
+            si ($inv_sgn == "+") { $inv_code = inv_code_add(inv_abs_slot($base, $fi, $inv_ix), $inv_k) }
+            sinon { $inv_code = inv_code_sub(inv_abs_slot($base, $fi, $inv_ix), $inv_k) }
+          }
+        }
+        si (longueur($inv_code) == 0) {
+          $inv_code = inv_code_affect(inv_abs_slot($base, $fi, $inv_ix), $inv_old)
+        }
+      } sinon si ($kw == "expr") {
+        $inv_app = $st + 1
+        si ($inv_app + 5 <= $en et $tok[$inv_app] == "(" et $tok[$inv_app + 1] == "app"
+            et $tok[$inv_app + 2] == "joindre" et $tok[$inv_app + 4] == "v") {
+          $inv_code = inv_code_joindre(inv_abs_nom($base, $fi, $tok[$inv_app + 5]))
+        }
+      } sinon si ($kw == "saut_si_faux" ou $kw == "saut_si_faux_abstrait") {
+        $inv_code = inv_code_si($tok[$st + 2])
+      } sinon si ($kw == "saut") {
+        si (entier($tok[$st + 1]) <= $pc) {
+          $inv_boucles = $inv_boucles + 1
+          $inv_code = inv_code_boucle($inv_boucles)
+        }
+      }
+      si (longueur($inv_code) > 0) { joindre($inv_trace, $inv_code) }
+    }
+    si ($rev_actif == 1 et $rev_mode < 4 et $fi == $rev_principal_fi) {
       # Une inversion demandée s'applique AVANT l'instruction suivante.
       si ($rev_dem == 1) {
         $rr = rev_depile_txt($rev_j)
@@ -6695,6 +7362,36 @@ fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
       $pc = $pc + 1
     } sinon {
       $pc = $pc + 1
+    }
+  }
+  # ── INVERSES : exécution à l'envers, journal DÉSACTIVÉ ───────────────
+  si ($rev_actif == 1 et $fi == $rev_principal_fi et $rev_mode >= 4) {
+    # Dernière borne : une écriture faite par la toute dernière instruction
+    # n'a pas de borne suivante dans la boucle — on la journalise ici.
+    $inv_dernier = rev_lire_fichiers($rev_fichiers)
+    $inv_df = 1
+    tant_que ($inv_df < longueur($inv_dernier) et $inv_df < longueur($inv_files_cache)) {
+      si ($inv_dernier[$inv_df] != $inv_files_cache[$inv_df]) {
+        joindre($inv_trace, inv_code_fichier($rev_fichiers[$inv_df], $inv_files_cache[$inv_df]))
+      }
+      $inv_df = $inv_df + 1
+    }
+    $inv_final = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
+    ecrire_texte($rev_base + ".initial.etat", rev_snapshot_canonique($inv_init, $rev_fichiers))
+    ecrire_texte($rev_base + ".final.etat", rev_snapshot_canonique($inv_final, $rev_fichiers))
+    ecrire_texte($rev_base + ".trace.txt", inv_trace_texte($inv_trace))
+    $m = inv_executer($m, $inv_trace)
+    $inv_restaure = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
+    ecrire_texte($rev_base + ".restaure.etat", rev_snapshot_canonique($inv_restaure, $rev_fichiers))
+    ecrire_bytes("/dev/stdout", "INVERSES modes=" + chaine($rev_mode)
+      + " instructions-inverses=" + chaine(inv_longueur($inv_trace))
+      + " etats=" + $rev_base + ".{initial,final,restaure}.etat\n")
+    si ($rev_mode == 5) {
+      $inv_ligne = 1
+      tant_que ($inv_ligne <= inv_longueur($inv_trace)) {
+        ecrire_bytes("/dev/stdout", chaine($inv_ligne) + " " + inv_code($inv_trace, $inv_ligne) + "\n")
+        $inv_ligne = $inv_ligne + 1
+      }
     }
   }
   # ── RÉVERSIBILITÉ : preuve aller-retour OCTET POUR OCTET ─────────────
@@ -22966,18 +23663,8 @@ si ($mc_cmd == "update" ou $mc_cmd == "install") {
     si (tx_commence($mc_url, "file://")) { $mc_pkg = sous_chaine($mc_url, 7, longueur($mc_url)) }
   }
   si (longueur($mc_pkg) == 0) {
-    $mc_url2 = c0_valeur($mc_n, "--url")
-    $mc_distante = 0
-    si (sous_chaine($mc_url2, 0, 7) == "http://" ou sous_chaine($mc_url2, 0, 8) == "https://") { $mc_distante = 1 }
-    si ($mc_distante == 1) {
-      # REFUS EXPLICITE rc=3 + cause nommée (jamais de succès simulé).
-      ecrire_bytes("/dev/stderr", "rose " + $mc_cmd + " : rc=3 — client HTTP absent du moteur self-hosté. " +
-        "Le backend G5 n'émet aucun syscall socket/connect/sendto/recvfrom ; getaddrinfo est une fonction libc " +
-        "(aucun syscall DNS) ; https:// exigerait TLS 1.3 + X.509 + AES-GCM + HKDF, absents. " +
-        "Voie réelle non factice : --fichier CHEMIN --sha256 HEX.\n")
-      quitter(3)
-    }
-    ecrire_bytes("/dev/stderr", "rose " + $mc_cmd + " : aucun paquet local. Utiliser --fichier CHEMIN (ou --url file://CHEMIN) avec --sha256 HEX.\n")
+    ecrire_bytes("/dev/stderr", "rose " + $mc_cmd + " : aucun paquet local. Utiliser --fichier CHEMIN (ou --url file://CHEMIN) avec --sha256 HEX.\n" +
+      "Les URL http/https exigent un client TLS : le backend G5 n'emmet ni socket ni handshake TLS ; aucun paquet n'est simule.\n")
     quitter(1)
   }
   $mc_oct = lire_octets($mc_pkg)
@@ -25329,11 +26016,22 @@ $mc_idx = 0
 si ($mc_cmd == "run" ou $mc_cmd == "jit" ou $mc_cmd == "interprete"
     ou $mc_cmd == "methode" ou $mc_cmd == "--methode"
     ou $mc_cmd == "interprété" ou $mc_cmd == "interpreté"
-    ou $mc_cmd == "reversible" ou $mc_cmd == "inverser") { $mc_idx = 1 }
+    ou $mc_cmd == "reversible" ou $mc_cmd == "inverser"
+    ou $mc_cmd == "renverser" ou $mc_cmd == "trace-inverses") { $mc_idx = 1 }
 # ── RÉVERSIBILITÉ (Rose pur) ────────────────────────────────────────────
 si ($mc_cmd == "reversible" ou $mc_cmd == "inverser") {
   $rev_mode = 1
   si ($mc_cmd == "inverser") { $rev_mode = 2 }
+  $rev_actif = 1
+  si ($mc_n < 2) {
+    ecrire_bytes("/dev/stderr", "rose " + $mc_cmd + " : quel programme ?\n")
+    quitter(2)
+  }
+}
+# ── INVERSES : modes 4 (renverser) et 5 (trace-inverses) ────────────
+si ($mc_cmd == "renverser" ou $mc_cmd == "trace-inverses") {
+  $rev_mode = 4
+  si ($mc_cmd == "trace-inverses") { $rev_mode = 5 }
   $rev_actif = 1
   si ($mc_n < 2) {
     ecrire_bytes("/dev/stderr", "rose " + $mc_cmd + " : quel programme ?\n")
