@@ -1,0 +1,3 @@
+# Refus attendu : écriture fichier non déclarée par rev_suivre, rc=3.
+rev_activer()
+ecrire_texte("/tmp/opencode/rev_refus_io.txt", "ecriture non suivie")

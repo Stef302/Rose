@@ -1,0 +1,128 @@
+# tests_reversible.rose — batterie de 23 cas du mécanisme réversible Rose pur.
+#
+#   rose verif briques/tests_reversible.rose
+#   rose briques/tests_reversible.rose
+#   moteur_complet.elf reversible briques/tests_reversible.rose
+#
+# Les cas couvrent : affectations, listes, fichiers, boucles, snapshots,
+# pile de versions, empreinte canonique et primitives. Aucun Rust, aucun .rs.
+# Toute la logique testée vient de briques/reversible/reversible.rose.
+
+importer "briques/reversible/reversible.rose"
+
+# Fichiers suivis : déclaration obligatoire en mode réversible (I/O externe).
+# Les chemins sont des LITTÉRAUX : l'extraction statique des fichiers suivis
+# les lit dans la source (rev_suivre("<chemin>")).
+$r1 = rev_suivre("/tmp/opencode/rev_test_a.etat")
+$r2 = rev_suivre("/tmp/opencode/rev_test_b.etat")
+$fichier_a = "/tmp/opencode/rev_test_a.etat"
+$fichier_b = "/tmp/opencode/rev_test_b.etat"
+
+fn t($nom: chaine, $attendu: chaine, $obtenu: chaine) -> entier {
+  si ($attendu == $obtenu) {
+    afficher("OK " + $nom)
+    retour 1
+  }
+  afficher("ÉCHEC " + $nom + " : attendu [" + $attendu + "] obtenu [" + $obtenu + "]")
+  retour 0
+}
+
+$score = 0
+$noms = [""]
+$vals = [""]
+
+# ── 1..4 : encodage autodélimité ──────────────────────────────────────────
+$score = $score + t("enc-vide", "0;", rev_enc([""]))
+$score = $score + t("enc-un", "1;1:x", rev_enc(["", "x"]))
+$score = $score + t("enc-separateurs", "2;5:a:b;c0:", rev_enc(["", "a:b;c", ""]))
+$l0 = ["", "a", "b:c", ""]
+$d0 = rev_dec(rev_enc($l0))
+$score = $score + t("dec-longueur", "4", chaine(longueur($d0)))
+$score = $score + t("dec-va-lettre", "b:c", $d0[2])
+$score = $score + t("dec-sentinel", "", $d0[0])
+
+# ── 5..8 : pile de versions (LIFO) ────────────────────────────────────────
+$pile = ""
+$pile = rev_pousse_txt($pile, "v0")
+$pile = rev_pousse_txt($pile, "v1")
+$pile = rev_pousse_txt($pile, "v2")
+$score = $score + t("pile-taille", "3", chaine(rev_taille_txt($pile)))
+$r3 = rev_depile_txt($pile)
+$score = $score + t("pile-lifo", "v2", $r3[1])
+$score = $score + t("pile-reste", "2", chaine(rev_taille_txt($r3[2])))
+$score = $score + t("pile-premiere", "v0", rev_premiere_txt($pile))
+
+# ── 9..11 : snapshot mémoire + fichiers ───────────────────────────────────
+ecrire_texte($fichier_a, "contenu initial")
+$mem0 = ["", "v:0", "s:debut"]
+$fs0 = rev_lire_fichiers(["", $fichier_a])
+$snap0 = rev_encoder($mem0, $fs0)
+$mem1 = rev_dec_etat($snap0)
+$score = $score + t("snap-mem-size", "3", chaine(longueur($mem1)))
+$score = $score + t("snap-mem-val", "s:debut", $mem1[2])
+$fssnap = rev_fichiers_du_snap($snap0)
+$score = $score + t("snap-fichier", "contenu initial", $fssnap[1])
+
+# ── 12..13 : sérialisation canonique (entrée du md5) ──────────────────────
+$canon0 = rev_snapshot_canonique($snap0, ["", $fichier_a])
+$canon1 = rev_snapshot_canonique(rev_encoder(rev_dec_etat($snap0),
+  rev_fichiers_du_snap($snap0)), ["", $fichier_a])
+$score = $score + t("canon-stable", $canon0, $canon1)
+$attendu_canon0 = "REV-ETAT-1\n1:v:0\n2:s:debut\nFICHIERS\n" + $fichier_a + ":" +
+  chaine(longueur("contenu initial")) + ":contenu initial\n"
+$score = $score + t("canon-octets", $attendu_canon0, $canon0)
+
+# ── 14..15 : aller-retour fichier, octet pour octet ───────────────────────
+$pilef = ""
+$pilef = rev_pousse_txt($pilef, $snap0)
+ecrire_texte($fichier_a, "état modifié")
+$snap1 = rev_encoder($mem0, rev_lire_fichiers(["", $fichier_a]))
+$rf = rev_depile_txt($pilef)
+$nb = rev_restaure_fichiers($rf[1], ["", $fichier_a])
+$score = $score + t("fichier-restaure-nb", "1", chaine($nb))
+$score = $score + t("fichier-restaure-octets", "contenu initial", lire_texte($fichier_a))
+
+# ── 16..17 : affectation puis inverse unique ──────────────────────────────
+$x = 0
+$pilex = ""
+$pilex = rev_pousse_txt($pilex, rev_encoder(["", "v:" + chaine($x)], [""]))
+$x = 42
+$rx = rev_depile_txt($pilex)
+$mx = rev_dec_etat($rx[1])
+$score = $score + t("affectation-change", "42", chaine($x))
+$score = $score + t("affectation-inverse", "v:0", $mx[1])
+
+# ── 18..19 : liste puis inverse ───────────────────────────────────────────
+$liste = [""]
+joindre($liste, "a")
+$pilel = ""
+$pilel = rev_pousse_txt($pilel, rev_encoder($liste, [""]))
+joindre($liste, "b")
+$rl = rev_depile_txt($pilel)
+$ml = rev_dec_etat($rl[1])
+$score = $score + t("liste-change", "3", chaine(longueur($liste)))
+$score = $score + t("liste-inverse", "2", chaine(longueur($ml)))
+
+# ── 20 : boucle de 10 instructions journalisées puis 10 inverses ──────────
+$journal = ""
+$etat = ["", "v:0"]
+pour k de 0 vers 10 {
+  $journal = rev_pousse_txt($journal, rev_encoder($etat, [""]))
+  $etat = ["", "v:" + chaine(k + 1)]
+}
+$retours = 0
+tant_que (rev_taille_txt($journal) > 0) {
+  $rr = rev_depile_txt($journal)
+  $journal = $rr[2]
+  $etat = rev_dec_etat($rr[1])
+  $retours = $retours + 1
+}
+$score = $score + t("boucle-10-aller-retour", "10:v:0", chaine($retours) + ":" + $etat[1])
+
+# ── 21 : primitives et refus ──────────────────────────────────────────────
+$score = $score + t("primitives", "1:1:1:7",
+  chaine(rev_activer()) + ":" + chaine(inverser()) + ":" +
+  chaine(revenir_en_arriere()) + ":" + chaine(rev_journal_taille(7)))
+
+afficher("RÉVERSIBLE : " + chaine($score) + "/23 cas réussis")
+si ($score != 23) { rev_refuser("tests réversibles : cas en échec") }

@@ -1,0 +1,3 @@
+# Refus attendu : horloge source extérieure, rc=3.
+rev_activer()
+>> temps()

@@ -1,0 +1,257 @@
+# reversible.rose — mécanisme universel de RÉVERSIBILITÉ en Rose PUR.
+#
+# ZÉRO Rust, ZÉRO fichier .rs, ZÉRO modification de rose/src/.
+#
+# Sémantique formelle (voir rose/docs/LANGAGE_REVERSIBLE.md) :
+#   Avant chaque instruction de premier niveau, le moteur EMPILLE une version
+#   complète de l'état observable : (mémoire du programme, octets des fichiers
+#   suivis). La version est une chaîne autodélimité « REV1|…|… ».
+#   L'inverse d'une instruction est UNIQUE : restaurer la version empilée
+#   juste avant elle. Après N instructions puis N inverses, l'état canonique
+#   est octet pour octet égal à l'état initial (md5 identique).
+#
+# Toutes les fonctions de CE fichier sont PURES : elles reçoivent les données
+# et RENVOIENT les données ; aucune n'écrit de globale. C'est indispensable
+# dans le moteur auto-hébergé G5, où une écriture de globale faite dans une
+# fonction appelée n'est pas propagée à l'appelant, tandis qu'une valeur
+# rendue l'est toujours. L'instrumentation vit dans exec_fn du moteur et
+# n'appelle que ces fonctions pures.
+#
+# API publique :
+#   rev_enc(l) / rev_dec(s)          sérialisation autodélimitée
+#   rev_pousse_txt(p, v) / rev_depile_txt(p) / rev_premiere_txt(p)
+#                                    pile de versions immuable
+#   rev_encoder(m, fs) / rev_dec_etat(s) / rev_fichiers_du_snap(s)
+#                                    snapshot complet
+#   rev_canonique_listes / rev_snapshot_canonique
+#                                    empreinte canonique (md5 hors moteur)
+#   rev_lire_fichiers / rev_restaure_fichiers
+#                                    miroir des fichiers suivis
+#   rev_refuser(cause)               refus explicite (rc=3, cause exacte)
+#   rev_activer / inverser / revenir_en_arriere / rev_suivre
+#                                    primitives (interceptées par le moteur)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Encodage autodélimité (longueur en points de code) ─────────────────────
+# CONVENTION : toute liste manipulée ici est une LISTE À SENTINELLE, c'est-à-
+# dire avec un élément factice à l'index 0 (le moteur G5 représente la mémoire
+# `$m` et les listes construites par `joindre` exactement ainsi). Les éléments
+# utiles vont de 1 à longueur(l)-1. `rev_enc` n'encode QUE les éléments utiles
+# et `rev_dec` rend TOUJOURS une liste à sentinelle : rev_dec(rev_enc(l)) = l.
+#
+# Format : chaine(n) + ";" + ( chaine(len) + ":" + valeur ) × n
+# Un séparateur « ; » ou « : » ne peut donc jamais apparaître dans le cadre
+# de longueur : le décodage est non ambigu pour toute chaîne Rose.
+
+fn rev_enc($l: liste<chaine>) -> chaine {
+  $r = chaine(longueur($l) - 1) + ";"
+  $i = 1
+  tant_que ($i < longueur($l)) {
+    # `sous_chaine` force une COPIE : sous le moteur Rust, `lire_texte`
+    # rend une vue sur un tampon réutilisé (mesuré : une écriture suivante
+    # modifie la chaîne déjà lue). Un journal doit être immuable.
+    $v = sous_chaine($l[$i], 0, longueur($l[$i]))
+    $r = $r + chaine(longueur($v)) + ":" + $v
+    $i = $i + 1
+  }
+  retour $r
+}
+
+fn rev_dec($s: chaine) -> liste<chaine> {
+  $r = [""]
+  $n = longueur($s)
+  $i = 0
+  tant_que ($i < $n et sous_chaine($s, $i, $i + 1) != ";") { $i = $i + 1 }
+  $cnt = entier(sous_chaine($s, 0, $i))
+  $p = $i + 1
+  $k = 0
+  tant_que ($k < $cnt) {
+    $j = $p
+    tant_que ($j < $n et sous_chaine($s, $j, $j + 1) != ":") { $j = $j + 1 }
+    $len = entier(sous_chaine($s, $p, $j))
+    $d = $j + 1
+    joindre($r, sous_chaine($s, $d, $d + $len))
+    $p = $d + $len
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# ── Pile de versions en TEXTE (aucune mutation d'état) ─────────────────────
+# Une pile est `chaine(n) + "|" + enc(version_0) + … + enc(version_n-1)`.
+# rev_pousse_txt RENVOIE la nouvelle pile ; rev_depile_txt rend
+# [version_la_plus_récente, pile_restante]. L'empilement est en fin de chaîne
+# pour que rev_premiere_txt puisse retrouver la version initiale.
+
+fn rev_pousse_txt($pile: chaine, $v: chaine) -> chaine {
+  $n = 0
+  $reste = ""
+  si (longueur($pile) > 0) {
+    $p = 0
+    tant_que ($p < longueur($pile) et sous_chaine($pile, $p, $p + 1) != "|") { $p = $p + 1 }
+    $n = entier(sous_chaine($pile, 0, $p))
+    $reste = sous_chaine($pile, $p + 1, longueur($pile))
+  }
+  $vc = sous_chaine($v, 0, longueur($v))
+  retour chaine($n + 1) + "|" + $reste + chaine(longueur($vc)) + ":" + $vc
+}
+
+fn rev_depile_txt($pile: chaine) -> liste<chaine> {
+  $r = [""]
+  si (longueur($pile) == 0) { joindre($r, ""); joindre($r, ""); retour $r }
+  $n = 0
+  $p = 0
+  tant_que ($p < longueur($pile) et sous_chaine($pile, $p, $p + 1) != "|") { $p = $p + 1 }
+  $n = entier(sous_chaine($pile, 0, $p))
+  si ($n < 1) { joindre($r, ""); joindre($r, ""); retour $r }
+  # Avancer jusqu'au début de la DERNIÈRE version.
+  $q = $p + 1
+  $k = 0
+  tant_que ($k < $n - 1) {
+    $d = $q
+    tant_que ($d < longueur($pile) et sous_chaine($pile, $d, $d + 1) != ":") { $d = $d + 1 }
+    $len = entier(sous_chaine($pile, $q, $d))
+    $q = $d + 1 + $len
+    $k = $k + 1
+  }
+  $d = $q
+  tant_que ($d < longueur($pile) et sous_chaine($pile, $d, $d + 1) != ":") { $d = $d + 1 }
+  $len = entier(sous_chaine($pile, $q, $d))
+  $v = sous_chaine($pile, $d + 1, $d + 1 + $len)
+  joindre($r, $v)
+  joindre($r, chaine($n - 1) + "|" + sous_chaine($pile, $p + 1, $q))
+  retour $r
+}
+
+fn rev_premiere_txt($pile: chaine) -> chaine {
+  $cur = $pile
+  $v = ""
+  tant_que (rev_taille_txt($cur) > 0) {
+    $rr = rev_depile_txt($cur)
+    $v = $rr[1]
+    $cur = $rr[2]
+  }
+  retour $v
+}
+
+fn rev_taille_txt($pile: chaine) -> entier {
+  $p = 0
+  tant_que ($p < longueur($pile) et sous_chaine($pile, $p, $p + 1) != "|") { $p = $p + 1 }
+  retour entier(sous_chaine($pile, 0, $p))
+}
+
+# ── Snapshot : mémoire du programme + octets des fichiers suivis ────────────
+
+fn rev_encoder($m: liste<chaine>, $fs: liste<chaine>) -> chaine {
+  retour "REV1|" + rev_enc($m) + "|" + rev_enc($fs)
+}
+
+fn rev_parties($s: chaine) -> liste<chaine> {
+  $r = [""]
+  $a = 5
+  $b = $a
+  $n = longueur($s)
+  tant_que ($b < $n et sous_chaine($s, $b, $b + 1) != "|") { $b = $b + 1 }
+  joindre($r, sous_chaine($s, $a, $b))
+  $debut_f = $b + 1
+  $fin_f = $debut_f
+  tant_que ($fin_f < $n et sous_chaine($s, $fin_f, $fin_f + 1) != "|") { $fin_f = $fin_f + 1 }
+  joindre($r, sous_chaine($s, $debut_f, $fin_f))
+  retour $r
+}
+
+fn rev_dec_etat($s: chaine) -> liste<chaine> {
+  $p = rev_parties($s)
+  retour rev_dec($p[1])
+}
+
+fn rev_fichiers_du_snap($s: chaine) -> liste<chaine> {
+  $p = rev_parties($s)
+  retour rev_dec($p[2])
+}
+
+# ── Sérialisation canonique pour empreinte md5 ─────────────────────────────
+# Format stable, indépendant du moteur :
+#   REV-ETAT-1\n
+#   1:<valeur>\n … (mémoire, index croissant)
+#   FICHIERS\n
+#   <nom>:<longueur>:<octets>\n … (fichiers suivis, index croissant)
+
+fn rev_canonique_listes($m: liste<chaine>, $fs: liste<chaine>,
+                        $noms: liste<chaine>) -> chaine {
+  $r = "REV-ETAT-1\n"
+  $i = 1
+  tant_que ($i < longueur($m)) {
+    $r = $r + chaine($i) + ":" + $m[$i] + "\n"
+    $i = $i + 1
+  }
+  $r = $r + "FICHIERS\n"
+  $i = 1
+  tant_que ($i < longueur($fs) et $i < longueur($noms)) {
+    $r = $r + $noms[$i] + ":" + chaine(longueur($fs[$i])) + ":" + $fs[$i] + "\n"
+    $i = $i + 1
+  }
+  retour $r
+}
+
+fn rev_snapshot_canonique($s: chaine, $noms: liste<chaine>) -> chaine {
+  $p = rev_parties($s)
+  retour rev_canonique_listes(rev_dec($p[1]), rev_dec($p[2]), $noms)
+}
+
+# ── Miroir des fichiers suivis ─────────────────────────────────────────────
+
+fn rev_lire_fichiers($noms: liste<chaine>) -> liste<chaine> {
+  $r = [""]
+  $i = 1
+  tant_que ($i < longueur($noms)) {
+    $t = lire_texte($noms[$i])
+    joindre($r, sous_chaine($t, 0, longueur($t)))
+    $i = $i + 1
+  }
+  retour $r
+}
+
+fn rev_restaure_fichiers($s: chaine, $noms: liste<chaine>) -> entier {
+  $fs = rev_fichiers_du_snap($s)
+  $i = 1
+  tant_que ($i < longueur($fs) et $i < longueur($noms)) {
+    ecrire_texte($noms[$i], $fs[$i])
+    $i = $i + 1
+  }
+  retour $i - 1
+}
+
+# Vrai si $chemin figure dans la liste à sentinelle des fichiers suivis.
+fn rev_est_suivi($chemin: chaine, $noms: liste<chaine>) -> booleen {
+  $i = 1
+  tant_que ($i < longueur($noms)) {
+    si ($noms[$i] == $chemin) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+# ── Refus explicite ────────────────────────────────────────────────────────
+# Cause EXACTE sur stderr, code de sortie 3. Aucun repli silencieux : une
+# opération irréversible est refusée avant d'être exécutée (contrôle static
+# du source) ou au moment de l'appel (contrôle dynamique dans call_prim).
+
+fn rev_refuser($cause: chaine) -> entier {
+  ecrire_bytes("/dev/stderr", "Rose : erreur — Réversible — " + $cause + "\n")
+  quitter(3)
+  retour 3
+}
+
+# ── Primitives ─────────────────────────────────────────────────────────────
+# Le moteur (compilateur/moteur_complet.rose) intercepte ces noms dans
+# call_prim : les valeurs rendues ici ne sont utilisées que lorsque la
+# bibliothèque est importée dans un programme Rose ordinaire (sans mode
+# réversible), pour que le code reste vérifiable par l'oracle Rust.
+
+fn rev_activer() -> entier { retour 1 }
+fn rev_desactiver() -> entier { retour 0 }
+fn rev_suivre($chemin: chaine) -> entier { retour 1 }
+fn inverser() -> entier { retour 1 }
+fn revenir_en_arriere() -> entier { retour inverser() }
+fn rev_journal_taille($n: entier) -> entier { retour $n }

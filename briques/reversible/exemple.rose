@@ -1,0 +1,51 @@
+# exemple.rose — démonstration autonome du journal de versions en Rose PUR.
+#
+#   rose briques/reversible/exemple.rose
+#   moteur_complet.elf reversible briques/reversible/exemple.rose
+#   md5sum /tmp/opencode/rev_demo*.etat
+#
+# Le même fichier tourne sur l'oracle Rust (bibliothèque pure) et sur le
+# moteur auto-hébergé (instrumentation exec_fn). Aucun Rust n'est impliqué.
+
+importer "briques/reversible/reversible.rose"
+
+# Déclaration LITTÉRALE (l'analyse statique lit rev_suivre("<chemin>")).
+$suivi0 = rev_suivre("/tmp/opencode/rev_demo.etat")
+$suivi1 = rev_suivre("/tmp/opencode/rev_demo_initial.etat")
+$suivi2 = rev_suivre("/tmp/opencode/rev_demo_final.etat")
+$suivi3 = rev_suivre("/tmp/opencode/rev_demo_restaure.etat")
+$fichier = "/tmp/opencode/rev_demo.etat"
+
+# État initial : liste à sentinelle (index 0 factice, données à partir de 1).
+ecrire_texte($fichier, "version-0")
+$etat = ["", "v:0", "s:debut"]
+$journal = ""
+$journal = rev_pousse_txt($journal,
+  rev_encoder($etat, rev_lire_fichiers(["", $fichier])))
+ecrire_texte("/tmp/opencode/rev_demo_initial.etat",
+  rev_snapshot_canonique(rev_encoder($etat, rev_lire_fichiers(["", $fichier])), ["", $fichier]))
+
+# Aller : trois instructions qui changent l'état et le fichier suivi.
+$etat = ["", "v:1", "s:debut"]
+ecrire_texte($fichier, "version-1")
+$journal = rev_pousse_txt($journal,
+  rev_encoder($etat, rev_lire_fichiers(["", $fichier])))
+$etat = ["", "v:2", "s:modifie"]
+ecrire_texte($fichier, "version-2")
+$journal = rev_pousse_txt($journal,
+  rev_encoder($etat, rev_lire_fichiers(["", $fichier])))
+
+ecrire_texte("/tmp/opencode/rev_demo_final.etat",
+  rev_snapshot_canonique(rev_encoder($etat, rev_lire_fichiers(["", $fichier])), ["", $fichier]))
+
+# Retour : chaque inverse restaure la version empilée juste avant.
+ tant_que (rev_taille_txt($journal) > 0) {
+  $r = rev_depile_txt($journal)
+  $journal = $r[2]
+  $etat = rev_dec_etat($r[1])
+  rev_restaure_fichiers($r[1], ["", $fichier])
+ }
+ecrire_texte("/tmp/opencode/rev_demo_restaure.etat",
+  rev_snapshot_canonique(rev_encoder($etat, rev_lire_fichiers(["", $fichier])), ["", $fichier]))
+
+afficher("RÉVERSIBLE exemple : etat=" + $etat[1] + " fichier=" + lire_texte($fichier))
