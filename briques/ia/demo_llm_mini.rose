@@ -1,0 +1,58 @@
+# demo_llm_mini.rose — mesures réelles du prototype (oracle Rose, interprète).
+#
+#   ROSE_SANS_JIT=1 ./docs/telechargements/rose-aarch64-linux briques/ia/demo_llm_mini.rose
+#
+# Aucun poids externe : le modèle est généré par LCG déterministe, le corpus
+# est intégré (16 tokens). Les temps sont mesurés avec millisecondes().
+
+importer "briques/ia/llm_mini.rose"
+importer "briques/ia/reseau.rose"
+
+$m = lm_creer(4, 8, 12345)
+$t = lm_corpus()
+$n = 16
+
+afficher("=== llm_mini : faits mesurés ===")
+afficher("modele entiers=" + chaine(lm_taille($m)) + " octets_i64=" + chaine(lm_taille($m) * 8))
+afficher("vocab=" + chaine(lm_vocab($m)) + " dim=" + chaine(lm_dim($m)) + " tetes=1 corpus=" + chaine($n) + " tokens")
+
+# Un passage avant, une position.
+$d0 = millisecondes()
+$dist = lm_dist($m, $t, $n, 7)
+$d1 = millisecondes()
+afficher("inf_1pos_ms=" + chaine($d1 - $d0) + " dist=" + chaine($dist))
+
+# Passage sur toutes les positions (15 prédictions du token suivant).
+$d0 = millisecondes()
+$c0 = lm_correct($m, $t, $n)
+$d1 = millisecondes()
+afficher("inf_corpus_ms=" + chaine($d1 - $d0) + " correct=" + chaine($c0) + "/15")
+
+# Entraînement de la tête (100 pas, Q/K/V gelés).
+$d0 = millisecondes()
+$m2 = lm_entrainer($m, $t, $n, 100, 100000)
+$d1 = millisecondes()
+$c1 = lm_correct($m2, $t, $n)
+afficher("train_100pas_ms=" + chaine($d1 - $d0))
+afficher("correct_avant=" + chaine($c0) + " correct_apres=" + chaine($c1))
+
+# Précision de la virgule fixe sur des valeurs connues.
+afficher("exp_0=" + chaine(lm_exp(0)) + " exp_-1=" + chaine(lm_exp(-100000)))
+afficher("softmax_shift_invariant=" + chaine(lm_softmax([0, 50000, -30000, 10000], 4) == lm_softmax([60000, 110000, 30000, 70000], 4)))
+$chem = "/tmp/opencode/llm_mini_modele.txt"
+afficher("sauvegarde=" + chaine(lm_sauvegarder($m2, $chem)) + " chemin=" + $chem)
+
+# Comparaison avec un MLP équivalent (brique existante, même virgule fixe).
+$mlp = reseau_creer([8, 8, 4])
+$entrees = ia_depuis_entiers([1, 0, 1, 0, 1, 0, 1, 0])
+$mlp_entiers = ia_hdr($mlp) + ia_nb_valeurs($mlp)
+afficher("mlp_entiers=" + chaine($mlp_entiers) + " octets_i64=" + chaine($mlp_entiers * 8))
+$d0 = millisecondes()
+$k = 0
+tant_que ($k < 15) { $sortie = reseau_avant($mlp, $entrees) ; $k = $k + 1 }
+$d1 = millisecondes()
+afficher("mlp_15passes_ms=" + chaine($d1 - $d0) + " sortie=" + chaine($sortie))
+
+# Vérification de non-régression : l'émetteur reste au point fixe (hors Rose).
+afficher("=== fin mesures ===")
+quitter(0)
