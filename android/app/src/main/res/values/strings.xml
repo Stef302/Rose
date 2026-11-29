@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rose Android</string>
+
+    <string name="nav_editor">Éditeur</string>
+    <string name="nav_console">Console</string>
+    <string name="nav_exemples">Exemples</string>
+    <string name="nav_fichiers">Fichiers</string>
+    <string name="nav_apropos">À propos</string>
+
+    <string name="editor_intro">Écrivez un programme Rose, puis Exécuter. « >> » affiche une valeur. Exemple : x = 5 puis >> 3x - 7x.</string>
+    <string name="executer">Exécuter</string>
+    <string name="analyser">Analyser</string>
+    <string name="latex">LaTeX</string>
+    <string name="effacer">Effacer</string>
+    <string name="exemple_3x">Exemple 3x−7x</string>
+    <string name="initialisation">Initialisation du moteur WASM…</string>
+
+    <string name="console_titre">Console / sortie</string>
+    <string name="console_vide">Aucune commande pour l\'instant.</string>
+    <string name="effacer_console">Effacer la console</string>
+
+    <string name="exemples_intro">Exemples fournis</string>
+    <string name="exemples_note">Charger place le code dans l\'éditeur ; Exécuter lance directement le moteur WASM et ouvre la console.</string>
+    <string name="charger">Charger</string>
+
+    <string name="fichiers_titre">Fichiers .rose</string>
+    <string name="fichiers_intro">Ouvrir et enregistrer passent par le sélecteur de fichiers d\'Android (Storage Access Framework). Le fichier ouvert est chargé dans l\'éditeur ; Enregistrer écrit le contenu courant.</string>
+    <string name="ouvrir_rose">Ouvrir un .rose</string>
+    <string name="enregistrer_rose">Enregistrer un .rose</string>
+    <string name="fichiers_vide">Aucun fichier ouvert.</string>
+
+    <string name="apropos_titre">À propos / réglages</string>
+    <string name="version_application">Application : Rose Android 0.1.0 — interface native, moteur WASM local.</string>
+    <string name="methode">Méthode : le moteur embarqué est une compilation Rust/WebAssembly de Rose, avec interpréteur et accélération JIT Cranelift selon la version du module. Tout tourne hors ligne dans la WebView : aucun serveur, aucun réseau, aucun moteur factice.</string>
+    <string name="apropos_details">Le module WASM embarqué est plus ancien que la CLI Rose 0.1.93 : sa version exacte est affichée ci-dessus et mesurée au démarrage. La compilation en ELF aarch64 (Termux) n\'est pas incluse dans cette application.</string>
+    <string name="tester_moteur">Tester le moteur (>> 2 ^ 100)</string>
+    <string name="theme_titre">Thème</string>
+    <string name="theme_clair">Clair</string>
+    <string name="theme_sombre">Sombre</string>
+</resources>

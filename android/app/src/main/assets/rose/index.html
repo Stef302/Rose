@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Pont moteur Rose WASM — usage local uniquement</title>
+
+<!--
+  Glue fournie par le dépôt Rose (docs/rose-wasm.js), copiée telle quelle sauf
+  la ligne `export default Rose;` retirée pour un chargement comme script
+  classique dans WebView. L'ABI utilisée est rose_alloc / rose_free /
+  rose_execute / rose_execute_latex / rose_analyse / rose_version /
+  rose_free_buffer / rose_prendre_sortie / rose_dernier_panic.
+-->
+<script src="rose-wasm.js"></script>
+
+<script>
+(function () {
+  'use strict';
+
+  var pret = false;
+
+  /**
+   * Instancie le module Rose à partir des octets fournis par Java en base64.
+   * On évite fetch('file:///android_asset/...') : les WebView Android refusent
+   * en général ce chargement pour cause d'origine nulle / CORS.
+   */
+  window.roseInitialiser = function (base64) {
+    var binaire;
+    try {
+      binaire = atob(base64);
+    } catch (e) {
+      return Promise.reject(new Error('base64 Rose invalide : ' + e));
+    }
+    var octets = new Uint8Array(binaire.length);
+    for (var i = 0; i < binaire.length; i++) octets[i] = binaire.charCodeAt(i);
+
+    return WebAssembly.instantiate(octets, {}).then(function (resultat) {
+      Rose.configure({ instance: resultat.instance });
+      pret = true;
+      // Le tableau de morceaux injecté par Java n'est plus utile.
+      if (window.roseOctets) window.roseOctets = null;
+      return Rose.version();
+    });
+  };
+
+  /** Exécute une commande et renvoie le résultat au pont Java AndroidBridge. */
+  window.roseExecuter = function (id, source, methode) {
+    if (!pret) {
+      AndroidBridge.onResultat(id, '', 'Moteur Rose non initialisé');
+      return;
+    }
+    var fonction = Rose[methode];
+    if (typeof fonction !== 'function') {
+      AndroidBridge.onResultat(id, '', 'Méthode Rose inconnue : ' + methode);
+      return;
+    }
+    fonction(source).then(
+      function (texte) { AndroidBridge.onResultat(id, texte, ''); },
+      function (erreur) { AndroidBridge.onResultat(id, '', String(erreur)); }
+    );
+  };
+})();
+</script>
+</head>
+<body></body>
+</html>
