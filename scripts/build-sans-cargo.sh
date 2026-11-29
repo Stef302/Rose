@@ -291,8 +291,14 @@ if [[ $WINDOWS -eq 1 ]]; then
   #    RCDATA 3 du setup sont TOUS ce même binaire C0.
   echo "TENTATIVE RIR moteur complet : $ELF rir $(basename "$SOURCE")" >> "$TENT"
   rc_rir=0
-  timeout "$RIR_TIMEOUT" "$ELF" rir "$SOURCE" > "$WIN/moteur_complet.rir" \
-      2> "$WIN/moteur_complet.rir.err" || rc_rir=$?
+  # ROSE_REUTILISER_RIR=1 permet de reprendre une émission PE interrompue
+  # par un timeout sans refaire la génération du RIR (coûteuse sous charge).
+  if [[ "${ROSE_REUTILISER_RIR:-0}" == "1" && -s "$WIN/moteur_complet.rir" ]]; then
+    echo "RÉUTILISATION RIR : $(stat -c%s "$WIN/moteur_complet.rir") octets" >> "$TENT"
+  else
+    timeout "$RIR_TIMEOUT" "$ELF" rir "$SOURCE" > "$WIN/moteur_complet.rir" \
+        2> "$WIN/moteur_complet.rir.err" || rc_rir=$?
+  fi
   if [[ $rc_rir -ne 0 || ! -s "$WIN/moteur_complet.rir" ]]; then
     printf 'RIR COMPLET refusé (rc=%s) : %s — BLOQUÉ, aucun repli\n' "$rc_rir" \
       "$(head -n1 "$WIN/moteur_complet.rir.err")" >> "$TENT"
