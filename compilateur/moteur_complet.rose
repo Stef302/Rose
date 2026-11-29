@@ -16339,7 +16339,11 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_branch(1, $g5_bigaddl)
         g5_branch_off(0, 2)                         # retour bigadd : enjamber la voie 64 bits
         g5_emit(subr(0, 1, 0))                      # voie 64 bits (petits entiers)
-      } sinon si ($op == "*") { g5_emit(mulr(0, 1, 0)); g5_emit(g5_lsr3(0, 0))
+      # CORRECTIF G5-NEG : les entiers sont tagués n<<3. Le produit de deux
+      # tagués vaut (a*b)<<6 ; il faut le RÉTABLIR par un décalage ARITHMÉTIQUE
+      # (ASR #3). L'ancien LSR #3 remplissait de zéros les bits de poids fort
+      # dès que a*b était négatif : -4 devenait (2^61-32)>>3 = 2^58-4.
+      } sinon si ($op == "*") { g5_emit(mulr(0, 1, 0)); g5_emit(g5_asr3(0, 0))
       } sinon si ($op == "/" ou $op == "//" ou $op == "div") {
         g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
         g5_emit(sdivr(0, 1, 0)); g5_emit(g5_lsl3(0, 0))
@@ -22814,10 +22818,12 @@ si ($mc_cmd == "formel") {
   si ($mc_n >= 4) { $fm_action = argument(2) }
   $fm_sortie = ""
   si ($fm_action == "deriver") {
-    si ($mc_n < 5) { cli_err("rose formel deriver : variable attendue"); quitter(1) }
+    # `rose formel EXPR deriver VAR` = 4 arguments (0..3) : la variable est
+    # argument(3). L'ancien garde-fou `< 5` refusait toute commande valide.
+    si ($mc_n < 4) { cli_err("rose formel deriver : variable attendue"); quitter(1) }
     $fm_sortie = formel_deriver($fm_expr, argument(3))
   } sinon si ($fm_action == "integrer") {
-    si ($mc_n < 5) { cli_err("rose formel integrer : variable attendue"); quitter(1) }
+    si ($mc_n < 4) { cli_err("rose formel integrer : variable attendue"); quitter(1) }
     $fm_sortie = formel_integrer($fm_expr, argument(3))
   } sinon si ($fm_action == "evaluer") {
     $fm_vals = table()
