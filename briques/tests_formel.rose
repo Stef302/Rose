@@ -1,0 +1,116 @@
+# tests_formel.rose — banc du calcul formel en Rose pur (brique #formel).
+# Toutes les valeurs sont des CHAÎNES canoniques : aucune primitive Rust,
+# aucun flottant, aucune dépendance à un projet particulier.
+#
+#   rose verif briques/tests_formel.rose
+#   rose briques/tests_formel.rose
+#   ROSE_SANS_JIT=1 rose briques/tests_formel.rose
+#   cat briques/maths/formel.rose briques/tests_formel.rose > /tmp/tests_formel_complet.rose
+#   MOTEUR_ROSE /tmp/tests_formel_complet.rose          (ELF auto-hébergé C0)
+#   MOTEUR_ROSE formel "3x-7x"                          (commande du moteur)
+
+importer "briques/maths/formel.rose"
+
+fn tf_ver(n: entier, obtenu: chaine, attendu: chaine) -> booleen {
+  si (obtenu == attendu) {
+    >> "OK " + chaine(n) + " [" + obtenu + "]"
+    retour vrai
+  }
+  >> "ECHEC " + chaine(n) + " | obtenu=[" + obtenu + "] attendu=[" + attendu + "]"
+  retour faux
+}
+
+$tf_total = 0
+$tf_ok = 0
+
+# ── 1..11 : collecte des termes similaires (le cas imposé est le n°1) ──
+$tf_total = $tf_total + 1
+si (tf_ver(1, simplifier("3x-7x"), "-4x")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(2, simplifier("2x + 3x"), "5x")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(3, simplifier("x^2 + 2x^2"), "3x²")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(4, simplifier("x²+2x²"), "3x²")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(5, simplifier("x+x"), "2x")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(6, simplifier("x-x"), "0")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(7, simplifier("-x+x"), "0")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(8, simplifier("x^2*x^3"), "x^5")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(9, simplifier("2x+3y-x+y"), "x + 4y")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(10, simplifier("x*y+y*x"), "2xy")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(11, simplifier("(x+1)+(2x+3)"), "4 + 3x")) { $tf_ok = $tf_ok + 1 }
+
+# ── 12..18 : simplifications algébriques ──
+$tf_total = $tf_total + 1
+si (tf_ver(12, simplifier("x+0"), "x")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(13, simplifier("0+x"), "x")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(14, simplifier("x*1"), "x")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(15, simplifier("1*x"), "x")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(16, simplifier("0*x"), "0")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(17, simplifier("-(-x)"), "x")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(18, simplifier("x^0"), "1")) { $tf_ok = $tf_ok + 1 }
+
+# ── 19..24 : distribution, puissances, fractions rationnelles ──
+$tf_total = $tf_total + 1
+si (tf_ver(19, simplifier("2(x+1)"), "2 + 2x")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(20, simplifier("(x+1)*(x-1)"), "-1 + x²")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(21, simplifier("(x+1)^2"), "1 + 2x + x²")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(22, simplifier("x/x"), "1")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(23, simplifier("1/2+1/2"), "1")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(24, simplifier("x/2+x/2"), "x")) { $tf_ok = $tf_ok + 1 }
+
+# ── 25..28 : racines exactes ──
+$tf_total = $tf_total + 1
+si (tf_ver(25, simplifier("√2*√2"), "2")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(26, simplifier("racine(2)*racine(2)"), "2")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(27, simplifier("racine(12)"), "2√3")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(28, simplifier("√12/√3"), "2")) { $tf_ok = $tf_ok + 1 }
+
+# ── 29..32 : dérivation, intégration, évaluation, alias ──
+$tf_total = $tf_total + 1
+si (tf_ver(29, formel_deriver("x^2+2x", "x"), "2 + 2x")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(30, formel_deriver("x^3+2x^2+1", "x"), "4x + 3x²")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(31, formel_integrer("2x", "x"), "x²")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(32, formel_integrer("3x^2+2", "x"), "2 + x³")) { $tf_ok = $tf_ok + 1 }
+
+$tf_vals = table()
+$tf_pair = [5, 1]
+inserer($tf_vals, 120, $tf_pair)
+$tf_total = $tf_total + 1
+si (tf_ver(33, formel_evaluer("3x-7x", $tf_vals), "-20")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(34, formel_normaliser("3x-7x"), "-4x")) { $tf_ok = $tf_ok + 1 }
+$tf_total = $tf_total + 1
+si (tf_ver(35, formel_racine(18), "3√2")) { $tf_ok = $tf_ok + 1 }
+
+# ── 36 : comportement documenté (division non polynomiale -> 0) ──
+$tf_total = $tf_total + 1
+si (tf_ver(36, simplifier("x/y"), "0")) { $tf_ok = $tf_ok + 1 }
+
+>> "TOTAL " + chaine($tf_ok) + "/" + chaine($tf_total)
+si ($tf_ok == $tf_total) { quitter(0) }
+quitter(1)
