@@ -1,0 +1,26 @@
+# exemple_temps.rose — démonstration : historique complet PUIS état ancien précis.
+#
+#   rose briques/reversible/exemple_temps.rose
+#
+# Aucun inverse n'est exécuté : rev_etat / inv_etat_a lisent des valeurs
+# enregistrées dans la trace datée et dans le journal de versions.
+
+importer "briques/reversible/temps.rose"
+
+$x = tmp_variable("x", inv_ent(0))
+$compteur = 1
+tant_que ($compteur <= 10) {
+  $x = tmp_changer_delta($x, 1, "3")
+  $compteur = $compteur + 1
+}
+
+afficher("Rose est un langage de programmation réversible.")
+afficher("Historique complet de x (indice 0 = initial) :")
+afficher(chaine(inv_historique($x)))
+afficher("État ancien précis — il y a 5 changements (indice de trace 5) :")
+afficher(inv_etat_a($x[3], 5))
+afficher("État ancien vérifié sur les DEUX mécanismes (pas 5) :")
+afficher(rev_etat($x, 5))
+afficher("Accord journal/trace : " + chaine(tmp_accord($x, 5)))
+afficher("Prédicat inv_est_avant(trace, 5, x, 15) : "
+  + chaine(inv_est_avant($x[3], 5, "x", "15")))

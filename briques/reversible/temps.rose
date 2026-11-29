@@ -1,0 +1,183 @@
+# temps.rose — interroger un ÉTAT ANCIEN sans rejouer le programme, en Rose PUR.
+#
+# ZÉRO Rust, ZÉRO fichier .rs, ZÉRO modification de rose/src/.
+#
+# Complément de `reversible.rose` (journal de versions) et de `inverses.rose`
+# (trace d'inverses) : ces deux mécanismes SAVENT revenir en arrière, mais
+# pour LIRE une valeur passée il fallait rejouer toute la trace. Ce fichier
+# ajoute un INDEX TEMPOREL direct : chaque changement est noté dès qu'il a
+# lieu, dans une trace de valeurs autodélimitée (`rev_enc`). Lire l'état à
+# l'indice t est alors un accès INDEXÉ, pas une exécution d'inverses.
+#
+# Représentations (listes à sentinelle comme le moteur G5) :
+#   valeur       chaîne TAGUÉE (« i:42 », « s:texte », « l:0| » …), voir inverses.rose
+#   chrono       rev_enc(["", v0, v1, …]) — v_t = valeur APRÈS t changements
+#   journal      pile rev_pousse_txt de snapshots rev_encoder(["", v], [""])
+#                — un snapshot est poussé AVANT chaque changement, plus un
+#                snapshot initial : après N changements le sommet est v_(N-1)
+#   variable     liste<chaine> à sentinelle : ["", nom, journal, chrono, inv]
+#                les DEUX mécanismes coexistent dans le même objet.
+#
+# API publique :
+#   tmp_trace(v0)                       chrono initial (indice 0 = v0)
+#   tmp_noter(chrono, v)                chrono + une valeur datée
+#   tmp_journal_pousser(pile, v)        journal + un snapshot de v
+#   tmp_variable(nom, v0)               objet variable (5 champs)
+#   inv_etat_a(chrono, index)           état à l'index DONNÉ, SANS rejouer
+#   tmp_etat_journal(pile, pas)         même état, par le JOURNAL de versions
+#   rev_etat(variable, pas)             valeur il y a `pas` changements,
+#                                       vérifiée sur LES DEUX mécanismes
+#   inv_historique(variable)            toutes les valeurs successives
+#   inv_est_avant(chrono, index, nom, valeur)  prédicat de vérification
+#   tmp_accord(variable, pas)           vrai si journal et chrono concordent
+#   tmp_changements(variable)           nombre de changements enregistrés
+
+importer "briques/reversible/inverses.rose"
+importer "briques/reversible/reversible.rose"
+
+# ── Chrono : trace datée des valeurs (jamais d'exécution d'inverse) ─────────
+
+fn tmp_trace($v0: chaine) -> chaine {
+  $l = [""]
+  joindre($l, sous_chaine($v0, 0, longueur($v0)))
+  retour rev_enc($l)
+}
+
+fn tmp_noter($chrono: chaine, $v: chaine) -> chaine {
+  $l = rev_dec($chrono)
+  joindre($l, sous_chaine($v, 0, longueur($v)))
+  retour rev_enc($l)
+}
+
+fn tmp_longueur($chrono: chaine) -> entier { retour longueur(rev_dec($chrono)) - 1 }
+
+# LECTURE DIRECTE : l'état à l'indice $index est le champ $index+1 du chrono.
+# Aucun appel à inv_executer / inv_appliquer_code / inv_soustraire : on ne
+# rejoue RIEN, on lit la valeur notée au moment du changement.
+fn inv_etat_a($chrono: chaine, $index: entier) -> chaine {
+  $l = rev_dec($chrono)
+  si ($index < 0 ou $index > longueur($l) - 1) { retour "" }
+  retour $l[$index + 1]
+}
+
+# ── Journal de versions : même état, mécanisme indépendant ─────────────────
+
+fn tmp_snapshot($v: chaine) -> chaine {
+  $m = [""]
+  joindre($m, sous_chaine($v, 0, longueur($v)))
+  $fs = [""]
+  retour rev_encoder($m, $fs)
+}
+
+fn tmp_journal_pousser($pile: chaine, $v: chaine) -> chaine {
+  retour rev_pousse_txt($pile, tmp_snapshot($v))
+}
+
+# $pas = 1 -> sommet = état avant le dernier changement = v_(N-1).
+# $pas = N -> snapshot initial = v_0. On DÉPILE la pile (jamais on ne rejoue
+# le programme) : rev_depile_txt est un accès direct à une version empilée.
+fn tmp_etat_journal($pile: chaine, $pas: entier) -> chaine {
+  si ($pas < 1 ou rev_taille_txt($pile) < $pas) { retour "" }
+  $cur = $pile
+  $k = 1
+  tant_que ($k < $pas) {
+    $d = rev_depile_txt($cur)
+    $cur = $d[2]
+    $k = $k + 1
+  }
+  $d2 = rev_depile_txt($cur)
+  $etat = rev_dec_etat($d2[1])
+  retour $etat[1]
+}
+
+# ── Objet variable : les deux mécanismes dans la même liste de chaînes ──────
+
+fn tmp_variable($nom: chaine, $v0: chaine) -> liste<chaine> {
+  $r = [""]
+  joindre($r, $nom)
+  joindre($r, tmp_journal_pousser("", $v0))
+  joindre($r, tmp_trace($v0))
+  joindre($r, rev_enc(inv_trace()))
+  retour $r
+}
+
+fn tmp_changements($variable: liste<chaine>) -> entier {
+  retour tmp_longueur($variable[3]) - 1
+}
+
+fn tmp_valeur_courante($variable: liste<chaine>) -> chaine {
+  retour inv_etat_a($variable[3], tmp_changements($variable))
+}
+
+# Noter UN changement dans les TROIS structures à la fois : snapshot du journal
+# AVANT, valeur datée dans le chrono APRÈS, code inverse dans la trace.
+# Fonction PURE : elle rend le nouvel objet, l'appelant l'affecte.
+fn tmp_changer($variable: liste<chaine>, $nv: chaine, $code: chaine) -> liste<chaine> {
+  $r = $variable
+  $r = inv_lset($r, 2, tmp_journal_pousser($r[2], tmp_valeur_courante($r)))
+  $r = inv_lset($r, 3, tmp_noter($r[3], $nv))
+  $it = rev_dec($r[4])
+  $it = inv_ajouter($it, $code)
+  $r = inv_lset($r, 4, rev_enc($it))
+  retour $r
+}
+
+fn tmp_changer_delta($variable: liste<chaine>, $slot: entier,
+                     $delta: chaine) -> liste<chaine> {
+  $nv = inv_additionner(tmp_valeur_courante($variable), $delta)
+  retour tmp_changer($variable, $nv, inv_code_add($slot, $delta))
+}
+
+# Projection d'une trace d'inverses FAITE DE DELTAS (codes P/M) en chrono.
+# Aucun appel à inv_executer : on lit les deltas dans l'ordre et on ajoute.
+# Un code A ne porte que l'ANCIENNE valeur : il ne peut pas être projeté vers
+# l'avant sans la nouvelle valeur notée par tmp_noter — on refuse alors "".
+fn tmp_chrono_depuis_deltas($inv: liste<chaine>, $ancre: chaine) -> chaine {
+  $l = [""]
+  joindre($l, $ancre)
+  $v = $ancre
+  $ct = 1
+  tant_que ($ct < longueur($inv)) {
+    $d = inv_decode($inv[$ct])
+    $tag = $d[1]
+    $b = $d[3]
+    si ($tag != "P" et $tag != "M") { retour "" }
+    si ($tag == "P") { $v = inv_additionner($v, $b) } sinon { $v = inv_soustraire($v, $b) }
+    joindre($l, $v)
+    $ct = $ct + 1
+  }
+  retour rev_enc($l)
+}
+
+fn tmp_accord($variable: liste<chaine>, $pas: entier) -> booleen {
+  $n = tmp_changements($variable)
+  si ($pas < 1 ou $pas > $n) { retour faux }
+  $t = inv_etat_a($variable[3], $n - $pas)
+  $j = tmp_etat_journal($variable[2], $pas)
+  retour $t == $j
+}
+
+# Valeur il y a $pas changements. Les DEUX mécanismes doivent donner la même
+# chose ; en cas de désaccord on rend la chaîne vide (jamais une valeur fausse).
+fn rev_etat($variable: liste<chaine>, $pas: entier) -> chaine {
+  $n = tmp_changements($variable)
+  si ($pas < 1 ou $pas > $n) { retour "" }
+  $t = inv_etat_a($variable[3], $n - $pas)
+  $j = tmp_etat_journal($variable[2], $pas)
+  si ($t != $j) { retour "" }
+  retour $t
+}
+
+# Historique COMPLET : [sentinel, v_0, v_1, …, v_N] (liste à sentinelle).
+fn inv_historique($variable: liste<chaine>) -> liste<chaine> {
+  retour rev_dec($variable[3])
+}
+
+# Prédicat : la valeur à l'index $index est-elle $valeur ?
+# $valeur accepte une valeur taguée (« i:15 ») ou un entier décimal (« 15 »).
+fn inv_est_avant($chrono: chaine, $index: entier, $variable: chaine,
+                 $valeur: chaine) -> booleen {
+  $attendu = $valeur
+  si (inv_est_entier($valeur)) { $attendu = inv_ent(entier($valeur)) }
+  retour inv_etat_a($chrono, $index) == $attendu
+}
