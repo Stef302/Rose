@@ -232,3 +232,26 @@ FIN : 13 echanges. Assistant compact en Rose pur, pas un LLM.
   grammaire. C'est une limitation assumée et mesurée.
 - Le REPL ne peut pas lire un tube ni un terminal (voir §4).
 - Aucun résultat n'est revendiqué pour le moteur C0 autohébergé, ELF ou PE.
+
+## Addendum du 30/11/2026 — parler à PLOCK
+
+Un lanceur est fourni : `scripts/parler-rose.sh` (exécutable).
+
+```sh
+scripts/parler-rose.sh "qu est ce que rose"
+scripts/parler-rose.sh "simplifier 3x-7x"
+scripts/parler-rose.sh < messages.txt      # fichier RÉGULIER, pas un tube
+```
+
+Il force `ROSE_SANS_JIT=1`. **Mesuré sur le binaire présent** : avec le JIT,
+la boucle de conversation casse après la première réponse
+(`joindre attend une liste` sur `joindre($CTX, $question)`) ; en interprète
+pur, les tours s'enchaînent (2 tours / 1 outil / 1 refus dans la démo).
+Le tube (`printf … | …`) reste inutilisable : `lire_texte("/dev/stdin")` est
+un mmap et rend 0 octet hors fichier régulier. La voie interactive fiable est
+le **message en argument**.
+
+Correction du 30/11 dans `plock_outils.rose` : `simplifier` (10 lettres) est
+reconnu avant `simplifie` (9). Auparavant, « comment simplifier 3x - 7x »
+donnait `simplifier("r 3x - 7x") = -7x + 3rx` ; il rend désormais
+`simplifier("3x - 7x") = -4x`. Le banc PLOCK reste **56/56**.
