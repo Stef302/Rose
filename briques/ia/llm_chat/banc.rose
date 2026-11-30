@@ -1,0 +1,380 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# banc.rose — BANC D'ACCEPTATION d'un LLM conversationnel en Rose pur.
+# ═══════════════════════════════════════════════════════════════════════════
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/ia/llm_chat/banc.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_chat_banc.rose
+#
+# CE FICHIER NE MESURE AUCUNE QUALITÉ DE MODÈLE. Il ORCHESTRE le contrat réel
+# défini dans briques/ia/llm_chat/modele.rose :
+#   md_creer(vocab, d, tetes, graine)      -> modele
+#   md_sortie(modele, tokens, n)           -> distribution sur vocab, [0, E]
+#   md_apprendre(modele, tokens, n, cible, pas) -> modele
+#   md_taille()                            -> entier (taille nominale de la configuration)
+#   md_est_valide(modele)                  -> booleen
+# Aucun de ces noms n'est redéfini ici (aucune collision d'import).
+#
+# L'orchestration enchaîne, sur le split train/val de corpus.rose : apprentissage
+# borné (nb_pas), précision et proxy sur la validation tenue à l'écart,
+# nouveauté et répétition sur des générations, cohérence et rappel sur trois
+# tours, puis un rapport lisible. Les cinq métriques viennent de eval.rose.
+# Aucune valeur n'est codée en dur, aucun résultat partiel n'est accepté.
+#
+# Le « modèle factice » est une CONFIGURATION intégrée au fichier de test :
+# poids initiaux déterministes et apprentissage borné. Le rapport reçoit
+# son étiquette depuis l'appelant et n'affirme jamais une mesure de qualité.
+# Aucun fallback silencieux : entrée invalide => [-1] (ou une étiquette
+# d'erreur explicite dans le rapport).
+
+importer "briques/ia/llm_chat/modele.rose"
+importer "briques/ia/llm_chat/eval.rose"
+importer "briques/ia/llm_chat/tokeniseur.rose"
+
+# ─── 0. Utilitaires ───────────────────────────────────────────────────────
+
+fn ba_E() -> entier { retour ev_E() }
+fn ba_ERR() -> entier { retour ev_ERR() }
+
+fn ba_erreur_i() -> liste<entier> {
+  $r = [-1]
+  retour $r
+}
+
+# Rose n'a pas de littéral de liste vide vérifiable ici. Une liste réduite à
+# sa sentinelle est conservée telle quelle puis reconnue par ba_vide_*.
+fn ba_sans_sentinel(l: liste<entier>) -> liste<entier> {
+  si (longueur(l) < 2) { retour l }
+  $o = [l[1]]
+  $k = 2
+  tant_que ($k < longueur(l)) { joindre($o, l[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+fn ba_sans_sentinel_s(l: liste<chaine>) -> liste<chaine> {
+  si (longueur(l) < 2) { retour l }
+  $o = [l[1]]
+  $k = 2
+  tant_que ($k < longueur(l)) { joindre($o, l[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+fn ba_nettoyer_i(l: liste<entier>) -> liste<entier> {
+  si (longueur(l) > 0 et l[0] == 0 - 1) { retour ba_sans_sentinel(l) }
+  retour l
+}
+
+fn ba_nettoyer_s(l: liste<chaine>) -> liste<chaine> {
+  si (longueur(l) > 0 et l[0] == "") { retour ba_sans_sentinel_s(l) }
+  retour l
+}
+
+fn ba_vide_i(l: liste<entier>) -> booleen {
+  si (longueur(l) == 0 ou (longueur(l) == 1 et l[0] == 0 - 1)) { retour vrai }
+  retour faux
+}
+
+fn ba_vide_s(l: liste<chaine>) -> booleen {
+  si (longueur(l) == 0 ou (longueur(l) == 1 et l[0] == "")) { retour vrai }
+  retour faux
+}
+
+fn ba_argmax(l: liste<entier>) -> entier {
+  $m = 0
+  $k = 1
+  tant_que ($k < longueur(l)) {
+    si (l[$k] > l[$m]) { $m = $k }
+    $k = $k + 1
+  }
+  retour $m
+}
+
+# Fenêtre glissante des T derniers jetons (T = fenêtre du modèle).
+fn ba_pousser(ctx: liste<entier>, token: entier, fenetre: entier) -> liste<entier> {
+  $o = [0]
+  $k = 0
+  tant_que ($k < longueur(ctx)) { joindre($o, ctx[$k]) ; $k = $k + 1 }
+  joindre($o, token)
+  $nb = longueur($o) - 1
+  si ($nb <= fenetre) { retour ba_sans_sentinel($o) }
+  $g = 1 + ($nb - fenetre)
+  $r = [0]
+  $j = $g
+  tant_que ($j < longueur($o)) { joindre($r, $o[$j]) ; $j = $j + 1 }
+  retour ba_sans_sentinel($r)
+}
+
+# Les valeurs sont déjà dans l'échelle E : moyenne = somme / nombre.
+fn ba_moyenne_i(vals: liste<entier>, echelle: entier) -> entier {
+  $n = longueur(vals) - 1
+  si ($n < 1 ou echelle <= 0) { retour ev_ERR() }
+  $s = 0
+  $k = 1
+  tant_que ($k < longueur(vals)) {
+    $x = vals[$k]
+    si ($x == ev_ERR()) { retour ev_ERR() }
+    $s = $s + $x
+    $k = $k + 1
+  }
+  retour $s ÷ $n
+}
+
+# ─── 1. Agrégation PURE des cinq métriques ────────────────────────────────
+#
+# preds / cibles / probs / seqs sont des listes de valeurs utiles, sans
+# sentinelle ou avec une sentinelle -1 / "" en tête (ba_nettoyer_* tranche).
+# repetitions et coherences sont des listes avec sentinelle -1 non comptée.
+# Aucune donnée n'est fabriquée ici ; une seule entrée hors domaine suffit à
+# rejeter l'agrégat entier.
+fn ba_agreger(preds: liste<entier>, cibles: liste<entier>, probs: liste<entier>,
+              repetitions: liste<entier>, seqs: liste<chaine>,
+              train: liste<chaine>, val: liste<chaine>,
+              coherences: liste<entier>, echelle: entier) -> liste<entier> {
+  $e = ba_erreur_i()
+  $pn = ba_nettoyer_i(preds)
+  $cn = ba_nettoyer_i(cibles)
+  $prn = ba_nettoyer_i(probs)
+  $sn = ba_nettoyer_s(seqs)
+  si (ba_vide_i($pn) ou ba_vide_i($cn) ou ba_vide_i($prn) ou ba_vide_s($sn)) { retour $e }
+  $p = ev_precision($pn, $cn, echelle)
+  $q = ev_proxy_moyen($prn, echelle)
+  $n = ev_nouveaute($sn, train, val, echelle)
+  $r = ba_moyenne_i(repetitions, echelle)
+  $c = ba_moyenne_i(coherences, echelle)
+  si ($p == ev_ERR() ou $q == ev_ERR() ou $n == ev_ERR()
+      ou $r == ev_ERR() ou $c == ev_ERR()) { retour $e }
+  $out = [$p]
+  joindre($out, $q)
+  joindre($out, $n)
+  joindre($out, $r)
+  joindre($out, $c)
+  retour $out
+}
+
+# ─── 2. Orchestration sur le contrat md_* ─────────────────────────────────
+
+# Tokens plats : un EOS par morceau, utilisé comme frontière de contexte.
+fn ba_tokens_de(morceaux: liste<chaine>, tok: liste<entier>) -> liste<entier> {
+  $out = [0]
+  $i = 0
+  tant_que ($i < longueur(morceaux)) {
+    $seq = dc_encoder(tok, morceaux[$i])
+    $j = 0
+    tant_que ($j < longueur($seq)) { joindre($out, $seq[$j]) ; $j = $j + 1 }
+    $i = $i + 1
+  }
+  retour ba_sans_sentinel($out)
+}
+
+# Génération autorégressive par md_sortie ; la fenêtre est celle du modèle.
+fn ba_generer(m: liste<entier>, ctx0: liste<entier>, nb: entier) -> liste<entier> {
+  $e = ba_erreur_i()
+  si (md_est_valide(m) == faux ou longueur(ctx0) == 0 ou nb < 1) { retour $e }
+  $v = m[0]
+  $ctx = [ctx0[0]]
+  $i = 1
+  tant_que ($i < longueur(ctx0)) { joindre($ctx, ctx0[$i]) ; $i = $i + 1 }
+  $out = [-1]
+  $k = 0
+  tant_que ($k < nb) {
+    $dist = md_sortie(m, $ctx, longueur($ctx))
+    si (longueur($dist) != $v) { retour $e }
+    $suiv = ba_argmax($dist)
+    si ($suiv < 0 ou $suiv >= $v) { retour $e }
+    joindre($out, $suiv)
+    $ctx = ba_pousser($ctx, $suiv, m[3])
+    $k = $k + 1
+  }
+  retour ba_sans_sentinel($out)
+}
+
+# Un dialogue de trois tours : q1/a1/q2/a2/q3/a3. Le contexte N'EST PAS
+# réinitialisé entre les tours : c'est le test de mémoire annoncé.
+# Retour [coherence, rappel_reussi(0/1)].
+fn ba_dialogue_3(m: liste<entier>, tok: liste<entier>, qs: liste<chaine>, nb: entier) -> liste<entier> {
+  $e = ba_erreur_i()
+  si (md_est_valide(m) == faux ou longueur(qs) < 3 ou nb < 1) { retour $e }
+  $dialogue = [""]
+  $ctx = [-1]
+  $cles = [-1]
+  $t = 0
+  tant_que ($t < 3) {
+    joindre($dialogue, qs[$t])
+    $enc = dc_encoder(tok, qs[$t])
+    $i = 0
+    tant_que ($i < longueur($enc)) {
+      $id = $enc[$i]
+      si ($id != dc_eos()) {
+        $ctx = ba_pousser($ctx, $id, m[3])
+        si (longueur($cles) == 1) { joindre($cles, $id) }
+      }
+      $i = $i + 1
+    }
+    $rep = ba_generer(m, ba_sans_sentinel($ctx), nb)
+    si (ba_vide_i($rep)) { retour $e }
+    joindre($dialogue, dc_decoder(tok, $rep))
+    $i = 0
+    tant_que ($i < longueur($rep)) {
+      $ctx = ba_pousser($ctx, $rep[$i], m[3])
+      $i = $i + 1
+    }
+    $t = $t + 1
+  }
+  $coh = ev_coherence(ba_sans_sentinel_s($dialogue), ba_E())
+  si ($coh == ev_ERR()) { retour $e }
+  $cle = $cles[1]
+  $v = m[0]
+  $dist = md_sortie(m, ba_sans_sentinel($ctx), longueur(ba_sans_sentinel($ctx)))
+  si (longueur($dist) != $v) { retour $e }
+  $mieux = 0 - 1
+  $meilleur = 0 - 1
+  $k = 0
+  tant_que ($k < 4) {
+    $cand = ($cle + $k) % $v
+    $sc = $dist[$cand]
+    si ($sc > $mieux) { $mieux = $sc ; $meilleur = $cand }
+    $k = $k + 1
+  }
+  $rappel = 0
+  si ($meilleur == $cle) { $rappel = 1 }
+  $out = [$coh]
+  joindre($out, $rappel)
+  retour $out
+}
+
+# Retour : [precision, proxy, nouveaute, repetition, coherence,
+#           rappel_reussis, nb_essais, nb_positions, nb_generations,
+#           tokens_train, tokens_val, taille_modele, nb_pas_effectues]
+# Toute entrée invalide rend [-1] : jamais de résultat partiel.
+fn ba_executer(modele: liste<entier>, tok: liste<entier>, nb_pos: entier,
+               nb_gen: entier, long_gen: entier, nb_pas: entier, pas: entier) -> liste<entier> {
+  $e = ba_erreur_i()
+  si (md_est_valide(modele) == faux) { retour $e }
+  si (nb_pos < 2 ou nb_gen < 1 ou long_gen < 1 ou nb_pas < 0 ou pas <= 0) { retour $e }
+  $train = dc_corpus_entrainement()
+  $val = dc_corpus_validation()
+  si (longueur(train) < 10 ou longueur(val) < 10) { retour $e }
+  $v = modele[0]
+  si ($v != dc_vocab(tok)) { retour $e }
+  $toks_train = ba_tokens_de($train, tok)
+  $toks_val = ba_tokens_de($val, tok)
+
+  # Apprentissage BORNÉ et explicite, uniquement sur le split train.
+  $m = modele
+  $s = 0
+  tant_que ($s < nb_pas) {
+    $n = $s + 1
+    si ($n >= longueur($toks_train)) { retour $e }
+    $m = md_apprendre($m, $toks_train, $n, $toks_train[$n], pas)
+    si (md_est_valide($m) == faux) { retour $e }
+    $s = $s + 1
+  }
+
+  # A / B : précision et proxy, position par position, dans chaque morceau de
+  # validation séparément. md_sortie(m, seq, n) ne voit que seq[0..n-1].
+  $preds = [-1]
+  $cibles = [-1]
+  $probs = [-1]
+  $j = 0
+  tant_que ($j < longueur($val) et longueur($preds) - 1 < nb_pos) {
+    $seq = dc_encoder(tok, $val[$j])
+    $i = 1
+    tant_que ($i < longueur($seq) et longueur($preds) - 1 < nb_pos) {
+      $dist = md_sortie($m, $seq, $i)
+      si (longueur($dist) != $v) { retour $e }
+      $cible = $seq[$i]
+      si ($cible < 0 ou $cible >= $v) { retour $e }
+      $p = $dist[$cible]
+      si ($p < 0 ou $p > ba_E()) { retour $e }
+      joindre($preds, ba_argmax($dist))
+      joindre($cibles, $cible)
+      joindre($probs, $p)
+      $i = $i + 1
+    }
+    $j = $j + 1
+  }
+  si (ba_vide_i(ba_sans_sentinel($preds))) { retour $e }
+
+  # C / D : générations amorcées sur des graines de VALIDATION, décodées puis
+  # comparées aux deux splits ; répétition bigrammes par génération.
+  $seqs = [""]
+  $reps = [-1]
+  $g = 0
+  tant_que ($g < nb_gen) {
+    $graine_seq = dc_encoder(tok, $val[$g % longueur($val)])
+    $ctxg = [$graine_seq[0]]
+    $k = 1
+    tant_que ($k < longueur($graine_seq)) {
+      $ctxg = ba_pousser($ctxg, $graine_seq[$k], m[3])
+      $k = $k + 1
+    }
+    $gen = ba_generer($m, $ctxg, long_gen)
+    si (ba_vide_i($gen)) { retour $e }
+    joindre($seqs, dc_decoder(tok, $gen))
+    joindre($reps, ev_repetition($gen, 2, $v, ba_E()))
+    $g = $g + 1
+  }
+
+  # E : trois dialogues de trois tours, trois essais de rappel.
+  $cohs = [-1]
+  $rappels = 0
+  $essai = 0
+  tant_que ($essai < 3) {
+    $qs = [""]
+    $k = 0
+    tant_que ($k < 3) {
+      joindre($qs, $val[($essai * 3 + $k) % longueur($val)])
+      $k = $k + 1
+    }
+    $d3 = ba_dialogue_3($m, tok, ba_sans_sentinel_s($qs), long_gen)
+    si (longueur($d3) < 2 ou $d3[0] == ev_ERR()) { retour $e }
+    joindre($cohs, $d3[0])
+    $rappels = $rappels + $d3[1]
+    $essai = $essai + 1
+  }
+
+  $base = ba_agreger($preds, $cibles, $probs, $reps, $seqs, $train, $val, $cohs, ba_E())
+  si (longueur($base) != 5) { retour $e }
+  $out = [$base[0]]
+  $k = 1
+  tant_que ($k < 5) { joindre($out, $base[$k]) ; $k = $k + 1 }
+  joindre($out, $rappels)
+  joindre($out, 3)
+  joindre($out, longueur($preds) - 1)
+  joindre($out, $g)
+  joindre($out, longueur($toks_train))
+  joindre($out, longueur($toks_val))
+  joindre($out, md_taille())
+  joindre($out, $s)
+  retour $out
+}
+
+# ─── 3. Rapport lisible ───────────────────────────────────────────────────
+
+# `nature` est fournie par l'appelant : le banc ne devine jamais si un modèle
+# est réel ou factice. Le test passe explicitement « MODÈLE FACTICE ».
+fn ba_rapport(modele: liste<entier>, res: liste<entier>, nature: chaine) -> chaine {
+  $s = "=== BANC D'ACCEPTATION — LLM conversationnel Rose pur ===\n"
+  si (longueur(res) < 13) {
+    retour $s + "ERREUR : orchestration invalide (aucune métrique affichée).\n"
+  }
+  $s = $s + "Modèle : " + nature + "\n"
+  $s = $s + "Statut : ORCHESTRATION SEULE — aucune mesure de qualité d'un vrai modèle.\n"
+  $s = $s + "Configuration : V=" + chaine(modele[0]) + " d=" + chaine(modele[1])
+    + " H=" + chaine(modele[2]) + " T=" + chaine(modele[3])
+    + " ; descripteur " + chaine(longueur(modele)) + " entiers"
+    + " (md_taille nominal = " + chaine(md_taille()) + ").\n"
+  $s = $s + "Split (corpus.rose) : train " + chaine(dc_stats()[1]) + " morceaux / "
+    + chaine(res[9]) + " tokens (EOS inclus) ; val " + chaine(dc_stats()[2])
+    + " morceaux / " + chaine(res[10]) + " tokens (EOS inclus).\n"
+  $s = $s + "Pas d'apprentissage effectués : " + chaine(res[12])
+    + " ; positions val : " + chaine(res[7]) + " ; générations : " + chaine(res[8]) + ".\n"
+  $s = $s + "A. précision_val          = " + chaine(res[0]) + " / " + chaine(ba_E()) + "\n"
+  $s = $s + "B. proxy_perplexite_val   = " + chaine(res[1]) + " / " + chaine(ba_E()) + "\n"
+  $s = $s + "C. nouveaute_val          = " + chaine(res[2]) + " / " + chaine(ba_E()) + "\n"
+  $s = $s + "D. repetition_bigrammes   = " + chaine(res[3]) + " / " + chaine(ba_E()) + "\n"
+  $s = $s + "E. coherence_3_tours      = " + chaine(res[4]) + " / " + chaine(ba_E()) + "\n"
+  $s = $s + "Rappel tour 3             = " + chaine(res[5]) + " / " + chaine(res[6]) + "\n"
+  $s = $s + "Seuils de la phase suivante : PROPOSITIONS NON MESURÉES ICI — "
+    + "voir rose/docs/LLM_CHAT_ACCEPTATION.md.\n"
+  retour $s
+}
