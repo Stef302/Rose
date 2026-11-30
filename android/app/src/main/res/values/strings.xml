@@ -51,5 +51,5 @@
     <string name="sha_wasm_attendu">96c16e29a89d83104d923fa2f49e9f6fafca1bb75021e0366244584b328d7cf9</string>
     <string name="maj_auto">true</string>
     <string name="delai_saisie_ms">30000</string>
-    <bool name="masquer_barre_onglets">false</bool>
+    <bool name="masquer_barre_onglets">true</bool>
 </resources>

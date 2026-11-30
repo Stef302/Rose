@@ -129,7 +129,10 @@ const attendre = () => new Promise(r => setTimeout(r, 0));
   const avant = get('theme');
   pont.agir('nav:4', '');
   pont.agir('btn_theme', '');
-  ok('11 bascule du thème', get('theme') !== avant && body.className === get('theme'));
+  // La barre d'onglets étant masquée par défaut, body.className contient aussi
+  // `sans-nav` : on vérifie la présence du thème, pas l'égalité exacte.
+  ok('11 bascule du thème', get('theme') !== avant
+     && String(body.className).split(/\s+/).indexOf(get('theme')) >= 0);
 
   // 7. Bouton de test moteur
   const test = pont.agir('btn_test', '');

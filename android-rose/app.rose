@@ -104,7 +104,7 @@ inserer($etat, "recherche", "")
 inserer($etat, "recherche_statut", "Recherche : aucun terme.")
 inserer($etat, "afficherstats", vrai)
 inserer($etat, "afficherlignes", vrai)
-inserer($etat, "navvisible", vrai)
+inserer($etat, "navvisible", faux)
 
 # ── 4. Coloration syntaxique — calculée en Rose ────────────────────────────
 # Balisage : §A accent/sortie (>>), §M mot-clé, §T type, §N nombre,
