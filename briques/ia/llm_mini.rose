@@ -516,3 +516,125 @@ fn lm_entrainer_cache(m: liste<entier>, toks: liste<entier>, n: entier, iteratio
   }
   retour $res
 }
+
+# ─── 10. Entraînement optimisé — ZÉRO copie complète du modèle par pas ───
+# (mesure 30/11/2026, voir rose/docs/LLM_FAISABILITE.md §10)
+#
+# lm_entrainer_cache (§9) est exact mais coûteux : à chaque itération il
+# appelle 32 fois lm_set sur le modèle entier (258 entiers) pour la tête,
+# soit 8256 copies d'entiers par pas, plus 480 copies de 32 entiers pour
+# accumuler le gradient. L'optimisation ci-dessous conserve LA MÊME
+# arithmétique entière (mêmes termes lm_mul(err, ctx), même ordre des sommes
+# sur t), mais :
+#   a) accumule le gradient dans une liste plate construite une seule fois ;
+#   b) reconstruit le modèle en UN seul passage avec lm_set_bloc ;
+#   c) calcule les contextes attentionnels UNE fois — ils ne dépendent que de
+#      Q/K/V (fixes) et du corpus, jamais de la tête Wout entraînée.
+# Aucun poids, aucune primitive Rust, aucune approximation : le modèle final
+# est identique entier pour entier à lm_entrainer_cache (démo de preuve).
+
+# Remplace le bloc [off, off+longueur(vals)-1] en reconstruisant la liste une
+# seule fois, au lieu d'une copie complète par élément remplacé.
+fn lm_set_bloc(lst: liste<entier>, off: entier, vals: liste<entier>) -> liste<entier> {
+  $o = [0]
+  $lv = longueur(vals)
+  $k = 0
+  tant_que ($k < longueur(lst)) {
+    $x = lst[$k]
+    $rel = $k - $off
+    si ($rel >= 0 et $rel < $lv) { $x = vals[$rel] }
+    joindre($o, $x)
+    $k = $k + 1
+  }
+  retour lm_sans_sentinel($o)
+}
+
+# Contextes des positions t = 0..n-2, plats : [ctx(0,0..d-1), ctx(1,..), ...].
+fn lm_ctx_cache(m: liste<entier>, toks: liste<entier>, n: entier, c: liste<entier>) -> liste<entier> {
+  $o = [0]
+  $t = 0
+  tant_que ($t < n - 1) {
+    $x = lm_attn_cache(m, n, $t, c)
+    $j = 0
+    tant_que ($j < m[1]) { joindre($o, $x[$j]) ; $j = $j + 1 }
+    $t = $t + 1
+  }
+  retour lm_sans_sentinel($o)
+}
+
+# lm_logits avec contexte plat (mêmes termes que lm_logits).
+fn lm_logits_plate(m: liste<entier>, ctxs: liste<entier>, t: entier) -> liste<entier> {
+  $d = m[1]
+  $o = [0]
+  $v = 0
+  tant_que ($v < m[0]) {
+    $acc = 0
+    $j = 0
+    tant_que ($j < $d) {
+      $acc = $acc + lm_mul(lm_w(m, lm_off_out(m), $v, $j), ctxs[$t * $d + $j])
+      $j = $j + 1
+    }
+    joindre($o, $acc)
+    $v = $v + 1
+  }
+  retour lm_sans_sentinel($o)
+}
+
+fn lm_entrainer_opt(m: liste<entier>, toks: liste<entier>, n: entier, iterations: entier, pas: entier) -> liste<entier> {
+  $res = m
+  $V = m[0]
+  $d = m[1]
+  $nb = n - 1
+  $c = lm_cache_creer($res, toks, n)
+  $ctxs = lm_ctx_cache($res, toks, n, $c)
+  $it = 0
+  tant_que ($it < iterations) {
+    # erreurs plate : errs[t*V+v] = p_t[v] - 1{v == toks[t+1]}
+    $errs = [0]
+    $t = 0
+    tant_que ($t < $nb) {
+      $p = lm_softmax(lm_logits_plate($res, $ctxs, $t), $V)
+      $v = 0
+      tant_que ($v < $V) {
+        $cv = 0
+        si ($v == toks[$t + 1]) { $cv = 100000 }
+        joindre($errs, $p[$v] - $cv)
+        $v = $v + 1
+      }
+      $t = $t + 1
+    }
+    $errs = lm_sans_sentinel($errs)
+
+    # gradient : un seul terme par (t,v,j), sommé dans l'ordre t croissant.
+    $grad = [0]
+    $v = 0
+    tant_que ($v < $V) {
+      $j = 0
+      tant_que ($j < $d) {
+        $acc = 0
+        $t = 0
+        tant_que ($t < $nb) {
+          $acc = $acc + lm_mul($errs[$t * $V + $v], $ctxs[$t * $d + $j])
+          $t = $t + 1
+        }
+        joindre($grad, $acc)
+        $j = $j + 1
+      }
+      $v = $v + 1
+    }
+    $grad = lm_sans_sentinel($grad)
+
+    # mise à jour de la tête en un seul passage sur le modèle.
+    $nouv_out = [0]
+    $idx = 0
+    tant_que ($idx < $V * $d) {
+      $moy = lm_div($grad[$idx], $nb)
+      joindre($nouv_out, $res[lm_off_out($res) + $idx] - lm_mul($pas, $moy))
+      $idx = $idx + 1
+    }
+    $nouv_out = lm_sans_sentinel($nouv_out)
+    $res = lm_set_bloc($res, lm_off_out($res), $nouv_out)
+    $it = $it + 1
+  }
+  retour $res
+}
