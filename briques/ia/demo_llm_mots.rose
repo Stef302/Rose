@@ -1,0 +1,87 @@
+# demo_llm_mots.rose — preuves mesurées du modèle génératif Rose pur.
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/ia/demo_llm_mots.rose
+#   scripts/parler-llm.sh ro
+#
+# Aucun poids externe : le modèle part d'un LCG déterministe intégré, le
+# corpus est intégré au source. Tout est entraîné ici, à chaque exécution.
+# Les temps sont mesurés avec millisecondes(). Aucune valeur n'est simulée.
+
+importer "briques/ia/llm_mots.rose"
+
+$GRAINE = 424242
+$PAS = 200000        # 2.0 en virgule fixe (E = 100000)
+$ITER = 20           # 20 passes sur le batch complet
+$MAX = 14            # longueur maximale d'un mot généré
+$MIN = 6             # le jeton FIN est masqué avant cette longueur
+
+$toks = lm2_corpus()
+$n = longueur($toks)
+$m0 = lm2_creer(lm2_V(), lm2_D(), $GRAINE)
+
+$prefixes = ["ro", "fl", "ma", "ch", "lum", "vert", "jour", "ka", "zy", "bon", "ar", "sole"]
+
+# Deux modes à argument : `--temps` ajoute les millisecondes mesurées
+# (sortie NON reproductible au millième près, par construction) ; un préfixe
+# quelconque lance le mode « parler ». Sans argument, la sortie est STRICTEMENT
+# déterministe : deux exécutions rendent octet pour octet la même chose.
+$avec_temps = faux
+si (nb_arguments() >= 1) {
+  si (argument(0) == "--temps") { $avec_temps = vrai }
+  sinon {
+    $prefixe = argument(0)
+    $m = lm2_apprendre($m0, $toks, $n, $ITER, $PAS)
+    afficher("prefixe=" + $prefixe)
+    afficher("continuation=" + lm2_generer_mot($m, $prefixe, $MIN, $MAX))
+    quitter(0)
+  }
+}
+
+afficher("═══════════════════════════════════════════════════════════════════")
+afficher("LLM_MOTS — modèle de langage génératif en Rose pur (virgule fixe)")
+afficher("═══════════════════════════════════════════════════════════════════")
+afficher("vocab=" + chaine(lm2_V()) + " dim=" + chaine(lm2_D())
+         + " parametres=" + chaine(lm2_taille($m0) - 2)
+         + " corpus_mots=" + chaine(longueur(lm2_mots()))
+         + " corpus_tokens=" + chaine($n))
+afficher("graine=" + chaine($GRAINE) + " pas=" + chaine($PAS) + " iterations=" + chaine($ITER))
+
+$depart = millisecondes()
+$perte_avant = lm2_perte($m0, $toks, $n)
+$fin = millisecondes()
+afficher("perte_avant=" + chaine($perte_avant))
+si ($avec_temps == vrai) { afficher("perte_avant_ms=" + chaine($fin - $depart)) }
+afficher("correct_avant=" + chaine(lm2_correct($m0, $toks, $n)) + "/" + chaine($n - 1))
+
+$depart = millisecondes()
+$m = lm2_apprendre($m0, $toks, $n, $ITER, $PAS)
+$fin = millisecondes()
+$ms_train = $fin - $depart
+$perte_apres = lm2_perte($m, $toks, $n)
+si ($avec_temps == vrai) { afficher("entrainement_ms=" + chaine($ms_train)) }
+afficher("perte_apres=" + chaine($perte_apres))
+afficher("perte_decroit=" + chaine($perte_apres < $perte_avant))
+afficher("correct_apres=" + chaine(lm2_correct($m, $toks, $n)) + "/" + chaine($n - 1))
+
+afficher("───────────────── mots générés par le modèle ─────────────────")
+$novel = 0
+$i = 0
+tant_que ($i < longueur($prefixes)) {
+  $mot = lm2_generer_mot($m, $prefixes[$i], $MIN, $MAX)
+  $est_nouveau = faux
+  si (lm2_dans_corpus($mot) == faux) { $est_nouveau = vrai ; $novel = $novel + 1 }
+  afficher($prefixes[$i] + " -> " + $mot + " | hors_corpus=" + chaine($est_nouveau))
+  $i = $i + 1
+}
+afficher("mots_generes=" + chaine(longueur($prefixes)) + " novelty=" + chaine($novel))
+
+# Reproductibilité : même graine, même poids, même génération.
+$encore = lm2_generer_mot($m, "ro", $MIN, $MAX)
+$deuxieme = lm2_generer_mot($m, "ro", $MIN, $MAX)
+afficher("ro_rejoue=" + $encore + " reproductible=" + chaine($encore == $deuxieme))
+$chem = "/tmp/opencode/llm_mots_modele.txt"
+$ok_sauve = lm2_sauvegarder($m, $chem)
+$recharge = lm2_charger($chem)
+afficher("sauvegarde=" + chaine($ok_sauve) + " recharge_identique=" + chaine($recharge == $m))
+afficher("═════════════════ fin mesures ═════════════════")
+quitter(0)
