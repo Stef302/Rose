@@ -1,0 +1,203 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# conversation.rose — COUCHE CONVERSATIONNELLE Rose pur (multi-tours).
+# ═══════════════════════════════════════════════════════════════════════════
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/ia/llm_chat/conversation.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_chat_generation.rose
+#
+# Même règle que generer.rose : AUCUN appel à md_* ici. `modele.rose` est
+# fourni par le PILOTE (lanceur CLI), jamais importé par une bibliothèque,
+# à cause de l'isolation d'import du binaire 0.1.93 (voir generer.rose §0).
+# Les métriques viennent de eval.rose (ev_reuse, ev_coherence_pair,
+# ev_coherence) : ce sont des DÉFINITIONS déterministes, pas des mesures.
+#
+# Ring buffer de T=16 jetons, marqueurs textuels UT (tour utilisateur) et AT
+# (tour assistant). Le vocabulaire BPE local ne contient ni UT ni AT dédiés :
+# les séparateurs de tours sont donc le jeton EOS(1), ce qui est explicite et
+# réversible pour le protocole (les chaînes UT/AT servent à l'affichage).
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/llm_chat/generer.rose"
+importer "briques/ia/llm_chat/eval.rose"
+
+# ─── 0. Constantes ────────────────────────────────────────────────────────
+
+fn cv_T() -> entier { retour 16 }
+fn cv_SEP() -> entier { retour dc_eos() }
+fn cv_UT() -> chaine { retour "UT" }
+fn cv_AT() -> chaine { retour "AT" }
+fn cv_ECHELLE() -> entier { retour ev_E() }
+
+# ─── 1. Ring buffer de contexte ──────────────────────────────────────────
+
+# ring = [-1, jeton_1, ..., jeton_k]. La case 0 est une sentinelle jamais
+# comptée (les jetons sont >= 0). Longueur utile = longueur(ring) - 1.
+fn cv_ring_creer() -> liste<entier> {
+  retour ([-1])
+}
+
+fn cv_ring_longueur(ring: liste<entier>) -> entier {
+  si (longueur(ring) == 0) { retour 0 }
+  retour longueur(ring) - 1
+}
+
+fn cv_ring_est_valide(ring: liste<entier>) -> booleen {
+  si (longueur(ring) == 0) { retour faux }
+  si (ring[0] != -1) { retour faux }
+  si (cv_ring_longueur(ring) > cv_T()) { retour faux }
+  retour vrai
+}
+
+fn cv_ring_est_plein(ring: liste<entier>) -> booleen {
+  retour (cv_ring_longueur(ring) == cv_T())
+}
+
+# Ajoute UN jeton, puis éjecte le plus ancien si le buffer déborde.
+fn cv_ring_ajouter(ring: liste<entier>, token: entier) -> liste<entier> {
+  $o = [-1]
+  $k = 1
+  tant_que ($k < longueur(ring)) { joindre($o, ring[$k]) ; $k = $k + 1 }
+  joindre($o, token)
+  si (cv_ring_longueur($o) > cv_T()) {
+    $p = [-1]
+    $j = longueur($o) - cv_T()
+    tant_que ($j < longueur($o)) { joindre($p, $o[$j]) ; $j = $j + 1 }
+    $o = $p
+  }
+  retour $o
+}
+
+# Ajoute une suite de jetons (question, réponse...) dans l'ordre.
+fn cv_ring_ajouter_tokens(ring: liste<entier>, tokens: liste<entier>) -> liste<entier> {
+  $o = ring
+  $k = 0
+  tant_que ($k < longueur(tokens)) {
+    si (tokens[$k] >= 0) { $o = cv_ring_ajouter($o, tokens[$k]) }
+    $k = $k + 1
+  }
+  retour $o
+}
+
+fn cv_ring_separateur(ring: liste<entier>) -> liste<entier> {
+  retour cv_ring_ajouter(ring, cv_SEP())
+}
+
+# Jetons utiles du ring, SANS sentinelle. Ring vide -> [-1] (convention
+# generer.rose : -1 = séquence vide, jamais un token valide).
+fn cv_ring_tokens(ring: liste<entier>) -> liste<entier> {
+  $n = cv_ring_longueur(ring)
+  si ($n <= 0) { retour ([-1]) }
+  $o = [ring[1]]
+  $k = 2
+  tant_que ($k < longueur(ring)) { joindre($o, ring[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+# ─── 2. Formatage des tours ──────────────────────────────────────────────
+
+fn cv_format_invite(question: chaine) -> chaine {
+  retour cv_UT() + " " + question
+}
+
+fn cv_format_reponse(reponse: chaine) -> chaine {
+  retour cv_AT() + " " + reponse
+}
+
+# Un tour complet = séparateur + jetons de la question + séparateur +
+# jetons de la réponse. Le contexte des tours précédents RESTE dans le ring.
+fn cv_tour(ring: liste<entier>, question: liste<entier>,
+           reponse: liste<entier>) -> liste<entier> {
+  $o = cv_ring_separateur(ring)
+  $o = cv_ring_ajouter_tokens($o, question)
+  $o = cv_ring_separateur($o)
+  retour cv_ring_ajouter_tokens($o, reponse)
+}
+
+# Tokenise un message avec le BPE appris (dc_apprendre est déterministe et
+# reproductible), sans toucher au modèle.
+fn cv_tokeniser(tok: liste<entier>, message: chaine) -> liste<entier> {
+  retour dc_encoder(tok, message)
+}
+
+# Prépare le ring AVANT la génération : marqueur UT + jetons du message.
+fn cv_preparer_tour(tok: liste<entier>, ring: liste<entier>,
+                    message: chaine) -> liste<entier> {
+  $o = cv_ring_separateur(ring)
+  retour cv_ring_ajouter_tokens($o, cv_tokeniser(tok, message))
+}
+
+# ─── 3. Historique de dialogue (chaînes) ─────────────────────────────────
+
+# hist = ["", q1, r1, q2, r2, ...] : case 0 sentinelle jamais comptée.
+fn cv_historique_creer() -> liste<chaine> {
+  retour ([""])
+}
+
+fn cv_historique_ajouter(hist: liste<chaine>, question: chaine,
+                         reponse: chaine) -> liste<chaine> {
+  $o = [hist[0]]
+  $k = 1
+  tant_que ($k < longueur(hist)) { joindre($o, hist[$k]) ; $k = $k + 1 }
+  joindre($o, cv_format_invite(question))
+  joindre($o, cv_format_reponse(reponse))
+  retour $o
+}
+
+fn cv_historique_nb_tours(hist: liste<chaine>) -> entier {
+  retour (longueur(hist) - 1) ÷ 2
+}
+
+# Dialogue nu (sans sentinelle) au format attendu par ev_coherence :
+# question, réponse, question, réponse, ...
+fn cv_historique_dialogue(hist: liste<chaine>) -> liste<chaine> {
+  $o = [hist[1]]
+  $k = 2
+  tant_que ($k < longueur(hist)) { joindre($o, hist[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+# ─── 4. Métriques de réutilisation du contexte ───────────────────────────
+
+# [reuse, coherence] en virgule fixe ev_E() (100000).
+fn cv_metriques_tour(question: chaine, reponse: chaine,
+                     echelle: entier) -> liste<entier> {
+  $r = ev_reuse(question, reponse, echelle)
+  $c = ev_coherence_pair(question, reponse, echelle)
+  retour ([r, c])
+}
+
+fn cv_reuse(question: chaine, reponse: chaine) -> entier {
+  retour ev_reuse(question, reponse, cv_ECHELLE())
+}
+
+fn cv_coherence(question: chaine, reponse: chaine) -> entier {
+  retour ev_coherence_pair(question, reponse, cv_ECHELLE())
+}
+
+fn cv_coherence_dialogue(hist: liste<chaine>) -> entier {
+  si (longueur(hist) < 2) { retour ev_ERR() }
+  retour ev_coherence(cv_historique_dialogue(hist), cv_ECHELLE())
+}
+
+fn cv_reutilise_contexte(question: chaine, reponse: chaine) -> booleen {
+  $r = cv_reuse(question, reponse)
+  si ($r == ev_ERR()) { retour faux }
+  retour ($r > 0)
+}
+
+# Variante sur jetons (aucune chaîne à construire).
+fn cv_reuse_tokens(question: liste<entier>, reponse: liste<entier>) -> entier {
+  retour ev_reuse_tokens(question, reponse, cv_ECHELLE())
+}
+
+# ─── 5. Garde-fou modèle absent ──────────────────────────────────────────
+
+# Le pilote appelle md_est_valide ENSUITE ; ce contrôle structurel permet de
+# refuser avant même d'accéder au modèle, sans fallback ni réponse codée.
+fn cv_modele_absent(modele: liste<entier>) -> booleen {
+  retour gen_modele_absent(modele)
+}
+
+fn cv_refus_modele() -> chaine {
+  retour "Aucun modele entraine n'est disponible : entrainez et sauvegardez un modele avant de parler."
+}
