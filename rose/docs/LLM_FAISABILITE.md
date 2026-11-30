@@ -184,6 +184,10 @@ contexte 2 048) : environ **2,4·10⁹ multiplications par token**
 
 > **≈ 6 750 s, soit ≈ 1,9 heure par token généré.**
 
+⚠ Cette projection est un **constat daté du 29/11/2026**, calculé sans cache
+KV et avant les accélérations des §9–§11. Ce n'est **pas une mesure courante**
+et elle ne doit pas être recitée comme telle : voir le §11.4.
+
 Même en supposant un JIT 10× plus rapide (et en ignorant son bug d'arguments
 imbriqués ci-dessus), on resterait à ~11 minutes par token. Ce n'est pas un
 problème d'optimisation marginale : c'est l'**absence de primitive de calcul
@@ -218,7 +222,8 @@ l'oracle, sorties octet-pour-octet reproductibles.
 
 **Ne prouve pas :** qu'un LLM utile peut tourner dans ce dépôt. Le passage
 du prototype au modèle réel bute sur trois murs mesurés ou quantifiés :
-(absence de noyaux tensoriels → ~1,9 h/token projeté), (absence de corpus
+(absence de noyaux tensoriels → projection datée du 29/11, non mesurée, voir
+§11), (absence de corpus
 et de poids entraînés, téléchargement interdit), (rétropropagation
 incomplète à travers l'attention).
 
@@ -406,4 +411,102 @@ cd /home/clausake/Stefan/ROSE
 ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_mini.rose | tail -1   # 44/44
 ROSE_SANS_JIT=1 ./rose/target/release/rose briques/ia/demo_llm_cache.rose        # contrôle
 ROSE_SANS_JIT=1 ./rose/target/release/rose briques/ia/demo_llm_opt.rose          # preuve + gain
+```
+
+## 11. Addendum du 30/11/2026 (fin de journée) — voie rapide exacte
+
+### 11.1 Protocole de mesure
+
+Binaire `./rose/target/release/rose` (Rose 0.1.93), `ROSE_SANS_JIT=1` dans
+**un seul processus** : `AVANT` est la copie gelée du commit `7020d49`
+(`briques/ia/llm_mini_avant.rose`, fonctions préfixées `lb_`, aucune
+modification d'arithmétique), `APRÈS` est la voie rapide du §11 de
+`briques/ia/llm_mini.rose`. Neuf séries A/B **entrelacées**, médianes et
+min–max calculées dans la démo elle-même. Sortie complète conservée dans
+`/tmp/opencode/llm_demo_rapide.txt`. Le JIT reste inutilisable sur ce banc.
+
+### 11.2 Ce qui a changé — aucune valeur modifiée
+
+Quatre économies, toutes vérifiées entier pour entier :
+
+1. `lm_div` / `lm_mul` utilisent la division entière `÷` avec normalisation
+   de signe au lieu de `partie_entiere(a / b)` sur un rationnel exact.
+   Équivalence vérifiée sur **1 002 001 paires** dans
+   `/tmp/opencode/llm_probe.rose`, puis re-vérifiée dans la démo et le banc.
+2. `lm_cache_vite` calcule `x(token) = emb + pos` **une fois par token**
+   (au lieu de 3 × 8 fois) et indexe les matrices directement, sans appels
+   `lm_w` / `lm_emb` dans la boucle interne. Le format du cache reste
+   `[sentinel, Q(0..n-1), K(0..n-1), V(0..n-1)]`, 384 entiers.
+3. `lm_attn_vite` ne calcule **aucun score masqué** (ceux-ci valaient
+   `-100000000` de toute façon) et n'accumule aucun produit de poids nul.
+   L'ordre des sommes sur `s <= t` est inchangé.
+4. `lm_softmax_vite` fusionne exponentielle et normalisation, court-circuite
+   les exponentielles saturées à 0 (écart au max `<= -1600000`) et sort dès
+   qu'un carré devient nul. Chaque `lm_mul` et chaque troncature restent
+   identiques à ceux de `lm_softmax`.
+
+Les fonctions historiques des §0–§10 restent présentes et servent de
+référence. Aucun poids, aucun `.rs`, aucun résultat simulé.
+
+### 11.3 Preuve d'égalité (sortie réelle de la démo)
+
+```
+div_ancienne_egalite=vrai divergences=0
+cache_egal=vrai cache_entiers=384
+dist_egale_15positions=1 dist_fp=3673766 dist_fp_attendu=3673766
+correct_ref=2 correct_vite=2
+modele10_ref_egal_vite=vrai modele10_opt_egal_vite=vrai fp10=-42410236
+modele100_opt_egal_vite=vrai fp100=-37248336
+egalite_avant_apres_cache_dist_modeles=1
+egalite_totale=1
+```
+
+`egalite_avant_apres_cache_dist_modeles=1` compare la voie rapide à la copie
+gelée du commit `7020d49` : cache, 15 distributions et modèles après 10 et
+100 pas sont identiques entier pour entier aux valeurs d'**avant toute
+optimisation**. Le banc est passé de **44/44 à 57/57** : 13 cas ciblés
+(`briques/tests_llm_mini.rose` 45–57) couvrent l'équivalence de `lm_div`,
+le cache vite, la softmax vite et son masque saturé, les 15 distributions,
+les logits, la causalité, les modèles 10/100 pas et leurs empreintes.
+
+### 11.4 Gains mesurés (9 séries entrelacées, médianes et min–max)
+
+| Mesure | AVANT (commit 7020d49) | APRÈS (voie rapide) | Gain médian |
+|---|---:|---:|---:|
+| 15 prédictions | 23 ms (23–24) | **5 ms** (4–5) | **×4,6** |
+| 100 pas d'entraînement | 383 ms (381–386) | **188 ms** (188–189) | **×2,0** |
+
+Décomposition constatée le même jour : la seule correction de `lm_div`
+amenait déjà les anciennes fonctions à 13 ms / 208 ms ; la voie rapide
+ajoutait ensuite ×2,6 sur l'inférence et ×1,11 sur l'entraînement par
+rapport à cet état intermédiaire. Ces deux niveaux sont des **constats
+datés** sur ce prototype, pas des propriétés du langage.
+
+### 11.5 Ce qui reste bloqué — état honnête
+
+- Le prototype **n'est toujours pas un LLM fonctionnel** : vocabulaire 4,
+  dimension 8, une tête, 16 tokens, entraînement de la tête seulement.
+- Le gain vient d'une **réorganisation des calculs dans le langage**, pas
+  d'un noyau tensoriel : le moteur n'a toujours ni type tenseur, ni noyau
+  vectorisé/FMA, ni accumulation i128 exposée à Rose. Chaque produit reste
+  une multiplication entière Rose avec division tronquante.
+- La projection « ~1,9 h/token » du §5.3 est un ordre de grandeur **daté**
+  (29/11, sans cache KV), pas une mesure courante ; elle n'est pas recitée
+  ici comme un fait. Les seuls faits mesurés sont les tableaux ci-dessus.
+- Poids/modèles externes, Rust dans le moteur et publication git restent
+  hors périmètre.
+
+### 11.6 Reproduction
+
+```bash
+cd /home/clausake/Stefan/ROSE
+B=./rose/target/release/rose
+$B verif briques/ia/llm_mini.rose
+$B verif briques/ia/llm_mini_avant.rose
+$B verif briques/ia/demo_llm_rapide.rose
+$B verif briques/tests_llm_mini.rose
+ROSE_SANS_JIT=1 $B briques/tests_llm_mini.rose | tail -1          # 57/57
+ROSE_SANS_JIT=1 $B briques/ia/demo_llm_cache.rose                 # contrôle
+ROSE_SANS_JIT=1 $B briques/ia/demo_llm_opt.rose                   # contrôle
+ROSE_SANS_JIT=1 $B briques/ia/demo_llm_rapide.rose                # preuve + A/B
 ```

@@ -121,5 +121,66 @@ $mC = lm_charger($chem)
 $total = $total + 1 ; lm_test_b("chargement exact", $mC == $mA, 43)
 $total = $total + 1 ; lm_test_b("prediction chargee", lm_pred($mC, $t, 16, 2) == lm_pred($mA, $t, 16, 2), 44)
 
+# ── 7. Voie rapide §11 : égalité avec les fonctions historiques ───────────
+
+fn lm_div_avant(a: entier, b: entier) -> entier {
+  si (b == 0) { retour 0 }
+  $x = a
+  $y = b
+  $sg = 1
+  si ($x < 0) { $sg = -$sg ; $x = -$x }
+  si ($y < 0) { $sg = -$sg ; $y = -$y }
+  retour $sg * partie_entiere($x / $y)
+}
+
+fn lm_fp(l: liste<entier>) -> entier {
+  $s = 0
+  $k = 0
+  tant_que ($k < longueur(l)) { $s = $s + ($k + 1) * l[$k] ; $k = $k + 1 }
+  retour $s
+}
+
+$div_bad = 0
+$dv = -60
+tant_que ($dv <= 60) {
+  $dw = -60
+  tant_que ($dw <= 60) {
+    si ($dw != 0 et lm_div($dv, $dw) != lm_div_avant($dv, $dw)) { $div_bad = $div_bad + 1 }
+    $dw = $dw + 1
+  }
+  $dv = $dv + 1
+}
+$total = $total + 1 ; lm_test("div ÷ == forme rationnelle", $div_bad, 0, 45)
+
+$cv = lm_cache_creer($m, $t, 16)
+$cvite = lm_cache_vite($m, $t, 16)
+$total = $total + 1 ; lm_test_b("cache vite exact", $cvite == $cv, 46)
+$total = $total + 1 ; lm_test("cache vite entiers", longueur($cvite) - 1, 384, 47)
+
+$total = $total + 1 ; lm_test_b("softmax vite == softmax",
+  lm_softmax_vite([0, 50000, -30000, 10000], 4) == lm_softmax([0, 50000, -30000, 10000], 4), 48)
+$total = $total + 1 ; lm_test_b("softmax vite masque sature",
+  lm_softmax_vite([-100000000, 0, -100000000], 3)[0] == 0, 49)
+
+$dist_ok = 1
+$di = 0
+tant_que ($di < 15) {
+  si (lm_dist($m, $t, 16, $di) != lm_dist_vite($m, 16, $di, $cvite)) { $dist_ok = 0 }
+  $di = $di + 1
+}
+$total = $total + 1 ; lm_test_b("15 distributions vite exactes", $dist_ok == 1, 50)
+$total = $total + 1 ; lm_test_b("logits vite == logits", lm_logits_vite($m, lm_attn_cache($m, 16, 2, $cv)) == lm_logits($m, lm_attn($m, $t, 16, 2)), 51)
+$total = $total + 1 ; lm_test("correct vite", lm_correct_vite($m, $t, 16), lm_correct($m, $t, 16), 52)
+
+$tmod2 = lm_set($t, 15, 0)
+$total = $total + 1 ; lm_test_b("vite: futur ignore", lm_attn_vite($m, 16, 2, lm_cache_vite($m, $tmod2, 16)) == lm_attn_vite($m, 16, 2, $cvite), 53)
+
+$v10 = lm_entrainer_vite($m, $t, 16, 10, 100000)
+$total = $total + 1 ; lm_test_b("modele10 vite == opt", $v10 == lm_entrainer_opt($m, $t, 16, 10, 100000), 54)
+$total = $total + 1 ; lm_test("modele10 vite empreinte", lm_fp($v10), -42410236, 55)
+$v100 = lm_entrainer_vite($m, $t, 16, 100, 100000)
+$total = $total + 1 ; lm_test_b("modele100 vite == opt", $v100 == lm_entrainer_opt($m, $t, 16, 100, 100000), 56)
+$total = $total + 1 ; lm_test("modele100 vite empreinte", lm_fp($v100), -37248336, 57)
+
 afficher("TESTS LLM MINI VERTS : " + chaine($total) + "/" + chaine($total) + " cas")
 quitter(0)

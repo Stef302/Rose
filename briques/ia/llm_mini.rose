@@ -40,18 +40,24 @@ fn lm_E() -> entier {
   retour 100000
 }
 
+# Division tronquante vers zéro, SANS passage par le rationnel exact :
+# l'ancienne forme `$sg * partie_entiere($x / $y)` construisait un rationnel
+# puis le réduisait ; `÷` sur des entiers positifs donne le même résultat.
+# Équivalence prouvée sur 1 002 001 paires (voir §11).
 fn lm_div(a: entier, b: entier) -> entier {
   si (b == 0) { retour 0 }
-  $x = a
-  $y = b
-  $sg = 1
-  si ($x < 0) { $sg = -$sg ; $x = -$x }
-  si ($y < 0) { $sg = -$sg ; $y = -$y }
-  retour $sg * partie_entiere($x / $y)
+  si (a >= 0) {
+    si (b >= 0) { retour a ÷ b }
+    retour 0 - (a ÷ (0 - b))
+  }
+  si (b >= 0) { retour 0 - ((0 - a) ÷ b) }
+  retour (0 - a) ÷ (0 - b)
 }
 
 fn lm_mul(a: entier, b: entier) -> entier {
-  retour lm_div(a * b, 100000)
+  $p = a * b
+  si ($p >= 0) { retour $p ÷ 100000 }
+  retour 0 - ((0 - $p) ÷ 100000)
 }
 
 #(exp(x) pour x <= 0, x en virgule fixe. (1+x/256)^256, 8 carrés exacts.)
@@ -630,6 +636,252 @@ fn lm_entrainer_opt(m: liste<entier>, toks: liste<entier>, n: entier, iterations
     tant_que ($idx < $V * $d) {
       $moy = lm_div($grad[$idx], $nb)
       joindre($nouv_out, $res[lm_off_out($res) + $idx] - lm_mul($pas, $moy))
+      $idx = $idx + 1
+    }
+    $nouv_out = lm_sans_sentinel($nouv_out)
+    $res = lm_set_bloc($res, lm_off_out($res), $nouv_out)
+    $it = $it + 1
+  }
+  retour $res
+}
+
+
+# ─── 11. Voie rapide — MÊME arithmétique, moins d'appels et de recalculs ───
+# (mesures du 30/11/2026, voir rose/docs/LLM_FAISABILITE.md §11)
+#
+# Toutes les fonctions de ce paragraphe sont FACULTATIVES : les fonctions
+# historiques (§0-§10) restent intactes et servent de référence d'égalité.
+# Aucun poids, aucune primitive Rust, aucune approximation n'est ajouté.
+#
+# Quatre économies, toutes exactes :
+#   a) `lm_div`/`lm_mul` évitent le rationnel intermédiaire (÷ entier) ;
+#   b) `lm_cache_vite` calcule x(token) = emb + pos UNE fois par token, et
+#      indexe les matrices directement au lieu d'appeler `lm_w`/`lm_emb` ;
+#   c) `lm_attn_vite` ne calcule aucun score pour les positions masquées
+#      (elles valent -100000000 de toute façon) et n'accumule aucun produit
+#      pondéré par un poids nul ;
+#   d) `lm_softmax_vite` fusionne exp et normalisation, court-circuite les
+#      exponentielles saturées à 0 (écart au max <= -1600000), et sort dès
+#      qu'un carré devient nul.
+# L'ordre des sommes et chaque troncature (`lm_mul`) restent identiques.
+fn lm_softmax_vite(l: liste<entier>, n: entier) -> liste<entier> {
+  $mx = lm_max(l, n)
+  $e = [0]
+  $tot = 0
+  $k = 0
+  tant_que ($k < n) {
+    $x = l[$k] - $mx
+    $z = 0
+    si ($x > -1600000) {
+      si ($x >= 0) { $y = 100000 } sinon { $y = 100000 - ((0 - $x) ÷ 256) }
+      $q = 0
+      tant_que ($q < 8 et $y != 0) {
+        $p2 = $y * $y
+        $y = $p2 ÷ 100000
+        $q = $q + 1
+      }
+      $z = $y
+    }
+    joindre($e, $z)
+    $tot = $tot + $z
+    $k = $k + 1
+  }
+  $e = lm_sans_sentinel($e)
+  $o = [0]
+  $k = 0
+  tant_que ($k < n) { joindre($o, ($e[$k] * 100000) ÷ $tot) ; $k = $k + 1 }
+  retour lm_sans_sentinel($o)
+}
+
+fn lm_attn_vite(m: liste<entier>, n: entier, t: entier, c: liste<entier>) -> liste<entier> {
+  $d = m[1]
+  $sc = [0]
+  $s = 0
+  tant_que ($s <= t) {
+    $dot = 0
+    $j = 0
+    tant_que ($j < $d) {
+      $p = c[1 + $t * $d + $j] * c[1 + $n * $d + $s * $d + $j]
+      si ($p >= 0) { $dot = $dot + ($p ÷ 100000) } sinon { $dot = $dot - ((0 - $p) ÷ 100000) }
+      $j = $j + 1
+    }
+    $p = $dot * 35355
+    si ($p >= 0) { $z = $p ÷ 100000 } sinon { $z = 0 - ((0 - $p) ÷ 100000) }
+    joindre($sc, $z)
+    $s = $s + 1
+  }
+  tant_que ($s < n) { joindre($sc, -100000000) ; $s = $s + 1 }
+  $sc = lm_sans_sentinel($sc)
+  $w = lm_softmax_vite($sc, n)
+  $ctx = [0]
+  $j = 0
+  tant_que ($j < $d) {
+    $acc = 0
+    $s = 0
+    tant_que ($s <= t) {
+      $p = $w[$s] * c[1 + 2 * $n * $d + $s * $d + $j]
+      si ($p >= 0) { $acc = $acc + ($p ÷ 100000) } sinon { $acc = $acc - ((0 - $p) ÷ 100000) }
+      $s = $s + 1
+    }
+    joindre($ctx, $acc)
+    $j = $j + 1
+  }
+  retour lm_sans_sentinel($ctx)
+}
+
+fn lm_logits_vite(m: liste<entier>, ctx: liste<entier>) -> liste<entier> {
+  $o = [0]
+  $v = 0
+  tant_que ($v < m[0]) {
+    $acc = 0
+    $j = 0
+    tant_que ($j < m[1]) {
+      $p = lm_w(m, lm_off_out(m), $v, $j) * ctx[$j]
+      si ($p >= 0) { $acc = $acc + ($p ÷ 100000) } sinon { $acc = $acc - ((0 - $p) ÷ 100000) }
+      $j = $j + 1
+    }
+    joindre($o, $acc)
+    $v = $v + 1
+  }
+  retour lm_sans_sentinel($o)
+}
+
+fn lm_dist_vite(m: liste<entier>, n: entier, t: entier, c: liste<entier>) -> liste<entier> {
+  retour lm_softmax_vite(lm_logits_vite(m, lm_attn_vite(m, n, t, c)), m[0])
+}
+
+fn lm_cache_vite(m: liste<entier>, toks: liste<entier>, n: entier) -> liste<entier> {
+  $d = m[1]
+  $xs = [0]
+  $s = 0
+  tant_que ($s < n) {
+    $k = 0
+    tant_que ($k < $d) {
+      $rp = ((s + 1) * ($k + 3) * 37) % 101
+      $pp = ($rp - 50) * 100000
+      $pos = 0
+      si ($pp >= 0) { $pos = $pp ÷ 100 } sinon { $pos = 0 - ((0 - $pp) ÷ 100) }
+      joindre($xs, m[2 + toks[$s] * $d + $k] + $pos)
+      $k = $k + 1
+    }
+    $s = $s + 1
+  }
+  $xs = lm_sans_sentinel($xs)
+  $c = [0]
+  $b = 0
+  tant_que ($b < 3) {
+    $off = 2 + $d * m[0] + $b * $d * $d
+    $s = 0
+    tant_que ($s < n) {
+      $j = 0
+      tant_que ($j < $d) {
+        $acc = 0
+        $k = 0
+        tant_que ($k < $d) {
+          $p = m[$off + $j * $d + $k] * $xs[$s * $d + $k]
+          si ($p >= 0) { $acc = $acc + ($p ÷ 100000) } sinon { $acc = $acc - ((0 - $p) ÷ 100000) }
+          $k = $k + 1
+        }
+        joindre($c, $acc)
+        $j = $j + 1
+      }
+      $s = $s + 1
+    }
+    $b = $b + 1
+  }
+  retour $c
+}
+
+fn lm_correct_vite(m: liste<entier>, toks: liste<entier>, n: entier) -> entier {
+  $c = lm_cache_vite(m, toks, n)
+  $cor = 0
+  $t = 0
+  tant_que ($t < n - 1) {
+    si (lm_argmax(lm_dist_vite(m, n, $t, $c), m[0]) == toks[$t + 1]) { $cor = $cor + 1 }
+    $t = $t + 1
+  }
+  retour $cor
+}
+
+fn lm_ctx_vite(m: liste<entier>, n: entier, c: liste<entier>) -> liste<entier> {
+  $o = [0]
+  $t = 0
+  tant_que ($t < n - 1) {
+    $x = lm_attn_vite(m, n, $t, c)
+    $j = 0
+    tant_que ($j < m[1]) { joindre($o, $x[$j]) ; $j = $j + 1 }
+    $t = $t + 1
+  }
+  retour lm_sans_sentinel($o)
+}
+
+fn lm_logits_plate_vite(m: liste<entier>, ctxs: liste<entier>, t: entier) -> liste<entier> {
+  $d = m[1]
+  $o = [0]
+  $v = 0
+  tant_que ($v < m[0]) {
+    $acc = 0
+    $j = 0
+    tant_que ($j < $d) {
+      $p = lm_w(m, lm_off_out(m), $v, $j) * ctxs[$t * $d + $j]
+      si ($p >= 0) { $acc = $acc + ($p ÷ 100000) } sinon { $acc = $acc - ((0 - $p) ÷ 100000) }
+      $j = $j + 1
+    }
+    joindre($o, $acc)
+    $v = $v + 1
+  }
+  retour lm_sans_sentinel($o)
+}
+
+fn lm_entrainer_vite(m: liste<entier>, toks: liste<entier>, n: entier, iterations: entier, pas: entier) -> liste<entier> {
+  $res = m
+  $V = m[0]
+  $d = m[1]
+  $nb = n - 1
+  $c = lm_cache_vite($res, toks, n)
+  $ctxs = lm_ctx_vite($res, n, $c)
+  $it = 0
+  tant_que ($it < iterations) {
+    $errs = [0]
+    $t = 0
+    tant_que ($t < $nb) {
+      $probs = lm_softmax_vite(lm_logits_plate_vite($res, $ctxs, $t), $V)
+      $v = 0
+      tant_que ($v < $V) {
+        $cv = 0
+        si ($v == toks[$t + 1]) { $cv = 100000 }
+        joindre($errs, $probs[$v] - $cv)
+        $v = $v + 1
+      }
+      $t = $t + 1
+    }
+    $errs = lm_sans_sentinel($errs)
+    $grad = [0]
+    $v = 0
+    tant_que ($v < $V) {
+      $j = 0
+      tant_que ($j < $d) {
+        $acc = 0
+        $t = 0
+        tant_que ($t < $nb) {
+          $prod = $errs[$t * $V + $v] * $ctxs[$t * $d + $j]
+          si ($prod >= 0) { $acc = $acc + ($prod ÷ 100000) } sinon { $acc = $acc - ((0 - $prod) ÷ 100000) }
+          $t = $t + 1
+        }
+        joindre($grad, $acc)
+        $j = $j + 1
+      }
+      $v = $v + 1
+    }
+    $grad = lm_sans_sentinel($grad)
+    $nouv_out = [0]
+    $idx = 0
+    tant_que ($idx < $V * $d) {
+      $moy = lm_div($grad[$idx], $nb)
+      $prod = $pas * $moy
+      $pg = 0
+      si ($prod >= 0) { $pg = $prod ÷ 100000 } sinon { $pg = 0 - ((0 - $prod) ÷ 100000) }
+      joindre($nouv_out, $res[lm_off_out($res) + $idx] - $pg)
       $idx = $idx + 1
     }
     $nouv_out = lm_sans_sentinel($nouv_out)
