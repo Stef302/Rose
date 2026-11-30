@@ -525,7 +525,7 @@ function v_echec(v_etat, v_texte) {
 // Programme principal
 let v_exemples, v_ex_keys, v_nav_ids, v_nav_noms, v_etat;
 v_exemples = rTable();
-rSet(v_exemples, "0", v_exemple("0", "Calcul formel", "3x - 7x avec x = 5", "x = 5\n>> 3x - 7x"));
+rSet(v_exemples, "0", v_exemple("0", "Calcul formel", "3x - 7x -> -4x", ">>~ 3x - 7x"));
 rSet(v_exemples, "1", v_exemple("1", "Réversibilité", "(x + 5) - 5 rend x", "x = 17\n>> (x + 5) - 5"));
 rSet(v_exemples, "2", v_exemple("2", "PGCD récursif", "pgcd(48, 18)", "fn pgcd(a: entier, b: entier) -> entier {\n si (b == 0) { retour a }\n retour pgcd(b, a % b)\n}\n>> pgcd(48, 18)"));
 rSet(v_exemples, "3", v_exemple("3", "Factorielle exacte", "40!", ">> 40!"));
@@ -535,7 +535,7 @@ v_nav_ids = rList("nav:0", "nav:1", "nav:2", "nav:3", "nav:4");
 v_nav_noms = rList("Éditeur", "Console", "Exemples", "Fichiers", "À propos");
 v_etat = rTable();
 rSet(v_etat, "ecran", 0n);
-rSet(v_etat, "code", "x = 5\n>> 3x - 7x");
+rSet(v_etat, "code", ">>~ 3x - 7x");
 rSet(v_etat, "sortie", "");
 rSet(v_etat, "statut", "Prêt — chargement du moteur WASM…");
 rSet(v_etat, "theme", "sombre");

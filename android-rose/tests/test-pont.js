@@ -79,7 +79,9 @@ const attendre = () => new Promise(r => setTimeout(r, 0));
 
   // initialisation du moteur via le chemin Android (base64, comme MainActivity)
   await pont.roseInitialiser(Buffer.from('faux-wasm').toString('base64'));
-  ok('0 moteur initialisé', pont.pret());
+  ok('0 moteur initialisé et statut prêt',
+    pont.pret() && /prêt/.test(String(get('statut'))),
+    'pret=' + pont.pret() + ' statut=' + String(get('statut')));
 
   // 1. Boot / écran Éditeur
   ok('1 écran initial = éditeur', Number(get('ecran')) === 0);
@@ -144,6 +146,7 @@ const attendre = () => new Promise(r => setTimeout(r, 0));
   pont.agir('nav:4', '');
   ok('15 version du moteur affichée',
     String(get('versions')).includes('Rose 0.1.7 (test WASM)') &&
+    String(get('versions')).includes('CLI Rose 0.1.97') &&
     textes().some(t => String(t).includes('Rose 0.1.7 (test WASM)')));
 
   console.log('RESULTAT : ' + passes + '/16 cas validés.');

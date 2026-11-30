@@ -1,64 +1,82 @@
-# Rose Android — projet complet (sans Gradle)
+# Rose Android — WebView + moteur WASM, construit sans Gradle
 
-Application Android légère : **interface native Java, 5 écrans en XML, moteur Rose WASM réel exécuté dans une WebView locale**. Aucun React Native, aucun Capacitor, aucun serveur, aucun moteur factice.
+Application Android légère : **une `Activity` WebView** qui affiche une interface
+écrite en Rose (`android-rose/app.rose`, transpilée en JS) et exécute le
+**vrai moteur Rose WASM 0.1.97** embarqué dans les assets. Aucun React Native,
+aucun Capacitor, aucun serveur, aucun moteur factice. Aucun layout XML d'écran.
 
-Documentation détaillée : [`../rose/docs/APP_ANDROID.md`](../rose/docs/APP_ANDROID.md).
+Documentation historique (architecture XML antérieure, maintenant obsolète) :
+`../rose/docs/APP_ANDROID.md` et `../rose/docs/APP_ANDROID_ROSE.md`.
 
 ## Construire
 
 ```bash
-cd /tmp/opencode/v26android/android
-./build.sh
-# -> dist/rose-android-0.1.0.apk
-# -> dist/build-info.txt (sha256, taille, versions outils)
+cd /home/clausake/Stefan/ROSE
+bash android-rose/build.sh
+# -> android/dist/rose-android-0.1.0.apk
+# -> android/dist/build-info.txt (sha256, taille, versions outils)
 ```
 
-Outils mesurés le 29/11/2026 (surchargeables par variables d'environnement dans `build.sh`) :
+`android-rose/build.sh` : `rose transpile … --cible js` (binaire
+`rose/target/release/rose`) → `app_gen.js` + `pont.js` = `assets/rose/app.js`
+→ tests Node → `android/build.sh` (aapt2 → javac → d8 → zipalign → apksigner).
 
 | Variable | Valeur par défaut mesurée |
 |---|---|
-| `AAPT2` | `/usr/lib/android-sdk/build-tools/29.0.3/aapt2` (aarch64 natif) |
-| `ZIPALIGN` | `/usr/lib/android-sdk/build-tools/29.0.3/zipalign` |
+| `AAPT2` / `ZIPALIGN` | `/usr/lib/android-sdk/build-tools/29.0.3/` (aarch64 natifs) |
 | `ANDROID_JAR` | `/home/clausake/androidsdk/platforms/android-34/android.jar` |
-| `D8_JAR` | `/home/clausake/androidsdk/build-tools/34.0.0/lib/d8.jar` (appelé via `java -cp … com.android.tools.r8.D8`) |
+| `D8_JAR` | `/home/clausake/androidsdk/build-tools/34.0.0/lib/d8.jar` (via `java -cp … com.android.tools.r8.D8`) |
 | `APKSIGNER` | `/home/clausake/androidsdk/build-tools/34.0.0/apksigner` |
+| `ROSE_BIN` | `/home/clausake/Stefan/ROSE/rose/target/release/rose` |
 
-Le SDK de `/usr/lib/android-sdk` **seul** est partiel : il n'a ni `platforms/android-*/android.jar`, ni `d8`. Les binaires x86_64 des build-tools 34 de `/home/clausake/androidsdk` ne s'exécutent pas ici (binfmt cherche `/lib64/ld-linux-x86-64.so.2`, absent) : seul `d8.jar` est utilisé, via Java.
-
-## Vérifier le moteur sans appareil
+## Vérifier sans appareil
 
 ```bash
-node test-pont.js
+node android-rose/tests/test-pont.js         # 16/16 — logique Rose transpilée, API Rose simulée
+node android-rose/tests/test-regressions.js  # 5/5  — navigation/global/erreurs/chaîne de build
+node android/test-pont.js                    # 7/7  — index.html + app.js + WASM réels, bout en bout
+node android/test-pont-selfhost.js           # 7/7  — glue + WASM réels (version lue : 0.1.97)
 ```
 
-Ce test exécute les scripts JS **embarqués dans l'APK** (`assets/rose/rose-wasm.js` et `assets/rose/index.html`) avec le vrai `rose.wasm` : 7/7 cas validés, version lue `Rose 0.1.7`, y compris reprise après une erreur Rose.
+Pour tester **l'APK** plutôt que les sources : extraire l'APK, copier ses
+`assets/rose/*` sous `<extraction>/app/src/main/assets/rose/`, puis lancer les
+deux scripts `android/test-pont*.js` copiés à la racine de l'extraction.
 
 ## Écrans
 
-| Écran | Layout |
-|---|---|
-| Éditeur (coloration, Exécuter/Analyser/LaTeX) | `app/src/main/res/layout/screen_editor.xml` |
-| Console / sortie | `app/src/main/res/layout/screen_console.xml` |
-| Exemples (`3x-7x`, réversibilité, brique PGCD, `40!`, Fibonacci) | `app/src/main/res/layout/screen_exemples.xml`, `item_exemple.xml` |
-| Fichiers (ouvrir/enregistrer `.rose` via SAF) | `app/src/main/res/layout/screen_fichiers.xml` |
-| À propos / réglages (versions, méthode, thèmes) | `app/src/main/res/layout/screen_apropos.xml` |
+Les 5 écrans (Éditeur, Console, Exemples, Fichiers, À propos) et la barre de
+navigation sont produits par la table de widgets de `vue()` en Rose et rendus
+en DOM par le pont JS générique. La coque Java (`MainActivity.java`) ne fait
+que charger `index.html`, injecter `rose.wasm` en base64 par morceaux de 64 Kio
+et transmettre les erreurs d'asset au rendu.
 
-Coque : `app/src/main/res/layout/activity_main.xml`. Activité : `app/src/main/java/com/stef302/roseandroid/MainActivity.java`.
+## Bugs corrigés (30/11/2026)
 
-## Ce qui est prouvé
-
-- `aapt2 compile` + `aapt2 link` (R.java généré, assets inclus) : OK.
-- `javac --release 8 -encoding UTF-8` + `d8` : OK.
-- `classes.dex` **à la racine de l'APK**, `zipalign`, signature v1/v2/v3 : OK (`apksigner verify` → `Verifies`).
-- `aapt2 dump badging` : `com.stef302.roseandroid`, minSdk 21, targetSdk 34, activité lanceuse présente.
-- Pont JS + WASM réels : 7/7 cas.
+- **Barre de navigation empilée** : les 5 boutons avaient `left:0` et se
+  superposaient ; seul un bouton était visible, rendant l'app inutilisable
+  (« vide et buggée »). Chaque `nav:N` a maintenant sa propre position.
+- **`globalThis.pont` non protégé** : sur une WebView ancienne sans `globalThis`,
+  une `ReferenceError` empêchait le premier rendu → écran blank. Le pont
+  retombe sur `window`.
+- **Statut bloqué sur « chargement du moteur WASM… »** même après succès :
+  `v_pret` est appelé après initialisation.
+- **Erreurs silencieuses** : `atob`, `WebAssembly.instantiate` et la lecture de
+  l'asset `rose.wasm` remontent maintenant un message visible dans l'UI.
+- **`onPageFinished` répété** : les morceaux base64 s'accumulaient (WASM
+  concaténé, instantiation en échec) ; garde-fou + `morceaux.clear()`.
+- **`app_gen.js` périmé** (exemple 0 en `>>` au lieu de `>>~`) : régénéré ;
+  `app.js` = `app_gen.js` + `pont.js` est vérifié par un test.
+- **`android/test-pont.js` cassé** (cherchait un `<script>` inline disparu) :
+  réécrit comme test de bout en bout avec les vrais assets.
 
 ## Limites exactes
 
-- **Pas d'émulateur ni d'appareil ici** : le rendu Android et le chargement WebView n'ont pas été observés à l'écran. APK signé ≠ APK exécuté.
-- **Signature debug jetable** (keystore régénéré à chaque build, mot de passe `android`) : pas une clé de publication.
-- **Moteur WASM 0.1.7 embarqué**, alors que la CLI locale annonce **0.1.93** : les deux versions sont affichées dans l'écran À propos. Certaines sémantiques récentes peuvent différer.
-- **Gradle absent** : le build passe uniquement par `build.sh` ; aucun `build.gradle` n'est fourni ni testé.
-- Pas d'AndroidX, pas d'adaptive icon, coloration syntaxique minimale, injection du WASM en base64 (~1,3 Mo) au démarrage (découpée en morceaux de 64 Kio pour la limite Binder).
-- L'ELF aarch64 (`docs/telechargements/rose-aarch64-linux`, PIE statique) n'est pas intégré ; seul le WASM l'est. Procédure JNI documentée dans `APP_ANDROID.md`.
+- **Pas d'émulateur ni d'appareil ici** : le rendu WebView Android n'a pas été
+  observé sur appareil. Le rendu a été vérifié en navigateur headless (capture
+  avant/après), la logique et le WASM en Node avec les fichiers de l'APK.
+- Signature **debug jetable** (keystore régénéré à chaque build) : pas une clé
+  de publication.
+- Fichiers = `localStorage` WebView, pas Storage Access Framework.
+- `res/values/*` contient encore des libellés historiques non utilisés par
+  l'interface WebView.
 - Aucun commit, push ou publication effectué.

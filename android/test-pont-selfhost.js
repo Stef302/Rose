@@ -1,17 +1,15 @@
-// Test du pont JS réel (docs/rose-wasm.js / assets/rose/rose-wasm.js) avec le
-// module WASM auto-hébergé généré par compilateur/emetteur_wasm.rose.
+// Test du pont JS réel (assets/rose/rose-wasm.js) avec le module WASM
+// RÉELLEMENT embarqué dans l'APK (assets/rose/rose.wasm, 0.1.97).
 // Usage : cd android && node test-pont-selfhost.js
-// Le script charge le glue tel quel (seule l'instruction `export default` est
-// retirée pour un chargement vm), instancie le module et joue les 7 cas
-// canoniques de `test-pont.js`, tels quels, sans moteur factice.
+// Le glue est chargé tel quel (pas de moteur factice) et les 7 cas canoniques
+// sont joués via l'API publique documentée, y compris la reprise après erreur.
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 
-const racine = path.join(__dirname, '..');
-const glue = fs.readFileSync(path.join(__dirname, 'app/src/main/assets/rose/rose-wasm.js'), 'utf8')
-  .replace('export default Rose;', '');
-const octets = fs.readFileSync(path.join(racine, 'docs/telechargements/rose-wasm.wasm'));
+const base = path.join(__dirname, 'app', 'src', 'main', 'assets', 'rose');
+const glue = fs.readFileSync(path.join(base, 'rose-wasm.js'), 'utf8');
+const octets = fs.readFileSync(path.join(base, 'rose.wasm'));
 
 const sandbox = {
   WebAssembly, Promise, TextEncoder, TextDecoder, atob,
@@ -35,12 +33,16 @@ const cas = [
 
 (async () => {
   await Rose.ready();
-  // La section data du module porte « 0.1.93 » avec un préfixe u32 LE.
+  // La section data du module porte sa version avec un préfixe u32 LE.
   const ptr = Rose.instance.exports.rose_version();
   const mem = Rose.instance.exports.memory.buffer;
   const n = new DataView(mem, ptr, 4).getUint32(0, true);
   const version = new TextDecoder().decode(new Uint8Array(mem, ptr + 4, n));
   console.log('VERSION -> ' + version);
+  if (version !== '0.1.97') {
+    console.error('VERSION INATTENDUE : attendu 0.1.97');
+    process.exitCode = 1;
+  }
   let ok = 0;
   for (const [id, src, attendu] of cas) {
     let rendu;
@@ -51,5 +53,5 @@ const cas = [
     console.log(id + ' ' + (conforme ? 'OK' : 'ECHEC') + ' -> ' + JSON.stringify(rendu));
   }
   console.log('RESULTAT ' + ok + '/' + cas.length + ' cas conformes');
-  process.exitCode = ok === cas.length ? 0 : 1;
+  process.exitCode = (ok === cas.length && version === '0.1.97') ? 0 : 1;
 })().catch(e => { console.error(e); process.exitCode = 2; });
