@@ -182,3 +182,13 @@ captures sont dans `/tmp/opencode/` (hors du dépôt).
 - `res/values/*` contient encore des libellés historiques non utilisés par
   l'interface WebView.
 - Aucun commit, push ou publication effectué.
+
+## Palette et navigation (30/11/2026)
+
+- Plus aucun bleu : les accents sont **rouge vif** (`#ff3b3b` en sombre,
+  `#d50000` en clair) et **lime** (`#bfff00` / `#558b00`).
+- La barre d’onglets est **masquée par défaut** (`navvisible = faux`,
+  `masquer_barre_onglets = true`). Le bouton « Afficher/masquer » dans
+  À propos permet de la réafficher.
+- Les zones de texte sont limitées en hauteur (`34vh` / `42vh`) pour éviter
+  les grands blocs vides sur écran de téléphone.

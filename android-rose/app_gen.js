@@ -806,4 +806,4 @@ rSet(v_etat, "recherche", "");
 rSet(v_etat, "recherche_statut", "Recherche : aucun terme.");
 rSet(v_etat, "afficherstats", true);
 rSet(v_etat, "afficherlignes", true);
-rSet(v_etat, "navvisible", true);
+rSet(v_etat, "navvisible", false);

@@ -20,7 +20,9 @@ const executable = '/home/clausake/.cache/ms-playwright/chromium_headless_shell-
 
   const sombre = await page.$eval('.c-accent', e => getComputedStyle(e).color);
   await page.screenshot({ path: path.join(sortie, 'rose-editeur-sombre.png'), fullPage: true });
-  await page.click('[data-widget="nav:4"]');
+  // La barre d'onglets est masquée par défaut : on change d'écran via le pont,
+  // pas par un clic sur un bouton devenu invisible.
+  await page.evaluate(() => window.pont.agir('nav:4', ''));
   await page.screenshot({ path: path.join(sortie, 'rose-apropos-sombre.png'), fullPage: true });
   const titres = await page.$$eval('.c-accent', els => els.map(e => ({
     texte: e.textContent.trim().slice(0, 40), couleur: getComputedStyle(e).color
