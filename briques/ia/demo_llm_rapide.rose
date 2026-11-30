@@ -1,0 +1,192 @@
+# demo_llm_rapide.rose — preuve d'égalité et de gain de la voie rapide (§11).
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/ia/demo_llm_rapide.rose
+#
+# Toutes les comparaisons sont des égalités EXACTES sur des listes d'entiers :
+# distributions sur les 15 positions, cache Q/K/V, modèles après 10 et 100 pas,
+# empreintes golden capturées avant toute optimisation (voir §10 du doc).
+# Les temps sont mesurés directement dans le programme, en 9 séries A/B entrelacées
+# (AVANT = copie gelée du commit 7020d49 dans llm_mini_avant.rose, APRÈS = voie
+# rapide §11), avec médiane et min–max. Les deux modules coexistent dans le
+# même processus : aucune mesure n'est recopiée d'un document.
+# Aucun poids externe, aucune primitive Rust, aucun résultat simulé.
+
+importer "briques/ia/llm_mini.rose"
+importer "briques/ia/llm_mini_avant.rose"
+
+fn lm_fp(l: liste<entier>) -> entier {
+  $s = 0
+  $k = 0
+  tant_que ($k < longueur(l)) { $s = $s + ($k + 1) * l[$k] ; $k = $k + 1 }
+  retour $s
+}
+
+# Médiane d'une liste de 9 échantillons stockée avec son sentinelle en case 0.
+fn lm_mediane(l: liste<entier>, n: entier) -> entier {
+  $a = [0]
+  $k = 0
+  tant_que ($k < n) { joindre($a, l[$k + 1]) ; $k = $k + 1 }
+  $i = 0
+  tant_que ($i < n) {
+    $j = 0
+    tant_que ($j < n - 1) {
+      si ($a[$j] > $a[$j + 1]) {
+        $tmp = $a[$j]
+        $a = lm_set($a, $j, $a[$j + 1])
+        $a = lm_set($a, $j + 1, $tmp)
+      }
+      $j = $j + 1
+    }
+    $i = $i + 1
+  }
+  retour $a[n ÷ 2]
+}
+
+fn lm_min_ech(l: liste<entier>, n: entier) -> entier {
+  $v = l[1]
+  $k = 2
+  tant_que ($k <= n) { si (l[$k] < $v) { $v = l[$k] } ; $k = $k + 1 }
+  retour $v
+}
+
+fn lm_max_ech(l: liste<entier>, n: entier) -> entier {
+  $v = l[1]
+  $k = 2
+  tant_que ($k <= n) { si (l[$k] > $v) { $v = l[$k] } ; $k = $k + 1 }
+  retour $v
+}
+
+$m = lm_creer(4, 8, 12345)
+$t = lm_corpus()
+$n = 16
+$nb = 9
+$ok = 1
+
+afficher("=== llm_mini voie rapide :egalite exacte et temps A/B ===")
+
+# 0. lm_div / lm_mul : la forme ÷ entier vs l'ancienne forme rationnelle.
+$bad_div = 0
+$a = -300
+tant_que ($a <= 300) {
+  $b = -300
+  tant_que ($b <= 300) {
+    si ($b != 0) {
+      $x = $a
+      $y = $b
+      $sg = 1
+      si ($x < 0) { $sg = -$sg ; $x = -$x }
+      si ($y < 0) { $sg = -$sg ; $y = -$y }
+      $avant = $sg * partie_entiere($x / $y)
+      si (lm_div($a, $b) != $avant) { $bad_div = $bad_div + 1 }
+    }
+    $b = $b + 1
+  }
+  $a = $a + 1
+}
+afficher("div_ancienne_egalite=" + chaine($bad_div == 0) + " divergences=" + chaine($bad_div))
+si ($bad_div != 0) { $ok = 0 }
+
+# 1. cache Q/K/V et distributions : référence historique vs voie rapide.
+$ca = lm_cache_creer($m, $t, $n)
+$cb = lm_cache_vite($m, $t, $n)
+afficher("cache_egal=" + chaine($ca == $cb) + " cache_entiers=" + chaine(longueur($cb) - 1))
+si ($ca != $cb) { $ok = 0 }
+
+$dist_ok = 1
+$fp_dist = 0
+$i = 0
+tant_que ($i < $n - 1) {
+  $dref = lm_dist($m, $t, $n, $i)
+  $dvite = lm_dist_vite($m, $n, $i, $cb)
+  si ($dref != $dvite) { $dist_ok = 0 }
+  $fp_dist = $fp_dist + lm_fp($dref)
+  $i = $i + 1
+}
+afficher("dist_egale_15positions=" + chaine($dist_ok) +
+        " dist_fp=" + chaine($fp_dist) + " dist_fp_attendu=3673766")
+si ($dist_ok != 1 ou $fp_dist != 3673766) { $ok = 0 }
+
+$c0 = lm_correct($m, $t, $n)
+$c1 = lm_correct_vite($m, $t, $n)
+afficher("correct_ref=" + chaine($c0) + " correct_vite=" + chaine($c1))
+si ($c0 != $c1) { $ok = 0 }
+
+# 2. modèles : référence historique, optimiseur §10, voie rapide §11, golden.
+$r10 = lm_entrainer($m, $t, $n, 10, 100000)
+$o10 = lm_entrainer_opt($m, $t, $n, 10, 100000)
+$v10 = lm_entrainer_vite($m, $t, $n, 10, 100000)
+$fp10 = lm_fp($v10)
+afficher("modele10_ref_egal_vite=" + chaine($r10 == $v10) +
+        " modele10_opt_egal_vite=" + chaine($o10 == $v10) +
+        " fp10=" + chaine($fp10) + " fp10_attendu=-42410236")
+si ($r10 != $v10 ou $o10 != $v10 ou $fp10 != -42410236) { $ok = 0 }
+
+$o100 = lm_entrainer_opt($m, $t, $n, 100, 100000)
+$v100 = lm_entrainer_vite($m, $t, $n, 100, 100000)
+$fp100 = lm_fp($v100)
+afficher("modele100_opt_egal_vite=" + chaine($o100 == $v100) +
+        " fp100=" + chaine($fp100) + " fp100_attendu=-37248336")
+si ($o100 != $v100 ou $fp100 != -37248336) { $ok = 0 }
+
+# 2b. égalité contre la copie gelée du commit 7020d49 (avant TOUTE optimisation).
+si (lb_cache_creer($m, $t, $n) != $cb) { $ok = 0 }
+$i = 0
+tant_que ($i < $n - 1) {
+  si (lb_dist($m, $t, $n, $i) != lm_dist_vite($m, $n, $i, $cb)) { $ok = 0 }
+  $i = $i + 1
+}
+si (lb_entrainer_opt($m, $t, $n, 10, 100000) != $v10) { $ok = 0 }
+si (lb_entrainer_opt($m, $t, $n, 100, 100000) != $v100) { $ok = 0 }
+afficher("egalite_avant_apres_cache_dist_modeles=" + chaine($ok))
+
+# 3. temps : 9 séries entrelacées, AVANT (commit 7020d49) puis APRÈS (§11).
+$inf_avant = [0]
+$inf_apres = [0]
+$tra_avant = [0]
+$tra_apres = [0]
+$i = 0
+tant_que ($i < $nb) {
+  $d0 = millisecondes()
+  $zcorr = lb_correct_cache($m, $t, $n)
+  $d1 = millisecondes()
+  joindre($inf_avant, $d1 - $d0)
+
+  $d0 = millisecondes()
+  $zcorr = lm_correct_vite($m, $t, $n)
+  $d1 = millisecondes()
+  joindre($inf_apres, $d1 - $d0)
+
+  $d0 = millisecondes()
+  $zmodele = lb_entrainer_opt($m, $t, $n, 100, 100000)
+  $d1 = millisecondes()
+  joindre($tra_avant, $d1 - $d0)
+
+  $d0 = millisecondes()
+  $zmodele = lm_entrainer_vite($m, $t, $n, 100, 100000)
+  $d1 = millisecondes()
+  joindre($tra_apres, $d1 - $d0)
+
+  afficher("serie " + chaine($i) + " inf_avant=" + chaine($inf_avant[$i + 1]) +
+          " inf_apres=" + chaine($inf_apres[$i + 1]) +
+          " train_avant=" + chaine($tra_avant[$i + 1]) +
+          " train_apres=" + chaine($tra_apres[$i + 1]))
+  $i = $i + 1
+}
+
+afficher("inf_avant_med=" + chaine(lm_mediane($inf_avant, $nb)) +
+        " min=" + chaine(lm_min_ech($inf_avant, $nb)) +
+        " max=" + chaine(lm_max_ech($inf_avant, $nb)))
+afficher("inf_apres_med=" + chaine(lm_mediane($inf_apres, $nb)) +
+        " min=" + chaine(lm_min_ech($inf_apres, $nb)) +
+        " max=" + chaine(lm_max_ech($inf_apres, $nb)))
+afficher("train_avant_med=" + chaine(lm_mediane($tra_avant, $nb)) +
+        " min=" + chaine(lm_min_ech($tra_avant, $nb)) +
+        " max=" + chaine(lm_max_ech($tra_avant, $nb)))
+afficher("train_apres_med=" + chaine(lm_mediane($tra_apres, $nb)) +
+        " min=" + chaine(lm_min_ech($tra_apres, $nb)) +
+        " max=" + chaine(lm_max_ech($tra_apres, $nb)))
+
+afficher("egalite_totale=" + chaine($ok))
+si ($ok != 1) { quitter(9) }
+afficher("=== fin ===")
+quitter(0)
