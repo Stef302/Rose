@@ -44,8 +44,8 @@
          attendue. Le choix est conservé dans localStorage et lu par la coque
          Java au démarrage via le pont. Le téléchargement n'a PAS pu être testé
          sur cette machine (pas de réseau vers le site depuis le banc). -->
-    <string name="url_wasm">https://claudiusachelaru.pages.dev/rose-wasm.wasm</string>
-    <string name="url_checksums">https://claudiusachelaru.pages.dev/rose-wasm.wasm.sha256</string>
+    <string name="url_wasm">https://stef302.github.io/Rose/telechargements/rose-wasm.wasm</string>
+    <string name="url_checksums">https://stef302.github.io/Rose/telechargements/SHA256SUMS</string>
     <!-- Empreinte du module embarqué, utilisée tant qu'aucun checksum du site
          n'est disponible. -->
     <string name="sha_wasm_attendu">96c16e29a89d83104d923fa2f49e9f6fafca1bb75021e0366244584b328d7cf9</string>
