@@ -77,7 +77,7 @@ et transmettre les erreurs d'asset au rendu.
 `res/values/strings.xml` porte trois **défauts** : `url_wasm`, `url_checksums`
 (URL d'un fichier de checksums au format `sha256  rose-wasm.wasm`, accepté
 aussi en JSON/ligne nue) et `sha_wasm_attendu` (= empreinte du module embarqué,
-`1d4f0395…`). L'écran **À propos** permet de changer URL, URL de checksum et
+`96c16e29…`, module formel multi-variables embarqué). L'écran **À propos** permet de changer URL, URL de checksum et
 empreinte : le choix est conservé dans `localStorage` (`rose-android-reglages.v1`)
 et transmis à la coque Java via `pont.reglagesWasm()` / `pont.definirReglagesParDefaut()`.
 
