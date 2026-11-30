@@ -13,8 +13,10 @@ RACINE="$(cd "$ICI/.." && pwd)"
 APP="$RACINE/android/app/src/main/assets/rose"
 
 # Binaire Rust oracle : LE seul qui sait transpiler vers JS (le CLI C0 refuse,
-# voir le commit 184d8c0). Surchargeable avec ROSE_BIN.
-ROSE_BIN="${ROSE_BIN:-/home/clausake/Stefan/ROSE/rose/rose}"
+# voir le commit 184d8c0). Le binaire `rose/rose` est un ancien oracle ; la
+# chaîne utilisée ici est `rose/target/release/rose`, dont la sortie JS est
+# conforme à app.rose (exemple 0 en >>~). Surchargeable avec ROSE_BIN.
+ROSE_BIN="${ROSE_BIN:-/home/clausake/Stefan/ROSE/rose/target/release/rose}"
 if [ ! -x "$ROSE_BIN" ]; then
   echo "ROSE_BIN introuvable : $ROSE_BIN" >&2; exit 2
 fi

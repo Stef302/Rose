@@ -10,6 +10,13 @@
 (function () {
   'use strict';
 
+  // `globalThis` n'existe pas dans les WebView anciennes (avant Chrome 71).
+  // Un accès direct à `globalThis.pont` y levait une ReferenceError AVANT le
+  // premier rendu : #racine restait vide (écran blank). On prend window en
+  // repli, puis this comme dernier recours.
+  var hote = (typeof globalThis !== 'undefined') ? globalThis
+    : (typeof window !== 'undefined' ? window : this);
+
   var racine = (typeof document !== 'undefined') ? document.getElementById('racine') : null;
   var noeuds = Object.create(null);
   var pret = false;
@@ -22,7 +29,11 @@
   function roseInitialiser(base64) {
     var binaire;
     try { binaire = atob(base64); }
-    catch (e) { return Promise.reject(new Error('base64 Rose invalide : ' + e)); }
+    catch (e) {
+      var erreur = new Error('base64 Rose invalide : ' + e);
+      erreurInitialisation(erreur.message);
+      return Promise.reject(erreur);
+    }
     var octets = new Uint8Array(binaire.length);
     for (var i = 0; i < binaire.length; i++) octets[i] = binaire.charCodeAt(i);
     return WebAssembly.instantiate(octets, {}).then(function (r) {
@@ -31,9 +42,25 @@
       if (typeof window !== 'undefined') window.roseOctets = null;
       var version = Rose.version();
       v_definir_versions(v_etat, 'CLI Rose 0.1.97 | moteur WASM ' + version);
+      // Le statut restait bloqué sur « chargement du moteur WASM… » même
+      // après une initialisation réussie.
+      v_pret(v_etat, 'Moteur WASM ' + version + ' prêt.');
       rendre();
       return version;
+    }).catch(function (e) {
+      var detail = (e && e.message) ? e.message : String(e);
+      v_echec(v_etat, 'initialisation WASM : ' + detail);
+      rendre();
+      throw e;
     });
+  }
+
+  /** Erreur remontée par la coque Java (asset illisible, WASM vide…).
+   *  Sans cela, le shell avalait l'exception et l'écran restait sur
+   *  « chargement du moteur WASM… » sans aucune explication. */
+  function erreurInitialisation(texte) {
+    v_echec(v_etat, String(texte));
+    rendre();
   }
 
   /** Lance une intention `executer` produite par Rose. */
@@ -218,16 +245,24 @@
   }
 
   function demarrer() {
-    synchroniserFichiers();
-    rendre();
+    try {
+      synchroniserFichiers();
+      rendre();
+    } catch (e) {
+      // Dernier recours : un vrai message d'erreur dans la page, jamais un
+      // écran silencieusement vide.
+      if (racine) racine.textContent = 'Rose : erreur d’affichage — ' + e;
+      throw e;
+    }
   }
 
-  globalThis.pont = {
+  hote.pont = {
     demarrer: demarrer,
     rendre: rendre,
     agir: agir,
     roseInitialiser: roseInitialiser,
     roseExecuter: roseExecuter,
+    erreurInitialisation: erreurInitialisation,
     onResultat: onResultat,
     vue: function () { return v_vue(v_etat, rGet(v_etat, 'code'), rGet(v_etat, 'fichiers')); },
     etat: function () { return v_etat; },

@@ -31,8 +31,20 @@
   .rich-A { color: #e65100; font-weight: bold; } .rich-M { color: #d32f2f; font-weight: bold; }
   .rich-N { color: #2e7d32; } .rich-C { color: #888; font-style: italic; } .rich-D { color: inherit; }
   /* La barre de navigation est assemblée par le rendu générique : ce sont les
-     derniers boutons de la vue Rose, repérés par data-widget^="nav:". */
-  button[data-widget^="nav:"] { position: fixed; bottom: 0; left: 0; width: 20%; z-index: 10; }
+     derniers boutons de la vue Rose, repérés par data-widget^="nav:".
+     Chaque bouton doit avoir SA position : sans ces 5 règles, tous les boutons
+     étaient empilés en bas à gauche (left:0 pour tous) et un seul était
+     visible/cliquable — l'application paraissait « vide et buggée ». */
+  button[data-widget^="nav:"] {
+    position: fixed; bottom: 0; width: 20%; z-index: 10;
+    min-height: 44px; border-radius: 0; border-width: 1px 0 0 0;
+    background: rgba(127,127,127,0.18);
+  }
+  button[data-widget="nav:0"] { left: 0%; }
+  button[data-widget="nav:1"] { left: 20%; }
+  button[data-widget="nav:2"] { left: 40%; }
+  button[data-widget="nav:3"] { left: 60%; }
+  button[data-widget="nav:4"] { left: 80%; }
   p[data-widget="nav:titre"] { display: none; }
 </style>
 </head>
