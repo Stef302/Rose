@@ -1,0 +1,304 @@
+# corpus.rose — corpus FRANÇAIS LOCAL pour llm_chat (Rose pur).
+# Généré par /tmp/opencode/gen_corpus_llm_chat.py (reproductible, voir
+# rose/docs/LLM_CHAT_DONNEES.md). AUCUN téléchargement, aucun poids externe.
+#
+# Provenance exacte (9 fichiers déjà dans le dépôt) :
+#   README.md                             30 lignes,  30 morceaux,  1875 caractères
+#   rose/docs/LLM_FAISABILITE.md          30 lignes,  30 morceaux,  1924 caractères
+#   rose/docs/LLM_MOTS.md                 30 lignes,  30 morceaux,  1895 caractères
+#   rose/docs/IA_LEGERE.md                25 lignes,  25 morceaux,  1592 caractères
+#   rose/docs/IA_ALIGNEMENT.md            25 lignes,  25 morceaux,  1499 caractères
+#   rose/docs/LIA_CHATBOT.md              25 lignes,  25 morceaux,  1563 caractères
+#   briques/ia/savoir.bud                 30 lignes,  58 morceaux,  4367 caractères
+#   exemples/exemple_formel.rose           9 lignes,   9 morceaux,   410 caractères
+#   exemples/ascii_rose.rose               7 lignes,   7 morceaux,   462 caractères
+#
+# Mesuré : 239 morceaux, 15587 caractères ; train 192 morceaux/12585 caractères,
+# validation 47 morceaux/3002 caractères (split déterministe index % 5 == 4 => validation, sinon entraînement).
+# Chaque morceau fait au plus 88 caractères Unicode ; une seule ligne.
+
+fn dc_corpus() -> liste<chaine> {
+  retour ([
+    "Le langage compilé en français qui se compile lui-même.",
+    "Interprète exact · JIT Cranelift · AOT LLVM · auto-hébergement.",
+    "Rose est un langage de programmation en français, à typage dynamique, avec",
+    "arithmétique exacte (entiers arbitraires, rationnels, complexes, constantes",
+    "irrationnelles π/e/φ), auto-hébergé : ses maillons (lexer, analyseur,",
+    "vérificateur, émetteur RIR) sont réécrits en Rose et rendent la sortie de l'oracle",
+    "à l'octet près sur 104 fichiers.",
+    "Le moteur Rust n'est qu'une implémentation du langage — interprète exact, JIT",
+    "Cranelift (compilation à chaud), AOT LLVM (rose llvm, ORC), FFI dlopen, bundle",
+    "AOT (comp), module WASM. Les sorties sont identiques au caractère près",
+    "entre l'interpréteur, le JIT et l'AOT (parité entre voies).",
+    "cd rose && cargo build --release",
+    "pour i de 1 vers 1000001 { $total = $total + i * i }",
+    "bench/global/bench_global.rose (arithmétique, flottants, rationnels, chaînes,",
+    "listes, tables, récursion, RNG, fichiers) :",
+    "Comparatif détaillé (comparatif_moteurs.sh) :",
+    "Factorielle : le million ! en ~0,9 s",
+    "factorielle(1000000) (5 565 709 chiffres) est calculé par facteurs premiers",
+    "(Légendre) + arbre de produit glouton multi-cœur — le même algorithme que",
+    "Rose est 11× plus rapide que Rust pur sur 1 000 000!, grâce à sa NTT",
+    "(rose/src/mul_rapide.rs) que num-bigint n'a pas, à son arbre de produit",
+    "équilibré et à sa conversion décimale par multiplication. GMP reste 1,18×",
+    "plus rapide sur le calcul : sa FFT de style Fermat (moduli 2^k+1, dont",
+    "les papillons ne sont que des rotations — *aucune* multiplication modulaire)",
+    "reste plus rapide que notre NTT de Montgomery. Détail complet des mesures",
+    "et de ce qui a été essayé (et abandonné) plus bas, à la section",
+    "« Ce que Rose fait pour être rapide ».",
+    "Et pour les nombres géants, view(x) ouvre une visionneuse paginée dans le",
+    "terminal (façon nano) : [Espace] page suivante, b page précédente, q",
+    "🧮 Constantes irrationnelles exactes",
+    "Faisabilité d'un vrai LLM en Rose pur — exploration bornée",
+    "⚠️ CECI EST UNE EXPLORATION, PAS UN LLM FONCTIONNEL.",
+    "Le prototype briques/ia/llm_mini.rose démontre que le mécanisme",
+    "d'attention (plongements de tokens, Q/K/V, produit scalaire mis à l'échelle,",
+    "softmax stable, masque causal, agrégation, tête de sortie, descente sur la tête)",
+    "tourne en Rose pur, en virgule fixe entière exacte. Il ne produit aucun",
+    "texte utile : son vocabulaire a 4 tokens, son corpus 16 tokens, sa dimension",
+    "est 8, une seule tête, une seule couche. La « génération » est une distribution",
+    "sur 4 tokens pour un motif répété 0 1 2 3 0 1 2 3 ….",
+    "Aucun poids n'a été téléchargé ni lu. Aucun modèle HuggingFace n'a été touché.",
+    "Aucun .rs n'a été modifié. Aucun build C0, aucun PE, aucune ressource lourde",
+    "n'a été prise (les autres agents ont la priorité sur le verrou C0).",
+    "2. Oracle et précautions de mesure",
+    "Oracle = docs/telechargements/rose-aarch64-linux, Rose 0.1.73",
+    "(version renvoie Rose 0.1.73 — langage de programmation en français…).",
+    "C'est le moteur Rust de référence ; « temps sur l'oracle » = temps mesuré avec",
+    "millisecondes() dans ce binaire, pas une spéculation.",
+    "Piège JIT mesuré dans cette version. Le JIT écrit les arguments *calculés*",
+    "d'un appel de fonction imbriquée dans les variables de l'appelant. Reproductible",
+    "minimalement (sans importer) :",
+    "fn interieur(a: entier, b: entier) -> entier {",
+    "fn exterieur(a: entier, b: entier) -> entier { retour interieur(a * b, 100000) }",
+    "Conséquence : avec le JIT, lm_softmax lisait une case sentinelle comme donnée",
+    "et renvoyait [0, …] ; les tests et la démo tournent donc en interprète",
+    "pur (ROSE_SANS_JIT=1), comme le protocole déjà en place",
+    "briques/ia/valider.sh. Ce n'est pas un bug du prototype : c'est une propriété",
+    "mesurée de l'oracle 0.1.73 qui doit être connue avant toute mesure Rose.",
+    "3. Ce qui fonctionne (preuves de sortie)",
+    "Sortie réelle de ROSE_SANS_JIT=1 <oracle> briques/tests_llm_mini.rose :",
+    "OK 36 distribution somme ~ E",
+    "LLM_MOTS — petit modèle de langage génératif en Rose pur",
+    "État : livré et vérifié le 30/11/2026. Ce document décrit ce qui tourne",
+    "réellement dans briques/ia/llm_mots.rose, pas un projet annoncé.",
+    "⚠ L'addendum du 30/11/2026 en fin de document remplace les mesures",
+    "ci-dessous : celles qui suivent datent de la version sans séparation",
+    "train/validation. La version livrée entraîne sur 167 mots et tient 41 mots",
+    "à l'écart ; lire l'addendum pour les chiffres courants.",
+    "Un modèle de langage caractère par caractère qui apprend ses propres",
+    "plongements et forme lui-même des mots par décodage autorégressif. Tout",
+    "est calculé en Rose, en virgule fixe exacte, avec le binaire",
+    "./rose/target/release/rose lancé avec ROSE_SANS_JIT=1.",
+    "Aucun poids externe, aucun téléchargement, aucun fichier de modèle préentrant,",
+    "aucune primitive Rust, aucun flottant natif, aucun GPU, aucun FMA. Le corpus",
+    "est une liste de mots français courants écrite dans le source (208 mots),",
+    "pas un assistant à base de réponses.",
+    "Vocabulaire V = 28 jetons : a..z → 0..25, espace → 26, fin de séquence → 27.",
+    "Dimension des plongements d = 8.",
+    "Fenêtre causale de 2 caractères : pour prédire c_t, on lit c_{t-1}",
+    "Paramètres (liste plate de 2 + 2·V·d + V = 478 entiers) :",
+    "E[V][d] plongements, W[V][d] tête de sortie, Bo[V] biais de sortie.",
+    "p = softmax(z) (max soustrait, exp=(1+x/256)^256)",
+    "C'est un modèle log-bilinéaire à fenêtre 2 (factorisation de bas rang",
+    "d'une table de bigrammes/trigrammes). Ce n'est pas un transformeur :",
+    "pas d'attention, pas de Q/K/V, pas de masque multi-têtes, pas de couches",
+    "Rétropropagation (écrite en Rose)",
+    "Avec err[v] = p[v] - 1{v = cible} (entropie croisée, virgule fixe E=100000) :",
+    "Un pas = moyenne des gradients sur tout le corpus (batch de 1319",
+    "positions), puis une seule mise à jour simultanée de E, W, Bo.",
+    "Les plongements sont donc réellement appris (vérifié : E[0] passe de",
+    "-19500 à -17700 en 10 pas avec un autre réglage, et le banc teste",
+    "IA légère — réseau de neurones en Rose pur",
+    "Statut : implémenté et mesuré (29/11/2026, worktree v29ia).",
+    "Une brique de réseau de neurones vraiment légère :",
+    "aucun poids pré-entraîné, aucun téléchargement, aucun modèle externe ;",
+    "aucune dépendance (ni crate, ni wheel, ni libc, ni GMP) ;",
+    "un seul fichier Rose lisible, briques/ia/reseau.rose, ~480 lignes ;",
+    "le même résultat sur l'oracle Rust, l'ELF self-hosté C0 et le PE.",
+    "Le réseau est un perceptron multicouche (MLP) générique : nombre de",
+    "couches et largeurs choisis par l'appelant (reseau_creer([2,4,1])).",
+    "2. Représentation : virgule fixe exacte",
+    "Une valeur x est stockée comme l'entier X = x · E, avec E = 100000",
+    "(1/100000 près). C'est un rationnel de dénominateur constant : toutes les",
+    "opérations restent dans ℤ et le résultat est reproductible au bit près.",
+    "]0,1[ et dérivable partout (contrairement au ReLU, qui peut tuer des",
+    "neurones). E³ = 10^15 tient confortablement dans un entier machine : aucune",
+    "Pourquoi pas des paires numérateur/dénominateur exactes ? Mesuré dans",
+    "ce worktree : après 3 itérations sur XOR, les dénominateurs non réduits",
+    "dépassaient 150 000 octets et le PGCD BigInt rendait le calcul prohibitif.",
+    "La virgule fixe garde tout dans i64 (voir aussi briques/maths/vecteur.rose,",
+    "qui documente les troncatures du backend C0 sur les divisions de variables).",
+    "Portabilité des opérations (mesuré)",
+    "réseau = [L, d0, d1, ..., dL, w..., b...] # liste plate d'entiers",
+    "activation = [a0, a1, ...] # valeurs en virgule fixe",
+    "La couche l contient d[l+1]·d[l] poids puis d[l+1] biais. La trace de",
+    "propagation stocke A0, (Z1,A1), (Z2,A2), … dans une seule liste plate.",
+    "Alignement de mots en Rose pur",
+    "Statut : implémenté et mesuré (29/11/2026, worktree v30align).",
+    "Étendre l'IA légère déjà livrée (briques/ia/reseau.rose, MLP exact en",
+    "Rose pur, XOR 1,212050 → 0,023810, 41 tests) à l'alignement de mots :",
+    "deux phrases alignées mot à mot produisent des plongements proches, et une",
+    "expression symbolique peut être alignée sur sa forme simplifiée par le",
+    "calcul formel Rose (briques/maths/formel.rose).",
+    "Aucun poids externe, aucun téléchargement, aucun .rs, aucun flottant natif,",
+    "aucune primitive Rust. Le seul fichier écrit est un scratch LOCAL généré par",
+    "l'entraînement lui-même (/tmp/opencode/alignement_modele.txt) pour l'API",
+    "publique à deux arguments.",
+    "chaîne → tokenizer déterministe → identifiants entiers (base 1 000 000)",
+    "→ vocabulaire ordonné (corpus) → concepts (paires)",
+    "→ vecteurs-cibles binaires 4 bits",
+    "→ MLP existant [V, 6, 4] (reseau_creer / reseau_apprendre)",
+    "→ plongements en virgule fixe E = 100 000",
+    "→ similarité = 1 − distance L1 moyenne → alignement / plus proche voisin",
+    "Le modèle est une liste plate autonome :",
+    "[V, d, nb_concepts, id_1..id_V, concept_1..concept_V, réseau...], où le bloc",
+    "réseau... est exactement celui de reseau.rose. Les fonctions al_*_modele",
+    "sont pures (aucun état global, aucun fichier) : c'est cette variante qui est",
+    "utilisée par le self-host. Les fonctions publiques aligner(phrase1, phrase2)",
+    "et mot_proche(mot, vocabulaire) chargent le modèle sauvegardé.",
+    "Pourquoi des cibles binaires",
+    "Une cible « graduelle » (numéro de concept réparti sur 4 dimensions) a été",
+    "LIA — chatbot réel en Rose pur",
+    "Statut : démonstration, pas production. LIA n'est pas un grand modèle,",
+    "pas même un petit modèle génératif. Elle ne produit aucune phrase inventée :",
+    "sa réponse est toujours l'une des 30 réponses du corpus intégré, ou un refus",
+    "explicite « je ne sais pas ». Aucun poids n'est téléchargé, aucun fichier",
+    "extérieur n'est lu, aucun .rs n'est modifié, aucun modèle HuggingFace n'est",
+    "briques/ia/chatbot.rose — brique (corpus, paramètres, pipeline, réponse) ;",
+    "briques/ia/demo_chat.rose — conversation scriptée, 10 échanges ;",
+    "briques/tests_chatbot.rose — 50 cas, tous verts ;",
+    "rose/docs/LIA_CHATBOT.md — ce document.",
+    "→ normalisation ASCII minuscule + tokenisation ......... alignement.rose",
+    "→ vocabulaire et intentions appris depuis le corpus ... reseau.rose",
+    "→ plongement de dimension d (virgule fixe E = 100000)",
+    "→ score = 0,70 * recouvrement lexical + 0,30 * similarité L1",
+    "→ bruit déterministe de température + bonus contexte",
+    "→ intention la plus proche, si confiance >= seuil",
+    "→ réponse EXACTE du corpus, sinon refus explicite",
+    "Le vocabulaire est construit à l'exécution : pour chaque question canonique,",
+    "les mots de contenu et l'ancre de son concept (c0…c15) forment une paire.",
+    "al_modele_creer (dans alignement.rose) entraîne un MLP via",
+    "reseau_apprendre (dans reseau.rose) sur ces paires. Les plongements sont",
+    "donc appris sur le corpus intégré, en arithmétique entière exacte.",
+    "1. Normalisation (lia_normaliser) : A-Z → a-z, accents et ponctuation →",
+    "blanc. BONJOUR et bonjour donnent le même jeton.",
+    "2. Tokenisation : al_mots de alignement.rose (codage base 1 000 000 des",
+    "savoir.bud — base de connaissances de PLOCK, 160 entrees structurees.",
+    "Format générique : donnees seules, aucun projet applicatif.",
+    "Chaque entree : concept (0..15), question-type, reponse, source-module.",
+    "{ concept: 0, question: \"qu est ce que rose\", reponse: \"Rose est un langage de",
+    "programmation en francais a arithmetique exacte.\", source: \"README.md\" },",
+    "{ concept: 0, question: \"qui developpe rose\", reponse: \"Rose est developpe par la",
+    "communaute du depot Stef302/Rose.\", source: \"README.md\" },",
+    "{ concept: 0, question: \"licence de rose\", reponse: \"Rose est distribue sous licence",
+    "MIT.\", source: \"LICENSE\" },",
+    "{ concept: 0, question: \"rose est il gratuit\", reponse: \"Oui : Rose est libre et gratuit",
+    "sous licence MIT.\", source: \"LICENSE\" },",
+    "{ concept: 0, question: \"ou sont les exemples\", reponse: \"Les exemples se trouvent dans",
+    "rose/exemples et exemples/.\", source: \"rose/exemples/tour.rose\" },",
+    "{ concept: 0, question: \"tour complet de syntaxe\", reponse: \"rose/exemples/tour.rose",
+    "presente toute la syntaxe du langage.\", source: \"rose/exemples/tour.rose\" },",
+    "{ concept: 0, question: \"lancer un programme rose\", reponse: \"rose programme.rose",
+    "execute le fichier avec le JIT ou l interpreteur.\", source: \"references/cli.md\" },",
+    "{ concept: 0, question: \"verifier un programme\", reponse: \"rose verif programme.rose",
+    "controle la syntaxe avant execution.\", source: \"references/cli.md\" },",
+    "{ concept: 0, question: \"rose utilise gmp\", reponse: \"Non : Rose utilise num-bigint en",
+    "Rust pur, jamais GMP.\", source: \"README.md\" },",
+    "{ concept: 0, question: \"calculs exacts\", reponse: \"Rose calcule entiers illimites,",
+    "rationnels, irrationnels et complexes.\", source: \"rose/info\" },",
+    "{ concept: 1, question: \"declarer une variable\", reponse: \"En Rose : $x = valeur ; le",
+    "type se fige a la premiere affectation.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 1, question: \"commentaire rose\", reponse: \"Un commentaire Rose commence par #",
+    "et va jusqu a la fin de ligne.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 1, question: \"types du langage\", reponse: \"Rose a entier, rationnel,",
+    "flottant, chaine, booleen, liste et table.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 1, question: \"liste heterogeneous\", reponse: \"Non : une liste Rose est",
+    "homogene, un seul type par liste.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 1, question: \"division exacte\", reponse: \"Le symbole / donne une division",
+    "exacte, le symbole ÷ une division entiere.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 1, question: \"concatener des chaines\", reponse: \"concatener([\\\"ab\\\",\\\"cd\\\"])",
+    "rend \\\"abcd\\\" : la fonction prend une liste.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 1, question: \"ajouter a une liste\", reponse: \"joindre($l, x) ajoute x en fin",
+    "de liste et ne retourne rien.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 1, question: \"extraire sous chaine\", reponse: \"sous_chaine(s, debut, fin)",
+    "extrait une sous-chaine, fin exclusive.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 1, question: \"lettre i minuscule\", reponse: \"La lettre i minuscule designe l",
+    "imaginaire : l eviter comme compteur hors pour.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 1, question: \"changer le type d une variable\", reponse: \"Un $x chaine ne peut",
+    "pas devenir entier : le typage est fort dynamique.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 2, question: \"declarer une fonction\", reponse: \"En Rose : fn carre(x) {",
+    "retour x * x } ; les types sont facultatifs.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 2, question: \"retourner une valeur\", reponse: \"L instruction retour sort de",
+    "la fonction avec une valeur.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 2, question: \"boucle tant que\", reponse: \"tant que (condition) { ... } repete",
+    "le bloc tant que la condition est vraie.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 2, question: \"boucle pour\", reponse: \"pour j de 0 vers 3 itere sur 0, 1, 2 :",
+    "la borne finale est exclusive.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 2, question: \"si sinon\", reponse: \"si (cond) { ... } sinon { ... } choisit",
+    "une des deux branches.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 2, question: \"si compact\", reponse: \"Le raccourci ? (cond) [ a ; b ] utilise",
+    "des points-virgules, jamais des virgules.\", source: \"references/syntaxe.md\" },",
+    "{ concept: 2, question: \"fonctionTypee\", reponse: \"Une fonction a parametres et retour",
+    "entier/flottant/booleen passe par la voie JIT rapide.\", source: \"references/syntaxe.md\"",
+    "},",
+    "Exemple complet : calcul formel Rose",
+    "Usage : rose exemple_formel.rose",
+    "afficher(\"=== CALCUL FORMEL ===\")",
+    "afficher(\"3x - 7x = \" + simplifier(\"3x-7x\"))",
+    "afficher(\"2x + 3x = \" + simplifier(\"2x+3x\"))",
+    "afficher(\"x^2 + 2x^2 = \" + simplifier(\"x^2+2x^2\"))",
+    "afficher(\"(x+1)*(x-1) = \" + simplifier(\"(x+1)*(x-1)\"))",
+    "afficher(\"derivee x^2+2x = \" + formel_deriver(\"x^2+2x\", \"x\"))",
+    "afficher(\"integrale 2x = \" + formel_integrer(\"2x\", \"x\"))",
+    "exemples/ascii_rose.rose — ROSE ÉTERNELLE, FULL ASCII, 120 FPS",
+    "ROSE_SANS_JIT=1 ./rose/rose exemples/ascii_rose.rose --frames 240",
+    "pour ka de 0 vers nb_arguments() {",
+    "si ($arg == \"--frames\" et ka + 1 < nb_arguments()) { $MAX = entier(argument(ka + 1)) }",
+    "si ($arg == \"--fps\" et ka + 1 < nb_arguments()) { $FPS = entier(argument(ka + 1)) }",
+    "pluie de cœurs et paillettes ajoutée depuis Rose",
+    "\"ROSE ETERNELLE - \" + chaine($pts) + \" points - X explosion / S capture / Q quitte\")"
+  ])
+}
+
+# Split DÉTERMINISTIQUE : index % 5 == 4 -> validation, sinon entraînement.
+fn dc_est_validation(rang: entier) -> booleen {
+  si (rang % 5 == 4) { retour vrai }
+  retour faux
+}
+
+fn dc_corpus_entrainement() -> liste<chaine> {
+  $tout = dc_corpus()
+  $l = [$tout[0]]
+  $i = 1
+  tant_que ($i < longueur($tout)) {
+    si (dc_est_validation($i) == faux) { joindre($l, $tout[$i]) }
+    $i = $i + 1
+  }
+  retour $l
+}
+
+fn dc_corpus_validation() -> liste<chaine> {
+  $tout = dc_corpus()
+  $l = [$tout[4]]
+  $i = 5
+  tant_que ($i < longueur($tout)) {
+    si (dc_est_validation($i) == vrai) { joindre($l, $tout[$i]) }
+    $i = $i + 1
+  }
+  retour $l
+}
+
+# Statistiques MESURÉES à la génération (liste d'entiers, ordre FIXE).
+# 0 morceaux_total, 1 morceaux_train, 2 morceaux_val,
+# 3 caracteres_total, 4 caracteres_train, 5 caracteres_val,
+# 6 mots_espace_total, 7 mots_espace_train, 8 mots_espace_val, 9 nb_sources.
+fn dc_stats_noms() -> liste<chaine> {
+  retour (["morceaux_total", "morceaux_train", "morceaux_val",
+    "caracteres_total", "caracteres_train", "caracteres_val",
+    "mots_espace_total", "mots_espace_train", "mots_espace_val", "nb_sources"])
+}
+
+fn dc_stats() -> liste<entier> {
+  retour ([239, 192, 47, 15587, 12585, 3002, 2420, 1956, 464, 9])
+}
