@@ -1,0 +1,190 @@
+# briques/tests_llm_chat_eval.rose — banc de l'évaluation du futur modèle Rose.
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/tests_llm_chat_eval.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_chat_eval.rose
+#
+# Mode interprète IMPÉRATIF (ROSE_SANS_JIT=1), comme les autres bancs LLM.
+# Chaque cas imprime son numéro ; tout échec termine par quitter(num).
+# Aucune mesure de modèle n'est affirmée ici : les seules valeurs attendues
+# sont des calculs faits à la main sur des entrées intégrées.
+#
+# Rose n'a pas de littéral de liste vide vérifiable ici. Les listes notées
+# « vide » sont donc des listes ne contenant QUE le sentinelle invalide
+# ([-1] pour les entiers, [""] pour les chaînes) : aucun élément valide.
+
+importer "briques/ia/llm_chat/eval.rose"
+
+fn ev_ti(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + chaine(obtenu) + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn ev_ts(nom: chaine, obtenu: chaine, attendu: chaine, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + obtenu + " != " + attendu)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn ev_tb(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn prec_est_dans_domaine(x: entier) -> booleen {
+  si (x < 0 ou x > 100000) { retour faux }
+  retour vrai
+}
+
+$E = 100000
+$ERREUR = 0 - 1
+$VIDE_I = [-1]
+$VIDE_S = [""]
+
+# ── 0. Constantes et utilitaires ────────────────────────────────────────
+ev_ti("echelle E", ev_E(), 100000, 1)
+ev_ti("sentinel erreur", ev_ERR(), -1, 2)
+ev_ti("ratio 1/2", ev_ratio(1, 2, $E), 50000, 3)
+ev_ti("ratio 1/3 tronque", ev_ratio(1, 3, $E), 33333, 4)
+ev_ti("ratio den 0 => erreur", ev_ratio(1, 0, $E), $ERREUR, 5)
+ev_ti("ratio echelle 0 => erreur", ev_ratio(1, 2, 0), $ERREUR, 6)
+ev_tb("dans_i present", ev_dans_i([0, 1, 2], 2), 7)
+ev_tb("dans_i absent", ev_dans_i([0, 1, 2], 3) == faux, 8)
+ev_tb("dans_s present", ev_dans_s(["rose", "bleu"], "bleu"), 9)
+ev_tb("dans_s absent", ev_dans_s(["rose", "bleu"], "vert") == faux, 10)
+
+$l1 = ev_dedup_i([0, 1, 0, 2, 2])
+ev_ti("dedup_i nb utile", ev_nb_i($l1), 3, 11)
+ev_tb("dedup_i contient 2", ev_dans_i($l1, 2), 12)
+$l2 = ev_dedup_s(["rose", "bleu", "rose", "", "vert"])
+ev_ti("dedup_s nb utile", ev_nb_s($l2), 3, 13)
+ev_ts("dedup_s sentinelle vide", $l2[0], "", 14)
+
+# ── 1. Précision du token suivant ──────────────────────────────────────
+# preds [0,1,2,0,5] / cibles [0,1,3,4,5] => 3 corrects sur 5.
+ev_ti("precision fixture", ev_precision(ev_fixture_preds(), ev_fixture_cibles(), $E), 60000, 15)
+ev_ti("precision parfaite", ev_precision([3, 4], [3, 4], $E), 100000, 16)
+ev_ti("precision nulle", ev_precision([3, 4], [8, 9], $E), 0, 17)
+ev_ti("precision echelle 1000", ev_precision(ev_fixture_preds(), ev_fixture_cibles(), 1000), 600, 18)
+ev_tb("precision longueurs differentes", ev_precision([0, 1], [0], $E) == $ERREUR, 19)
+ev_ti("precision singleton", ev_precision([7], [7], $E), 100000, 20)
+ev_ti("precision singleton faux", ev_precision([7], [8], $E), 0, 21)
+ev_ti("precision echelle 10000", ev_precision(ev_fixture_preds(), ev_fixture_cibles(), 10000), 6000, 22)
+
+# ── 2. Proxy de perplexité (virgule fixe, SANS exp ni log) ─────────────
+# p = [100000, 50000, 25000, 0] => ecarts [0, 50000, 75000, 100000].
+ev_ti("somme ecarts", ev_somme_ecarts(ev_fixture_probas(), $E), 225000, 23)
+ev_ti("proxy moyen", ev_proxy_moyen(ev_fixture_probas(), $E), 56250, 24)
+ev_ti("produit cibles (un zero)", ev_produit_cibles(ev_fixture_probas(), $E), 0, 25)
+ev_ti("somme ecarts nuls", ev_somme_ecarts([100000, 100000], $E), 0, 26)
+ev_ti("somme ecarts maximaux", ev_somme_ecarts([0, 0], $E), 200000, 27)
+ev_ti("proxy moyen 1 et 0", ev_proxy_moyen([100000, 0], $E), 50000, 28)
+ev_ti("produit 0.5*0.5", ev_produit_cibles([50000, 50000], $E), 25000, 29)
+ev_ti("produit 1*1", ev_produit_cibles([100000, 100000], $E), 100000, 30)
+ev_tb("somme proba negative => erreur", ev_somme_ecarts($VIDE_I, $E) == $ERREUR, 31)
+ev_tb("somme proba > E => erreur", ev_somme_ecarts([100001], $E) == $ERREUR, 32)
+ev_tb("proxy proba invalide => erreur", ev_proxy_moyen($VIDE_I, $E) == $ERREUR, 33)
+ev_tb("produit proba invalide => erreur", ev_produit_cibles([100001], $E) == $ERREUR, 34)
+ev_ti("produit 0*1", ev_produit_cibles([0, 100000], $E), 0, 35)
+ev_ti("proxy singleton 0.25", ev_proxy_moyen([25000], $E), 75000, 36)
+
+# ── 3. Taux de nouveauté ───────────────────────────────────────────────
+# genere : jardin(N), rose(train), inconnu(ni), lumiere(N), chat(train).
+ev_ti("nouveaute fixture", ev_nouveaute(ev_fixture_genere(), ev_fixture_train(), ev_fixture_val(), $E), 40000, 37)
+ev_ti("nouveaute tout neuf", ev_nouveaute(["jardin", "lumiere"], ev_fixture_train(), ev_fixture_val(), $E), 100000, 38)
+ev_ti("nouveaute rien", ev_nouveaute(["rose", "chat", "inconnu"], ev_fixture_train(), ev_fixture_val(), $E), 0, 39)
+ev_ti("nouveaute chaine vide", ev_nouveaute($VIDE_S, ev_fixture_train(), ev_fixture_val(), $E), 0, 40)
+ev_ti("nouveaute mot vu", ev_nouveaute(["rose"], ev_fixture_train(), ev_fixture_val(), $E), 0, 41)
+ev_tb("nouveaute echelle 0 => erreur", ev_nouveaute(["rose"], ev_fixture_train(), ev_fixture_val(), 0) == $ERREUR, 42)
+$chevauchement = ["rose"]
+ev_ti("present train et val => non neuf",
+      ev_nouveaute($chevauchement, ["rose"], ["rose"], $E), 0, 43)
+ev_tb("tokens valides", ev_tokens_valides(ev_fixture_seq_tokens(), 28), 44)
+ev_tb("FIN hors vocab", ev_tokens_valides(ev_fixture_seq_tokens(), 27) == faux, 45)
+ev_tb("token 28 hors vocab", ev_tokens_valides([0, 28], 28) == faux, 46)
+ev_ts("decodage rose", ev_tokens_en_chaine(ev_fixture_seq_tokens(), 28), "rose", 47)
+ev_ts("decodage invalide", ev_tokens_en_chaine([0, 28], 28), "", 48)
+ev_ts("arret sur FIN", ev_tokens_en_chaine([0, 1, 27, 4], 28), "ab", 49)
+
+# ── 4. Taux de répétition de n-grammes ─────────────────────────────────
+# [0,1,2,0,1,2,0] en bigrammes : 3 distincts, tous répétés => 100000.
+ev_ti("repetition fixture n2", ev_repetition(ev_fixture_tokens(), 2, 28, $E), 100000, 50)
+ev_ti("repetition aucun bigramme", ev_repetition([0, 1, 2], 2, 28, $E), 0, 51)
+ev_ti("repetition sequence courte", ev_repetition([0, 1, 2], 4, 28, $E), 0, 52)
+ev_ti("repetition unigramme constant", ev_repetition([0, 0, 0], 1, 28, $E), 100000, 53)
+ev_ti("repetition unigramme distinct", ev_repetition([0, 1], 1, 28, $E), 0, 54)
+ev_ti("repetition abab", ev_repetition([0, 1, 0, 1], 2, 28, $E), 50000, 55)
+ev_ti("repetition fixture n3", ev_repetition(ev_fixture_tokens(), 3, 28, $E), 66666, 56)
+ev_ti("repetition 5 uniques", ev_repetition([0, 1, 2, 3, 4], 2, 28, $E), 0, 57)
+ev_ti("repetition [0,0,1] n1", ev_repetition([0, 0, 1], 1, 28, $E), 50000, 58)
+ev_tb("repetition token negatif", ev_repetition($VIDE_I, 1, 28, $E) == $ERREUR, 59)
+ev_tb("repetition token hors V", ev_repetition([0, 28], 1, 28, $E) == $ERREUR, 60)
+ev_tb("repetition n=0", ev_repetition([0, 1], 0, 28, $E) == $ERREUR, 61)
+ev_tb("repetition V=0", ev_repetition([0, 1], 1, 0, $E) == $ERREUR, 62)
+ev_tb("repetition echelle 0", ev_repetition([0, 1], 1, 28, 0) == $ERREUR, 63)
+
+# ── 5. Score de cohérence ──────────────────────────────────────────────
+ev_ts("normalisation", ev_normaliser("BonJour!"), "bonjour ", 64)
+ev_ti("mots compte", ev_nb_s(ev_mots("bonjour rose")), 2, 65)
+ev_ti("mots vides", ev_nb_s(ev_mots("   ")), 0, 66)
+ev_ti("compte mot", ev_compte_mot("bonjour rose bonjour", "bonjour"), 2, 67)
+ev_ti("uniques", ev_nb_s(ev_uniques("bonjour rose bonjour")), 2, 68)
+ev_ti("reuse parfait", ev_reuse("bonjour rose", "bonjour rose", $E), 100000, 69)
+ev_ti("reuse moitie", ev_reuse("bonjour rose", "bonjour", $E), 50000, 70)
+ev_ti("reuse question vide", ev_reuse("", "bonjour", $E), 0, 71)
+ev_ti("reuse aucun commun", ev_reuse("a b c", "x y", $E), 0, 72)
+ev_tb("contradiction grand/petit", ev_contradit("grand soleil", "grand et petit"), 73)
+ev_tb("pas de contradiction", ev_contradit("grand soleil", "grand soleil") == faux, 74)
+ev_tb("contradiction jour/nuit", ev_contradit("jour", "jour et nuit"), 75)
+ev_tb("paire deja dans question", ev_contradit("jour et nuit", "jour et nuit") == faux, 76)
+ev_ti("reuse sur jetons 1/3", ev_reuse_tokens([0, 1, 2], [0, 9], $E), 33333, 77)
+ev_ti("reuse sur jetons plein", ev_reuse_tokens([0, 1], [0, 1], $E), 100000, 78)
+ev_ti("reuse jetons vide", ev_reuse_tokens($VIDE_I, [0], $E), 0, 79)
+# 3 echanges : 100000 + 0 + (contradiction => 0) = 100000 / 3.
+ev_ti("coherence fixture", ev_coherence(ev_fixture_dialogue(), $E), 33333, 80)
+ev_ti("coherence parfaite", ev_coherence(["a", "a"], $E), 100000, 81)
+ev_tb("coherence impaire", ev_coherence(["a", "a", "b"], $E) == $ERREUR, 82)
+ev_ti("coherence question vide", ev_coherence(["", ""], $E), 0, 83)
+ev_ti("coherence 2 paires pleines", ev_coherence(["bonjour", "bonjour", "bonjour", "bonjour"], $E), 100000, 84)
+ev_ti("coherence contradiction", ev_coherence(["jour grand", "jour nuit grand"], $E), 0, 85)
+ev_ti("coherence paire deja present", ev_coherence(["jour et nuit", "jour et nuit"], $E), 100000, 86)
+ev_tb("coherence echelle 0", ev_coherence(["a", "a"], 0) == $ERREUR, 87)
+
+# ── 6. Déterminisme et garde-fous du pont modèle ───────────────────────
+ev_ti("determinisme coherence", ev_coherence(ev_fixture_dialogue(), $E),
+      ev_coherence(ev_fixture_dialogue(), $E), 88)
+ev_ti("determinisme precision", ev_precision(ev_fixture_preds(), ev_fixture_cibles(), $E),
+      ev_precision(ev_fixture_preds(), ev_fixture_cibles(), $E), 89)
+ev_ti("determinisme repetition", ev_repetition(ev_fixture_tokens(), 3, 28, $E),
+      ev_repetition(ev_fixture_tokens(), 3, 28, $E), 90)
+ev_ti("determinisme nouveaute", ev_nouveaute(ev_fixture_genere(), ev_fixture_train(), ev_fixture_val(), $E),
+      ev_nouveaute(ev_fixture_genere(), ev_fixture_train(), ev_fixture_val(), $E), 91)
+ev_ti("determinisme proxy", ev_proxy_moyen(ev_fixture_probas(), $E),
+      ev_proxy_moyen(ev_fixture_probas(), $E), 92)
+ev_ts("determinisme decodage", ev_tokens_en_chaine(ev_fixture_seq_tokens(), 28),
+      ev_tokens_en_chaine(ev_fixture_seq_tokens(), 28), 93)
+
+$petit = lm2_creer(lm2_V(), lm2_D(), 424242)
+$petits_tokens = [0, 1, 2, 3, 4]
+ev_tb("precision_modele modele invalide", ev_precision_modele([0], $petits_tokens, 5, $E) == $ERREUR, 94)
+ev_tb("precision_modele tokens invalides", ev_precision_modele($petit, [0, 99, 2, 3, 4], 5, $E) == $ERREUR, 95)
+$prec_modele = ev_precision_modele($petit, $petits_tokens, 5, $E)
+ev_tb("precision_modele dans domaine", prec_est_dans_domaine($prec_modele), 96)
+ev_tb("proxy_modele modele invalide", ev_proxy_modele([0], $petits_tokens, 5, $E) == $ERREUR, 97)
+$ps_modele = ev_probas_cibles_modele($petit, $petits_tokens, 5, $E)
+ev_ti("probas_cibles_modele longueur", longueur($ps_modele), 4, 98)
+$ps_invalide = ev_probas_cibles_modele([0], $petits_tokens, 5, $E)
+ev_ti("probas_cibles_modele erreur", $ps_invalide[0], -1, 99)
+ev_ti("proxy_modele deterministe", ev_proxy_modele($petit, $petits_tokens, 5, $E),
+      ev_proxy_modele($petit, $petits_tokens, 5, $E), 100)
+ev_ti("precision_modele deterministe", ev_precision_modele($petit, $petits_tokens, 5, $E),
+      ev_precision_modele($petit, $petits_tokens, 5, $E), 101)
+
+afficher("TOUS LES CAS SONT VERTS : 101")

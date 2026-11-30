@@ -1,0 +1,453 @@
+# briques/ia/llm_chat/eval.rose — protocole d'évaluation d'un futur modèle
+# conversationnel Rose. DÉFINITIONS DETERMINISTES, PAS DES MESURES.
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/ia/llm_chat/eval.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_chat_eval.rose
+#
+# Ce module ne mesure AUCUN modèle ici. Il fournit des métriques calculables
+# sur des listes de tokens / de chaînes fournies par l'appelant, plus un jeu de
+# référence intégré (fixtures écrites à la main). Voir rose/docs/LLM_CHAT_EVAL.md.
+#
+# Règles respectées :
+#   - aucune valeur n'est inventée : les fixtures sont des entrées, jamais des
+#     résultats de modèle ;
+#   - aucun fallback silencieux : toute entrée invalide rend ev_ERR() = -1,
+#     valeur hors domaine des métriques (toutes >= 0) ;
+#   - seules les fonctions pures sont utilisées (pas d'écriture de fichier).
+#
+# Convention interne sur les listes (Rose n'a pas de littéral de liste vide
+# vérifié dans ce banc) : une liste de travail COMMENCE par un élément sentinelle
+# qui n'est JAMAIS compté : -1 pour les entiers (les tokens et codes sont >= 0),
+# "" pour les chaînes. `ev_nb_i` / `ev_nb_s` retranchent cette sentinelle.
+
+importer "briques/ia/llm_mots.rose"
+
+# ─── 0. Constantes et outils communs ────────────────────────────────────
+
+fn ev_E() -> entier { retour 100000 }
+fn ev_ERR() -> entier { retour 0 - 1 }
+
+fn ev_ratio(num: entier, den: entier, echelle: entier) -> entier {
+  si (den == 0 ou echelle <= 0) { retour ev_ERR() }
+  retour (num * echelle) ÷ den
+}
+
+fn ev_dans_i(l: liste<entier>, x: entier) -> booleen {
+  $k = 0
+  tant_que ($k < longueur(l)) {
+    si (l[$k] == x) { retour vrai }
+    $k = $k + 1
+  }
+  retour faux
+}
+
+fn ev_dans_s(l: liste<chaine>, x: chaine) -> booleen {
+  $k = 0
+  tant_que ($k < longueur(l)) {
+    si (l[$k] == x) { retour vrai }
+    $k = $k + 1
+  }
+  retour faux
+}
+
+fn ev_dedup_i(l: liste<entier>) -> liste<entier> {
+  $r = [-1]
+  $k = 0
+  tant_que ($k < longueur(l)) {
+    $x = l[$k]
+    si ($x >= 0 et ev_dans_i($r, $x) == faux) { joindre($r, $x) }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn ev_dedup_s(l: liste<chaine>) -> liste<chaine> {
+  $r = [""]
+  $k = 0
+  tant_que ($k < longueur(l)) {
+    $x = l[$k]
+    si ($x != "" et ev_dans_s($r, $x) == faux) { joindre($r, $x) }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# Nombre d'éléments UTILES d'une liste produite par ev_dedup_* (ou ev_mots).
+fn ev_nb_i(l: liste<entier>) -> entier { retour longueur(l) - 1 }
+fn ev_nb_s(l: liste<chaine>) -> entier { retour longueur(l) - 1 }
+
+# ─── 1. Métrique A — précision du token suivant ─────────────────────────
+#
+# ev_precision(preds, cibles, echelle) compare deux listes ALIGNÉES de tokens.
+# C'est la forme testable sur une liste fournie. Longueurs incompatibles, liste
+# vide ou échelle invalide => ev_ERR().
+fn ev_precision(preds: liste<entier>, cibles: liste<entier>, echelle: entier) -> entier {
+  $n = longueur(preds)
+  si ($n == 0 ou $n != longueur(cibles) ou echelle <= 0) { retour ev_ERR() }
+  $c = 0
+  $k = 0
+  tant_que ($k < $n) {
+    si (preds[$k] == cibles[$k]) { $c = $c + 1 }
+    $k = $k + 1
+  }
+  retour ev_ratio($c, $n, echelle)
+}
+
+# Forme « modèle » : le modèle lm2_* prédit l'argmax à chaque position ; la
+# validation est tenue à l'écart par l'appelant (il passe lm2_corpus_val()).
+fn ev_precision_modele(m: liste<entier>, toks: liste<entier>, n: entier, echelle: entier) -> entier {
+  si (n < 2 ou echelle <= 0 ou longueur(m) < 3 ou longueur(toks) < n) { retour ev_ERR() }
+  $v = m[0]
+  si ($v < 2 ou m[1] < 1) { retour ev_ERR() }
+  $t = 0
+  tant_que ($t < n) {
+    si (toks[$t] < 0 ou toks[$t] >= $v) { retour ev_ERR() }
+    $t = $t + 1
+  }
+  retour ev_ratio(lm2_correct(m, toks, n), n - 1, echelle)
+}
+
+# ─── 2. Métrique B — proxy de perplexité en virgule fixe ────────────────
+#
+# Aucun exp/log n'est calculé. Pour une probabilité cible p (virgule fixe,
+# echelle E), l'écart (E - p) vaut 0 si p = 1 et E si p = 0 : c'est un proxy de
+# "surprise", PAS une perplexité. Somme et moyenne sont définies ci-dessous ;
+# le produit des p est fourni à titre de proxy multiplicatif (E = produit exact
+# de probabilités unitaires, 0 dès qu'une probabilité est nulle).
+fn ev_somme_ecarts(ps: liste<entier>, echelle: entier) -> entier {
+  si (longueur(ps) == 0 ou echelle <= 0) { retour ev_ERR() }
+  $s = 0
+  $k = 0
+  tant_que ($k < longueur(ps)) {
+    $p = ps[$k]
+    si ($p < 0 ou $p > echelle) { retour ev_ERR() }
+    $s = $s + (echelle - $p)
+    $k = $k + 1
+  }
+  retour $s
+}
+
+fn ev_proxy_moyen(ps: liste<entier>, echelle: entier) -> entier {
+  $s = ev_somme_ecarts(ps, echelle)
+  si ($s == ev_ERR()) { retour ev_ERR() }
+  retour $s ÷ longueur(ps)
+}
+
+fn ev_produit_cibles(ps: liste<entier>, echelle: entier) -> entier {
+  si (longueur(ps) == 0 ou echelle <= 0) { retour ev_ERR() }
+  $pdt = echelle
+  $k = 0
+  tant_que ($k < longueur(ps)) {
+    $p = ps[$k]
+    si ($p < 0 ou $p > echelle) { retour ev_ERR() }
+    $pdt = ($pdt * $p) ÷ echelle
+    $k = $k + 1
+  }
+  retour $pdt
+}
+
+fn ev_liste_erreur_i() -> liste<entier> {
+  $r = [-1]
+  retour $r
+}
+
+# Liste des probabilités de la cible à chaque position, calculées par le modele.
+# Erreur => liste [-1] (hors domaine [0, E] des probabilités).
+fn ev_probas_cibles_modele(m: liste<entier>, toks: liste<entier>, n: entier, echelle: entier) -> liste<entier> {
+  $vocab = m[0]
+  si ($vocab < 2 ou m[1] < 1) { retour ev_liste_erreur_i() }
+  $ps = [0]
+  $t = 1
+  tant_que ($t < n) {
+    $cible = toks[$t]
+    si ($cible < 0 ou $cible >= $vocab) { retour ev_liste_erreur_i() }
+    $c2 = lm2_FIN()
+    si ($t >= 2) { $c2 = toks[$t - 2] }
+    $dist = lm2_proba(m, toks[$t - 1], $c2)
+    si (longueur($dist) != $vocab) { retour ev_liste_erreur_i() }
+    joindre($ps, $dist[$cible])
+    $t = $t + 1
+  }
+  retour lm2_sans_sentinel($ps)
+}
+
+fn ev_proxy_modele(m: liste<entier>, toks: liste<entier>, n: entier, echelle: entier) -> entier {
+  $ps = ev_probas_cibles_modele(m, toks, n, echelle)
+  retour ev_proxy_moyen($ps, echelle)
+}
+
+# ─── 3. Métrique C — taux de nouveauté ──────────────────────────────────
+#
+# Une séquence générée est NOUVELLE si elle est présente en validation et
+# ABSENTE de l'entraînement. Les chaînes vides sont comptées comme non neuves
+# (règle explicite). Taux = E * nouvelles / générées.
+fn ev_nouveaute(seqs: liste<chaine>, train: liste<chaine>, val: liste<chaine>, echelle: entier) -> entier {
+  $n = longueur(seqs)
+  si ($n == 0 ou echelle <= 0) { retour ev_ERR() }
+  $c = 0
+  $k = 0
+  tant_que ($k < $n) {
+    $s = seqs[$k]
+    si ($s != "" et ev_dans_s(val, $s) == vrai et ev_dans_s(train, $s) == faux) { $c = $c + 1 }
+    $k = $k + 1
+  }
+  retour ev_ratio($c, $n, echelle)
+}
+
+# Décode une séquence de tokens en chaîne (arrêt au jeton FIN). L'appelant doit
+# vérifier ev_tokens_valides TOUT SEUL : une liste invalide rend "" (règle
+# explicite, testée) et n'est pas un résultat silencieux.
+fn ev_tokens_valides(toks: liste<entier>, v: entier) -> booleen {
+  si (v < 2 ou longueur(toks) == 0) { retour faux }
+  $k = 0
+  tant_que ($k < longueur(toks)) {
+    si (toks[$k] < 0 ou toks[$k] >= v) { retour faux }
+    $k = $k + 1
+  }
+  retour vrai
+}
+
+fn ev_tokens_en_chaine(toks: liste<entier>, v: entier) -> chaine {
+  si (ev_tokens_valides(toks, v) == faux) { retour "" }
+  $s = ""
+  $k = 0
+  tant_que ($k < longueur(toks)) {
+    $t = toks[$k]
+    si ($t == lm2_FIN()) { $k = longueur(toks) } sinon { $s = $s + lm2_car($t) ; $k = $k + 1 }
+  }
+  retour $s
+}
+
+# ─── 4. Métrique D — taux de répétition de n-grammes ────────────────────
+#
+# Code d'un n-gramme en base V ( tokens >= 0, < V ). Taux = E * (nombre de
+# n-grammes DISTINCTS apparaissant au moins deux fois) / (nombre de n-grammes
+# distincts). Séquence plus courte que n => 0 (aucun n-gramme, convention
+# explicite). Paramètre invalide (n < 1, V < 1, token hors bornes) => ev_ERR().
+fn ev_code_position(toks: liste<entier>, pos: entier, n: entier, v: entier) -> entier {
+  $code = 0
+  $k = 0
+  tant_que ($k < $n) {
+    $t = toks[$pos + $k]
+    si ($t < 0 ou $t >= v) { retour ev_ERR() }
+    $code = $code * v + $t
+    $k = $k + 1
+  }
+  retour $code
+}
+
+fn ev_repetition(toks: liste<entier>, n: entier, v: entier, echelle: entier) -> entier {
+  si (n < 1 ou v < 1 ou echelle <= 0) { retour ev_ERR() }
+  $nt = longueur(toks)
+  si ($nt < n) { retour 0 }
+  $codes = [-1]
+  $pos = 0
+  tant_que ($pos <= $nt - $n) {
+    $c = ev_code_position(toks, $pos, $n, $v)
+    si ($c == ev_ERR()) { retour ev_ERR() }
+    si (ev_dans_i($codes, $c) == faux) { joindre($codes, $c) }
+    $pos = $pos + 1
+  }
+  $d = ev_nb_i($codes)
+  $r = 0
+  $k = 1
+  tant_que ($k <= $d) {
+    $cible = $codes[$k]
+    $occ = 0
+    $pos = 0
+    tant_que ($pos <= $nt - $n) {
+      $cc = ev_code_position(toks, $pos, $n, $v)
+      si ($cc == $cible) { $occ = $occ + 1 }
+      $pos = $pos + 1
+    }
+    si ($occ > 1) { $r = $r + 1 }
+    $k = $k + 1
+  }
+  retour ev_ratio($r, $d, echelle)
+}
+
+# ─── 5. Métrique E — cohérence de dialogue ──────────────────────────────
+#
+# Dialogue = liste de chaînes alternant question (indice pair) et réponse
+# (indice impair). Liste vide ou longueur impaire => ev_ERR().
+#   réutilisation = proportion des mots DISTINCTS de la question qui
+#                   apparaissent au moins une fois dans la réponse ;
+#   contradiction = présence dans la réponse des DEUX membres d'une paire
+#                   antonyme, paire absente de la question ;
+#   score d'un échange = réutilisation, ou 0 en cas de contradiction ;
+#   score du dialogue = moyenne des scores d'échanges (virgule fixe).
+# Normalisation : ASCII minuscule, tout non-alphanumérique = séparateur.
+fn ev_normaliser(s: chaine) -> chaine {
+  $r = ""
+  $k = 0
+  tant_que ($k < longueur(s)) {
+    $c = ordre(sous_chaine(s, $k, $k + 1))
+    si ($c >= 65 et $c <= 90) { $r = $r + caractere($c + 32) }
+    sinon si (($c >= 97 et $c <= 122) ou ($c >= 48 et $c <= 57)) { $r = $r + caractere($c) }
+    sinon { $r = $r + " " }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# Liste de mots avec sentinelle "" en tête (doubles conservés).
+fn ev_mots(s: chaine) -> liste<chaine> {
+  $norm = ev_normaliser(s)
+  $r = [""]
+  $mot = ""
+  $k = 0
+  tant_que ($k <= longueur($norm)) {
+    $c = " "
+    si ($k < longueur($norm)) { $c = sous_chaine($norm, $k, $k + 1) }
+    si ($c == " ") {
+      si ($mot != "") { joindre($r, $mot) ; $mot = "" }
+    } sinon { $mot = $mot + $c }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn ev_uniques(s: chaine) -> liste<chaine> { retour ev_dedup_s(ev_mots(s)) }
+
+fn ev_compte_mot(s: chaine, mot: chaine) -> entier {
+  $m = ev_mots(s)
+  $c = 0
+  $k = 1
+  tant_que ($k < longueur($m)) {
+    si ($m[$k] == mot) { $c = $c + 1 }
+    $k = $k + 1
+  }
+  retour $c
+}
+
+fn ev_reuse(q: chaine, a: chaine, echelle: entier) -> entier {
+  si (echelle <= 0) { retour ev_ERR() }
+  $u = ev_uniques(q)
+  $nq = ev_nb_s($u)
+  si ($nq == 0) { retour 0 }
+  $c = 0
+  $k = 1
+  tant_que ($k < longueur($u)) {
+    si (ev_compte_mot($a, $u[$k]) > 0) { $c = $c + 1 }
+    $k = $k + 1
+  }
+  retour ev_ratio($c, $nq, echelle)
+}
+
+# Variante de réutilisation DIRECTEMENT sur listes de jetons (aucune chaîne).
+fn ev_reuse_tokens(q: liste<entier>, a: liste<entier>, echelle: entier) -> entier {
+  si (echelle <= 0) { retour ev_ERR() }
+  $u = ev_dedup_i(q)
+  $nq = ev_nb_i($u)
+  si ($nq == 0) { retour 0 }
+  $c = 0
+  $k = 1
+  tant_que ($k < longueur($u)) {
+    si (ev_dans_i($a, $u[$k]) == vrai) { $c = $c + 1 }
+    $k = $k + 1
+  }
+  retour ev_ratio($c, $nq, echelle)
+}
+
+fn ev_nb_paires() -> entier { retour 8 }
+
+fn ev_ant_a(k: entier) -> chaine {
+  $a = ["oui", "grand", "jour", "chaud", "vrai", "matin", "haut", "ici"]
+  si (k < 0 ou k >= ev_nb_paires()) { retour "" }
+  retour $a[$k]
+}
+
+fn ev_ant_b(k: entier) -> chaine {
+  $b = ["non", "petit", "nuit", "froid", "faux", "soir", "bas", "loin"]
+  si (k < 0 ou k >= ev_nb_paires()) { retour "" }
+  retour $b[$k]
+}
+
+fn ev_paire_dans(s: chaine, k: entier) -> booleen {
+  $x = ev_ant_a($k)
+  $y = ev_ant_b($k)
+  si ($x == "" ou $y == "") { retour faux }
+  si (ev_compte_mot($s, $x) > 0 et ev_compte_mot($s, $y) > 0) { retour vrai }
+  retour faux
+}
+
+fn ev_contradit(q: chaine, a: chaine) -> booleen {
+  $k = 0
+  tant_que ($k < ev_nb_paires()) {
+    si (ev_paire_dans($a, $k) == vrai et ev_paire_dans($q, $k) == faux) { retour vrai }
+    $k = $k + 1
+  }
+  retour faux
+}
+
+fn ev_coherence_pair(q: chaine, a: chaine, echelle: entier) -> entier {
+  $r = ev_reuse(q, a, echelle)
+  si ($r == ev_ERR()) { retour ev_ERR() }
+  si (ev_contradit(q, a) == vrai) { retour 0 }
+  retour $r
+}
+
+fn ev_coherence(dialogue: liste<chaine>, echelle: entier) -> entier {
+  $n = longueur(dialogue)
+  si ($n == 0 ou $n % 2 != 0 ou echelle <= 0) { retour ev_ERR() }
+  $s = 0
+  $k = 0
+  tant_que ($k < $n) {
+    $v = ev_coherence_pair(dialogue[$k], dialogue[$k + 1], echelle)
+    si ($v == ev_ERR()) { retour ev_ERR() }
+    $s = $s + $v
+    $k = $k + 2
+  }
+  retour $s ÷ ($n ÷ 2)
+}
+
+# ─── 6. Jeu de référence INTÉGRÉ (entrées écrites à la main) ─────────────
+#
+# Ce ne sont PAS des mesures : ce sont des entrées déterministes servant de
+# fixture aux tests et à la phase suivante. Aucun fichier, aucun réseau.
+
+fn ev_fixture_train() -> liste<chaine> {
+  $r = ["bonjour", "rose", "maison", "chat", "soleil", "jour", "nuit", "grand", "petit"]
+  retour $r
+}
+
+fn ev_fixture_val() -> liste<chaine> {
+  $r = ["jardin", "fenetre", "lumiere", "bonsoir"]
+  retour $r
+}
+
+fn ev_fixture_genere() -> liste<chaine> {
+  $r = ["jardin", "rose", "inconnu", "lumiere", "chat"]
+  retour $r
+}
+
+fn ev_fixture_dialogue() -> liste<chaine> {
+  $r = ["bonjour rose", "bonjour rose", "quelle heure", "il fait nuit",
+        "grand soleil", "grand et petit"]
+  retour $r
+}
+
+fn ev_fixture_preds() -> liste<entier> {
+  $r = [0, 1, 2, 0, 5]
+  retour $r
+}
+
+fn ev_fixture_cibles() -> liste<entier> {
+  $r = [0, 1, 3, 4, 5]
+  retour $r
+}
+
+fn ev_fixture_probas() -> liste<entier> {
+  $r = [100000, 50000, 25000, 0]
+  retour $r
+}
+
+fn ev_fixture_tokens() -> liste<entier> {
+  $r = [0, 1, 2, 0, 1, 2, 0]
+  retour $r
+}
+
+fn ev_fixture_seq_tokens() -> liste<entier> {
+  $r = [17, 14, 18, 4, 27]
+  retour $r
+}
