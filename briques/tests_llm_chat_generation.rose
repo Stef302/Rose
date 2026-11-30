@@ -1,0 +1,313 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# briques/tests_llm_chat_generation.rose — 86 cas sur la couche de
+# génération/conversation Rose pur. FAUX MODÈLE DÉFINI ICI, aucun modele.rose.
+# ═══════════════════════════════════════════════════════════════════════════
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/tests_llm_chat_generation.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_chat_generation.rose | tail -1
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_chat_generation.rose | grep -c '^OK'
+#
+# MODÈLE FACTICE CONFORME AU CONTRAT (défini CI-DESSOUS, pas importé) :
+#   md_creer / md_sortie / md_apprendre / md_taille / md_est_valide.
+# `md_sortie` renvoie une distribution DÉTERMINISTE sur le vocab : aucun
+# tirage, aucun poids, aucune donnée extérieure. La boucle de génération est
+# testée sur cette source de distribution, pas sur le vrai modele.rose.
+#
+# Chaque cas imprime son numéro ; tout échec appelle quitter(num), donc la
+# sortie entière contient exactement le cas fautif. Aucune mesure inventée :
+# les seules constantes numériques sont des définitions de l'algorithme (LCG,
+# fonctions de eval.rose) ou des entrées écrites à la main.
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/llm_chat/conversation.rose"
+
+# ─── 0. Harnais ──────────────────────────────────────────────────────────
+
+fn tg_test(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : "
+      + chaine(obtenu) + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn tg_test_s(nom: chaine, obtenu: chaine, attendu: chaine, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : ["
+      + obtenu + "] != [" + attendu + "]")
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn tg_test_b(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn tg_test_l(nom: chaine, obtenu: liste<entier>, attendu: liste<entier>, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn tg_test_ls(nom: chaine, obtenu: liste<chaine>, attendu: liste<chaine>, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+# ─── 1. FAUX MODÈLE — contrat md_* ──────────────────────────────────────
+
+# Layout volontairement minimal : [vocab, d, tetes, graine].
+fn md_taille() -> entier { retour 4 }
+
+fn md_creer(vocab: entier, d: entier, tetes: entier, graine: entier) -> liste<entier> {
+  retour ([vocab, d, tetes, graine])
+}
+
+fn md_est_valide(modele: liste<entier>) -> booleen {
+  si (longueur(modele) != md_taille()) { retour faux }
+  si (modele[0] < 2 ou modele[1] < 1 ou modele[2] < 1) { retour faux }
+  retour vrai
+}
+
+fn md_apprendre(modele: liste<entier>, tokens: liste<entier>, n: entier,
+                cible: entier, pas: entier) -> liste<entier> {
+  si (md_est_valide(modele) == faux) { retour modele }
+  retour ([modele[0], modele[1], modele[2], modele[3] + pas])
+}
+
+# Distribution entière DÉTERMINISTE sur le vocab, somme > 0.
+# Aucune randomisation : fonction pure de (graine, dernier token, n, i).
+fn md_sortie(modele: liste<entier>, tokens: liste<entier>, n: entier) -> liste<entier> {
+  $v = modele[0]
+  $g = modele[3]
+  $lt = 0
+  si (longueur(tokens) > 0 et tokens[0] >= 0) {
+    $lt = tokens[longueur(tokens) - 1]
+  }
+  $d = [0]
+  $i = 0
+  tant_que ($i < $v) {
+    $x = ($g + $i * 7 + $lt * 3 + n * 11) % ($v + 3)
+    joindre($d, $x * 1000)
+    $i = $i + 1
+  }
+  retour gen_sans_sentinel($d)
+}
+
+# ─── 2. Aides de test ────────────────────────────────────────────────────
+
+fn tg_onehot(v: entier, idx: entier) -> liste<entier> {
+  $d = [0]
+  $i = 0
+  tant_que ($i < $v) {
+    si ($i == idx) { joindre($d, 100000) } sinon { joindre($d, 0) }
+    $i = $i + 1
+  }
+  retour gen_sans_sentinel($d)
+}
+
+fn tg_repete(d: liste<entier>, nb: entier) -> liste<entier> {
+  $r = [0]
+  $k = 0
+  tant_que ($k < nb) {
+    $j = 0
+    tant_que ($j < longueur(d)) { joindre($r, d[$j]) ; $j = $j + 1 }
+    $k = $k + 1
+  }
+  retour gen_sans_sentinel($r)
+}
+
+fn tg_concat(a: liste<entier>, b: liste<entier>) -> liste<entier> {
+  $r = [0]
+  $k = 0
+  tant_que ($k < longueur(a)) { joindre($r, a[$k]) ; $k = $k + 1 }
+  $k = 0
+  tant_que ($k < longueur(b)) { joindre($r, b[$k]) ; $k = $k + 1 }
+  retour gen_sans_sentinel($r)
+}
+
+fn tg_dists_modele(m: liste<entier>, ctx: liste<entier>, pas: entier) -> liste<entier> {
+  $r = [0]
+  $k = 0
+  tant_que ($k < pas) {
+    $d = md_sortie(m, ctx, $k)
+    $j = 0
+    tant_que ($j < longueur($d)) { joindre($r, $d[$j]) ; $j = $j + 1 }
+    $k = $k + 1
+  }
+  retour gen_sans_sentinel($r)
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CAS 1..14 — contrat du faux modèle
+# ═══════════════════════════════════════════════════════════════════════════
+
+$F = md_creer(8, 4, 2, 7)
+
+tg_test("md_taille", md_taille(), 4, 1)
+tg_test("md_creer longueur", longueur($F), 4, 2)
+tg_test("md_creer vocab", $F[0], 8, 3)
+tg_test("md_creer dim", $F[1], 4, 4)
+tg_test("md_creer tetes", $F[2], 2, 5)
+tg_test("md_creer graine", $F[3], 7, 6)
+tg_test_b("md_est_valide vrai", md_est_valide($F), 7)
+tg_test_b("md_est_valide court", md_est_valide([8, 4]) == faux, 8)
+tg_test_b("md_est_valide vocab", md_est_valide([1, 4, 2, 7]) == faux, 9)
+tg_test_b("md_est_valide dim", md_est_valide([8, 0, 2, 7]) == faux, 10)
+tg_test_b("md_est_valide tetes", md_est_valide([8, 4, 0, 7]) == faux, 11)
+tg_test("md_apprendre graine", md_apprendre($F, [2], 1, 3, 5)[3], 12, 12)
+tg_test("md_apprendre longueur", longueur(md_apprendre($F, [2], 1, 3, 5)), 4, 13)
+tg_test("md_sortie longueur", longueur(md_sortie($F, [2, 3], 0)), 8, 14)
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CAS 15..22 — distribution déterministe et LCG
+# ═══════════════════════════════════════════════════════════════════════════
+
+tg_test_l("md_sortie déterministe", md_sortie($F, [2, 3], 0), md_sortie($F, [2, 3], 0), 15)
+tg_test_b("md_sortie positive", md_sortie($F, [2, 3], 0)[0] >= 0, 16)
+$D0 = md_sortie($F, [2, 3], 0)
+tg_test_b("md_sortie somme > 0", $D0[0] + $D0[1] + $D0[2] + $D0[3] + $D0[4] + $D0[5] + $D0[6] + $D0[7] > 0, 17)
+tg_test("gen_graine(0)", gen_graine(0), 1, 18)
+tg_test("gen_graine(-3)", gen_graine(-3), 1, 19)
+tg_test("gen_graine(42)", gen_graine(42), 42, 20)
+tg_test("gen_lcg(1)", gen_lcg(1), 1103527590, 21)
+tg_test("gen_lcg^2(1)", gen_lcg(gen_lcg(1)), 377401575, 22)
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CAS 23..32 — tirage, argmax, température
+# ═══════════════════════════════════════════════════════════════════════════
+
+tg_test("gen_tirage(1,e)", gen_tirage(1, 100000), 27590, 23)
+tg_test("gen_tirage graine normalisée", gen_tirage(0, 100000), gen_tirage(1, 100000), 24)
+tg_test("gen_tirage(e=0)", gen_tirage(1, 0), 0, 25)
+tg_test("gen_argmax simple", gen_argmax([1, 5, 3]), 1, 26)
+tg_test("gen_argmax premier", gen_argmax([5, 5, 1]), 0, 27)
+tg_test_l("temperature t=1 identité", gen_temperature([1, 2, 3], 1, 100000), [1, 2, 3], 28)
+tg_test("temperature t=0 somme", gen_temperature([1, 9, 3], 0, 100000)[0] + gen_temperature([1, 9, 3], 0, 100000)[1] + gen_temperature([1, 9, 3], 0, 100000)[2], 100000, 29)
+tg_test("temperature t=0 argmax", gen_argmax(gen_temperature([1, 9, 3], 0, 100000)), 1, 30)
+tg_test_b("temperature t=2 somme <= E", gen_temperature([10000, 90000, 30000], 2, 100000)[0] + gen_temperature([10000, 90000, 30000], 2, 100000)[1] + gen_temperature([10000, 90000, 30000], 2, 100000)[2] <= 100000, 31)
+tg_test("temperature t=2 netteté", gen_argmax(gen_temperature([10000, 90000, 30000], 2, 100000)), 1, 32)
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CAS 33..38 — choix et préfixe
+# ═══════════════════════════════════════════════════════════════════════════
+
+tg_test("gen_choix r<0 = argmax", gen_choix([1, 9, 3], -1), 1, 33)
+tg_test("gen_choix r=0", gen_choix([0, 5, 0], 0), 1, 34)
+tg_test("gen_choix r=max", gen_choix([0, 5, 0], 4), 1, 35)
+tg_test("gen_choix dist nulle", gen_choix([0, 0, 0], 7), 0, 36)
+tg_test_l("prefixe EOS retiré", gen_prefixe_nettoyer([2, 3, 1], 1), [2, 3], 37)
+tg_test_l("prefixe vide", gen_prefixe_nettoyer([1], 1), [-1], 38)
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CAS 39..53 — boucle autorégressive
+# ═══════════════════════════════════════════════════════════════════════════
+
+$D2 = tg_onehot(8, 2)
+$DE = tg_onehot(8, 1)
+$DIST3 = tg_repete($D2, 3)
+$VIDE = [-1]
+
+tg_test_l("max=0 tokens", gen_tokens($VIDE, $VIDE, 8, 1, 0, 1, 7, 100000), [-1], 39)
+tg_test("max=0 arret", gen_arret($VIDE, $VIDE, 8, 1, 0, 1, 7, 100000), gen_ARRET_MAX(), 40)
+tg_test("3 tokens émis", longueur(gen_tokens($VIDE, $DIST3, 8, 1, 3, 1, 7, 100000)), 3, 41)
+tg_test_l("3 tokens valeur", gen_tokens($VIDE, $DIST3, 8, 1, 3, 1, 7, 100000), [2, 2, 2], 42)
+tg_test("arret max", gen_arret($VIDE, $DIST3, 8, 1, 3, 1, 7, 100000), gen_ARRET_MAX(), 43)
+tg_test_l("déterminisme", gen_tokens($VIDE, $DIST3, 8, 1, 3, 1, 7, 100000), gen_tokens($VIDE, $DIST3, 8, 1, 3, 1, 7, 100000), 44)
+tg_test("EOS pas 0 arret", gen_arret([5, 6], tg_concat($DE, $DIST3), 8, 1, 4, 1, 7, 100000), gen_ARRET_EOS(), 45)
+tg_test_l("EOS pas 0 tokens", gen_tokens([5, 6], tg_concat($DE, $DIST3), 8, 1, 4, 1, 7, 100000), [5, 6], 46)
+tg_test("EOS pas 2 arret", gen_arret($VIDE, tg_concat(tg_repete($D2, 2), $DE), 8, 1, 4, 1, 7, 100000), gen_ARRET_EOS(), 47)
+tg_test_l("EOS pas 2 tokens", gen_tokens($VIDE, tg_concat(tg_repete($D2, 2), $DE), 8, 1, 4, 1, 7, 100000), [2, 2], 48)
+tg_test_l("prefixe conservé", gen_tokens([5, 6], $DIST3, 8, 1, 3, 1, 7, 100000), [5, 6, 2, 2, 2], 49)
+tg_test_l("glouton t=0 graine 7", gen_tokens($VIDE, $DIST3, 8, 1, 3, 0, 7, 100000), gen_tokens($VIDE, $DIST3, 8, 1, 3, 0, 999, 100000), 50)
+tg_test("dist manquante arret", gen_arret($VIDE, $VIDE, 8, 1, 5, 1, 7, 100000), gen_ARRET_DIST_MANQUANTE(), 51)
+tg_test("dist manquante partiel", longueur(gen_tokens($VIDE, tg_repete($D2, 2), 8, 1, 5, 1, 7, 100000)), 2, 52)
+tg_test("generation faux modele deterministe", gen_arret($VIDE, tg_dists_modele($F, [2, 3], 4), 8, 1, 4, 1, 7, 100000), gen_ARRET_MAX(), 53)
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CAS 54..60 — décodage et résultat
+# ═══════════════════════════════════════════════════════════════════════════
+
+$TOK = dc_apprendre(160)
+$RES = gen_resultat($VIDE, $DIST3, 8, 1, 3, 1, 7, 100000, $TOK)
+tg_test("resultat 2 cases", longueur($RES), 2, 54)
+tg_test_s("resultat tokens", $RES[1], gen_chaine_tokens(gen_tokens($VIDE, $DIST3, 8, 1, 3, 1, 7, 100000)), 55)
+tg_test_s("resultat texte", $RES[0], gen_texte(gen_tokens($VIDE, $DIST3, 8, 1, 3, 1, 7, 100000), $TOK), 56)
+tg_test_s("texte vide si aucun token", gen_texte([-1], $TOK), "", 57)
+tg_test_b("gen_modele_absent court", gen_modele_absent([8]), 58)
+tg_test_b("gen_modele_absent valide faux", gen_modele_absent($F) == faux, 59)
+tg_test("gen_modele_absent taille", md_taille(), 4, 60)
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CAS 61..68 — conversation multi-tours et métriques
+# ═══════════════════════════════════════════════════════════════════════════
+
+tg_test("cv_T", cv_T(), 16, 61)
+tg_test_b("ring créé valide", cv_ring_est_valide(cv_ring_creer()), 62)
+tg_test("ring longueur 0", cv_ring_longueur(cv_ring_creer()), 0, 63)
+tg_test("ring ajout", cv_ring_longueur(cv_ring_ajouter(cv_ring_creer(), 3)), 1, 64)
+
+$RING = cv_ring_creer()
+$K = 0
+tant_que ($K < 17) { $RING = cv_ring_ajouter($RING, $K + 2) ; $K = $K + 1 }
+tg_test("ring éviction T", cv_ring_longueur($RING), 16, 65)
+tg_test("ring éviction ancien", $RING[1], 3, 66)
+tg_test_b("ring plein", cv_ring_est_plein($RING), 67)
+tg_test_l("ring tokens vide", cv_ring_tokens(cv_ring_creer()), [-1], 68)
+
+# ── Au-delà de 68 : contrôles supplémentaires (cumulés, même harnais) ───
+
+tg_test_ls("format invite", [cv_format_invite("bonjour")], ["UT bonjour"], 69)
+tg_test_ls("format réponse", [cv_format_reponse("salut")], ["AT salut"], 70)
+tg_test("cv_reuse identique", cv_reuse("bonjour rose", "bonjour rose"), 100000, 71)
+tg_test("cv_reuse disjoint", cv_reuse("bonjour", "au revoir"), 0, 72)
+tg_test("cv_coherence contradiction", cv_coherence("grand jour", "petit nuit"), 0, 73)
+tg_test_b("cv_reutilise vrai", cv_reutilise_contexte("bonjour rose", "bonjour rose"), 74)
+tg_test_b("cv_reutilise faux", cv_reutilise_contexte("bonjour", "au revoir") == faux, 75)
+
+$H = cv_historique_creer()
+$H = cv_historique_ajouter($H, "bonjour", "bonjour rose")
+$H = cv_historique_ajouter($H, "quelle heure", "il fait nuit")
+$H = cv_historique_ajouter($H, "grand soleil", "grand et petit")
+tg_test("nb tours", cv_historique_nb_tours($H), 3, 76)
+tg_test_b("coherence dialogue définie", cv_coherence_dialogue($H) >= 0, 77)
+tg_test_b("modele absent court", cv_modele_absent([8]), 78)
+tg_test_b("modele absent valide faux", cv_modele_absent($F) == faux, 79)
+tg_test_b("refus non vide", cv_refus_modele() != "", 80)
+
+# ── Intégration 3 tours avec le faux modèle ─────────────────────────────
+
+$R = cv_ring_creer()
+$H2 = cv_historique_creer()
+$TOUR = 0
+tant_que ($TOUR < 3) {
+  $Q = "bonjour"
+  $CTX = cv_preparer_tour($TOK, $R, $Q)
+  $DISTS = tg_dists_modele($F, cv_ring_tokens($CTX), 4)
+  $REP = gen_resultat(cv_ring_tokens($CTX), $DISTS, 8, dc_eos(), 4, 1, 7, 100000, $TOK)
+  $R = cv_tour($R, cv_tokeniser($TOK, $Q), gen_tokens(cv_ring_tokens($CTX), $DISTS, 8, dc_eos(), 4, 1, 7, 100000))
+  $H2 = cv_historique_ajouter($H2, $Q, $REP[0])
+  $TOUR = $TOUR + 1
+}
+tg_test("3 tours historique", cv_historique_nb_tours($H2), 3, 81)
+tg_test_b("3 tours contexte conservé", cv_ring_longueur($R) > 0, 82)
+tg_test_b("3 tours métrique définie", cv_coherence_dialogue($H2) >= 0, 83)
+
+# ── Parseur de modèle sauvegardé ────────────────────────────────────────
+
+tg_test_l("parser entiers", gen_parser_entiers("1 2 -3 42"), [-1, 1, 2, -3, 42], 84)
+tg_test_l("parser modele", gen_modele_depuis_texte("8 4 2 7"), [8, 4, 2, 7], 85)
+tg_test_b("refus si modele absent", cv_modele_absent(gen_modele_depuis_texte("")), 86)
+
+afficher("TOTAL 86 CAS VERTS")

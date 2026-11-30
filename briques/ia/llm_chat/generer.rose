@@ -1,0 +1,358 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# generer.rose — COUCHE DE GÉNÉRATION / DÉCODAGE Rose pur (0.1.93+).
+# ═══════════════════════════════════════════════════════════════════════════
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/ia/llm_chat/generer.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_chat_generation.rose
+#
+# AUCUN poids, aucun téléchargement, aucun .rs, aucun GPU, aucun flottant :
+# tout est entier exact. Mode visé : ROSE_SANS_JIT=1 (le JIT du binaire
+# 0.1.93 casse les boucles imbriquées des prototypes LLM, voir ARCHI §0.2).
+#
+# ── CHOIX D'ARCHITECTURE (important, à lire avant de modifier) ────────────
+#
+# Ce module est VOLONTAIREMENT indépendant de `modele.rose`. Le vérificateur
+# d'import du binaire 0.1.93 exige qu'un fichier importé ne puisse appeler
+# qu'une fonction définie dans SON PROPRE chaînon d'import (mesuré le
+# 30/11/2026 : `Fonction 'x' inconnue` même si l'importateur la définit, et
+# `définie deux fois` si un même fichier est importé deux fois). Un fichier
+# de bibliothèque ne peut donc PAS « recevoir » un modèle de son appelant.
+#
+# En conséquence la distribution est fournie SOUS FORME DE DONNÉES :
+#   * `dists` = liste PLATE d'entiers, `nb_pas * vocab` cases,
+#     la distribution du pas k occupe les cases k*vocab .. (k+1)*vocab-1 ;
+#   * le pilote (conversation.rose + le lanceur CLI) appelle `md_sortie`
+#     du contrat et donne les distributions à `gen_detail` / `gen_tokens`.
+# Le cœur de boucle (arrêt EOS, longueur max, LCG, température, décodage)
+# est ici ; le modèle n'est qu'une SOURCE DE DISTRIBUTION interchangeable.
+# Cela permet de tester 100 % de la boucle avec un faux modèle déterministe
+# défini dans le fichier de test, sans dépendre du vrai `modele.rose`.
+#
+# LCG = source d'aléa POUR L'ÉCHANTILLONNAGE UNIQUEMENT, jamais un modèle.
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/llm_chat/tokeniseur.rose"
+
+# ─── 0. Constantes et utilitaires de liste ────────────────────────────────
+
+fn gen_E() -> entier { retour 100000 }
+fn gen_MAX_DEF() -> entier { retour 16 }
+fn gen_TEMPS_NEUTRE() -> entier { retour 1 }
+fn gen_TEMPS_AVIDE() -> entier { retour 0 }
+
+# Code d'arrêt renvoyé en dernière case de gen_detail.
+fn gen_ARRET_MAX() -> entier { retour 0 }
+fn gen_ARRET_EOS() -> entier { retour 1 }
+fn gen_ARRET_DIST_MANQUANTE() -> entier { retour 2 }
+
+# Retire le sentinelle d'une liste d'entiers construite par joindre.
+# Précondition : longueur(l) >= 2.
+fn gen_sans_sentinel(l: liste<entier>) -> liste<entier> {
+  si (longueur(l) <= 1) { retour ([-1]) }
+  $o = [l[1]]
+  $k = 2
+  tant_que ($k < longueur(l)) { joindre($o, l[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+# Toutes les cases sauf la dernière (utilisé pour séparer tokens et arrêt).
+# Convention : une liste de tokens VIDE est représentée par [-1] (Rose refuse
+# la liste vide) ; -1 n'est jamais un token valide du vocabulaire.
+fn gen_sans_dernier(l: liste<entier>) -> liste<entier> {
+  si (longueur(l) <= 1) { retour ([-1]) }
+  $o = [l[0]]
+  $k = 1
+  tant_que ($k + 1 < longueur(l)) { joindre($o, l[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+fn gen_dernier(l: liste<entier>) -> entier {
+  retour l[longueur(l) - 1]
+}
+
+# Préfixe nettoyé : on retire les EOS de fin (marqueurs de fin de l'encodeur).
+# Séquence vide -> [-1] (sentinelle « aucun token », jamais un token valide).
+fn gen_prefixe_nettoyer(prefixe: liste<entier>, eos: entier) -> liste<entier> {
+  $n = longueur(prefixe)
+  tant_que ($n > 0 et prefixe[$n - 1] == eos) { $n = $n - 1 }
+  si ($n <= 0 ou prefixe[0] == -1) { retour ([-1]) }
+  $o = [prefixe[0]]
+  $k = 1
+  tant_que ($k < $n) { joindre($o, prefixe[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+# ─── 1. LCG — aléa déterministe, PAS un modèle ───────────────────────────
+
+# Graine normalisée : 0 et les valeurs négatives sont ramenées à 1.
+fn gen_graine(graine: entier) -> entier {
+  si (graine <= 0) { retour 1 }
+  retour graine
+}
+
+# LCG classique (a=1103515245, c=12345, m=2^31). Arithmétique Rose exacte :
+# aucun débordement, résultat reproductible au bit près sur toutes les voies.
+fn gen_lcg(etat: entier) -> entier {
+  $s = gen_graine(etat)
+  $n = (1103515245 * $s + 12345) % 2147483648
+  si ($n < 0) { retour 0 - $n }
+  retour $n
+}
+
+# Tirage entier dans [0, e) à partir de l'état LCG courant.
+fn gen_tirage(etat: entier, e: entier) -> entier {
+  si (e <= 0) { retour 0 }
+  retour gen_lcg(etat) % e
+}
+
+# ─── 2. Température entière déterministe ─────────────────────────────────
+
+# p^t en virgule fixe : p multiplié (t-1) fois, avec une seule troncature
+# arrondie par étape. t=1 rend p ; t>=2 rend une distribution plus nette.
+fn gen_puissance_fixe(p: entier, t: entier, e: entier) -> entier {
+  $r = p
+  $k = 1
+  tant_que ($k < t et e > 0) {
+    $r = ($r * p + e ÷ 2) ÷ e
+    $k = $k + 1
+  }
+  si ($r < 0) { retour 0 }
+  retour $r
+}
+
+fn gen_argmax(dist: liste<entier>) -> entier {
+  $m = 0
+  $k = 1
+  tant_que ($k < longueur(dist)) {
+    si (dist[$k] > dist[$m]) { $m = $k }
+    $k = $k + 1
+  }
+  retour $m
+}
+
+# Température = exposant de NETTETÉ entier (pas une température flottante) :
+#   0 -> toute la masse sur l'argmax (glouton) ;
+#   1 -> distribution inchangée (neutre) ;
+#   t>=2 -> p^t renormalisé en virgule fixe (plus net).
+# Somme de sortie = e - δ, 0 <= δ <= 1 (le résidu est mis dans la dernière
+# case, comme dans tenseur.rose ts_softmax).
+fn gen_temperature(dist: liste<entier>, t: entier, e: entier) -> liste<entier> {
+  $n = longueur(dist)
+  si ($n == 0 ou e <= 0) { retour ([0]) }
+  $o = [0]
+  $k = 0
+  si (t == gen_TEMPS_AVIDE()) {
+    $g = gen_argmax(dist)
+    tant_que ($k < $n) {
+      si ($k == $g) { joindre($o, e) } sinon { joindre($o, 0) }
+      $k = $k + 1
+    }
+    retour gen_sans_sentinel($o)
+  }
+  si (t == gen_TEMPS_NEUTRE()) {
+    tant_que ($k < $n) {
+      $p = dist[$k]
+      si ($p < 0) { $p = 0 }
+      si ($p > e) { $p = e }
+      joindre($o, $p)
+      $k = $k + 1
+    }
+    retour gen_sans_sentinel($o)
+  }
+  $tot = 0
+  tant_que ($k < $n) {
+    $q = gen_puissance_fixe(dist[$k], t, e)
+    joindre($o, $q)
+    $tot = $tot + $q
+    $k = $k + 1
+  }
+  $o = gen_sans_sentinel($o)
+  si ($tot <= 0) {
+    $g = gen_argmax(dist)
+    $r = [0]
+    $k = 0
+    tant_que ($k < $n) {
+      si ($k == $g) { joindre($r, e) } sinon { joindre($r, 0) }
+      $k = $k + 1
+    }
+    retour gen_sans_sentinel($r)
+  }
+  $r = [0]
+  $somme = 0
+  $k = 0
+  tant_que ($k + 1 < $n) {
+    $v = ($o[$k] * e) ÷ $tot
+    joindre($r, $v)
+    $somme = $somme + $v
+    $k = $k + 1
+  }
+  joindre($r, e - $somme)
+  retour gen_sans_sentinel($r)
+}
+
+# ─── 3. Choix d'un token — échantillonnage déterministe ──────────────────
+
+# r est un tirage dans [0, total) ; sélection par distribution cumulée.
+# r<0 force l'argmax (convention documentée pour le mode glouton).
+fn gen_choix(dist: liste<entier>, r: entier) -> entier {
+  $n = longueur(dist)
+  si ($n == 0) { retour 0 }
+  si (r < 0) { retour gen_argmax(dist) }
+  $tot = 0
+  $k = 0
+  tant_que ($k < $n) {
+    si (dist[$k] > 0) { $tot = $tot + dist[$k] }
+    $k = $k + 1
+  }
+  si ($tot <= 0) { retour gen_argmax(dist) }
+  $cible = r % $tot
+  $cum = 0
+  $k = 0
+  tant_que ($k < $n) {
+    $p = dist[$k]
+    si ($p < 0) { $p = 0 }
+    $cum = $cum + $p
+    si ($cum > $cible) { retour $k }
+    $k = $k + 1
+  }
+  retour gen_argmax(dist)
+}
+
+# Pas complet : distribue le tirage et met à jour l'état LCG.
+# Retourne [token_choisi, nouvel_etat_lcg].
+fn gen_pas(dist: liste<entier>, t: entier, graine: entier, e: entier) -> liste<entier> {
+  $etat = gen_lcg(graine)
+  $r = gen_tirage($etat, e)
+  $choix = gen_choix(gen_temperature(dist, t, e), $r)
+  retour ([choix, $etat])
+}
+
+# ─── 4. Boucle autorégressive ────────────────────────────────────────────
+
+# `dists` est PLAT : nb_pas*vocab cases, distribution k à k*vocab.
+# Retour [tokens..., arret] avec arret dans {0=max, 1=EOS, 2=dist manquante}.
+# Le token EOS qui arrête la boucle n'est PAS inclus dans les tokens rendus.
+fn gen_detail(prefixe: liste<entier>, dists: liste<entier>, vocab: entier,
+              eos: entier, max: entier, t: entier, graine: entier,
+              e: entier) -> liste<entier> {
+  $out = [0]
+  si (vocab <= 0) {
+    joindre($out, gen_ARRET_DIST_MANQUANTE())
+    retour gen_sans_sentinel($out)
+  }
+  $toks = gen_prefixe_nettoyer(prefixe, eos)
+  $k = 0
+  si ($toks[0] != -1) {
+    tant_que ($k < longueur($toks)) { joindre($out, $toks[$k]) ; $k = $k + 1 }
+  }
+  $etat = gen_graine(graine)
+  $pas = 0
+  $arret = gen_ARRET_MAX()
+  tant_que ($pas < max et $arret == gen_ARRET_MAX()) {
+    $base = $pas * vocab
+    si ($base + vocab > longueur(dists) - 0) {
+      $arret = gen_ARRET_DIST_MANQUANTE()
+    } sinon {
+      $dist = [0]
+      $j = 0
+      tant_que ($j < vocab) { joindre($dist, dists[$base + $j]) ; $j = $j + 1 }
+      $dist = gen_sans_sentinel($dist)
+      $etat = gen_lcg($etat)
+      $r = gen_tirage($etat, e)
+      $choix = gen_choix(gen_temperature($dist, t, e), $r)
+      si ($choix == eos) {
+        $arret = gen_ARRET_EOS()
+      } sinon {
+        joindre($out, $choix)
+      }
+    }
+    $pas = $pas + 1
+  }
+  joindre($out, $arret)
+  retour gen_sans_sentinel($out)
+}
+
+fn gen_tokens(prefixe: liste<entier>, dists: liste<entier>, vocab: entier,
+              eos: entier, max: entier, t: entier, graine: entier,
+              e: entier) -> liste<entier> {
+  retour gen_sans_dernier(gen_detail(prefixe, dists, vocab, eos, max, t, graine, e))
+}
+
+fn gen_arret(prefixe: liste<entier>, dists: liste<entier>, vocab: entier,
+             eos: entier, max: entier, t: entier, graine: entier,
+             e: entier) -> entier {
+  retour gen_dernier(gen_detail(prefixe, dists, vocab, eos, max, t, graine, e))
+}
+
+# ─── 5. Décodage — renvoi des tokens ET de la chaîne ─────────────────────
+
+# Rose n'a pas de tuple : `gen_resultat` rend une liste<chaine> de 2 cases,
+# [texte_decode, tokens_en_chaine], et `gen_tokens` rend les tokens seuls.
+fn gen_texte(tokens: liste<entier>, tok: liste<entier>) -> chaine {
+  si (longueur(tokens) == 0 ou tokens[0] == -1) { retour "" }
+  retour dc_decoder(tok, tokens)
+}
+
+fn gen_chaine_tokens(tokens: liste<entier>) -> chaine {
+  si (longueur(tokens) == 0 ou tokens[0] == -1) { retour "" }
+  $s = ""
+  $k = 0
+  tant_que ($k < longueur(tokens)) {
+    si ($k > 0) { $s = $s + "," }
+    $s = $s + chaine(tokens[$k])
+    $k = $k + 1
+  }
+  retour $s
+}
+
+fn gen_resultat(prefixe: liste<entier>, dists: liste<entier>, vocab: entier,
+                eos: entier, max: entier, t: entier, graine: entier,
+                e: entier, tok: liste<entier>) -> liste<chaine> {
+  $tks = gen_tokens(prefixe, dists, vocab, eos, max, t, graine, e)
+  retour ([gen_texte($tks, tok), gen_chaine_tokens($tks)])
+}
+
+# ─── 6. Garde-fou « modèle absent » (refus explicite, jamais de repli) ───
+
+# Ce contrôle STRUCTUREL ne remplace pas md_est_valide du contrat : il est
+# appelé AVANT pour refuser une liste vide ou sentinelle sans toucher au modèle.
+fn gen_modele_absent(modele: liste<entier>) -> booleen {
+  si (longueur(modele) < 2) { retour vrai }
+  si (modele[0] < 2) { retour vrai }
+  si (modele[1] < 1) { retour vrai }
+  retour faux
+}
+
+# ─── 7. Lecture d'un modèle sauvegardé (texte d'entiers) ─────────────────
+
+# Parse tout entier décimal (signe '-' inclus), séparateurs = tout le reste.
+# Retour [-1, valeurs...] : la case 0 est une sentinelle jamais comptée.
+fn gen_parser_entiers(texte: chaine) -> liste<entier> {
+  $r = [-1]
+  $v = 0
+  $signe = 1
+  $actif = faux
+  $k = 0
+  tant_que ($k <= longueur(texte)) {
+    $c = " "
+    si ($k < longueur(texte)) { $c = sous_chaine(texte, $k, $k + 1) }
+    $o = 0
+    si ($c != "") { $o = ordre($c) }
+    $chiffre = faux
+    si ($o >= 48 et $o <= 57) { $chiffre = vrai }
+    $moins = faux
+    si ($o == 45) { $moins = vrai }
+    si ($chiffre == vrai ou $moins == vrai) {
+      si ($actif == faux) { $v = 0 ; $signe = 1 ; $actif = vrai }
+      si ($moins == vrai) { $signe = 0 - 1 } sinon { $v = $v * 10 + ($o - 48) }
+    } sinon {
+      si ($actif == vrai) { joindre($r, $v * $signe) ; $actif = faux }
+    }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn gen_modele_depuis_texte(texte: chaine) -> liste<entier> {
+  retour gen_sans_sentinel(gen_parser_entiers(texte))
+}
