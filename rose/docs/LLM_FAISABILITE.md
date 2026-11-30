@@ -310,3 +310,100 @@ vectorisés/FMA dans le moteur. Prochaine étape mesurable : un opérateur de
 produit scalaire sur vecteurs i64 avec accumulation i128 exposé comme
 primitive Rose, puis re-mesure du prototype — **avant** toute discussion de
 poids externes, qui restent interdits dans ce chantier.
+
+## 10. Addendum du 30/11/2026 — entraînement sans copie de modèle (×6,9 mesuré)
+
+### 10.1 Baseline reproductible (AVANT modification)
+
+`briques/ia/demo_llm_cache.rose`, `ROSE_SANS_JIT=1`, 7 exécutions complètes,
+médianes (min–max) relevées dans `/tmp/opencode/llm_bench_ab.txt` :
+
+| Mesure | Médiane | Min | Max |
+|---|---:|---:|---:|
+| 15 prédictions, sans cache | 136 ms | 135 | 137 |
+| 15 prédictions, cache Q/K/V | 23 ms | 23 | 24 |
+| 100 pas, sans cache | 15 069 ms | 15 058 | 15 133 |
+| 100 pas, cache Q/K/V | 2 624 ms | 2 622 | 2 635 |
+
+Golden capturé avant modification : 15 distributions complètes, modèle après
+10 pas, modèle après 100 pas (fichier `/tmp/opencode/llm_golden_avant.txt`,
+3 866 octets). Empreintes entières `Σ (k+1)·modèle[k]` : **−42 410 236**
+après 10 pas, **−37 248 336** après 100 pas ; empreinte des 15 distributions :
+**3 673 766**.
+
+### 10.2 Changement structurant (une seule optimisation)
+
+Le coût dominant de `lm_entrainer_cache` n'était pas le produit scalaire mais
+les **copies de listes** : 32 appels à `lm_set` sur le modèle entier (258
+entiers) à chaque pas, soit 8 256 copies, plus 480 copies de 32 entiers pour
+le gradient. Nouvelles fonctions, ajoutées **sans toucher aux anciennes** :
+
+- `lm_set_bloc(lst, off, vals)` — remplace un bloc en reconstruisant la liste
+  **une seule fois** (258 copies au lieu de 8 256 par pas) ;
+- `lm_ctx_cache(...)` — calcule les 15 contextes attentionnels **une fois**.
+  Ils ne dépendent que de Q/K/V (figés) et du corpus, jamais de la tête
+  `Wout` entraînée ;
+- `lm_logits_plate(...)` — logits lus directement dans le contexte plat ;
+- `lm_entrainer_opt(...)` — gradient construit une seule fois (un terme par
+  `(t,v,j)`, sommé dans l'ordre `t` croissant comme dans la référence), puis
+  mise à jour de la tête en un seul passage.
+
+L'arithmétique est **la même** : mêmes `lm_mul(err, ctx)`, mêmes termes, même
+ordre des sommes sur `t`. Aucun poids, aucune primitive Rust, aucune
+approximation. Aucune sémantique modifiée.
+
+### 10.3 Preuve d'égalité et gains (mesurés)
+
+`briques/ia/demo_llm_opt.rose` vérifie à chaque exécution :
+
+- `set_bloc_correct=vrai` ;
+- `dist_fp=3673766` = empreinte golden d'avant optimisation ;
+- `modele10_opt_egal_cache=vrai` **et** empreinte −42 410 236 ;
+- `modele100_opt_egal_cache=vrai` **et** empreinte −37 248 336 ;
+- `egalite_totale=1` (sortie `quitter(9)` sinon).
+
+Le golden complet rejoué après modification est **octet pour octet identique**
+à celui d'avant (`diff -u` sur 3 866 octets). Le banc conservé : **44/44**.
+
+Mesures entrelacées A/B, 7 séries, médianes :
+
+| Mesure | Médiane | Min | Max |
+|---|---:|---:|---:|
+| 15 prédictions, cache (contrôle) | 23 ms | 23 | 24 |
+| 15 prédictions, démo opt | 23 ms | 23 | 24 |
+| 100 pas, cache (contrôle, n=14) | 2 649,5 ms | 2 631 | 2 680 |
+| **100 pas, optimisé** | **384 ms** | 380 | 386 |
+
+Gain médian : **×6,9** sur l'entraînement par rapport au cache Q/K/V, et
+**×39,4** par rapport à la version sans cache. L'inférence est **inchangée**
+(23 ms) : cette optimisation cible l'entraînement, pas la propagation.
+
+### 10.4 Ce qui reste bloqué — état honnête
+
+- Ce prototype **n'est toujours pas un LLM fonctionnel** : vocab 4, dim 8,
+  une tête, 16 tokens, entraînement de la tête seulement (Q/K/V restent
+  figés). Aucun texte utile n'est produit.
+- Le JIT reste inutilisable sur ce banc (échec « index sur une valeur qui
+  n'est pas une liste ») : toutes les mesures ci-dessus sont faites avec
+  `ROSE_SANS_JIT=1`.
+- Le gain vient d'une **réorganisation des calculs dans le langage**, pas
+  d'un noyau tensoriel. Chaque multiplication reste un appel Rose avec
+  division entière. Le moteur n'a toujours ni type tenseur, ni noyau
+  vectorisé/FMA, ni accumulation i128 exposée à Rose.
+- La projection « ~1,9 h/token » du §5.3 (et rappelée au §8) était un ordre
+  de grandeur **daté, sans cache KV**, déduit de 2,8 µs/multiplication.
+  **Ce n'est pas une mesure courante et ne doit pas être recité comme un
+  fait.** Les seuls faits mesurés aujourd'hui sont les tableaux ci-dessus.
+- Poids/modèles externes, Rust dans le moteur et publication git restent
+  hors périmètre.
+
+### 10.5 Reproduction
+
+```bash
+cd /home/clausake/Stefan/ROSE
+./rose/target/release/rose verif briques/ia/llm_mini.rose
+./rose/target/release/rose verif briques/ia/demo_llm_opt.rose
+ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_mini.rose | tail -1   # 44/44
+ROSE_SANS_JIT=1 ./rose/target/release/rose briques/ia/demo_llm_cache.rose        # contrôle
+ROSE_SANS_JIT=1 ./rose/target/release/rose briques/ia/demo_llm_opt.rose          # preuve + gain
+```
