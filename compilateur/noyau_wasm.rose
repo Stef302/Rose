@@ -492,13 +492,45 @@ fn definir() -> entier {
   retour 0
 }
 
-# ── simplificateur linéaire (commande >>~) ───────────────────────────────
+# ── simplificateur formel multivarié (commande >>~) ──────────────────────
 # Rose n'a pas de multiplication implicite dans >> ; ce mode formel accepte
-# `3x` et `3*x` et rend le polynôme simplifié, par exemple -4x pour 3x - 7x.
-fn fs_var_suite() -> entier {
-  $p = blancs_expr(getpos())
-  si (estlettre(oct($p)) == 1) { setpos($p + 1); retour fs_var_suite() }
+# `3x` et `3*x`. Quatre formes, toutes documentées dans FORMEL_MULTIVAR.md :
+#   >>~ EXPR        multivarié : chaque lettre garde son identité (défaut)
+#   >>~ VAR EXPR    canon univarié : TOUTE lettre est ramenée à VAR
+#   >>~* EXPR       erreur : repli désactivé, aucune variable spécifiée
+#   >>~* VAR EXPR   strict : aucune fusion, même avec VAR déclarée
+# Ordre de sortie déterministe : lettres a..z par code croissant, puis la
+# constante. Coefficients EXACTS en entiers (pas de virgule fixe E=100000
+# ici : le WASM ne porte que des entiers i64). Une lettre majuscule est
+# ramenée à sa minuscule. Le noyau WASM ne porte QUE les variables a..z
+# (une lettre) ; les identifiants multi-lettres et Unicode restent propres
+# au moteur formel complet (`compilateur/moteur_complet.rose`).
+#
+# Mémoire : 151000+8*i = coefficient de la lettre i (i = code-97),
+#           151208 = constante, 151216 = mode (0 multivarié / 1 canon),
+#           151224 = code de la variable canonique.
+
+fn fs_est_var($c: entier) -> entier {
+  si (($c >= 97 et $c <= 122) ou ($c >= 65 et $c <= 90)) { retour 1 }
   retour 0
+}
+
+fn fs_minuscule($c: entier) -> entier {
+  si ($c >= 65 et $c <= 90) { retour $c + 32 }
+  retour $c
+}
+
+fn fs_sauter_ident($c: entier) -> entier {
+  $p = blancs_expr(getpos())
+  si (fs_est_var(oct($p)) == 1) { setpos($p + 1); retour fs_sauter_ident($c) }
+  retour $c
+}
+
+fn fs_lire_var() -> entier {
+  $p = blancs_expr(getpos())
+  $c = fs_minuscule(oct($p))
+  setpos($p + 1)
+  retour fs_sauter_ident($c)
 }
 
 fn fs_nb_suite($v: entier) -> entier {
@@ -510,9 +542,17 @@ fn fs_nb_suite($v: entier) -> entier {
   retour $v
 }
 
-fn fs_ajouter($a: entier, $b: entier) -> entier {
-  em(151000, $a)
-  em(151008, $b)
+# $c = 0 : constante ; sinon code minuscule de la lettre. En mode canon
+# (151216 == 1), toute lettre est ajoutée au slot de 151224.
+fn fs_ajouter($c: entier, $v: entier) -> entier {
+  si ($c == 0) {
+    em(151208, lm(151208) + $v)
+    retour 0
+  }
+  $t = $c
+  si (lm(151216) == 1) { $t = lm(151224) }
+  $slot = 151000 + 8 * ($t - 97)
+  em($slot, lm($slot) + $v)
   retour 0
 }
 
@@ -526,9 +566,9 @@ fn fs_terme() -> entier {
   si ($c == 43) { setpos($p + 1) }
   $q = blancs_expr(getpos())
   $d = oct($q)
-  si (estlettre($d) == 1) {
-    $z = fs_var_suite()
-    $z = fs_ajouter(lm(151000) + $s, lm(151008))
+  si (fs_est_var($d) == 1) {
+    $v = fs_lire_var()
+    $z = fs_ajouter($v, $s)
     retour fs_terme()
   }
   si (estch($d) == 1) {
@@ -536,16 +576,20 @@ fn fs_terme() -> entier {
     $r = blancs_expr(getpos())
     si (oct($r) == 42) {
       setpos($r + 1)
-      $z = fs_var_suite()
-      $z = fs_ajouter(lm(151000) + $v, lm(151008))
+      $u = blancs_expr(getpos())
+      si (fs_est_var(oct($u)) == 1) {
+        $w = fs_lire_var()
+        $z = fs_ajouter($w, $v)
+        retour fs_terme()
+      }
       retour fs_terme()
     }
-    si (estlettre(oct($r)) == 1) {
-      $z = fs_var_suite()
-      $z = fs_ajouter(lm(151000) + $v, lm(151008))
+    si (fs_est_var(oct($r)) == 1) {
+      $w = fs_lire_var()
+      $z = fs_ajouter($w, $v)
       retour fs_terme()
     }
-    $z = fs_ajouter(lm(151000), lm(151008) + $v)
+    $z = fs_ajouter(0, $v)
     retour fs_terme()
   }
   setpos($q + 1)
@@ -566,21 +610,129 @@ fn fs_nb($v: entier) -> entier {
   retour 0
 }
 
-fn fs_afficher() -> entier {
-  $a = lm(151000)
-  $b = lm(151008)
-  si ($a == 0) {
-    si ($b == 0) { fs_nb(0) }
-    si ($b != 0) { fs_nb($b) }
-    ecr(10)
-    retour 0
+fn fs_afficher_const($deja: entier) -> entier {
+  $b = lm(151208)
+  $visible = 0
+  si ($b > 0 et $deja == 1) { ecr(32); ecr(43); ecr(32); $visible = 1 }
+  $m = $b
+  si ($m < 0) {
+    si ($deja == 1) { ecr(32); ecr(45); ecr(32) }
+    si ($deja == 0) { ecr(45) }
+    $visible = 1
+    $m = 0 - $m
   }
-  si ($a == 1) { ecr(120) }
-  si ($a == 0 - 1) { ecr(45); ecr(120) }
-  si ($a != 1 et $a != 0 - 1) { fs_nb($a); ecr(120) }
-  si ($b > 0) { ecr(43); fs_nb($b) }
-  si ($b < 0) { ecr(45); fs_nb(0 - $b) }
+  si ($m != 0) { fs_nb($m); $visible = 1 }
+  si ($visible == 0 et $deja == 0) { fs_nb(0) }
   ecr(10)
+  retour 0
+}
+
+fn fs_afficher_var($i: entier, $deja: entier) -> entier {
+  si ($i >= 26) { retour fs_afficher_const($deja) }
+  $a = lm(151000 + 8 * $i)
+  si ($a == 0) { retour fs_afficher_var($i + 1, $deja) }
+  si ($a < 0) {
+    si ($deja == 1) { ecr(32); ecr(45); ecr(32) }
+    si ($deja == 0) { ecr(45) }
+  }
+  si ($a > 0 et $deja == 1) { ecr(32); ecr(43); ecr(32) }
+  $m = $a
+  si ($m < 0) { $m = 0 - $m }
+  si ($m != 1) { fs_nb($m) }
+  ecr(97 + $i)
+  retour fs_afficher_var($i + 1, 1)
+}
+
+fn fs_afficher() -> entier {
+  retour fs_afficher_var(0, 0)
+}
+
+# Message d'erreur explicite, en ASCII pur (aucune chaîne littérale dans le
+# noyau WASM : l'émetteur n'en porte pas). "Rose: erreur >>~* : aucune
+# variable (ex: >>~* y 3x+2y)\n"
+fn fs_erreur_car($i: entier) -> entier {
+  si ($i == 0) { ecr(82) }
+  si ($i == 1) { ecr(111) }
+  si ($i == 2) { ecr(115) }
+  si ($i == 3) { ecr(101) }
+  si ($i == 4) { ecr(58) }
+  si ($i == 5) { ecr(32) }
+  si ($i == 6) { ecr(101) }
+  si ($i == 7) { ecr(114) }
+  si ($i == 8) { ecr(114) }
+  si ($i == 9) { ecr(101) }
+  si ($i == 10) { ecr(117) }
+  si ($i == 11) { ecr(114) }
+  si ($i == 12) { ecr(32) }
+  si ($i == 13) { ecr(62) }
+  si ($i == 14) { ecr(62) }
+  si ($i == 15) { ecr(126) }
+  si ($i == 16) { ecr(42) }
+  si ($i == 17) { ecr(32) }
+  si ($i == 18) { ecr(58) }
+  si ($i == 19) { ecr(32) }
+  si ($i == 20) { ecr(97) }
+  si ($i == 21) { ecr(117) }
+  si ($i == 22) { ecr(99) }
+  si ($i == 23) { ecr(117) }
+  si ($i == 24) { ecr(110) }
+  si ($i == 25) { ecr(101) }
+  si ($i == 26) { ecr(32) }
+  si ($i == 27) { ecr(118) }
+  si ($i == 28) { ecr(97) }
+  si ($i == 29) { ecr(114) }
+  si ($i == 30) { ecr(105) }
+  si ($i == 31) { ecr(97) }
+  si ($i == 32) { ecr(98) }
+  si ($i == 33) { ecr(108) }
+  si ($i == 34) { ecr(101) }
+  si ($i == 35) { ecr(32) }
+  si ($i == 36) { ecr(40) }
+  si ($i == 37) { ecr(101) }
+  si ($i == 38) { ecr(120) }
+  si ($i == 39) { ecr(58) }
+  si ($i == 40) { ecr(32) }
+  si ($i == 41) { ecr(62) }
+  si ($i == 42) { ecr(62) }
+  si ($i == 43) { ecr(126) }
+  si ($i == 44) { ecr(42) }
+  si ($i == 45) { ecr(32) }
+  si ($i == 46) { ecr(121) }
+  si ($i == 47) { ecr(32) }
+  si ($i == 48) { ecr(51) }
+  si ($i == 49) { ecr(120) }
+  si ($i == 50) { ecr(43) }
+  si ($i == 51) { ecr(50) }
+  si ($i == 52) { ecr(121) }
+  si ($i == 53) { ecr(41) }
+  retour 0
+}
+
+fn fs_erreur_msg($i: entier) -> entier {
+  si ($i >= 54) { ecr(10); retour 0 }
+  $z = fs_erreur_car($i)
+  retour fs_erreur_msg($i + 1)
+}
+
+# Lit un éventuel mot de déclaration juste après >>~ / >>~* et retourne son
+# code minuscule (0 si le mot commence l'expression). Règle : déclaration
+# seulement si le mot est suivi d'un chiffre, de '(' ou d'une lettre.
+fn fs_fin_ident($p: entier) -> entier {
+  si ($p >= lm(0)) { retour $p }
+  si (fs_est_var(oct($p)) == 1) { retour fs_fin_ident($p + 1) }
+  retour $p
+}
+
+fn fs_est_declaration($c: entier) -> entier {
+  si (estch($c) == 1) { retour 1 }
+  si ($c == 40) { retour 1 }
+  si (fs_est_var($c) == 1) { retour 1 }
+  retour 0
+}
+
+fn fs_var_declaration($d: entier) -> entier {
+  $e = blancs_expr(fs_fin_ident($d))
+  si (fs_est_declaration(oct($e)) == 1) { retour fs_minuscule(oct($d)) }
   retour 0
 }
 
@@ -590,9 +742,24 @@ fn traiter() -> entier {
   setpos($p)
   $c = oct($p)
   si ($c == 62 et oct($p + 1) == 62 et oct($p + 2) == 126) {
-    setpos($p + 3)
-    em(151000, 0)
-    em(151008, 0)
+    effacer_i(151000, 32)
+    $q = blancs_expr($p + 3)
+    $strict = 0
+    si (oct($q) == 42) { $strict = 1; $q = $q + 1 }
+    $q = blancs_expr($q)
+    $var = 0
+    si (fs_est_var(oct($q)) == 1) { $var = fs_var_declaration($q) }
+    si ($strict == 1 et $var == 0) {
+      $z = fs_erreur_msg(0)
+      sauter_ligne()
+      retour traiter()
+    }
+    # mode 1 = canon (repli sur $var) ; 0 = multivarié (strict compris).
+    em(151216, 0)
+    si ($var != 0 et $strict == 0) { em(151216, 1) }
+    em(151224, $var)
+    si ($var != 0) { $q = blancs_expr(fs_fin_ident($q)) }
+    setpos($q)
     $z = fs_terme()
     $z = fs_afficher()
     sauter_ligne()
@@ -673,8 +840,9 @@ fn rose_execute($p: entier, $n: entier) -> entier {
   em(40, 0)
   em(48, 0)
   em(56, 0)
-  em(151000, 0)
-  em(151008, 0)
+  # 26 slots de lettres (151000..151200), constante (151208), mode (151216)
+  # et variable canonique (151224) : tout est remis à zéro à chaque appel.
+  effacer_i(151000, 32)
   # Le pont JS réutilise UNE SEULE instance pour tous les appels : sans
   # remise à zéro, les variables/fonctions du cas précédent persistaient
   # (c6 `>> x` rendait 17 au lieu d'une erreur).
