@@ -1,8 +1,8 @@
 {
   "name": "rose-langage",
   "displayName": "Rose — langage de programmation",
-  "description": "Langage en français : syntaxe française, types exacts (BigInt, rationnels), compilation JIT/AOT, auto-hébergement, GUI native, WASM, outils VS Code (coloration, diagnostics, exécution, LaTeX).",
-  "version": "0.1.72",
+  "description": "Langage en français : syntaxe française, types exacts (BigInt, rationnels), calcul formel multi-variables, compilation JIT/AOT, auto-hébergement, GUI native, WASM, outils VS Code (coloration, diagnostics, exécution, LaTeX).",
+  "version": "0.1.97",
   "publisher": "stef302",
   "author": "Stef_302",
   "license": "MIT",
@@ -41,7 +41,8 @@
     "onCommand:rose.openTerminal",
     "onCommand:rose.openWebsite",
     "onCommand:rose.validate",
-    "workspaceContains:**/*.rose"
+    "workspaceContains:**/*.rose",
+    "onCommand:rose.formel"
   ],
   "contributes": {
     "languages": [
@@ -138,6 +139,12 @@
         "title": "Rose : exécuter puis ouvrir une console",
         "category": "Rose",
         "icon": "$(terminal)"
+      },
+      {
+        "command": "rose.formel",
+        "title": "Rose : calcul formel (expression multi-variables)",
+        "category": "Rose",
+        "icon": "$(symbol-operator)"
       }
     ],
     "menus": {
@@ -217,6 +224,12 @@
         "key": "ctrl+alt+c",
         "mac": "cmd+alt+c",
         "when": "editorTextFocus && resourceLangId == rose"
+      },
+      {
+        "command": "rose.formel",
+        "key": "ctrl+alt+f",
+        "mac": "cmd+alt+f",
+        "when": "editorTextFocus && resourceLangId == rose"
       }
     ],
     "configuration": {
@@ -266,6 +279,11 @@
           "type": "string",
           "default": "%%",
           "description": "Marqueur de ligne LaTeX : une ligne qui commence par ce symbole est rendue par « Rose : générer le LaTeX des lignes marquées »."
+        },
+        "rose.moteurSource": {
+          "type": "string",
+          "default": "compilateur/moteur_complet.rose",
+          "description": "Chemin vers le moteur complet Rose (source) utilisé par la commande de calcul formel."
         }
       }
     },

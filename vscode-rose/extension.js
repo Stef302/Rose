@@ -41,6 +41,8 @@ const STDLIB = {
   'fib': { sig: 'fib(n)', doc: 'Fibonacci' },
   'fibonacci': { sig: 'fibonacci(n)', doc: 'Fibonacci' },
   'pgcd': { sig: 'pgcd(a, b)', doc: 'Plus grand commun diviseur' },
+  'simplifier': { sig: 'simplifier(expr)', doc: 'Calcul formel multi-variables : accepte les préfixes >>~, >>~ VAR et >>~* (repli désactivé)' },
+  'formel_canoniser': { sig: 'formel_canoniser(expr, variable)', doc: 'Canonise un polynôme sur une variable choisie (ramène les autres lettres à cette variable)' },
   'gcd': { sig: 'gcd(a, b)', doc: 'Plus grand commun diviseur' },
   'ppcm': { sig: 'ppcm(a, b)', doc: 'Plus petit commun multiple' },
   'lcm': { sig: 'lcm(a, b)', doc: 'Plus petit commun multiple' },
@@ -563,6 +565,30 @@ function activate(context) {
     if (editor) validateDocument(editor.document);
   });
   context.subscriptions.push(validateCmd);
+
+  // Calcul formel multi-variables : `>>~ expr`, `>>~ VAR expr`,
+  // `>>~* expr` (repli désactivé). Le moteur complet Rose porte la commande
+  // `formel` ; le binaire simple ne la porte pas, d'où le source configurable.
+  const formelCmd = vscode.commands.registerCommand('rose.formel', async () => {
+    const editor = vscode.window.activeTextEditor;
+    const selection = editor && !editor.selection.isEmpty
+      ? editor.document.getText(editor.selection) : '';
+    const expr = await vscode.window.showInputBox({
+      prompt: 'Expression formelle Rose (ex. : >>~ 3x + 2y - x)',
+      value: selection || '>>~ 3x + 2y - x',
+      ignoreFocusOut: true
+    });
+    if (!expr) { return; }
+    const bin = getBinaryPath();
+    const source = cfg().get('moteurSource', 'compilateur/moteur_complet.rose');
+    const racine = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length
+      ? vscode.workspace.workspaceFolders[0].uri.fsPath : process.cwd();
+    const chemin = path.isAbsolute(source) ? source : path.join(racine, source);
+    const terminal = vscode.window.createTerminal('Rose formel');
+    terminal.show();
+    terminal.sendText(`${bin} ${JSON.stringify(chemin)} formel ${JSON.stringify(expr)}`);
+  });
+  context.subscriptions.push(formelCmd);
 
   // status bar
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
