@@ -1,7 +1,6 @@
 package com.stef302.roseandroid;
 
 import android.app.Activity;
-import android.content.res.Resources;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
@@ -70,6 +69,14 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/rose/index.html");
     }
 
+    /** L'immersive sticky peut être révoqué quand la fenêtre reprend le focus
+     *  (notification, clavier, etc.) : on réapplique les drapeaux. */
+    @Override
+    public void onWindowFocusChanged(boolean aLeFocus) {
+        super.onWindowFocusChanged(aLeFocus);
+        if (aLeFocus) appliquerAffichageBordEnBord();
+    }
+
     /**
      * Masque la BARRE DE NAVIGATION SYSTÈME (boutons Android en bas de
      * l'écran) et, quand l'API le permet, rend la barre d'état transparente :
@@ -89,12 +96,13 @@ public class MainActivity extends Activity {
         View decor = getWindow().getDecorView();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
             int drapeaux = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
                     | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                     | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                     | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                drapeaux |= View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
-                getWindow().setStatusBarColor(0xFF212121);
+                getWindow().setStatusBarColor(0xFF000000);
             }
             decor.setSystemUiVisibility(drapeaux);
         }
@@ -104,14 +112,10 @@ public class MainActivity extends Activity {
             else getWindow().setNavigationBarColor(0x00000000);
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        // Le réglage déclaratif peut masquer les onglets dès le premier rendu.
-        try {
-            Resources res = getResources();
-            int id = res.getIdentifier("masquer_barre_onglets", "bool", getPackageName());
-            if (id != 0 && res.getBoolean(id)) {
-                webEvalApresChargement("document.body.classList.add('sans-nav')");
-            }
-        } catch (Exception ignore) { /* ressource optionnelle */ }
+        // ATTENTION : la barre d'onglets de l'APP (Éditeur/Console/…) reste
+        // VISIBLE. Le réglage « Afficher/masquer » de l'écran À propos agit
+        // uniquement sur `body.sans-nav` côté JS ; la coque Android ne touche
+        // qu'aux barres SYSTÈME (status + navigation).
     }
 
     private String attenteJs = "";

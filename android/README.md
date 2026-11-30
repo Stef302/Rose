@@ -187,8 +187,10 @@ captures sont dans `/tmp/opencode/` (hors du dépôt).
 
 - Plus aucun bleu : les accents sont **rouge vif** (`#ff3b3b` en sombre,
   `#d50000` en clair) et **lime** (`#bfff00` / `#558b00`).
-- La barre d’onglets est **masquée par défaut** (`navvisible = faux`,
-  `masquer_barre_onglets = true`). Le bouton « Afficher/masquer » dans
-  À propos permet de la réafficher.
+- La barre d’onglets de l’APP reste **visible par défaut** (`navvisible = vrai`).
+  Ce sont les **barres système Android** (status + navigation) qui sont
+  masquées par la coque Java en mode immersif, avec réapplication au retour
+  du focus. Le réglage « Afficher/masquer » de À propos ne concerne que la
+  barre d’onglets de l’app.
 - Les zones de texte sont limitées en hauteur (`34vh` / `42vh`) pour éviter
   les grands blocs vides sur écran de téléphone.
