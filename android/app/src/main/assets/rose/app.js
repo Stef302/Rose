@@ -848,7 +848,7 @@ rSet(v_etat, "navvisible", false);
   // lit au démarrage via pont.reglagesWasm() et peut les remplacer.
   var DEFAUT = {
     urlWasm: 'https://stef302.github.io/Rose/telechargements/rose-wasm.wasm',
-    urlChecksums: 'https://stef302.github.io/Rose/telechargements/SHA256SUMS',
+    urlChecksums: 'https://raw.githubusercontent.com/Stef302/Rose/main/docs/telechargements/SHA256SUMS',
     shaAttendu: '96c16e29a89d83104d923fa2f49e9f6fafca1bb75021e0366244584b328d7cf9',
     majAuto: true
   };
