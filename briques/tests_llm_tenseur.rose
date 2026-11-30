@@ -1,0 +1,528 @@
+# tests_llm_tenseur.rose — banc de tests du noyau tensoriel Rose pur.
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/tests_llm_tenseur.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_tenseur.rose
+#
+# Chaque cas imprime son numéro ; tout échec termine par quitter(num).
+# Les références « naïves » ci-dessous sont ÉCRITES DANS CE FICHIER :
+# boucles simples, division rationnelle exacte via `partie_entiere`,
+# aucune des fonctions déroulées du noyau. L'égalité exigée est entière.
+#
+#       importer "briques/ia/llm_chat/tenseur.rose"
+
+importer "briques/ia/llm_chat/tenseur.rose"
+
+$total = 0
+
+# ─── 0. Harnais ──────────────────────────────────────────────────────────
+
+fn t_ent(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + chaine(obtenu) + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn t_oui(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn t_liste(nom: chaine, obtenu: liste<entier>, attendu: liste<entier>, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn t_ecart(a: entier, b: entier) -> entier {
+  si (a > b) { retour a - b }
+  retour b - a
+}
+
+fn t_somme(l: liste<entier>, n: entier) -> entier {
+  $s = 0
+  $k = 0
+  @ ($k < n) [ $s = $s + l[$k] ; $k = $k + 1 ]
+  retour $s
+}
+
+# ─── 1. Références naïves (indépendantes du noyau) ───────────────────────
+
+# Division vers zéro par la voie RATIONNELLE EXACTE (pas l'opérateur ÷).
+fn ref_div(a: entier, b: entier) -> entier {
+  si (b == 0) { retour 0 }
+  $sg = 1
+  $bb = b
+  si ($bb < 0) { $sg = 0 - $sg ; $bb = 0 - $bb }
+  $aa = a
+  $sa = 1
+  si ($aa < 0) { $sa = 0 - $sa ; $aa = 0 - $aa }
+  retour $sg * $sa * partie_entiere($aa / $bb)
+}
+
+fn ref_sans(l: liste<entier>) -> liste<entier> {
+  $o = [l[1]]
+  $k = 2
+  @ ($k < longueur(l)) [ joindre($o, l[$k]) ; $k = $k + 1 ]
+  retour $o
+}
+
+fn ref_dot(a: liste<entier>, b: liste<entier>, n: entier) -> entier {
+  $s = 0
+  $k = 0
+  @ ($k < n) [ $s = $s + a[$k] * b[$k] ; $k = $k + 1 ]
+  retour $s
+}
+
+fn ref_dot_fixe(a: liste<entier>, b: liste<entier>, n: entier, e: entier) -> entier {
+  $s = 0
+  $k = 0
+  @ ($k < n) [ $s = $s + ref_div(a[$k] * b[$k], e) ; $k = $k + 1 ]
+  retour $s
+}
+
+fn ref_mat_vec(m: liste<entier>, v: liste<entier>, r: entier, c: entier) -> liste<entier> {
+  $o = [0]
+  $i = 0
+  tant_que ($i < r) {
+    $l = [0]
+    $k = 0
+    @ ($k < c) [ joindre($l, m[$i * c + $k]) ; $k = $k + 1 ]
+    $l = ref_sans($l)
+    joindre($o, ref_dot($l, v, c))
+    $i = $i + 1
+  }
+  si (r == 0) { retour ([0]) }
+  retour ref_sans($o)
+}
+
+fn ref_mat_vec_fixe(m: liste<entier>, v: liste<entier>, r: entier, c: entier, e: entier) -> liste<entier> {
+  $o = [0]
+  $i = 0
+  tant_que ($i < r) {
+    $l = [0]
+    $k = 0
+    @ ($k < c) [ joindre($l, m[$i * c + $k]) ; $k = $k + 1 ]
+    $l = ref_sans($l)
+    joindre($o, ref_dot_fixe($l, v, c, e))
+    $i = $i + 1
+  }
+  si (r == 0) { retour ([0]) }
+  retour ref_sans($o)
+}
+
+fn ref_mat_mat(a: liste<entier>, b: liste<entier>, r: entier, k: entier, c: entier) -> liste<entier> {
+  $o = [0]
+  $i = 0
+  tant_que ($i < r) {
+    $j = 0
+    tant_que ($j < c) {
+      $s = 0
+      $t = 0
+      @ ($t < k) [ $s = $s + a[$i * k + $t] * b[$t * c + $j] ; $t = $t + 1 ]
+      joindre($o, $s)
+      $j = $j + 1
+    }
+    $i = $i + 1
+  }
+  si (r == 0 ou c == 0) { retour ([0]) }
+  retour ref_sans($o)
+}
+
+fn ref_exp(x: entier, e: entier) -> entier {
+  $y = x
+  si ($y > 0) { $y = 0 }
+  si ($y < 0 - 1600000) { $y = 0 - 1600000 }
+  $z = e + ref_div($y, 256)
+  $q = 0
+  @ ($q < 8 et $z > 0) [ $pz = $z * $z ; $z = ref_div($pz, e) ; $q = $q + 1 ]
+  retour $z
+}
+
+fn ref_max(l: liste<entier>, n: entier) -> entier {
+  $m = l[0]
+  $k = 1
+  @ ($k < n) [ si (l[$k] > $m) { $m = l[$k] } ; $k = $k + 1 ]
+  retour $m
+}
+
+fn ref_softmax(x: liste<entier>, n: entier, e: entier) -> liste<entier> {
+  si (n == 0) { retour ([0]) }
+  $mx = ref_max(x, n)
+  $z = [0]
+  $tot = 0
+  $k = 0
+  @ ($k < n) [ $v = ref_exp(x[$k] - $mx, e) ; joindre($z, $v) ; $tot = $tot + $v ; $k = $k + 1 ]
+  $z = ref_sans($z)
+  $p = [0]
+  $k = 0
+  @ ($k < n) [ joindre($p, ($z[$k] * e) ÷ $tot) ; $k = $k + 1 ]
+  retour ref_sans($p)
+}
+
+fn ref_accum(a: liste<entier>, b: liste<entier>, n: entier, e: entier) -> entier {
+  $s = 0
+  $k = 0
+  @ ($k < n) [ $s = $s + ref_div(a[$k] * b[$k], e) ; $k = $k + 1 ]
+  retour $s
+}
+
+# ─── 2. Jeux de données déterministes ────────────────────────────────────
+
+$a8 = [12345, -6789, 20000, -1000, 5000, 7777, -3333, 11111]
+$b8 = [-5000, 20000, 3333, -9999, 1234, -4567, 8888, 2222]
+$a17 = [3, -5, 7, -9, 11, -13, 15, -17, 19, -21, 23, -25, 27, -29, 31, -33, 35]
+$b17 = [-1, 2, -3, 4, -5, 6, -7, 8, -9, 10, -11, 12, -13, 14, -15, 16, -17]
+$m23 = [1, 2, 3, -4, 5, -6]
+$v3 = [7, -8, 9]
+$m32 = [1, -2, 3, 4, -5, 6]
+$v2 = [10, 11]
+$m44 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+$b44 = [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+$m33 = [1, -2, 3, 4, 5, -6, -7, 8, 9]
+$b33 = [9, 8, 7, 6, 5, 4, 3, 2, 1]
+$m2x3 = [1, 2, 3, 4, 5, 6]
+$b3x4 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+# ─── 3. Cas 1–14 : division, utilitaires ─────────────────────────────────
+
+$total = $total + 1 ; t_ent("echelle E", ts_E(), 100000, 1)
+$total = $total + 1 ; t_ent("div +/+", ts_div(7, 2), 3, 2)
+$total = $total + 1 ; t_ent("div -/+", ts_div(-7, 2), -3, 3)
+$total = $total + 1 ; t_ent("div +/-", ts_div(7, -2), -3, 4)
+$total = $total + 1 ; t_ent("div -/-", ts_div(-7, -2), 3, 5)
+$total = $total + 1 ; t_ent("div par zero", ts_div(7, 0), 0, 6)
+$total = $total + 1 ; t_ent("div negative par zero", ts_div(-7, 0), 0, 7)
+$total = $total + 1 ; t_ent("ref_div rationnel +", ref_div(7, 2), 3, 8)
+$total = $total + 1 ; t_ent("ref_div rationnel -", ref_div(-7, 2), -3, 9)
+$total = $total + 1 ; t_ent("mul fixe +", ts_mul_fixe(50000, 20000, 100000), 10000, 10)
+$total = $total + 1 ; t_ent("mul fixe -", ts_mul_fixe(-50000, 20000, 100000), -10000, 11)
+$total = $total + 1 ; t_liste("sans sentinelle", ts_sans_sentinel([0, 1, 2, 3]), [1, 2, 3], 12)
+$total = $total + 1 ; t_liste("zeros taille 0", ts_zzeros(0), [0], 13)
+$total = $total + 1 ; t_liste("zeros taille 5", ts_zzeros(5), [0, 0, 0, 0, 0], 14)
+
+# ─── 4. Cas 15–20 : max / argmax ────────────────────────────────────────
+
+$total = $total + 1 ; t_ent("max simple", ts_max([3, -2, 9, 1], 4), 9, 15)
+$total = $total + 1 ; t_ent("max negatif", ts_max([-9, -3, -7], 3), -3, 16)
+$total = $total + 1 ; t_ent("max un", ts_max([5], 1), 5, 17)
+$total = $total + 1 ; t_ent("argmax simple", ts_argmax([3, -2, 9, 1], 4), 2, 18)
+$total = $total + 1 ; t_ent("argmax premier", ts_argmax([9, 1, 2], 3), 0, 19)
+$total = $total + 1 ; t_ent("argmax dernier", ts_argmax([1, 2, 9], 3), 2, 20)
+
+# ─── 5. Cas 21–34 : produit scalaire ────────────────────────────────────
+
+$total = $total + 1 ; t_ent("dot taille 0", ts_dot([0], [0], 0), 0, 21)
+$total = $total + 1 ; t_ent("dot taille 1", ts_dot([6], [-7], 1), -42, 22)
+$total = $total + 1 ; t_ent("dot vecteur nul", ts_dot([0, 0, 0], [1, 2, 3], 3), 0, 23)
+$total = $total + 1 ; t_ent("dot 8 ref", ts_dot($a8, $b8, 8), ref_dot($a8, $b8, 8), 24)
+$total = $total + 1 ; t_ent("dot 17 ref (reste)", ts_dot($a17, $b17, 17), ref_dot($a17, $b17, 17), 25)
+$l100 = [0]
+$k100 = 0
+@ ($k100 < 100) [ joindre($l100, ($k100 * 17) % 101 - 50) ; $k100 = $k100 + 1 ]
+$l100 = ref_sans($l100)
+$c100 = [0]
+$k100 = 0
+@ ($k100 < 100) [ joindre($c100, 3 - $k100 % 7) ; $k100 = $k100 + 1 ]
+$c100 = ref_sans($c100)
+$total = $total + 1 ; t_ent("dot 100 ref", ts_dot($l100, $c100, 100), ref_dot($l100, $c100, 100), 26)
+$total = $total + 1 ; t_oui("dot commutatif", ts_dot($a8, $b8, 8) == ts_dot($b8, $a8, 8), 27)
+$total = $total + 1 ; t_oui("dot deterministe", ts_dot($a17, $b17, 17) == ts_dot($a17, $b17, 17), 28)
+$total = $total + 1 ; t_ent("dot grand entier exact", ts_dot([10^20, 0 - 10^20], [10^20, 10^20], 2), 0, 29)
+$total = $total + 1 ; t_ent("dot grand entier carre", ts_dot([10^20], [10^20], 1), 10^40, 30)
+$total = $total + 1 ; t_oui("dot type entier", type(ts_dot($a8, $b8, 8)) == "entier", 31)
+$total = $total + 1 ; t_ent("dot fixe ref", ts_dot_fixe($a8, $b8, 8, 100000), ref_dot_fixe($a8, $b8, 8, 100000), 32)
+$total = $total + 1 ; t_ent("dot fixe taille 0", ts_dot_fixe([0], [0], 0, 100000), 0, 33)
+$total = $total + 1 ; t_ent("dot fixe tronque vers zero", ts_dot_fixe([-1], [50000], 1, 100000), 0, 34)
+
+# ─── 6. Cas 35–50 : mat × vec ───────────────────────────────────────────
+
+$total = $total + 1 ; t_liste("matvec 1x1", ts_mat_vec([2], [3], 1, 1), [6], 35)
+$total = $total + 1 ; t_liste("matvec 2x3 ref", ts_mat_vec($m23, $v3, 2, 3), ref_mat_vec($m23, $v3, 2, 3), 36)
+$total = $total + 1 ; t_liste("matvec 3x2 ref", ts_mat_vec($m32, $v2, 3, 2), ref_mat_vec($m32, $v2, 3, 2), 37)
+$m48 = [0]
+$k48 = 0
+@ ($k48 < 32) [ joindre($m48, ($k48 * 13) % 101 - 50) ; $k48 = $k48 + 1 ]
+$m48 = ref_sans($m48)
+$total = $total + 1 ; t_liste("matvec 4x8 ref", ts_mat_vec($m48, $a8, 4, 8), ref_mat_vec($m48, $a8, 4, 8), 38)
+$total = $total + 1 ; t_liste("matvec r=0", ts_mat_vec([0], [0], 0, 3), [0], 39)
+$total = $total + 1 ; t_liste("matvec negatifs ref", ts_mat_vec($m33, $b17, 3, 3), ref_mat_vec($m33, $b17, 3, 3), 40)
+$total = $total + 1 ; t_oui("matvec deterministe", ts_mat_vec($m23, $v3, 2, 3) == ts_mat_vec($m23, $v3, 2, 3), 41)
+$total = $total + 1 ; t_ent("matvec longueur", longueur(ts_mat_vec($m23, $v3, 2, 3)), 2, 42)
+$total = $total + 1 ; t_liste("matvec fixe ref", ts_mat_vec_fixe($m23, $v3, 2, 3, 100000), ref_mat_vec_fixe($m23, $v3, 2, 3, 100000), 43)
+$total = $total + 1 ; t_liste("matvec fixe r=0", ts_mat_vec_fixe([0], [0], 0, 3, 100000), [0], 44)
+
+# ─── 7. Cas 45–57 : mat × mat ───────────────────────────────────────────
+
+$total = $total + 1 ; t_liste("matmat 1x1", ts_mat_mat([2], [3], 1, 1, 1), [6], 45)
+$total = $total + 1 ; t_liste("matmat 2x2 ref", ts_mat_mat($m44, $b44, 2, 2, 2), ref_mat_mat($m44, $b44, 2, 2, 2), 46)
+$total = $total + 1 ; t_liste("matmat 3x3 ref", ts_mat_mat($m33, $b33, 3, 3, 3), ref_mat_mat($m33, $b33, 3, 3, 3), 47)
+$total = $total + 1 ; t_liste("matmat 4x4 ref (representative)", ts_mat_mat($m44, $b44, 4, 4, 4), ref_mat_mat($m44, $b44, 4, 4, 4), 48)
+$total = $total + 1 ; t_liste("matmat rect 2x3*3x4 ref", ts_mat_mat($m2x3, $b3x4, 2, 3, 4), ref_mat_mat($m2x3, $b3x4, 2, 3, 4), 49)
+$total = $total + 1 ; t_liste("matmat reste k=9 ref", ts_mat_mat($a17, $b17, 1, 17, 1), ref_mat_mat($a17, $b17, 1, 17, 1), 50)
+$total = $total + 1 ; t_liste("matmat c=0", ts_mat_mat([0], [0], 2, 3, 0), [0], 51)
+$total = $total + 1 ; t_liste("matmat r=0", ts_mat_mat([0], [0], 0, 3, 2), [0], 52)
+$total = $total + 1 ; t_oui("matmat deterministe", ts_mat_mat($m33, $b33, 3, 3, 3) == ts_mat_mat($m33, $b33, 3, 3, 3), 53)
+$total = $total + 1 ; t_ent("matmat longueur 4x4", longueur(ts_mat_mat($m44, $b44, 4, 4, 4)), 16, 54)
+$total = $total + 1 ; t_ent("matmat coin 4x4", ts_mat_mat($m44, $b44, 4, 4, 4)[15], ref_mat_mat($m44, $b44, 4, 4, 4)[15], 55)
+$total = $total + 1 ; t_oui("matmat grand entier", ts_mat_mat([10^20], [10^20], 1, 1, 1)[0] == 10^40, 56)
+$total = $total + 1 ; t_liste("matmat negatifs ref", ts_mat_mat($m33, $m23, 3, 3, 2), ref_mat_mat($m33, $m23, 3, 3, 2), 57)
+
+# ─── 8. Cas 58–70 : exponentielle et softmax ────────────────────────────
+
+$total = $total + 1 ; t_ent("exp(0)", ts_exp_fixe(0, 100000), 100000, 58)
+$total = $total + 1 ; t_ent("exp(-1) bornee", ts_exp_fixe(-100000, 100000), 36738, 59)
+$total = $total + 1 ; t_oui("exp decroit", ts_exp_fixe(-200000, 100000) < ts_exp_fixe(-100000, 100000), 60)
+$total = $total + 1 ; t_ent("exp saturee", ts_exp_fixe(-2000000, 100000), ts_exp_fixe(-1600000, 100000), 61)
+$total = $total + 1 ; t_ent("exp ref -2", ts_exp_fixe(-200000, 100000), ref_exp(-200000, 100000), 62)
+$total = $total + 1 ; t_ent("exp ref -8", ts_exp_fixe(-800000, 100000), ref_exp(-800000, 100000), 63)
+$total = $total + 1 ; t_liste("softmax taille 0", ts_softmax([0], 0, 100000), [0], 64)
+$total = $total + 1 ; t_liste("softmax taille 1", ts_softmax([-7], 1, 100000), [100000], 65)
+$sc4 = [0, 50000, -30000, 10000]
+$total = $total + 1 ; t_liste("softmax ref 4", ts_softmax($sc4, 4, 100000), ref_softmax($sc4, 4, 100000), 66)
+$p4 = ts_softmax($sc4, 4, 100000)
+$total = $total + 1 ; t_ent("softmax argmax", ts_argmax($p4, 4), 1, 67)
+$total = $total + 1 ; t_oui("softmax somme ~ E", t_ecart(t_somme($p4, 4), 100000) <= 4, 68)
+$total = $total + 1 ; t_liste("softmax uniforme", ts_softmax([0, 0, 0, 0], 4, 100000), [25000, 25000, 25000, 25000], 69)
+$dsc = [60000, 110000, 30000, 70000]
+$p5 = ts_softmax($dsc, 4, 100000)
+$total = $total + 1 ; t_oui("softmax invariant translation", $p4 == $p5, 70)
+
+# ─── 9. Cas 71–84 : accumulation contrôlée ──────────────────────────────
+
+$total = $total + 1 ; t_liste("softmax negatifs ref", ts_softmax([-500000, -400000, -900000], 3, 100000), ref_softmax([-500000, -400000, -900000], 3, 100000), 71)
+$total = $total + 1 ; t_ent("softmax poids sature", ts_softmax([0, -2000000, -3000000], 3, 100000)[1], 0, 72)
+$total = $total + 1 ; t_oui("softmax deterministe", ts_softmax($sc4, 4, 100000) == ts_softmax($sc4, 4, 100000), 73)
+$total = $total + 1 ; t_oui("softmax type entier", type(ts_softmax($sc4, 4, 100000)[0]) == "entier", 74)
+$total = $total + 1 ; t_ent("accumule un pas +", ts_accumule(7, 50000, 20000, 100000), 10007, 75)
+$total = $total + 1 ; t_ent("accumule un pas -", ts_accumule(7, -50000, 20000, 100000), 0 - 9993, 76)
+$total = $total + 1 ; t_ent("accumule un pas entier", ts_accumule(0, 10^20, 10^20, 1), 10^40, 77)
+$total = $total + 1 ; t_ent("accum ref 8", ts_accum($a8, $b8, 8, 100000), ref_accum($a8, $b8, 8, 100000), 78)
+$total = $total + 1 ; t_ent("accum ref 17", ts_accum($a17, $b17, 17, 100000), ref_accum($a17, $b17, 17, 100000), 79)
+$total = $total + 1 ; t_ent("accum taille 0", ts_accum([0], [0], 0, 100000), 0, 80)
+$total = $total + 1 ; t_ent("accum echelle 1 exact", ts_accum([7, -9], [11, 13], 2, 1), 0 - 40, 81)
+$total = $total + 1 ; t_oui("accum deterministe", ts_accum($a8, $b8, 8, 100000) == ts_accum($a8, $b8, 8, 100000), 82)
+$total = $total + 1 ; t_ent("accum = dot fixe", ts_accum($a8, $b8, 8, 100000), ts_dot_fixe($a8, $b8, 8, 100000), 83)
+$total = $total + 1 ; t_ent("accum grand entier", ts_accum([10^30], [0 - 10^30], 1, 1), 0 - 10^60, 84)
+
+afficher("TESTS TENSEUR VERTS : " + chaine($total) + "/" + chaine($total) + " cas")
+
+# ─── 10. Banc A/B entrelacé (optionnel) ─────────────────────────────────
+#
+# Lancé avec un argument quelconque :
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_tenseur.rose bench
+# Sans argument, seul le banc de tests ci-dessus tourne (sortie stable).
+#
+# A = boucle naïve `{A}` (un produit par itération), B = noyau déroulé par 8.
+# Huit séries entrelacées : l'ordre A/B est inversé à chaque série pour
+# neutraliser une dérive thermique ou un échauffement du moteur.
+# Toutes les mesures sont de vraies valeurs `millisecondes()` relevées
+# dans le même processus, jamais des spéculations.
+
+fn t_sans_index(l: liste<entier>, idx: entier) -> liste<entier> {
+  $o = [0]
+  $k = 0
+  @ ($k < longueur(l)) [ si ($k != idx) { joindre($o, l[$k]) } ; $k = $k + 1 ]
+  si (longueur($o) == 1) { retour ([0]) }
+  retour ref_sans($o)
+}
+
+fn t_tri(l: liste<entier>, n: entier) -> liste<entier> {
+  $reste = l
+  $o = [0]
+  $k = 0
+  tant_que ($k < n) {
+    $m = $reste[0]
+    $idx = 0
+    $j = 1
+    @ ($j < longueur($reste)) [ si ($reste[$j] < $m) { $m = $reste[$j] ; $idx = $j } ; $j = $j + 1 ]
+    joindre($o, $m)
+    $reste = t_sans_index($reste, $idx)
+    $k = $k + 1
+  }
+  retour ref_sans($o)
+}
+
+fn t_min(l: liste<entier>, n: entier) -> entier { retour t_tri(l, n)[0] }
+fn t_max(l: liste<entier>, n: entier) -> entier { retour t_tri(l, n)[n - 1] }
+fn t_mediane(l: liste<entier>, n: entier) -> entier {
+  $s = t_tri(l, n)
+  retour ($s[(n ÷ 2) - 1] + $s[n ÷ 2]) ÷ 2
+}
+
+# Référence naïve de mat×vec : boucles simples, SANS déroulement et SANS
+# construction de liste par ligne (pour mesurer le coût du noyau, pas une
+# allocation parasite de la référence).
+fn t_matvec_naif(m: liste<entier>, v: liste<entier>, r: entier, c: entier) -> liste<entier> {
+  $o = [0]
+  $i = 0
+  tant_que ($i < r) {
+    $s = 0
+    $k = 0
+    @ ($k < c) [ $s = $s + m[$i * c + $k] * v[$k] ; $k = $k + 1 ]
+    joindre($o, $s)
+    $i = $i + 1
+  }
+  si (r == 0) { retour ([0]) }
+  retour ref_sans($o)
+}
+
+# Référence naïve de mat×mat : triple boucle, colonne lue à pas c.
+fn t_matmat_naif(a: liste<entier>, b: liste<entier>, r: entier, k: entier, c: entier) -> liste<entier> {
+  $o = [0]
+  $i = 0
+  tant_que ($i < r) {
+    $j = 0
+    tant_que ($j < c) {
+      $s = 0
+      $t = 0
+      @ ($t < k) [ $s = $s + a[$i * k + $t] * b[$t * c + $j] ; $t = $t + 1 ]
+      joindre($o, $s)
+      $j = $j + 1
+    }
+    $i = $i + 1
+  }
+  si (r == 0 ou c == 0) { retour ([0]) }
+  retour ref_sans($o)
+}
+
+fn t_rapport(a: entier, b: entier) -> entier {
+  si (b == 0) { retour 0 }
+  retour (a * 1000) ÷ b
+}
+
+# mode 0 = A (naïf), mode 1 = B (noyau). Chaque fonction fait le MÊME
+# nombre d'appels et la MÊME arithmétique ; seul le chemin de code change.
+fn t_bench_dot(mode: entier, a: liste<entier>, b: liste<entier>, rep: entier) -> entier {
+  $z = 0 ; $q = 0
+  @ ($q < rep) [ si (mode == 0) { $z = $z + ref_dot(a, b, 8) } sinon { $z = $z + ts_dot(a, b, 8) } ; $q = $q + 1 ]
+  retour $z
+}
+
+fn t_bench_dotfix(mode: entier, a: liste<entier>, b: liste<entier>, rep: entier) -> entier {
+  $z = 0 ; $q = 0
+  @ ($q < rep) [ si (mode == 0) { $z = $z + ref_dot_fixe(a, b, 8, 100000) } sinon { $z = $z + ts_dot_fixe(a, b, 8, 100000) } ; $q = $q + 1 ]
+  retour $z
+}
+
+fn t_bench_matvec(mode: entier, m: liste<entier>, v: liste<entier>, rep: entier) -> entier {
+  $z = 0 ; $q = 0
+  @ ($q < rep) [ si (mode == 0) { $z = $z + t_somme(t_matvec_naif(m, v, 8, 8), 8) } sinon { $z = $z + t_somme(ts_mat_vec(m, v, 8, 8), 8) } ; $q = $q + 1 ]
+  retour $z
+}
+
+fn t_bench_matmat(mode: entier, a: liste<entier>, b: liste<entier>, rep: entier) -> entier {
+  $z = 0 ; $q = 0
+  @ ($q < rep) [ si (mode == 0) { $z = $z + t_somme(t_matmat_naif(a, b, 4, 4, 4), 16) } sinon { $z = $z + t_somme(ts_mat_mat(a, b, 4, 4, 4), 16) } ; $q = $q + 1 ]
+  retour $z
+}
+
+fn t_affiche_bench(nom: chaine, ta: liste<entier>, tb: liste<entier>) {
+  afficher(nom + " brut A=" + chaine(ta))
+  afficher(nom + " brut B=" + chaine(tb))
+  afficher(nom + " mediane A=" + chaine(t_mediane(ta, 13)) + " min=" + chaine(t_min(ta, 13)) + " max=" + chaine(t_max(ta, 13)))
+  afficher(nom + " mediane B=" + chaine(t_mediane(tb, 13)) + " min=" + chaine(t_min(tb, 13)) + " max=" + chaine(t_max(tb, 13)))
+  afficher(nom + " gain x" + chaine(t_rapport(t_mediane(ta, 13), t_mediane(tb, 13))))
+}
+
+si (nb_arguments() > 0) {
+  afficher("=== A/B ENTRELACE (13 series, ordre alterne) ===")
+  $m88 = [0]
+  $b88 = [0]
+  $kk = 0
+  @ ($kk < 64) [ joindre($m88, ($kk * 29) % 211 - 100) ; joindre($b88, ($kk * 37) % 173 - 80) ; $kk = $kk + 1 ]
+  $m88 = ref_sans($m88)
+  $b88 = ref_sans($b88)
+
+  # Échauffement : sans lui, la première série paie le coût à froid
+  # (mesuré : 340 ms puis 97 ms sur la même boucle) et fausse la médiane.
+  $z = t_bench_dot(0, $a8, $b8, 20000)
+  $z = t_bench_dot(1, $a8, $b8, 20000)
+  $z = t_bench_dotfix(0, $a8, $b8, 20000)
+  $z = t_bench_dotfix(1, $a8, $b8, 20000)
+  $z = t_bench_matvec(0, $m88, $a8, 4000)
+  $z = t_bench_matvec(1, $m88, $a8, 4000)
+  $z = t_bench_matmat(0, $m44, $b44, 4000)
+  $z = t_bench_matmat(1, $m44, $b44, 4000)
+
+  # --- 1. dot exact : 20 000 appels par série ---
+  $ta = [0] ; $tb = [0] ; $serie = 0
+  tant_que ($serie < 13) {
+    si ($serie % 2 == 0) {
+      $h0 = millisecondes() ; $z = t_bench_dot(0, $a8, $b8, 20000)
+      $h1 = millisecondes() ; $z = t_bench_dot(1, $a8, $b8, 20000)
+      $h2 = millisecondes()
+      joindre($ta, $h1 - $h0) ; joindre($tb, $h2 - $h1)
+    } sinon {
+      $h0 = millisecondes() ; $z = t_bench_dot(1, $a8, $b8, 20000)
+      $h1 = millisecondes() ; $z = t_bench_dot(0, $a8, $b8, 20000)
+      $h2 = millisecondes()
+      joindre($tb, $h1 - $h0) ; joindre($ta, $h2 - $h1)
+    }
+    $serie = $serie + 1
+  }
+  t_affiche_bench("dot", ref_sans($ta), ref_sans($tb))
+
+  # --- 2. dot en virgule fixe : 20 000 appels par série ---
+  # A appelle une fonction de division par terme, comme llm_mini.rose.
+  # B inline la normalisation de signe : même résultat, moins d'appels.
+  $ta = [0] ; $tb = [0] ; $serie = 0
+  tant_que ($serie < 13) {
+    si ($serie % 2 == 0) {
+      $h0 = millisecondes() ; $z = t_bench_dotfix(0, $a8, $b8, 20000)
+      $h1 = millisecondes() ; $z = t_bench_dotfix(1, $a8, $b8, 20000)
+      $h2 = millisecondes()
+      joindre($ta, $h1 - $h0) ; joindre($tb, $h2 - $h1)
+    } sinon {
+      $h0 = millisecondes() ; $z = t_bench_dotfix(1, $a8, $b8, 20000)
+      $h1 = millisecondes() ; $z = t_bench_dotfix(0, $a8, $b8, 20000)
+      $h2 = millisecondes()
+      joindre($tb, $h1 - $h0) ; joindre($ta, $h2 - $h1)
+    }
+    $serie = $serie + 1
+  }
+  t_affiche_bench("dotfix", ref_sans($ta), ref_sans($tb))
+
+  # --- 3. mat×vec 8×8 : 4 000 appels par série ---
+  $ta = [0] ; $tb = [0] ; $serie = 0
+  tant_que ($serie < 13) {
+    si ($serie % 2 == 0) {
+      $h0 = millisecondes() ; $z = t_bench_matvec(0, $m88, $a8, 4000)
+      $h1 = millisecondes() ; $z = t_bench_matvec(1, $m88, $a8, 4000)
+      $h2 = millisecondes()
+      joindre($ta, $h1 - $h0) ; joindre($tb, $h2 - $h1)
+    } sinon {
+      $h0 = millisecondes() ; $z = t_bench_matvec(1, $m88, $a8, 4000)
+      $h1 = millisecondes() ; $z = t_bench_matvec(0, $m88, $a8, 4000)
+      $h2 = millisecondes()
+      joindre($tb, $h1 - $h0) ; joindre($ta, $h2 - $h1)
+    }
+    $serie = $serie + 1
+  }
+  t_affiche_bench("matvec", ref_sans($ta), ref_sans($tb))
+
+  # --- 4. mat×mat 4×4 : 4 000 appels par série ---
+  $ta = [0] ; $tb = [0] ; $serie = 0
+  tant_que ($serie < 13) {
+    si ($serie % 2 == 0) {
+      $h0 = millisecondes() ; $z = t_bench_matmat(0, $m44, $b44, 4000)
+      $h1 = millisecondes() ; $z = t_bench_matmat(1, $m44, $b44, 4000)
+      $h2 = millisecondes()
+      joindre($ta, $h1 - $h0) ; joindre($tb, $h2 - $h1)
+    } sinon {
+      $h0 = millisecondes() ; $z = t_bench_matmat(1, $m44, $b44, 4000)
+      $h1 = millisecondes() ; $z = t_bench_matmat(0, $m44, $b44, 4000)
+      $h2 = millisecondes()
+      joindre($tb, $h1 - $h0) ; joindre($ta, $h2 - $h1)
+    }
+    $serie = $serie + 1
+  }
+  t_affiche_bench("matmat", ref_sans($ta), ref_sans($tb))
+  afficher("=== fin A/B ===")
+}

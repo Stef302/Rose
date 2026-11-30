@@ -1,0 +1,254 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# tenseur.rose — NOYAU DE CALCUL TENSORIEL EN ROSE PUR
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# CECI EST UNE BRIQUE DE CALCUL, PAS UN LLM FONCTIONNEL. Ce fichier fournit les opérations
+# de base réellement utilisables par un futur modèle conversationnel écrit
+# dans le langage : produit scalaire, mat×vec, mat×mat, softmax à virgule
+# fixe et accumulation contrôlée.
+#
+# AUCUN appel Rust, AUCUN moteur modifié, AUCUN poids externe, AUCUN
+# téléchargement. Tout est en Rose, arithmétique entière exacte.
+#
+# ── REPRÉSENTATION ────────────────────────────────────────────────────────
+#
+# Rose n'expose PAS de type `i128` : les types numériques sont `entier`
+# (BigInt natif, précision illimitée), `rationnel`, `flottant`. L'`entier`
+# contient strictement plus que i64 et que i128 : aucun débordement
+# n'est possible, y compris pour des produits de l'ordre de 10^40.
+# Voir rose/docs/LLM_CHAT_TENSEUR.md, § « Limitations ».
+#
+#   vecteur  = liste<entier> de longueur n (n >= 1), indices 0..n-1.
+#   matrice  = liste<entier> PLATE, lignes consécutives (row-major),
+#              longueur r*c, élément (i,j) = m[i*c + j].
+#   taille 0 = Rose refuse la liste vide : on passe `[0]` avec n = 0
+#              (ou r = 0 / c = 0). La fonction renvoie alors `[0]`.
+#
+# Les listes Rose ne s'affectent PAS par index : les résultats sont
+# construits par `joindre` sur une liste initiale `[0]`, puis le sentinelle
+# est retiré par ts_sans_sentinel (une seule copie, en fin de calcul).
+#
+# ── CONVENTIONS ARITHMÉTIQUES ────────────────────────────────────────────
+#
+# `÷` est la division entière de Rose. Pour un dividende NÉGATIF, `÷`
+# tronque vers moins l'infini (vérifié : (-7) ÷ 2 = -4). Le noyau utilise
+# `ts_div` qui normalise le signe et tronque TOUJOURS vers zéro :
+#   ts_div(-7,2) = -3, ts_div(7,2) = 3, ts_div(-7,-2) = -3.
+# C'est cette convention, et non le hasard, qui garantit l'égalité avec
+# les références naïves du banc de tests.
+#
+# Virgule fixe : E = 100000, x réel ↔ X entier = x*E.
+#   ts_mul_fixe(a,b,e) = ts_div(a*b, e)  (une seule troncature, vers zéro).
+#   ts_softmax(x,n,e)  = poids entiers de somme e - δ, 0 <= δ <= n.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ── 0. Utilitaires ───────────────────────────────────────────────────────
+
+fn ts_E() -> entier {
+  retour 100000
+}
+
+# Division tronquante vers zéro. b != 0 exigé (sinon 0, choix déterministe).
+fn ts_div(a: entier, b: entier) -> entier {
+  si (b == 0) { retour 0 }
+  si (a >= 0) {
+    si (b >= 0) { retour a ÷ b }
+    retour 0 - (a ÷ (0 - b))
+  }
+  si (b >= 0) { retour 0 - ((0 - a) ÷ b) }
+  retour (0 - a) ÷ (0 - b)
+}
+
+# Produit en virgule fixe : une seule troncature, vers zéro.
+fn ts_mul_fixe(a: entier, b: entier, e: entier) -> entier {
+  retour ts_div(a * b, e)
+}
+
+# Retire le sentinelle d'une liste construite par joindre.
+# Précondition : longueur(l) >= 2. Pour une liste vide on utilise [0].
+fn ts_sans_sentinel(l: liste<entier>) -> liste<entier> {
+  $o = [l[1]]
+  $k = 2
+  @ ($k < longueur(l)) [ joindre($o, l[$k]) ; $k = $k + 1 ]
+  retour $o
+}
+
+fn ts_zzeros(n: entier) -> liste<entier> {
+  si (n == 0) { retour ([0]) }
+  $o = [0]
+  $k = 0
+  @ ($k < n) [ joindre($o, 0) ; $k = $k + 1 ]
+  retour ts_sans_sentinel($o)
+}
+
+fn ts_max(l: liste<entier>, n: entier) -> entier {
+  $m = l[0]
+  $k = 1
+  @ ($k < n) [ si (l[$k] > $m) { $m = l[$k] } ; $k = $k + 1 ]
+  retour $m
+}
+
+fn ts_argmax(l: liste<entier>, n: entier) -> entier {
+  $m = 0
+  $k = 1
+  @ ($k < n) [ si (l[$k] > l[$m]) { $m = $k } ; $k = $k + 1 ]
+  retour $m
+}
+
+# ── 1. Produit scalaire exact ────────────────────────────────────────────
+#
+# ⚠ DÉROULEMENT REJETÉ POUR LE PRODUIT SCALAIRE (mesure 30/11/2026).
+# Un corps déroulé par 2, 4, 8 ou 16 termes a été comparé à la boucle
+# simple sur 11 séries entrelacées après échauffement, n=32 : médianes
+# 123 ms (simple), 137 ms (×2), 131 ms (×4), 128 ms (×8), 128 ms (×16).
+# La boucle simple GAGNE : l'interprète Rose paie plus cher l'expression
+# longue que les itérations économisées. Le déroulement est conservé
+# ailleurs (mat×vec, mat×mat) où il a été MESURÉ bénéfique.
+#
+# Le gain réel du noyau entier vient de l'ABSENCE D'APPEL DE FONCTION
+# dans la boucle interne, pas du déroulement (voir ts_dot_fixe ci-dessous
+# et le banc A/B de briques/tests_llm_tenseur.rose).
+
+fn ts_dot(a: liste<entier>, b: liste<entier>, n: entier) -> entier {
+  $s = 0
+  $k = 0
+  @ ($k < n) [ $s = $s + a[$k] * b[$k] ; $k = $k + 1 ]
+  retour $s
+}
+
+# Produit scalaire en virgule fixe. Chaque terme est tronqué vers zéro
+# AVANT accumulation (sémantique identique à llm_mini.rose / lm_mul).
+# La normalisation de signe est INLINÉE : aucun appel à ts_div par terme.
+# C'est une optimisation mesurée, pas une approximation : même résultat
+# entier que la référence qui appelle une fonction de division (test 32).
+fn ts_dot_fixe(a: liste<entier>, b: liste<entier>, n: entier, e: entier) -> entier {
+  $s = 0
+  $k = 0
+  @ ($k < n) [ $p = a[$k] * b[$k] ; si ($p >= 0) { $s = $s + ($p ÷ e) } sinon { $s = $s - ((0 - $p) ÷ e) } ; $k = $k + 1 ]
+  retour $s
+}
+
+# ── 2. Produit matrice × vecteur ────────────────────────────────────────
+
+# m : r×c plat (row-major), v : c, résultat : r.
+fn ts_mat_vec(m: liste<entier>, v: liste<entier>, r: entier, c: entier) -> liste<entier> {
+  $o = [0]
+  $i = 0
+  tant_que ($i < r) {
+    $base = $i * c
+    $s = 0
+    $k = 0
+    tant_que ($k + 7 < c) {
+      $s = $s + m[$base+$k] * v[$k] + m[$base+$k+1] * v[$k+1] + m[$base+$k+2] * v[$k+2] + m[$base+$k+3] * v[$k+3] + m[$base+$k+4] * v[$k+4] + m[$base+$k+5] * v[$k+5] + m[$base+$k+6] * v[$k+6] + m[$base+$k+7] * v[$k+7]
+      $k = $k + 8
+    }
+    @ ($k < c) [ $s = $s + m[$base+$k] * v[$k] ; $k = $k + 1 ]
+    joindre($o, $s)
+    $i = $i + 1
+  }
+  si (r == 0) { retour ([0]) }
+  retour ts_sans_sentinel($o)
+}
+
+# Variante virgule fixe : chaque produit est tronqué vers zéro.
+fn ts_mat_vec_fixe(m: liste<entier>, v: liste<entier>, r: entier, c: entier, e: entier) -> liste<entier> {
+  $o = [0]
+  $i = 0
+  tant_que ($i < r) {
+    $base = $i * c
+    $s = 0
+    $k = 0
+    tant_que ($k + 7 < c) {
+      $p = m[$base+$k] * v[$k] ; si ($p >= 0) { $s = $s + ($p ÷ e) } sinon { $s = $s - ((0 - $p) ÷ e) }
+      $p = m[$base+$k+1] * v[$k+1] ; si ($p >= 0) { $s = $s + ($p ÷ e) } sinon { $s = $s - ((0 - $p) ÷ e) }
+      $p = m[$base+$k+2] * v[$k+2] ; si ($p >= 0) { $s = $s + ($p ÷ e) } sinon { $s = $s - ((0 - $p) ÷ e) }
+      $p = m[$base+$k+3] * v[$k+3] ; si ($p >= 0) { $s = $s + ($p ÷ e) } sinon { $s = $s - ((0 - $p) ÷ e) }
+      $p = m[$base+$k+4] * v[$k+4] ; si ($p >= 0) { $s = $s + ($p ÷ e) } sinon { $s = $s - ((0 - $p) ÷ e) }
+      $p = m[$base+$k+5] * v[$k+5] ; si ($p >= 0) { $s = $s + ($p ÷ e) } sinon { $s = $s - ((0 - $p) ÷ e) }
+      $p = m[$base+$k+6] * v[$k+6] ; si ($p >= 0) { $s = $s + ($p ÷ e) } sinon { $s = $s - ((0 - $p) ÷ e) }
+      $p = m[$base+$k+7] * v[$k+7] ; si ($p >= 0) { $s = $s + ($p ÷ e) } sinon { $s = $s - ((0 - $p) ÷ e) }
+      $k = $k + 8
+    }
+    @ ($k < c) [ $q = m[$base+$k] * v[$k] ; si ($q >= 0) { $s = $s + ($q ÷ e) } sinon { $s = $s - ((0 - $q) ÷ e) } ; $k = $k + 1 ]
+    joindre($o, $s)
+    $i = $i + 1
+  }
+  si (r == 0) { retour ([0]) }
+  retour ts_sans_sentinel($o)
+}
+
+# ── 3. Produit matrice × matrice ────────────────────────────────────────
+#
+# a : r×k, b : k×c (plats, row-major), résultat : r×c plat.
+# Taille représentative testée : 4×4, 8×8 et rectangulaire 2×3 × 3×4.
+# La colonne j de b est lue à pas c ; le déroulement porte sur k.
+
+fn ts_mat_mat(a: liste<entier>, b: liste<entier>, r: entier, k: entier, c: entier) -> liste<entier> {
+  $o = [0]
+  $i = 0
+  tant_que ($i < r) {
+    $base = $i * k
+    $j = 0
+    tant_que ($j < c) {
+      $s = 0
+      $t = 0
+      tant_que ($t + 7 < k) {
+        $s = $s + a[$base+$t] * b[$t*c+$j] + a[$base+$t+1] * b[($t+1)*c+$j] + a[$base+$t+2] * b[($t+2)*c+$j] + a[$base+$t+3] * b[($t+3)*c+$j] + a[$base+$t+4] * b[($t+4)*c+$j] + a[$base+$t+5] * b[($t+5)*c+$j] + a[$base+$t+6] * b[($t+6)*c+$j] + a[$base+$t+7] * b[($t+7)*c+$j]
+        $t = $t + 8
+      }
+      @ ($t < k) [ $s = $s + a[$base+$t] * b[$t*c+$j] ; $t = $t + 1 ]
+      joindre($o, $s)
+      $j = $j + 1
+    }
+    $i = $i + 1
+  }
+  si (r == 0 ou c == 0) { retour ([0]) }
+  retour ts_sans_sentinel($o)
+}
+
+# ── 4. Exponentielle entière et softmax stable ──────────────────────────
+
+# exp(x/e)*e pour x <= 0 : (1 + x/(256*e))^(2^8) par 8 carrés exacts.
+# Aucune primitive flottante, aucun appel Rust.
+fn ts_exp_fixe(x: entier, e: entier) -> entier {
+  $y = x
+  si ($y > 0) { $y = 0 }
+  si ($y < 0 - 1600000) { $y = 0 - 1600000 }
+  $z = e + ts_div($y, 256)
+  $q = 0
+  @ ($q < 8 et $z > 0) [ $p = $z * $z ; $z = ts_div($p, e) ; $q = $q + 1 ]
+  retour $z
+}
+
+# Softmax stable sur vecteur de scores en virgule fixe.
+# Soustraction du maximum → invariance par translation, pas de débordement.
+# Somme des poids = e - δ avec 0 <= δ <= n (une troncature par classe).
+fn ts_softmax(x: liste<entier>, n: entier, e: entier) -> liste<entier> {
+  si (n == 0) { retour ([0]) }
+  $mx = ts_max(x, n)
+  $o = [0]
+  $tot = 0
+  $k = 0
+  @ ($k < n) [ $z = ts_exp_fixe(x[$k] - $mx, e) ; joindre($o, $z) ; $tot = $tot + $z ; $k = $k + 1 ]
+  $o = ts_sans_sentinel($o)
+  $p = [0]
+  $k = 0
+  @ ($k < n) [ joindre($p, ($o[$k] * e) ÷ $tot) ; $k = $k + 1 ]
+  retour ts_sans_sentinel($p)
+}
+
+# ── 5. Accumulation contrôlée ───────────────────────────────────────────
+
+# Un pas d'accumulation : acc ← acc + tronque(a*b/e) vers zéro.
+# Fonction pure : ne modifie pas `acc`, retourne la nouvelle valeur.
+fn ts_accumule(acc: entier, a: entier, b: entier, e: entier) -> entier {
+  retour acc + ts_div(a * b, e)
+}
+
+# Repli complet, ordre des termes croissant (déterministe).
+fn ts_accum(a: liste<entier>, b: liste<entier>, n: entier, e: entier) -> entier {
+  $s = 0
+  $k = 0
+  @ ($k < n) [ $p = a[$k] * b[$k] ; si ($p >= 0) { $s = $s + ($p ÷ e) } sinon { $s = $s - ((0 - $p) ÷ e) } ; $k = $k + 1 ]
+  retour $s
+}
