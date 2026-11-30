@@ -49,10 +49,16 @@ fn plock_trim(s: chaine) -> chaine {
 
 fn plock_outil_simplifier(q: chaine) -> chaine {
   $expr = ""
-  si (plock_contient(q, "simplifie")) {
+  # "simplifier" (10 lettres) doit etre traite AVANT "simplifie" (9) : sinon
+  # le dernier `r` restait dans l'expression et `simplifier("r 3x-7x")`
+  # rendait une expression fausse. Mesure : voir demo_plock / REPL.
+  $mot = "simplifie"
+  $lg = 9
+  si (plock_contient(q, "simplifier")) { $mot = "simplifier" ; $lg = 10 }
+  si (plock_contient(q, $mot)) {
     $i = 0
-    tant_que ($i < longueur(q) - 9) {
-      si (sous_chaine(q, $i, $i + 9) == "simplifie") { $expr = $expr + sous_chaine(q, $i + 9, longueur(q)) }
+    tant_que ($i < longueur(q) - $lg + 1) {
+      si (sous_chaine(q, $i, $i + $lg) == $mot) { $expr = $expr + sous_chaine(q, $i + $lg, longueur(q)) }
       $i = $i + 1
     }
     $expr = plock_trim($expr)
