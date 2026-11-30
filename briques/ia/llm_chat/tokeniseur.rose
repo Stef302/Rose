@@ -1,0 +1,285 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# tokeniseur.rose — BPE simplifié en ROSE PUR, appris sur le corpus LOCAL.
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# AUCUN téléchargement, aucun poids externe, aucune primitive Rust, aucun
+# flottant (tout est entier exact). Mode d'exécution visé : ROSE_SANS_JIT=1.
+#
+# ALGORITHME — BPE par paires adjacentes, appris sur dc_corpus_entrainement() :
+#   1. vocabulaire de base = UNK(0), EOS(1), puis les caractères DISTINCTS du
+#      corpus d'entraînement triés par point de code croissant (126 jetons
+#      mesurés le 30/11/2026, ids 2..112).
+#   2. on compte les paires adjacentes (hors EOS) dans la séquence plate du
+#      corpus； on fusionne la paire la plus fréquente, à égalité la plus
+#      petite clé (déterminisme TOTAL), puis on réécrit la séquence de gauche
+#      à droite sans chevauchement.
+#   3. on s'arrête à vocab_max OU quand aucune paire n'apparaît 2 fois.
+#      Le nombre de fusions est donc TOUJOURS <= vocab_max - nb_base.
+#
+# STRUCTURE `tok` = liste plate d'entiers (aucune table retournée : le binaire
+# 0.1.93 ne sait pas retourner une table depuis une fonction) :
+#   tok[0] = vocab_max demandé
+#   tok[1] = nb_base (UNK + EOS + caractères)
+#   tok[2 .. nb_base-1] = points de code des caractères, TRIÉS
+#   tok[nb_base + 2*k]     = membre gauche de la fusion k
+#   tok[nb_base + 2*k + 1] = membre droit  de la fusion k
+#   id de la fusion k = nb_base + k ; id d'un caractère = son rang + 2.
+#
+# ENCODAGE : caractères -> ids de base, puis application des fusions DANS
+# L'ORDRE APPRIS. Un caractère absent du vocabulaire de base devient UNK(0).
+# EOS(1) est ajouté en fin de séquence ; le décodage s'arrête au premier EOS.
+# UNK se décode en "?" (marqueur explicite, PAS une réversibilité garantie :
+# c'est le comportement documenté pour un caractère inconnu).
+#
+# CONVENTION LISTE : les listes construites par `[x]` + `joindre` gardent une
+# sentinelle en tête ; `dc_sans_sentinel` la retire avant lecture indexée.
+# Ici la sentinelle est EOS(1), ce qui évite les paires entre documents.
+#
+# USAGE :
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/tests_llm_tokeniseur.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_tokeniseur.rose
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/llm_chat/corpus.rose"
+
+# NOTE BINAIRE 0.1.93 : dans une fonction, `$t[cle] = v` est refusé
+# (« affectation par index sur une non-table ») ; `inserer($t, cle, v)`
+# fonctionne, tout comme `cles`, `valeurs`, `cle_existe` et `supprimer`.
+# Le comptage des paires utilise donc EXCLUSIVEMENT `inserer`.
+
+# ─── 0. Constantes et utilitaires ─────────────────────────────────────────
+
+fn dc_unk() -> entier { retour 0 }
+fn dc_eos() -> entier { retour 1 }
+fn dc_vocab_defaut() -> entier { retour 256 }
+
+fn dc_sans_sentinel(l: liste<entier>) -> liste<entier> {
+  $o = [l[1]]
+  $k = 2
+  tant_que ($k < longueur(l)) { joindre($o, l[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+# Tri par insertion : déterministe, stole sur ~111 points de code.
+fn dc_trier(cps: liste<entier>) -> liste<entier> {
+  $l = [cps[0]]
+  $j = 1
+  tant_que ($j < longueur(cps)) {
+    $v = cps[$j]
+    $k = 0
+    tant_que ($k < longueur($l) et $l[$k] < $v) { $k = $k + 1 }
+    $n = [0]
+    $m = 0
+    tant_que ($m < $k) { joindre($n, $l[$m]) ; $m = $m + 1 }
+    joindre($n, $v)
+    $m = $k
+    tant_que ($m < longueur($l)) { joindre($n, $l[$m]) ; $m = $m + 1 }
+    $l = dc_sans_sentinel($n)
+    $j = $j + 1
+  }
+  retour $l
+}
+
+# Recherche dichotomique dans les points de code triés de tok.
+# Retourne l'ID du caractère (son index dans tok), ou -1 si absent.
+fn dc_rang_cp(tok: liste<entier>, cp: entier) -> entier {
+  $g = 2
+  $d = tok[1] - 1
+  tant_que ($g <= $d) {
+    $m = ($g + $d) ÷ 2
+    si (tok[$m] == cp) { retour $m }
+    si (tok[$m] < cp) { $g = $m + 1 } sinon { $d = $m - 1 }
+  }
+  retour -1
+}
+
+fn dc_nb_fusions(tok: liste<entier>) -> entier {
+  retour (longueur(tok) - tok[1]) ÷ 2
+}
+
+fn dc_vocab(tok: liste<entier>) -> entier {
+  retour tok[1] + dc_nb_fusions(tok)
+}
+
+fn dc_nb_base(tok: liste<entier>) -> entier { retour tok[1] }
+fn dc_vocab_max(tok: liste<entier>) -> entier { retour tok[0] }
+
+# ─── 1. Apprentissage BPE ─────────────────────────────────────────────────
+
+fn dc_apprendre(max_vocab: entier) -> liste<entier> {
+  $morceaux = dc_corpus_entrainement()
+
+  # 1a. points de code DISTINCTS du corpus d'entraînement (recherche linéaire
+  # sur une liste courte : ~111 caractères, aucun résultat de table typé ?).
+  $cps = [0]
+  $j = 0
+  tant_que ($j < longueur($morceaux)) {
+    $m = $morceaux[$j]
+    $c = 0
+    tant_que ($c < longueur($m)) {
+      $o = ordre(sous_chaine($m, $c, $c + 1))
+      $deja = faux
+      $k = 1
+      tant_que ($k < longueur($cps)) {
+        si ($cps[$k] == $o) { $deja = vrai }
+        $k = $k + 1
+      }
+      si ($deja == faux) { joindre($cps, $o) }
+      $c = $c + 1
+    }
+    $j = $j + 1
+  }
+  $cps = dc_sans_sentinel($cps)
+  $cps = dc_trier($cps)
+
+  # 1b. vocabulaire de base, puis séquence plate du corpus (recherche
+  # dichotomique : l'id d'un caractère est son index dans tok).
+  $nb_base = longueur($cps) + 2
+  si (max_vocab < $nb_base + 1) {
+    afficher("ERREUR dc_apprendre : vocab_max=" + chaine(max_vocab)
+      + " plus petit que nb_base+1=" + chaine($nb_base + 1))
+    quitter(91)
+  }
+  $tok = [max_vocab, $nb_base]
+  $j = 0
+  tant_que ($j < longueur($cps)) { joindre($tok, $cps[$j]) ; $j = $j + 1 }
+
+  $seq = [1]
+  $j = 0
+  tant_que ($j < longueur($morceaux)) {
+    $m = $morceaux[$j]
+    $c = 0
+    tant_que ($c < longueur($m)) {
+      $o = ordre(sous_chaine($m, $c, $c + 1))
+      joindre($seq, dc_rang_cp($tok, $o))
+      $c = $c + 1
+    }
+    joindre($seq, 1)
+    $j = $j + 1
+  }
+
+  # 1c. fusions successives. Clé de paire = a*512 + b (ids < 512).
+  $nb_f = 0
+  tant_que ($nb_base + $nb_f < max_vocab) {
+    $compte = table()
+    $meilleur = 0
+    $meilleur_cle = 0
+    $i = 1
+    tant_que ($i + 1 < longueur($seq)) {
+      $a = $seq[$i]
+      $b = $seq[$i + 1]
+      si ($a != 1 et $b != 1) {
+        $cle = $a * 512 + $b
+        $nv = 0
+        si (cle_existe($compte, $cle) == vrai) {
+          $nv = $compte[$cle]
+          inserer($compte, $cle, $nv + 1)
+        } sinon {
+          inserer($compte, $cle, 1)
+          $nv = 1
+        }
+        si ($nv > $meilleur ou ($nv == $meilleur et $cle < $meilleur_cle)) {
+          $meilleur = $nv
+          $meilleur_cle = $cle
+        }
+      }
+      $i = $i + 1
+    }
+    si ($meilleur < 2) { $i = max_vocab } sinon {
+      $a = $meilleur_cle ÷ 512
+      $b = $meilleur_cle % 512
+      $nouvel = $nb_base + $nb_f
+      joindre($tok, $a)
+      joindre($tok, $b)
+      $nb_f = $nb_f + 1
+      $nouv = [$seq[0]]
+      $i = 1
+      tant_que ($i < longueur($seq)) {
+        si ($i + 1 < longueur($seq) et $seq[$i] == $a et $seq[$i + 1] == $b) {
+          joindre($nouv, $nouvel)
+          $i = $i + 2
+        } sinon {
+          joindre($nouv, $seq[$i])
+          $i = $i + 1
+        }
+      }
+      $seq = $nouv
+    }
+  }
+  retour $tok
+}
+
+# ─── 2. Décodage ──────────────────────────────────────────────────────────
+
+fn dc_texte_id(tok: liste<entier>, id: entier) -> chaine {
+  si (id == 0) { retour "?" }
+  si (id == 1) { retour "" }
+  si (id < tok[1]) { retour caractere(tok[id]) }
+  $k = id - tok[1]
+  $off = tok[1]
+  retour dc_texte_id(tok, tok[$off + 2 * $k])
+    + dc_texte_id(tok, tok[$off + 2 * $k + 1])
+}
+
+fn dc_decoder(tok: liste<entier>, seq: liste<entier>) -> chaine {
+  $s = ""
+  $i = 0
+  tant_que ($i < longueur(seq)) {
+    si (seq[$i] == 1) { retour $s }
+    $s = $s + dc_texte_id(tok, seq[$i])
+    $i = $i + 1
+  }
+  retour $s
+}
+
+# ─── 3. Encodage ──────────────────────────────────────────────────────────
+
+fn dc_encoder(tok: liste<entier>, texte: chaine) -> liste<entier> {
+  $seq = [1]
+  $i = 0
+  tant_que ($i < longueur(texte)) {
+    $o = ordre(sous_chaine(texte, $i, $i + 1))
+    $id = dc_rang_cp(tok, $o)
+    si ($id >= 2) { joindre($seq, $id) }
+    sinon { joindre($seq, 0) }
+    $i = $i + 1
+  }
+  $nf = dc_nb_fusions(tok)
+  $off = tok[1]
+  $k = 0
+  tant_que ($k < $nf) {
+    $a = tok[$off + 2 * $k]
+    $b = tok[$off + 2 * $k + 1]
+    $nouv = [$seq[0]]
+    $i = 1
+    tant_que ($i < longueur($seq)) {
+      si ($i + 1 < longueur($seq) et $seq[$i] == $a et $seq[$i + 1] == $b) {
+        joindre($nouv, $off + $k)
+        $i = $i + 2
+      } sinon {
+        joindre($nouv, $seq[$i])
+        $i = $i + 1
+      }
+    }
+    $seq = $nouv
+    $k = $k + 1
+  }
+  # On retire la sentinelle EOS de tête, puis on ajoute l'EOS final.
+  $out = [0]
+  $i = 1
+  tant_que ($i < longueur($seq)) { joindre($out, $seq[$i]) ; $i = $i + 1 }
+  joindre($out, 1)
+  retour dc_sans_sentinel($out)
+}
+
+# Nombre de jetons utiles (EOS exclu) et taux de compression en virgule fixe
+# 1/1000 : nb_caracteres * 1000 ÷ nb_jetons.
+fn dc_nb_tokens(tok: liste<entier>, texte: chaine) -> entier {
+  retour longueur(dc_encoder(tok, texte)) - 1
+}
+
+fn dc_compression(tok: liste<entier>, texte: chaine) -> entier {
+  $n = dc_nb_tokens(tok, texte)
+  si ($n == 0) { retour 0 }
+  retour longueur(texte) * 1000 ÷ $n
+}

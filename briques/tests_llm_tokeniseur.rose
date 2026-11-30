@@ -1,0 +1,175 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# briques/tests_llm_tokeniseur.rose — 52 cas sur le corpus et le BPE Rose pur.
+# ═══════════════════════════════════════════════════════════════════════════
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/tests_llm_tokeniseur.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_tokeniseur.rose
+#
+# Mode interprète IMPÉRATIF (ROSE_SANS_JIT=1) : le binaire 0.1.93 présent
+# exige `inserer` (pas `$t[cle] = v`) pour les tables et `retour ([...])`
+# pour les listes littérales. Chaque cas imprime son numéro ; tout échec
+# appelle quitter(num), donc la sortie enterne exactement le cas fautif.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# tokeniseur.rose importe corpus.rose : un seul import évite que le binaire
+# 0.1.93 écrase les symboles du corpus lors d'un double import imbriqué.
+importer "briques/ia/llm_chat/tokeniseur.rose"
+
+fn lt_test(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : "
+      + chaine(obtenu) + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lt_test_s(nom: chaine, obtenu: chaine, attendu: chaine, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : ["
+      + obtenu + "] != [" + attendu + "]")
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lt_test_b(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lt_longueur_chars(l: liste<chaine>) -> entier {
+  $s = 0
+  $i = 0
+  tant_que ($i < longueur(l)) { $s = $s + longueur(l[$i]) ; $i = $i + 1 }
+  retour $s
+}
+
+# ── 1. Corpus et statistiques MESURÉES (cas 1..20) ──────────────────────
+$STATS = dc_stats()
+$TOUT = dc_corpus()
+$TRAIN = dc_corpus_entrainement()
+$VAL = dc_corpus_validation()
+
+lt_test("stats morceaux_total", $STATS[0], 239, 1)
+lt_test("stats morceaux_train", $STATS[1], 192, 2)
+lt_test("stats morceaux_val", $STATS[2], 47, 3)
+lt_test("stats caracteres_total", $STATS[3], 15587, 4)
+lt_test("stats caracteres_train", $STATS[4], 12585, 5)
+lt_test("stats caracteres_val", $STATS[5], 3002, 6)
+lt_test("stats mots_espace_total", $STATS[6], 2420, 7)
+lt_test("stats mots_espace_train", $STATS[7], 1956, 8)
+lt_test("stats mots_espace_val", $STATS[8], 464, 9)
+lt_test("stats nb_sources", $STATS[9], 9, 10)
+lt_test("longueur dc_corpus", longueur($TOUT), 239, 11)
+lt_test("longueur train", longueur($TRAIN), 192, 12)
+lt_test("longueur val", longueur($VAL), 47, 13)
+lt_test("chars train mesures", lt_longueur_chars($TRAIN), 12585, 14)
+lt_test("chars val mesures", lt_longueur_chars($VAL), 3002, 15)
+lt_test("split exhaustif", longueur($TRAIN) + longueur($VAL), longueur($TOUT), 16)
+lt_test_s("premier morceau train", $TRAIN[0], $TOUT[0], 17)
+lt_test_s("premier morceau val", $VAL[0], $TOUT[4], 18)
+lt_test_b("accesseur train deterministe", dc_corpus_entrainement() == $TRAIN, 19)
+lt_test_b("noms stats complets", longueur(dc_stats_noms()) == 10, 20)
+
+# ── 2. Structure du vocabulaire et bornes (cas 21..30) ──────────────────
+$TOK = dc_apprendre(256)
+$TOK128 = dc_apprendre(128)
+
+lt_test("jeton inconnu explicite", dc_unk(), 0, 21)
+lt_test("jeton fin de sequence", dc_eos(), 1, 22)
+lt_test("vocabulaire maximal par defaut", dc_vocab_defaut(), 256, 23)
+lt_test("nb jetons de base", dc_nb_base($TOK), 113, 24)
+lt_test("nb fusions a 256", dc_nb_fusions($TOK), 143, 25)
+lt_test("vocab effectif a 256", dc_vocab($TOK), 256, 26)
+lt_test("config 256 conservee", dc_vocab_max($TOK), 256, 27)
+lt_test_b("vocab 128 borne superieure", dc_vocab($TOK128) <= 128, 28)
+lt_test("vocab 128 effectif", dc_vocab($TOK128), 128, 29)
+lt_test_b("apprentissage deterministe", dc_apprendre(256) == $TOK, 30)
+
+# ── 3. Encodage / décodage réversibles (cas 31..45) ──────────────────────
+lt_test("EOS en fin d'encodage", dc_encoder($TOK, "rose")[longueur(dc_encoder($TOK, "rose")) - 1], 1, 31)
+lt_test_s("aller retour rose", dc_decoder($TOK, dc_encoder($TOK, "rose")), "rose", 32)
+lt_test_s("aller retour vide", dc_decoder($TOK, dc_encoder($TOK, "")), "", 33)
+lt_test("encodage vide = EOS seul", longueur(dc_encoder($TOK, "")), 1, 34)
+lt_test_s("inconnu explicite euro", dc_decoder($TOK, dc_encoder($TOK, "€")), "?", 35)
+$SEQUNK = dc_encoder($TOK, "rose€")
+$NBUNK = 0
+$IU = 0
+tant_que ($IU < longueur($SEQUNK)) {
+  si ($SEQUNK[$IU] == 0) { $NBUNK = $NBUNK + 1 }
+  $IU = $IU + 1
+}
+lt_test_b("inconnu present dans la sequence", $NBUNK > 0, 36)
+lt_test_s("inconnu au milieu", dc_decoder($TOK, $SEQUNK), "rose?", 37)
+$SEQABC = dc_encoder($TOK, "abc")
+joindre($SEQABC, 1)
+joindre($SEQABC, 2)
+lt_test_s("decodage arrete au premier EOS",
+  dc_decoder($TOK, $SEQABC), "abc", 38)
+$ID_A = dc_rang_cp($TOK, ordre("a"))
+lt_test_s("id de base a", dc_texte_id($TOK, $ID_A), "a", 39)
+lt_test_s("id inconnu decode", dc_texte_id($TOK, 0), "?", 40)
+lt_test_s("id EOS decode vide", dc_texte_id($TOK, 1), "", 41)
+
+# Réversibilité GARANTIE sur l'entraînement (tous ses caractères sont dans
+# le vocabulaire de base). En validation, π et φ absents de l'entraînement
+# deviennent '?' : c'est le comportement explicite de l'UNK, pas un bug.
+$REVERSIBLE = vrai
+$ID = 0
+tant_que ($ID < longueur($TRAIN)) {
+  si (dc_decoder($TOK, dc_encoder($TOK, $TRAIN[$ID])) != $TRAIN[$ID]) {
+    $REVERSIBLE = faux
+  }
+  $ID = $ID + 1
+}
+lt_test_b("192 morceaux train reversibles", $REVERSIBLE, 42)
+
+$UNKNOWN_TEST = vrai
+$ID = 0
+tant_que ($ID < longueur($TOUT)) {
+  $SEQ = dc_encoder($TOK, $TOUT[$ID])
+  $J = 0
+  tant_que ($J < longueur($SEQ) - 1) {
+    si ($SEQ[$J] == 1) { $UNKNOWN_TEST = faux }
+    si ($SEQ[$J] < 0 ou $SEQ[$J] >= 256) { $UNKNOWN_TEST = faux }
+    $J = $J + 1
+  }
+  $ID = $ID + 1
+}
+lt_test_b("ids bornes et EOS final uniquement", $UNKNOWN_TEST, 43)
+
+lt_test_b("compression d'un morceau positive",
+  dc_compression($TOK, $TOUT[0]) > 0, 44)
+lt_test_s("aller retour accent", dc_decoder($TOK, dc_encoder($TOK, "été radieux")), "été radieux", 45)
+
+# ── 4. Compression MESURÉE sur tout le corpus (cas 46..52) ──────────────
+$CT = 0
+$NT = 0
+$ID = 0
+tant_que ($ID < longueur($TRAIN)) {
+  $CT = $CT + longueur($TRAIN[$ID])
+  $NT = $NT + dc_nb_tokens($TOK, $TRAIN[$ID])
+  $ID = $ID + 1
+}
+lt_test("chars train recomptes", $CT, 12585, 46)
+lt_test("jetons train", $NT, 6904, 47)
+lt_test("compression train x1000", $CT * 1000 ÷ $NT, 1822, 48)
+
+$CV = 0
+$NV = 0
+$ID = 0
+tant_que ($ID < longueur($VAL)) {
+  $CV = $CV + longueur($VAL[$ID])
+  $NV = $NV + dc_nb_tokens($TOK, $VAL[$ID])
+  $ID = $ID + 1
+}
+lt_test("chars val re comptes", $CV, 3002, 49)
+lt_test("jetons val", $NV, 1669, 50)
+lt_test("compression val x1000", $CV * 1000 ÷ $NV, 1798, 51)
+lt_test("corpus complet chars", $CT + $CV, $STATS[3], 52)
+
+afficher("TOUS LES CAS SONT VERTS (52/52)")
