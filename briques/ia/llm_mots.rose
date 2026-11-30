@@ -50,7 +50,9 @@
 #
 # TENTATIVES REJETÉES (revertées) : plus d'itérations/pas adapté (65 → 65/64,
 # jusqu'à 5× plus lent), fenêtre 3 à tête partagée (52/250), fenêtre 3 à têtes
-# par position (54/250, 3,6× plus lent). Aucune n'a battu 65/250.
+# par position (54/250, 3,6× plus lent), et attention causale Q/K/V sur 4
+# caractères (32/250 à 20 époques, 6,6× plus lent ; voir llm_mots_attn.rose et
+# l'addendum final de rose/docs/LLM_MOTS.md). Aucune n'a battu 65/250.
 #
 # LIMITES HONNÊTES : petit vocabulaire (pas de BPE), fenêtre de 2 caractères,
 # pas d'attention, pas de Q/K/V, pas de couches empilées, pas de GPU, pas de

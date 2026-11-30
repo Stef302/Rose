@@ -1,0 +1,645 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# llm_mots_attn.rose — VARIANTE À ATTENTION CAUSALE APPRISE (expérimental)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Variante « option (c) » : une TÊTE D'ATTENTION CAUSALE avec Q/K/V appris,
+# au-dessus des plongements de caractères. Coexiste avec llm_mots.rose pour
+# une comparaison A/B entrelacée (même graine, même split, même mesure).
+# Lire l'addendum daté de rose/docs/LLM_MOTS.md pour le verdict chiffré.
+#
+# ARCHITECTURE EXACTE :
+#   V = 28, L = 4 (fenêtre causale), d = 8, jetons absents = FIN.
+#   Paramètres (liste plate, en-tête [V,L,d]) : E[V][d], P[L][d],
+#   Q[d][d], K[d][d], Vm[d][d], W[V][d], Bo[V] → 703 entiers.
+#
+#   x_i  = E[c_i] + P[i]
+#   q_i  = Q·x_i ; k_i = K·x_i ; v_i = Vm·x_i
+#   s_ij = (q_i·k_j)/E, j = 0..i (masque causal)
+#   a_ij = softmax_j(s_ij) ; o_i = Σ_{j<=i} a_ij·v_j ; x = Σ_i o_i
+#   z[v] = Bo[v] + Σ_k W[v,k]·x[k] ; p = softmax(z)
+#
+#   Rétropropagation complète : err = p - cible, dx = err·W, puis
+#   da = dx·v, ds = a·(da - Σ a·da), dq = ds·k, dk = ds·q, dv = a·dx,
+#   dQ += dq⊗x_i, dK += dk⊗x_i, dVm += dv⊗x_i,
+#   dE[c_i] += Qᵀdq + Kᵀdk + Vmᵀdv, dP[i] += idem, dW += err⊗x, dBo += err.
+#
+#   OPTIMISEUR : mini-batch SGD de 16 positions (67 mises à jour par époque),
+#   pas en virgule fixe. Ce n'est PAS le batch complet de la baseline : c'est
+#   une différence assumée et documentée de la variante. Les mini-batchs
+#   gardent aussi toutes les listes sous 5 000 cases : le moteur Rose livré
+#   perd des éléments dans les listes de plus de ~100 000 cases (mesuré).
+#
+#   Pas de GPU, pas de flottant, pas de Rust ajouté, ROSE_SANS_JIT=1 requis.
+#
+# USAGE :
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_mots.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/ia/demo_llm_mots.rose --attn
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/llm_mots.rose"
+
+# ─── 0. Structure — [ V, L, d, E, P, Q, K, Vm, W, Bo ] ───────────────────
+
+fn lma_off_e(m: liste<entier>) -> entier { retour 3 }
+fn lma_off_p(m: liste<entier>) -> entier { retour lma_off_e(m) + m[0] * m[2] }
+fn lma_off_q(m: liste<entier>) -> entier { retour lma_off_p(m) + m[1] * m[2] }
+fn lma_off_k(m: liste<entier>) -> entier { retour lma_off_q(m) + m[2] * m[2] }
+fn lma_off_v(m: liste<entier>) -> entier { retour lma_off_k(m) + m[2] * m[2] }
+fn lma_off_w(m: liste<entier>) -> entier { retour lma_off_v(m) + m[2] * m[2] }
+fn lma_off_bo(m: liste<entier>) -> entier { retour lma_off_w(m) + m[0] * m[2] }
+fn lma_taille(m: liste<entier>) -> entier { retour lma_off_bo(m) + m[0] }
+fn lma_B() -> entier { retour 16 }
+
+fn lma_lcg(etat: entier) -> entier {
+  retour (etat * 1103515245 + 12345) % 2147483648
+}
+
+fn lma_creer(vocab: entier, L: entier, d: entier, graine: entier) -> liste<entier> {
+  $m = [vocab, L, d]
+  $etat = graine
+  $k = 0
+  tant_que ($k < vocab * d) {
+    $etat = lma_lcg($etat)
+    joindre($m, lm2_div((($etat % 2001) - 1000) * 50000, 1000))
+    $k = $k + 1
+  }
+  $k = 0
+  tant_que ($k < L * d) {
+    $etat = lma_lcg($etat)
+    joindre($m, lm2_div((($etat % 2001) - 1000) * 20000, 1000))
+    $k = $k + 1
+  }
+  # Q, K, Vm : amplitude réduite pour garder des logits modérés.
+  $k = 0
+  tant_que ($k < 3 * d * d) {
+    $etat = lma_lcg($etat)
+    joindre($m, lm2_div((($etat % 2001) - 1000) * 25000, 1000))
+    $k = $k + 1
+  }
+  $k = 0
+  tant_que ($k < vocab * d) {
+    $etat = lma_lcg($etat)
+    joindre($m, lm2_div((($etat % 2001) - 1000) * 50000, 1000))
+    $k = $k + 1
+  }
+  $k = 0
+  tant_que ($k < vocab) {
+    $etat = lma_lcg($etat)
+    joindre($m, lm2_div((($etat % 2001) - 1000) * 20000, 1000))
+    $k = $k + 1
+  }
+  retour $m
+}
+
+fn lma_contexte(toks: liste<entier>, t: entier, L: entier) -> liste<entier> {
+  $r = [0]
+  $i = 0
+  tant_que ($i < L) {
+    $pos = $t - $L + $i
+    $tok = lm2_FIN()
+    si ($pos >= 0) { $tok = toks[$pos] }
+    joindre($r, $tok)
+    $i = $i + 1
+  }
+  retour lm2_sans_sentinel($r)
+}
+
+fn lma_contextes(toks: liste<entier>, n: entier, L: entier) -> liste<entier> {
+  $r = [0]
+  $t = 1
+  tant_que ($t < n) {
+    $c = lma_contexte(toks, $t, L)
+    $i = 0
+    tant_que ($i < L) { joindre($r, $c[$i]) ; $i = $i + 1 }
+    $t = $t + 1
+  }
+  retour lm2_sans_sentinel($r)
+}
+
+# ─── 1. Passe avant locale : xi, q, k, v ─────────────────────────────────
+# Vecteur plat de longueur 4·L·d : xi | q | k | v (décalages L*d, 2*L*d, 3*L*d).
+
+fn lma_qkv(m: liste<entier>, ctx: liste<entier>) -> liste<entier> {
+  $L = m[1]
+  $d = m[2]
+  $r = [0]
+  $i = 0
+  tant_que ($i < $L) {
+    $h = 0
+    tant_que ($h < $d) {
+      joindre($r, m[lma_off_e(m) + $ctx[$i] * $d + $h] + m[lma_off_p(m) + $i * $d + $h])
+      $h = $h + 1
+    }
+    $i = $i + 1
+  }
+  $bloc = 0
+  tant_que ($bloc < 3) {
+    $base = lma_off_q(m)
+    si ($bloc == 1) { $base = lma_off_k(m) }
+    si ($bloc == 2) { $base = lma_off_v(m) }
+    $i = 0
+    tant_que ($i < $L) {
+      $j = 0
+      tant_que ($j < $d) {
+        $acc = 0
+        $h = 0
+        tant_que ($h < $d) {
+          $pp = m[$base + $j * $d + $h] * $r[$i * $d + $h]
+          $acc = $acc + lm2_div($pp, 100000)
+          $h = $h + 1
+        }
+        joindre($r, $acc)
+        $j = $j + 1
+      }
+      $i = $i + 1
+    }
+    $bloc = $bloc + 1
+  }
+  retour lm2_sans_sentinel($r)
+}
+
+fn lma_logits(qk: liste<entier>, i: entier, L: entier, d: entier) -> liste<entier> {
+  $r = [0]
+  $j = 0
+  tant_que ($j <= i) {
+    $acc = 0
+    $h = 0
+    tant_que ($h < $d) {
+      $pp = qk[$L * $d + $i * $d + $h] * qk[2 * $L * $d + $j * $d + $h]
+      $acc = $acc + lm2_div($pp, 100000)
+      $h = $h + 1
+    }
+    joindre($r, $acc)
+    $j = $j + 1
+  }
+  retour lm2_sans_sentinel($r)
+}
+
+fn lma_x(m: liste<entier>, qkv: liste<entier>) -> liste<entier> {
+  $L = m[1]
+  $d = m[2]
+  $parts = [0]
+  $i = 0
+  tant_que ($i < $L) {
+    $a = lm2_softmax(lma_logits(qkv, $i, $L, $d), $i + 1)
+    $j = 0
+    tant_que ($j <= i) {
+      $h = 0
+      tant_que ($h < $d) {
+        $pp = $a[$j] * qkv[3 * $L * $d + $j * $d + $h]
+        joindre($parts, lm2_div($pp, 100000))
+        $h = $h + 1
+      }
+      $j = $j + 1
+    }
+    $i = $i + 1
+  }
+  $parts = lm2_sans_sentinel($parts)
+  $nb_paires = ($L * ($L + 1)) ÷ 2
+  $r = [0]
+  $h = 0
+  tant_que ($h < $d) {
+    $acc = 0
+    $p = 0
+    tant_que ($p < $nb_paires) { $acc = $acc + $parts[$p * $d + $h] ; $p = $p + 1 }
+    joindre($r, $acc)
+    $h = $h + 1
+  }
+  retour lm2_sans_sentinel($r)
+}
+
+fn lma_logits_sortie(m: liste<entier>, x: liste<entier>) -> liste<entier> {
+  $V = m[0]
+  $d = m[2]
+  $r = [0]
+  $v = 0
+  tant_que ($v < $V) {
+    $acc = m[lma_off_bo(m) + $v]
+    $h = 0
+    tant_que ($h < $d) {
+      $pp = m[lma_off_w(m) + $v * $d + $h] * $x[$h]
+      $acc = $acc + lm2_div($pp, 100000)
+      $h = $h + 1
+    }
+    joindre($r, $acc)
+    $v = $v + 1
+  }
+  retour lm2_sans_sentinel($r)
+}
+
+fn lma_proba_ctx(m: liste<entier>, ctx: liste<entier>) -> liste<entier> {
+  retour lm2_softmax(lma_logits_sortie(m, lma_x(m, lma_qkv(m, ctx))), m[0])
+}
+
+fn lma_pred(m: liste<entier>, ctx: liste<entier>) -> entier {
+  retour lm2_argmax(lma_proba_ctx(m, ctx), m[0])
+}
+
+fn lma_correct(m: liste<entier>, toks: liste<entier>, n: entier) -> entier {
+  $c = 0
+  $t = 1
+  tant_que ($t < n) {
+    si (lma_pred(m, lma_contexte(toks, $t, m[1])) == toks[$t]) { $c = $c + 1 }
+    $t = $t + 1
+  }
+  retour $c
+}
+
+fn lma_perte(m: liste<entier>, toks: liste<entier>, n: entier) -> entier {
+  $total = 0
+  $t = 1
+  tant_que ($t < n) {
+    $p = lma_proba_ctx(m, lma_contexte(toks, $t, m[1]))
+    $total = $total + (100000 - $p[toks[$t]])
+    $t = $t + 1
+  }
+  retour lm2_div($total, n - 1)
+}
+
+# ─── 2. Entraînement mini-batch — rétropropagation complète ──────────────
+
+fn lma_maj(pas: entier, g: entier) -> entier {
+  $pp = pas * g
+  si ($pp >= 0) { retour $pp ÷ 100000 }
+  retour 0 - ((0 - $pp) ÷ 100000)
+}
+
+fn lma_moy(l: liste<entier>, n: entier, nb: entier) -> liste<entier> {
+  $r = [0]
+  $i = 0
+  tant_que ($i < $n) {
+    $acc = 0
+    $t = 0
+    tant_que ($t < $nb) { $acc = $acc + $l[$t * $n + $i] ; $t = $t + 1 }
+    joindre($r, lm2_div($acc, $nb))
+    $i = $i + 1
+  }
+  retour lm2_sans_sentinel($r)
+}
+
+fn lma_apprendre(m: liste<entier>, toks: liste<entier>, n: entier, iterations: entier, pas: entier) -> liste<entier> {
+  $res = m
+  $V = $res[0]
+  $L = $res[1]
+  $d = $res[2]
+  $nb = n - 1
+  $ctxts = lma_contextes(toks, n, $L)
+  $B = lma_B()
+
+  $it = 0
+  tant_que ($it < iterations) {
+    $debut = 0
+    tant_que ($debut < $nb) {
+      $fin = $debut + $B
+      si ($fin > $nb) { $fin = $nb }
+      $bs = $fin - $debut
+
+      # ── passe avant du mini-batch ──────────────────────────────────────
+      $vecs = [0]
+      $xs = [0]
+      $errs = [0]
+      $t = $debut
+      tant_que ($t < $fin) {
+        $q = $t - $debut
+        $ctx = [0]
+        $i = 0
+        tant_que ($i < $L) { joindre($ctx, $ctxts[$t * $L + $i]) ; $i = $i + 1 }
+        $ctx = lm2_sans_sentinel($ctx)
+        $qkv = lma_qkv($res, $ctx)
+        $h = 0
+        tant_que ($h < 4 * $L * $d) { joindre($vecs, $qkv[$h]) ; $h = $h + 1 }
+        $x = lma_x($res, $qkv)
+        $h = 0
+        tant_que ($h < $d) { joindre($xs, $x[$h]) ; $h = $h + 1 }
+        $p = lm2_softmax(lma_logits_sortie($res, $x), $V)
+        $v = 0
+        tant_que ($v < $V) {
+          $cible = 0
+          si (toks[$t + 1] == $v) { $cible = 100000 }
+          joindre($errs, $p[$v] - $cible)
+          $v = $v + 1
+        }
+        $t = $t + 1
+      }
+      $vecs = lm2_sans_sentinel($vecs)
+      $xs = lm2_sans_sentinel($xs)
+      $errs = lm2_sans_sentinel($errs)
+
+      # ── accumulateurs du mini-batch ────────────────────────────────────
+      $accE = [0]
+      $accP = [0]
+      $accQ = [0]
+      $accK = [0]
+      $accVm = [0]
+      $accW = [0]
+      $accBo = [0]
+      $t = $debut
+      tant_que ($t < $fin) {
+        $q = $t - $debut
+        $tok_ctx = [0]
+        $i = 0
+        tant_que ($i < $L) { joindre($tok_ctx, $ctxts[$t * $L + $i]) ; $i = $i + 1 }
+        $tok_ctx = lm2_sans_sentinel($tok_ctx)
+
+        $v = 0
+        tant_que ($v < $V) {
+          $er = $errs[$q * $V + $v]
+          joindre($accBo, $er)
+          $h = 0
+          tant_que ($h < $d) {
+            $pp = $er * $xs[$q * $d + $h]
+            joindre($accW, lm2_div($pp, 100000))
+            $h = $h + 1
+          }
+          $v = $v + 1
+        }
+
+        $dx = [0]
+        $h = 0
+        tant_que ($h < $d) {
+          $acc = 0
+          $v = 0
+          tant_que ($v < $V) {
+            $pp = $errs[$q * $V + $v] * $res[lma_off_w($res) + $v * $d + $h]
+            $acc = $acc + lm2_div($pp, 100000)
+            $v = $v + 1
+          }
+          joindre($dx, $acc)
+          $h = $h + 1
+        }
+        $dx = lm2_sans_sentinel($dx)
+
+        $aa = [0]
+        $daa = [0]
+        $i = 0
+        tant_que ($i < $L) {
+          $probs = lm2_softmax(lma_logits($vecs, $i, $L, $d), $i + 1)
+          $j = 0
+          tant_que ($j < $L) {
+            $av = 0
+            $dv0 = 0
+            si ($j <= i) {
+              $av = $probs[$j]
+              $acc = 0
+              $h = 0
+              tant_que ($h < $d) {
+                $pp = $dx[$h] * $vecs[$q * 4 * $L * $d + 3 * $L * $d + $j * $d + $h]
+                $acc = $acc + lm2_div($pp, 100000)
+                $h = $h + 1
+              }
+              $dv0 = $acc
+            }
+            joindre($aa, $av)
+            joindre($daa, $dv0)
+            $j = $j + 1
+          }
+          $i = $i + 1
+        }
+        $aa = lm2_sans_sentinel($aa)
+        $daa = lm2_sans_sentinel($daa)
+
+        $dsa = [0]
+        $i = 0
+        tant_que ($i < $L) {
+          $moy = 0
+          $j = 0
+          tant_que ($j <= i) {
+            $pp = $aa[$i * $L + $j] * $daa[$i * $L + $j]
+            $moy = $moy + lm2_div($pp, 100000)
+            $j = $j + 1
+          }
+          $j = 0
+          tant_que ($j < $L) {
+            $val = 0
+            si ($j <= i) {
+              $pp = $aa[$i * $L + $j] * ($daa[$i * $L + $j] - $moy)
+              $val = lm2_div($pp, 100000)
+            }
+            joindre($dsa, $val)
+            $j = $j + 1
+          }
+          $i = $i + 1
+        }
+        $dsa = lm2_sans_sentinel($dsa)
+
+        $dq = [0]
+        $i = 0
+        tant_que ($i < $L) {
+          $h = 0
+          tant_que ($h < $d) {
+            $acc = 0
+            $j = 0
+            tant_que ($j <= i) {
+              $pp = $dsa[$i * $L + $j] * $vecs[$q * 4 * $L * $d + 2 * $L * $d + $j * $d + $h]
+              $acc = $acc + lm2_div($pp, 100000)
+              $j = $j + 1
+            }
+            joindre($dq, $acc)
+            $h = $h + 1
+          }
+          $i = $i + 1
+        }
+        $dq = lm2_sans_sentinel($dq)
+        $dk = [0]
+        $j = 0
+        tant_que ($j < $L) {
+          $h = 0
+          tant_que ($h < $d) {
+            $acc = 0
+            $i = $j
+            tant_que ($i < $L) {
+              $pp = $dsa[$i * $L + $j] * $vecs[$q * 4 * $L * $d + $L * $d + $i * $d + $h]
+              $acc = $acc + lm2_div($pp, 100000)
+              $i = $i + 1
+            }
+            joindre($dk, $acc)
+            $h = $h + 1
+          }
+          $j = $j + 1
+        }
+        $dk = lm2_sans_sentinel($dk)
+        $dvv = [0]
+        $j = 0
+        tant_que ($j < $L) {
+          $h = 0
+          tant_que ($h < $d) {
+            $acc = 0
+            $i = $j
+            tant_que ($i < $L) {
+              $pp = $aa[$i * $L + $j] * $dx[$h]
+              $acc = $acc + lm2_div($pp, 100000)
+              $i = $i + 1
+            }
+            joindre($dvv, $acc)
+            $h = $h + 1
+          }
+          $j = $j + 1
+        }
+        $dvv = lm2_sans_sentinel($dvv)
+
+        $dxi = [0]
+        $i = 0
+        tant_que ($i < $L) {
+          $j = 0
+          tant_que ($j < $d) {
+            $acc = 0
+            $h = 0
+            tant_que ($h < $d) {
+              $pp = $res[lma_off_q($res) + $h * $d + $j] * $dq[$i * $d + $h] + $res[lma_off_k($res) + $h * $d + $j] * $dk[$i * $d + $h] + $res[lma_off_v($res) + $h * $d + $j] * $dvv[$i * $d + $h]
+              $acc = $acc + lm2_div($pp, 100000)
+              $h = $h + 1
+            }
+            joindre($dxi, $acc)
+            $j = $j + 1
+          }
+          $i = $i + 1
+        }
+        $dxi = lm2_sans_sentinel($dxi)
+
+        $j = 0
+        tant_que ($j < $d) {
+          $h = 0
+          tant_que ($h < $d) {
+            $accq = 0
+            $acck = 0
+            $accv = 0
+            $i = 0
+            tant_que ($i < $L) {
+              $xi = $vecs[$q * 4 * $L * $d + $i * $d + $h]
+              $accq = $accq + lm2_div($dq[$i * $d + $j] * $xi, 100000)
+              $acck = $acck + lm2_div($dk[$i * $d + $j] * $xi, 100000)
+              $accv = $accv + lm2_div($dvv[$i * $d + $j] * $xi, 100000)
+              $i = $i + 1
+            }
+            joindre($accQ, $accq)
+            joindre($accK, $acck)
+            joindre($accVm, $accv)
+            $h = $h + 1
+          }
+          $j = $j + 1
+        }
+        $i = 0
+        tant_que ($i < $L) {
+          $h = 0
+          tant_que ($h < $d) { joindre($accP, $dxi[$i * $d + $h]) ; $h = $h + 1 }
+          $i = $i + 1
+        }
+        $c = 0
+        tant_que ($c < $V) {
+          $h = 0
+          tant_que ($h < $d) {
+            $acc = 0
+            $i = 0
+            tant_que ($i < $L) {
+              si ($tok_ctx[$i] == $c) { $acc = $acc + $dxi[$i * $d + $h] }
+              $i = $i + 1
+            }
+            joindre($accE, $acc)
+            $h = $h + 1
+          }
+          $c = $c + 1
+        }
+        $t = $t + 1
+      }
+
+      $accE = lm2_sans_sentinel($accE)
+      $accP = lm2_sans_sentinel($accP)
+      $accQ = lm2_sans_sentinel($accQ)
+      $accK = lm2_sans_sentinel($accK)
+      $accVm = lm2_sans_sentinel($accVm)
+      $accW = lm2_sans_sentinel($accW)
+      $accBo = lm2_sans_sentinel($accBo)
+      $gE = lma_moy($accE, $V * $d, $bs)
+      $gP = lma_moy($accP, $L * $d, $bs)
+      $gQ = lma_moy($accQ, $d * $d, $bs)
+      $gK = lma_moy($accK, $d * $d, $bs)
+      $gVm = lma_moy($accVm, $d * $d, $bs)
+      $gW = lma_moy($accW, $V * $d, $bs)
+      $gBo = lma_moy($accBo, $V, $bs)
+
+      $nouv = [$V, $L, $d]
+      $k = 0
+      tant_que ($k < $V * $d) {
+        joindre($nouv, $res[lma_off_e($res) + $k] - lma_maj($pas, $gE[$k]))
+        $k = $k + 1
+      }
+      $k = 0
+      tant_que ($k < $L * $d) {
+        joindre($nouv, $res[lma_off_p($res) + $k] - lma_maj($pas, $gP[$k]))
+        $k = $k + 1
+      }
+      $bloc = 0
+      tant_que ($bloc < 3) {
+        $base = lma_off_q($res)
+        $g = $gQ
+        si ($bloc == 1) { $base = lma_off_k($res) ; $g = $gK }
+        si ($bloc == 2) { $base = lma_off_v($res) ; $g = $gVm }
+        $k = 0
+        tant_que ($k < $d * $d) {
+          joindre($nouv, $res[$base + $k] - lma_maj($pas, $g[$k]))
+          $k = $k + 1
+        }
+        $bloc = $bloc + 1
+      }
+      $k = 0
+      tant_que ($k < $V * $d) {
+        joindre($nouv, $res[lma_off_w($res) + $k] - lma_maj($pas, $gW[$k]))
+        $k = $k + 1
+      }
+      $k = 0
+      tant_que ($k < $V) {
+        joindre($nouv, $res[lma_off_bo($res) + $k] - lma_maj($pas, $gBo[$k]))
+        $k = $k + 1
+      }
+      $res = $nouv
+      $debut = $fin
+    }
+    $it = $it + 1
+  }
+  retour $res
+}
+
+# ─── 3. Génération autorégressive ─────────────────────────────────────────
+
+fn lma_generer_mot(m: liste<entier>, prefixe: chaine, minimum: entier, maximum: entier) -> chaine {
+  $ts = lm2_tokens(prefixe)
+  $out = ""
+  $i = 0
+  tant_que ($i < longueur($ts)) { $out = $out + lm2_car($ts[$i]) ; $i = $i + 1 }
+  $n = longueur($ts)
+  $compte = 0
+  $continuer = vrai
+  tant_que ($compte < maximum et $continuer == vrai) {
+    $ctx = [0]
+    $j = 0
+    tant_que ($j < m[1]) {
+      $pos = $n - m[1] + $j
+      $tok = lm2_FIN()
+      si ($pos >= 0) { $tok = $ts[$pos] }
+      joindre($ctx, $tok)
+      $j = $j + 1
+    }
+    $ctx = lm2_sans_sentinel($ctx)
+    $p = lma_proba_ctx(m, $ctx)
+    $suivant = lm2_argmax($p, m[0])
+    si ($n < minimum) { $suivant = lm2_argmax_sans($p, m[0], lm2_FIN()) }
+    si ($suivant == lm2_FIN()) { $continuer = faux }
+    sinon {
+      joindre($ts, $suivant)
+      $out = $out + lm2_car($suivant)
+      $n = $n + 1
+    }
+    $compte = $compte + 1
+  }
+  retour $out
+}
+
+# ─── 4. Persistance ───────────────────────────────────────────────────────
+
+fn lma_sauvegarder(m: liste<entier>, chemin: chaine) -> booleen {
+  retour lm2_sauvegarder(m, chemin)
+}
+
+fn lma_charger(chemin: chaine) -> liste<entier> {
+  retour lm2_charger(chemin)
+}

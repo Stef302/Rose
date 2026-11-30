@@ -9,11 +9,16 @@
 # Entraînement sur 167 mots (1069 jetons) ; 41 mots (250 positions) tenus à
 # l'écart et servant UNIQUEMENT à la précision de validation affichée ci-dessous.
 
+# L'import de la variante doit venir FIRST : son propre import imbriqué de
+# llm_mots.rose enregistre les symboles lm2_* dans la portée de ce programme.
+importer "briques/ia/llm_mots_attn.rose"
 importer "briques/ia/llm_mots.rose"
 
 $GRAINE = 424242
 $PAS = 200000        # 2.0 en virgule fixe (E = 100000)
 $ITER = 20           # 20 passes sur le batch complet
+$ATTN_PAS = 500      # variante attention : mini-batch, pas 0.005 (stabilité mesurée sur 20 époques)
+$ATTN_ITER = 20      # même nombre d'époques que la baseline
 $MAX = 14            # longueur maximale d'un mot généré
 $MIN = 6             # le jeton FIN est masqué avant cette longueur
 
@@ -28,20 +33,56 @@ $m0 = lm2_creer(lm2_V(), lm2_D(), $GRAINE)
 
 $prefixes = ["ro", "fl", "ma", "ch", "lum", "vert", "jour", "ka", "zy", "bon", "ar", "sole"]
 
-# Deux modes à argument : `--temps` ajoute les millisecondes mesurées
-# (sortie NON reproductible au millième près, par construction) ; un préfixe
-# quelconque lance le mode « parler ». Sans argument, la sortie est STRICTEMENT
-# déterministe : deux exécutions rendent octet pour octet la même chose.
+# Modes à arguments (les options peuvent être combinées) :
+#   --temps   ajoute les millisecondes mesurées (sortie non reproductible au ms près)
+#   --attn    lance la variante à attention (sortie préfixée `attn_`)
+#   --iter8   réduit à 8 époques les DEUX modèles (banc A/B rapide)
+#   un préfixe quelconque lance le mode « parler »
+# Sans option, la sortie reste STRICTEMENT déterministe (octet pour octet).
 $avec_temps = faux
-si (nb_arguments() >= 1) {
-  si (argument(0) == "--temps") { $avec_temps = vrai }
-  sinon {
-    $prefixe = argument(0)
-    $m = lm2_apprendre($m0, $toks_train, $ntr, $ITER, $PAS)
-    afficher("prefixe=" + $prefixe)
-    afficher("continuation=" + lm2_generer_mot($m, $prefixe, $MIN, $MAX))
-    quitter(0)
+$avec_attn = faux
+$prefixe = ""
+$a = 0
+tant_que ($a < nb_arguments()) {
+  $arg = argument($a)
+  si ($arg == "--temps") { $avec_temps = vrai }
+  si ($arg == "--attn") { $avec_attn = vrai }
+  si ($arg == "--iter8") { $ITER = 8 ; $ATTN_ITER = 8 }
+  si ($arg != "--temps" et $arg != "--attn" et $arg != "--iter8") { $prefixe = $arg }
+  $a = $a + 1
+}
+
+si ($prefixe != "") {
+  $m = lm2_apprendre($m0, $toks_train, $ntr, $ITER, $PAS)
+  afficher("prefixe=" + $prefixe)
+  afficher("continuation=" + lm2_generer_mot($m, $prefixe, $MIN, $MAX))
+  quitter(0)
+}
+
+si ($avec_attn == vrai) {
+  $ma0 = lma_creer(lm2_V(), 4, 8, $GRAINE)
+  afficher("attn_parametres=" + chaine(lma_taille($ma0) - 3))
+  $depart = millisecondes()
+  $ma = lma_apprendre($ma0, $toks_train, $ntr, $ATTN_ITER, $ATTN_PAS)
+  $ms_attn = millisecondes() - $depart
+  afficher("attn_entrainement_ms=" + chaine($ms_attn))
+  afficher("attn_val_correct_avant=" + chaine(lma_correct($ma0, $toks_val, $nva)) + "/" + chaine($nva - 1))
+  afficher("attn_val_correct_apres=" + chaine(lma_correct($ma, $toks_val, $nva)) + "/" + chaine($nva - 1))
+  afficher("attn_perte_avant=" + chaine(lma_perte($ma0, $toks_train, $ntr)))
+  afficher("attn_perte_apres=" + chaine(lma_perte($ma, $toks_train, $ntr)))
+  $novel_attn = 0
+  $novel_val_attn = 0
+  $ia = 0
+  tant_que ($ia < longueur($prefixes)) {
+    $mot_attn = lma_generer_mot($ma, $prefixes[$ia], $MIN, $MAX)
+    afficher("attn_" + $prefixes[$ia] + "->" + $mot_attn)
+    si (lm2_dans_corpus($mot_attn) == faux) { $novel_attn = $novel_attn + 1 }
+    si (lm2_nouveau_val($mot_attn) == vrai) { $novel_val_attn = $novel_val_attn + 1 }
+    $ia = $ia + 1
   }
+  afficher("attn_novelty=" + chaine($novel_attn) + "/" + chaine(longueur($prefixes)))
+  afficher("attn_novelty_val=" + chaine($novel_val_attn) + "/" + chaine(longueur($prefixes)))
+  quitter(0)
 }
 
 afficher("═══════════════════════════════════════════════════════════════════")
