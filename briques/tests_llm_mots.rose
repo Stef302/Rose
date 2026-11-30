@@ -7,6 +7,9 @@
 # casse les boucles imbriquées du prototype LLM (voir tests_llm_mini.rose).
 # Chaque cas imprime son numéro ; tout échec termine par quitter(num).
 
+# L'import de la variante vient FIRST : son import imbriqué de llm_mots.rose
+# enregistre les symboles lm2_* dans la portée du banc (vérifié avec le moteur).
+importer "briques/ia/llm_mots_attn.rose"
 importer "briques/ia/llm_mots.rose"
 
 fn lm2_test(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
@@ -43,6 +46,15 @@ fn lm2_somme(l: liste<entier>, n: entier) -> entier {
   $k = 0
   tant_que ($k < n) { $s = $s + l[$k] ; $k = $k + 1 }
   retour $s
+}
+
+fn lm2_bloc_change(a: liste<entier>, b: liste<entier>, off: entier, n: entier) -> booleen {
+  $i = 0
+  tant_que ($i < $n) {
+    si ($a[$off + $i] != $b[$off + $i]) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
 }
 
 fn lm2_lettres_seules(s: chaine) -> booleen {
@@ -228,7 +240,44 @@ tant_que ($i < longueur($prefixes)) {
 }
 lm2_test("nouveaute val coherent", $nv_direct, $nv_predicat, 76)
 
-afficher("=== " + chaine(76) + " cas OK | perte " + chaine($perte0) + " -> " + chaine($perte1)
+# ── 10. Variante ATTENTION (rejetée sur la validation, mais banc concernant) ──
+$ma0 = lma_creer(lm2_V(), 4, 8, $GRAINE)
+lm2_test("attn taille", lma_taille($ma0), 703, 77)
+lm2_test("attn longueur", longueur($ma0), 703, 78)
+lm2_test_b("attn creation deterministe", $ma0 == lma_creer(28, 4, 8, $GRAINE), 79)
+$ctx4 = [17, 14, 4, 27]
+$qv4 = lma_qkv($ma0, $ctx4)
+lm2_test("attn qkv longueur", longueur($qv4), 128, 80)
+lm2_test("attn masque ligne0", longueur(lma_logits($qv4, 0, 4, 8)), 1, 81)
+lm2_test("attn masque ligne3", longueur(lma_logits($qv4, 3, 4, 8)), 4, 82)
+$pa = lma_proba_ctx($ma0, $ctx4)
+lm2_test("attn distribution longueur", longueur($pa), 28, 83)
+lm2_test_b("attn distribution somme ~ E", lm2_ecart(lm2_somme($pa, 28), 100000) <= 30, 84)
+# Entraînement réel sur un très petit extrait : 4 mots, 1 époque, pas 0.005.
+$tt = [0]
+$mmots = lm2_mots()
+$ii = 0
+tant_que ($ii < 4) {
+  $tk = lm2_tokens($mmots[$ii])
+  $jj = 0
+  tant_que ($jj < longueur($tk)) { joindre($tt, $tk[$jj]) ; $jj = $jj + 1 }
+  joindre($tt, lm2_FIN())
+  $ii = $ii + 1
+}
+$tt = lm2_sans_sentinel($tt)
+$mpa0 = lma_perte($ma0, $tt, longueur($tt))
+$ma1 = lma_apprendre($ma0, $tt, longueur($tt), 1, 500)
+$mpa1 = lma_perte($ma1, $tt, longueur($tt))
+lm2_test_b("attn E appris", lm2_bloc_change($ma0, $ma1, lma_off_e($ma0), 28 * 8), 85)
+lm2_test_b("attn Q appris", lm2_bloc_change($ma0, $ma1, lma_off_q($ma0), 8 * 8), 86)
+lm2_test_b("attn K et Vm appris", lm2_bloc_change($ma0, $ma1, lma_off_k($ma0), 64) et lm2_bloc_change($ma0, $ma1, lma_off_v($ma0), 64), 87)
+lm2_test_b("attn tete et biais appris", lm2_bloc_change($ma0, $ma1, lma_off_w($ma0), 28 * 8) et lm2_bloc_change($ma0, $ma1, lma_off_bo($ma0), 28), 88)
+lm2_test_b("attn perte decroit sur extrait", $mpa1 < $mpa0, 89)
+$ga = lma_generer_mot($ma1, "ro", 6, 14)
+lm2_test_b("attn generation lettres", lm2_lettres_seules($ga), 90)
+lm2_test_b("attn generation deterministe", $ga == lma_generer_mot($ma1, "ro", 6, 14), 91)
+
+afficher("=== " + chaine(91) + " cas OK | perte " + chaine($perte0) + " -> " + chaine($perte1)
          + " | val " + chaine($val0) + " -> " + chaine($val1) + "/" + chaine($nva - 1)
          + " | novelty " + chaine($novel) + " | novelty_val " + chaine($nv_direct) + " ===")
 quitter(0)

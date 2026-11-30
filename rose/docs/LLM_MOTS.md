@@ -268,11 +268,10 @@ plongements positionnels ne peuvent pas se spécialiser.
 distincts par position : `54/250` à 20 pas (`95460 ms`), `61/250` à 40 pas
 (`186455 ms`). Toujours under la référence `65/250`, et 3,6× plus lent.
 
-**Conclusion : gain nul ou négatif.** Les trois variantes ont été
-**revertées** ; le fichier livré est bien le modèle à fenêtre 2. Aucune
-option (c) n'a été tentée : les deux échecs de l'option (a) et l'échec de
-l'option (b) ne justifiaient pas une complexité supplémentaire sans indice
-mesuré de gain.
+**Conclusion (à cette date) : gain nul ou négatif.** Les trois variantes ont
+été **revertées** ; le fichier livré était le modèle à fenêtre 2. L'option (c)
+(attention) a depuis été tentée et **rejetée elle aussi** : voir l'addendum
+final du 30/11/2026 en fin de document pour les chiffres.
 
 ## Bancs et reproductibilité de la version livrée
 
@@ -298,5 +297,117 @@ sont affichés qu'avec `--temps`). La démo vérifie aussi en interne
 - Virgule fixe `1/100000` : troncature de softmax tolérée dans les tests.
 - Corpus local de 208 mots : suites de caractères plausibles, **pas du français
   garanti**. `novelty_val = 0/12` est un échec mesuré, pas un succès déguisé.
+- Aucune affirmation de performance n'est recopiée d'une spécification ou d'un
+  README : tous les chiffres ci-dessus ont été mesurés avec le binaire indiqué.
+
+---
+
+# Addendum du 30/11/2026 (fin de journée) — essai d'attention causale, REJETÉ
+
+Toutes les valeurs ci-dessous ont été **mesurées le 30/11/2026** avec
+`ROSE_SANS_JIT=1 ./rose/target/release/rose`, binaire inchangé. Aucune n'est
+reprise d'une spec, d'un README ou d'une session précédente. Aucun poids ni
+corpus externe, aucun Rust ajouté au moteur, aucun `git commit`/`push`.
+
+## Architecture réellement retenue
+
+**La baseline reste inchangée** : modèle log-bilinéaire à fenêtre 2 (`E`, `W`,
+`Bo`, 476 paramètres), entraînement par batch complet, graine `424242`, pas
+`200000`, 20 itérations dans la démo. Les 76 cas d'origine et les 16 cas de
+séparation sont conservés.
+
+La variante expérimentale est dans `briques/ia/llm_mots_attn.rose` (nouveau
+fichier autorisé) : **une tête d'attention causale**, `L = 4`, `d = 8`, avec
+`E[V][d]`, `P[L][d]`, `Q[d][d]`, `K[d][d]`, `Vm[d][d]`, `W[V][d]`, `Bo[V]`
+(700 paramètres, 703 entiers avec l'en-tête `[V,L,d]`). Pour chaque position
+`i` : `q_i=Q·x_i`, `k_i=K·x_i`, `v_i=Vm·x_i`, `s_ij=(q_i·k_j)/E` pour
+`j ≤ i` (masque causal), `a_ij=softmax_j(s_ij)`, `x=Σ_i Σ_{j≤i} a_ij·v_j`,
+puis la même tête linéaire `z[v]=Bo[v]+Σ_k W[v,k]·x[k]` et softmax. La
+rétropropagation modifie **tous** les blocs (`dQ`, `dK`, `dVm`, `dE`, `dP`,
+`dW`, `dBo`) ; le banc vérifie 86–88 que `Q`, `K`, `Vm`, `W`, `Bo` et `E`
+bougent réellement.
+
+Optimiseur de la variante : **mini-batch SGD de 16 positions**, pas `500`
+(= 0,005 en virgule fixe), 67 mises à jour par époque. Ce n'est pas le batch
+complet de la baseline : différence assumée et documentée. Le mini-batch est
+aussi imposé par une limite du moteur livré, **mesurée** : au-delà d'environ
+100 000 cases, `joindre` + `longueur`/copie de listes perd des éléments
+(reproduit : une liste de 136 705 cases puis 8 545 puis 29 905 rendait 29 903
+après copie). Aucun contournement dans le moteur (hors périmètre autorisé).
+
+## Mesure baseline reproductible (20 époques, 3 exécutions)
+
+| Exécution | Validation | Entraînement (ms) | novelty_val |
+|---:|---:|---:|---:|
+| 1 | 65/250 | 25 516 | 0/12 |
+| 2 | 65/250 | 26 182 | 0/12 |
+| 3 | 65/250 | 25 641 | 0/12 |
+| **Médiane** | **65/250** | **25 641** | **0/12** |
+
+## Variante attention — mesure à 20 époques (graine et split identiques)
+
+| Modèle | Validation avant | Validation après | Entraînement (ms) | novelty_val |
+|---|---:|---:|---:|---:|
+| Baseline (médiane 3 ex.) | 10/250 | **65/250** | 25 641 | 0/12 |
+| Attention (1 ex., pas 500) | 7/250 | **32/250** | 168 494 | 0/12 |
+
+Perte sur entraînement (variante) : `96 531 → 92 094`. Les 12 mots générés
+par la variante sont `roeeee, fleeee, maeeee, cheeee, lumeee, vertee,
+jouree, kaeeee, zyeeee, boneee, areeee, soleee` : 12/12 hors du corpus,
+**0/12 dans la validation**. Same verdict que la baseline pour `novelty_val`.
+
+## A/B entrelacé — 7 séries à 8 époques (`--iter8`)
+
+Ordre réel : baseline, attention, baseline, attention, … (7 paires). Même
+graine, même split, mêmes 12 préfixes. Réglage attention : pas `500`.
+
+| Série | Baseline val | Attention val |
+|---:|---:|---:|
+| 1 à 7 | 48/250 (7 fois) | 4/250 (7 fois) |
+
+| Métrique (médiane des 7) | Baseline | Attention |
+|---|---:|---:|
+| Précision validation /250 | **48** | **4** |
+| Temps d'entraînement (ms) | **10 776** | **67 231** |
+| novelty_val /12 | 0 | 0 |
+
+Un réglage plus agressif (pas `2000`, 8 époques, même mini-batch) a aussi été
+mesuré : `29/250`, temps médian `67 456 ms` sur 7 séries entrelacées — toujours
+très sous la baseline. À 20 époques ce réglage faisait exploser les poids
+(nombres de milliers de chiffres, temps non borné) : rejeté aussi pour raison
+de stabilité.
+
+**Verdict : la variante est REJETÉE.** Elle perd 21 positions de précision à
+20 époques, 44 à 8 époques, coûte 6,2× le temps et n'améliore pas
+`novelty_val`. `llm_mots.rose` reste le modèle livré ; le fichier
+`llm_mots_attn.rose` est conservé comme preuve de l'essai, pas comme modèle
+recommandé. Aucun chiffre n'a été arrondi en faveur de la variante.
+
+## Bancs et lanceur après cet essai
+
+```
+ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_mots.rose   # 91/91
+ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_mini.rose   # 57/57 (non modifié)
+scripts/parler-llm.sh ro                                                 # continuation=roeree
+ROSE_SANS_JIT=1 ./rose/target/release/rose briques/ia/demo_llm_mots.rose --attn --temps
+```
+
+Les 76 cas existants sont intacts ; 15 cas nouveaux (77–91) couvrent la
+structure de la variante, le masque causal, la distribution, l'apprentissage
+réel de chaque bloc et la génération déterministe. La démo sans option rend
+toujours le même md5 sur 3 exécutions :
+`5b97d5484307977908b86f79c00e99dd` (les temps ne sont affichés qu'avec
+`--temps`). Les options `--attn` et `--iter8` sont nouvelles et ne changent
+pas le mode par défaut ni `scripts/parler-llm.sh`.
+
+## Limites honnêtes (addendum)
+
+- Pas de BPE, pas de sous-mots : vocabulaire 28 caractères.
+- Pas de GPU, pas de FMA, pas de parallélisme, pas de Rust ajouté au moteur.
+- `ROSE_SANS_JIT=1` obligatoire : le JIT casse les boucles imbriquées du prototype.
+- Virgule fixe `1/100000` : troncature de softmax tolérée dans les tests.
+- Corpus local de 208 mots : suites de caractères plausibles, **pas du français
+  garanti**. `novelty_val = 0/12` reste un échec mesuré, aussi bien pour la
+  baseline que pour l'attention.
 - Aucune affirmation de performance n'est recopiée d'une spécification ou d'un
   README : tous les chiffres ci-dessus ont été mesurés avec le binaire indiqué.
