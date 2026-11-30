@@ -1,0 +1,1071 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# modele.rose — CŒUR d'un décodeur conversationnel minimal en ROSE PUR
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Date d'écriture : 30/11/2026. Aucun poids externe, aucun téléchargement,
+# aucun .rs modifié, aucun flottant, ROSE_SANS_JIT=1 obligatoire.
+#
+# Interface publique (CONTRAT, les autres agents codent dessus) :
+#   md_creer(vocab, d, tetes, graine) -> liste<entier>
+#   md_sortie(modele, tokens, n)      -> liste<entier>   (distribution sur V)
+#   md_apprendre(modele, tokens, n, cible, pas) -> liste<entier>
+#   md_taille()                       -> entier
+#   md_est_valide(modele)             -> booleen
+#
+# ── ARCHITECTURE EXACTE ────────────────────────────────────────────────────
+#
+# Décodeur 1 couche, H têtes d'attention causale, fenêtre T = 16 jetons.
+# dh = d ÷ H (exigé exact). Virgule fixe E = 100000, mul(a,b) = ts_div(a*b,E)
+# (troncature vers zéro). Tout est entier exact.
+#
+#   en-tête [V, d, H, T]
+#   E[V][d], P[T][d], Wq[d][d], Wk[d][d], Wv[d][d], Wo[d][d],
+#   gLN1[d], bLN1[d], gLN2[d], bLN2[d],
+#   W1[4d][d], bf1[4d], W2[d][4d], bf2[d],
+#   Wout[V][d], Bout[V]
+#
+# ⚠ Notation W1/W2 : le document d'architecture écrit « W1[d][4d] », ce qui
+#   est la TRANSPOSÉE de la convention row-major utilisée ici. Le nombre
+#   d'entiers est identique (8·d²) et la sémantique est celle d'un FFN d→4d→d :
+#   pre[j] = Σ_k W1[j,k]·y[k] (j < 4d), f[k] = Σ_j W2[k,j]·sig(pre[j]).
+#   Layout plat : W1[j*d+k], W2[k*4*d+j]. Ceci est documenté, pas implicite.
+#
+#   x_i    = E[tok_i] + P[i]                       (positions APPRISES)
+#   q/k/v_i^h = Wq/Wk/Wv[h*dh+j] · x_i
+#   s_ij^h = mul(q_i^h · k_j^h, 35355)              (1/sqrt(8) pour dh=8), j<=i
+#   a_ij^h = ts_softmax_j(s_ij^h, E)                (masque causal)
+#   c_i^hj = Σ_{j<=i} mul(a_ij^h, v_j^hj)
+#   c_i    = Wo · concat_h(c_i^h)                   (résidu 1)
+#   y_i    = LN1(x_i + c_i) = mul(u1-moy(u1), gLN1) + bLN1
+#   f_i    = W2 · sig(W1·y_i + bf1) + bf2           (sig rationnelle exacte)
+#   o_i    = LN2(y_i + f_i)                         (résidu 2)
+#   z[v]   = Bout[v] + mul(Wout[v], o_{L-1}) ; p = ts_softmax(z, V, E)
+#
+# LayerNorm simplifiée : PAS de division par la variance (donc pas de sqrt).
+# LN(u) = mul(u - moyenne(u), gain) + biais. C'est une variante documentée,
+# pas la LayerNorm canonique. Sa dérivée inclut le terme de moyenne :
+#   d(u[k]-moy)/du[j] = 1{k=j} - 1/d.
+#
+# OPTIMISATION DE DÉCODAGE (pas une approximation) : une prédiction en position
+# n n'utilise que la sortie o_{L-1} de la DERNIÈRE position du contexte. Les
+# positions i < L-1 n'influencent cette sortie que par leurs clés/valeurs.
+# On ne calcule donc LN1/FFN/LN2/tête QUE pour la dernière position, et le
+# retour ne propage que depuis elle. Résultat identique au calcul complet pour
+# toutes les positions, à la troncature près (mêmes ordres d'accumulation).
+#
+# RÉTROPROP (une position cible, entropie croisée err[v] = p[v] - 1{v=cible}) :
+#   dWout += err⊗o ; dBout += err ; do = err·Wout
+#   dLN2 : dg2 += do·v2 ; db2 += do ; du2 = centrer(mul(do,g2))
+#   dFFN : dW2 += df⊗act ; dact = df·W2 ; dpre = mul(dact, sig'(pre))
+#          dW1 += dpre⊗y ; dbf1 += dpre ; dy = du2 + dpre·W1
+#   dLN1 : dg1 += dy·v1 ; db1 += dy ; du1 = centrer(mul(dy,g1))
+#   dWo  += du1⊗ch ; dch = du1·Wo ; dx_{L-1} += du1
+#   attention (dernière ligne seulement) :
+#          da = dch·v ; ds = a·(da - moy(a·da)) ; dsr = mul(ds, 35355)
+#          dq_{L-1} = dsr·k ; dk_j = dsr·q_{L-1} ; dv_j = a·dch
+#          dWq += dq⊗x_{L-1} ; dWk += Σ dk_j⊗x_j ; dWv += Σ dv_j⊗x_j
+#          dE[tok_j] += Qᵀdq_j + Kᵀdk_j + Vᵀdv_j ; dP[j] += idem
+#
+# OPTIMISEUR : SGD à gradient NORMALISÉ PAR BLOC (max-norm G0 = 1000).
+# Pour chaque bloc, si max|g| > 0 on remplace g par g·G0/max|g|, puis
+# w <- w - ts_div(pas·g, E). Ceci évite qu'un bloc (tête) explose pendant que
+# un autre (plongements) reçoit un gradient trop petit pour franchir le quantum
+# 1/E. Choix assumé et mesurable, pas un correctif silencieux.
+#
+# CONVENTIONS D'ENTRÉE EXPLICITES (aucun fallback silencieux) :
+#   - n < 0 -> 0 ; n > longueur(tokens) -> longueur(tokens) ;
+#   - contexte vide (n = 0) -> un unique jeton UNK(0), prédiction définie ;
+#   - jeton < 0 ou >= V -> UNK(0) ; cible hors [0,V) -> UNK(0).
+# Ces normalisations sont documentées dans rose/docs/LLM_CHAT_MODELE.md.
+#
+# USAGE :
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/ia/llm_chat/modele.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_chat_modele.rose
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/llm_chat/tenseur.rose"
+
+# ─── 0. Constantes et utilitaires ─────────────────────────────────────────
+
+fn md_E() -> entier { retour 100000 }
+fn md_T() -> entier { retour 16 }
+fn md_G0() -> entier { retour 1000 }
+
+# LOSS SCALING sur la branche attention. Mesuré le 30/11/2026 : sans ce facteur,
+# ds≈8 puis dq = ds·k/E < 1 en virgule fixe -> troncature à 0 -> dWq = dWk = dWv
+# EXACTEMENT NULS (diagnostic sur V=16,d=4,H=2, voir LLM_CHAT_MODELE.md).
+# ×256 porte dq à ~2000, au-dessus du quantum 1/E. La normalisation par bloc
+# de l'optimiseur annule ensuite l'échelle : aucun pas n'est artificiellement
+# amplifié. Choix documenté, pas un correctif silencieux.
+fn md_echelle_grad_attn() -> entier { retour 256 }
+
+fn md_abs(x: entier) -> entier {
+  si (x < 0) { retour 0 - x }
+  retour x
+}
+
+# Racine carrée entière par Newton (déterministe, aucun flottant).
+fn md_isqrt(n: entier) -> entier {
+  si (n <= 1) { retour n }
+  $x = n
+  $y = ($x + 1) ÷ 2
+  tant_que ($y < $x) {
+    $x = $y
+    $y = ($x + n ÷ $x) ÷ 2
+  }
+  retour $x
+}
+
+# 1/sqrt(dh) en virgule fixe : sqrt(E^2/dh). Pour dh=8 -> 35355,
+# ce qui reproduit exactement le facteur 35355 de l'architecture de référence.
+fn md_echelle_scores(dh: entier) -> entier {
+  si (dh < 1) { retour md_E() }
+  retour md_isqrt((md_E() * md_E()) ÷ dh)
+}
+
+# sigmoïde rationnelle exacte, copiée de briques/ia/reseau.rose (non modifié).
+fn md_sig(z: entier) -> entier {
+  $e = md_E()
+  $az = md_abs(z)
+  $n = $e * ($e + $az + z)
+  $d = 2 * ($e + $az)
+  retour ts_div($n, $d)
+}
+
+# dérivée EXACTE : E³ / (2·(E+|z|)²) — ia_sig_der de reseau.rose.
+fn md_sig_der(z: entier) -> entier {
+  $e = md_E()
+  $s = $e + md_abs(z)
+  $n = $e * $e * $e
+  $d = 2 * $s * $s
+  retour ts_div($n, $d)
+}
+
+# ─── 1. Layout — offsets depuis (V, d, H) ─────────────────────────────────
+
+fn md_o_e(v: entier, d: entier, h: entier) -> entier { retour 4 }
+fn md_o_p(v: entier, d: entier, h: entier) -> entier { retour 4 + v * d }
+fn md_o_wq(v: entier, d: entier, h: entier) -> entier { retour md_o_p(v, d, h) + md_T() * d }
+fn md_o_wk(v: entier, d: entier, h: entier) -> entier { retour md_o_wq(v, d, h) + d * d }
+fn md_o_wv(v: entier, d: entier, h: entier) -> entier { retour md_o_wk(v, d, h) + d * d }
+fn md_o_wo(v: entier, d: entier, h: entier) -> entier { retour md_o_wv(v, d, h) + d * d }
+fn md_o_g1(v: entier, d: entier, h: entier) -> entier { retour md_o_wo(v, d, h) + d * d }
+fn md_o_b1(v: entier, d: entier, h: entier) -> entier { retour md_o_g1(v, d, h) + d }
+fn md_o_g2(v: entier, d: entier, h: entier) -> entier { retour md_o_b1(v, d, h) + d }
+fn md_o_b2(v: entier, d: entier, h: entier) -> entier { retour md_o_g2(v, d, h) + d }
+fn md_o_w1(v: entier, d: entier, h: entier) -> entier { retour md_o_b2(v, d, h) + d }
+fn md_o_fb1(v: entier, d: entier, h: entier) -> entier { retour md_o_w1(v, d, h) + 4 * d * d }
+fn md_o_w2(v: entier, d: entier, h: entier) -> entier { retour md_o_fb1(v, d, h) + 4 * d }
+fn md_o_fb2(v: entier, d: entier, h: entier) -> entier { retour md_o_w2(v, d, h) + 4 * d * d }
+fn md_o_wout(v: entier, d: entier, h: entier) -> entier { retour md_o_fb2(v, d, h) + d }
+fn md_o_bout(v: entier, d: entier, h: entier) -> entier { retour md_o_wout(v, d, h) + v * d }
+
+# Taille de la LISTE PLATE (en-tête inclus). -1 si configuration invalide.
+fn md_taille_config(v: entier, d: entier, h: entier) -> entier {
+  si (v < 2 ou h < 1 ou d < h ou d % h != 0) { retour 0 - 1 }
+  retour md_o_bout(v, d, h) + v
+}
+
+# Contrat : taille du modèle CANONIQUE V=64, d=16, H=2, T=16.
+#   5584 poids appris + 4 entiers d'en-tête = 5588 cases.
+fn md_taille() -> entier { retour md_taille_config(64, 16, 2) }
+fn md_nb_poids() -> entier { retour md_taille() - 4 }
+fn md_nb_poids_config(v: entier, d: entier, h: entier) -> entier {
+  retour md_taille_config(v, d, h) - 4
+}
+
+fn md_off_e(m: liste<entier>) -> entier { retour md_o_e(m[0], m[1], m[2]) }
+fn md_off_p(m: liste<entier>) -> entier { retour md_o_p(m[0], m[1], m[2]) }
+fn md_off_wq(m: liste<entier>) -> entier { retour md_o_wq(m[0], m[1], m[2]) }
+fn md_off_wk(m: liste<entier>) -> entier { retour md_o_wk(m[0], m[1], m[2]) }
+fn md_off_wv(m: liste<entier>) -> entier { retour md_o_wv(m[0], m[1], m[2]) }
+fn md_off_wo(m: liste<entier>) -> entier { retour md_o_wo(m[0], m[1], m[2]) }
+fn md_off_g1(m: liste<entier>) -> entier { retour md_o_g1(m[0], m[1], m[2]) }
+fn md_off_b1(m: liste<entier>) -> entier { retour md_o_b1(m[0], m[1], m[2]) }
+fn md_off_g2(m: liste<entier>) -> entier { retour md_o_g2(m[0], m[1], m[2]) }
+fn md_off_b2(m: liste<entier>) -> entier { retour md_o_b2(m[0], m[1], m[2]) }
+fn md_off_w1(m: liste<entier>) -> entier { retour md_o_w1(m[0], m[1], m[2]) }
+fn md_off_fb1(m: liste<entier>) -> entier { retour md_o_fb1(m[0], m[1], m[2]) }
+fn md_off_w2(m: liste<entier>) -> entier { retour md_o_w2(m[0], m[1], m[2]) }
+fn md_off_fb2(m: liste<entier>) -> entier { retour md_o_fb2(m[0], m[1], m[2]) }
+fn md_off_wout(m: liste<entier>) -> entier { retour md_o_wout(m[0], m[1], m[2]) }
+fn md_off_bout(m: liste<entier>) -> entier { retour md_o_bout(m[0], m[1], m[2]) }
+
+fn md_longueur(m: liste<entier>) -> entier { retour md_taille_config(m[0], m[1], m[2]) }
+
+# ─── 2. Création déterministe ─────────────────────────────────────────────
+
+fn md_lcg(etat: entier) -> entier {
+  retour (etat * 1103515245 + 12345) % 2147483648
+}
+
+# amplitude en millièmes de E : 500 -> ±0.5, 250 -> ±0.25, etc.
+fn md_tire(etat: entier, amplitude: entier) -> entier {
+  # amplitude en millièmes de E : 500 -> ±50000 (soit ±0.5 en virgule fixe).
+  retour ts_div(((etat % 2001) - 1000) * amplitude * md_E(), 1000000)
+}
+
+fn md_creer(vocab: entier, d: entier, tetes: entier, graine: entier) -> liste<entier> {
+  $attendu = md_taille_config(vocab, d, tetes)
+  si ($attendu < 0) {
+    afficher("ERREUR md_creer : configuration invalide V=" + chaine(vocab)
+      + " d=" + chaine(d) + " H=" + chaine(tetes))
+    quitter(90)
+  }
+  $m = [vocab, d, tetes, md_T()]
+  $etat = graine
+
+  # Plongements de tokens : ±0.5
+  $k = 0
+  tant_que ($k < vocab * d) {
+    $etat = md_lcg($etat)
+    joindre($m, md_tire($etat, 500))
+    $k = $k + 1
+  }
+  # Plongements de positions : ±0.2
+  $k = 0
+  tant_que ($k < md_T() * d) {
+    $etat = md_lcg($etat)
+    joindre($m, md_tire($etat, 200))
+    $k = $k + 1
+  }
+  # Q, K, V, Wo : ±0.25
+  $bloc = 0
+  tant_que ($bloc < 4) {
+    $k = 0
+    tant_que ($k < d * d) {
+      $etat = md_lcg($etat)
+      joindre($m, md_tire($etat, 250))
+      $k = $k + 1
+    }
+    $bloc = $bloc + 1
+  }
+  # Gains LayerNorm = 1 (identité), biais = 0.
+  $k = 0
+  tant_que ($k < d) {
+    joindre($m, md_E())
+    $k = $k + 1
+  }
+  $k = 0
+  tant_que ($k < d) { joindre($m, 0) ; $k = $k + 1 }
+  $k = 0
+  tant_que ($k < d) {
+    joindre($m, md_E())
+    $k = $k + 1
+  }
+  $k = 0
+  tant_que ($k < d) { joindre($m, 0) ; $k = $k + 1 }
+  # FFN : W1/W2 ±0.25, biais 0.
+  $bloc = 0
+  tant_que ($bloc < 2) {
+    $k = 0
+    tant_que ($k < 4 * d * d) {
+      $etat = md_lcg($etat)
+      joindre($m, md_tire($etat, 250))
+      $k = $k + 1
+    }
+    $bloc = $bloc + 1
+  }
+  $k = 0
+  tant_que ($k < 4 * d) { joindre($m, 0) ; $k = $k + 1 }
+  $k = 0
+  tant_que ($k < d) { joindre($m, 0) ; $k = $k + 1 }
+  # Tête : Wout ±0.2, Bout = 0.
+  $k = 0
+  tant_que ($k < vocab * d) {
+    $etat = md_lcg($etat)
+    joindre($m, md_tire($etat, 200))
+    $k = $k + 1
+  }
+  $k = 0
+  tant_que ($k < vocab) { joindre($m, 0) ; $k = $k + 1 }
+  retour $m
+}
+
+fn md_est_valide(m: liste<entier>) -> booleen {
+  si (longueur(m) < 5) { retour faux }
+  $v = m[0]
+  $d = m[1]
+  $h = m[2]
+  si (m[3] != md_T()) { retour faux }
+  $attendu = md_taille_config($v, $d, $h)
+  si ($attendu < 0 ou longueur(m) != $attendu) { retour faux }
+  $k = 0
+  tant_que ($k < longueur(m)) {
+    si (md_abs(m[$k]) > 1000000000000) { retour faux }
+    $k = $k + 1
+  }
+  retour vrai
+}
+
+# ─── 3. Contexte ───────────────────────────────────────────────────────────
+
+# Fenêtre des T derniers jetons avant la position n. Toujours au moins 1 jeton
+# (UNK si n = 0). Jetons hors [0,V) ramenés à UNK(0).
+fn md_contexte(tokens: liste<entier>, n: entier, v: entier) -> liste<entier> {
+  $nn = n
+  $ln = longueur(tokens)
+  si ($nn < 0) { $nn = 0 }
+  si ($nn > $ln) { $nn = $ln }
+  $debut = $nn - md_T()
+  si ($debut < 0) { $debut = 0 }
+  $r = [0]
+  $i = $debut
+  tant_que ($i < $nn) {
+    $t = tokens[$i]
+    si ($t < 0 ou $t >= v) { $t = 0 }
+    joindre($r, $t)
+    $i = $i + 1
+  }
+  si ($i == $debut) { joindre($r, 0) }
+  retour ts_sans_sentinel($r)
+}
+
+# ─── 4. Offsets de la trace ────────────────────────────────────────────────
+
+# trace = [L, V, d, H, dh, x, q, k, v, a, ch, v1, y, pre, act, v2, o, z, p]
+fn md_to_x(tr: liste<entier>) -> entier { retour 5 }
+fn md_to_q(tr: liste<entier>) -> entier { retour md_to_x(tr) + tr[0] * tr[2] }
+fn md_to_k(tr: liste<entier>) -> entier { retour md_to_q(tr) + tr[0] * tr[2] }
+fn md_to_v(tr: liste<entier>) -> entier { retour md_to_k(tr) + tr[0] * tr[2] }
+fn md_to_a(tr: liste<entier>) -> entier { retour md_to_v(tr) + tr[0] * tr[2] }
+fn md_to_ch(tr: liste<entier>) -> entier { retour md_to_a(tr) + tr[3] * tr[0] }
+fn md_to_v1(tr: liste<entier>) -> entier { retour md_to_ch(tr) + tr[2] }
+fn md_to_y(tr: liste<entier>) -> entier { retour md_to_v1(tr) + tr[2] }
+fn md_to_pre(tr: liste<entier>) -> entier { retour md_to_y(tr) + tr[2] }
+fn md_to_act(tr: liste<entier>) -> entier { retour md_to_pre(tr) + 4 * tr[2] }
+fn md_to_v2(tr: liste<entier>) -> entier { retour md_to_act(tr) + 4 * tr[2] }
+fn md_to_o(tr: liste<entier>) -> entier { retour md_to_v2(tr) + tr[2] }
+fn md_to_z(tr: liste<entier>) -> entier { retour md_to_o(tr) + tr[2] }
+fn md_to_p(tr: liste<entier>) -> entier { retour md_to_z(tr) + tr[1] }
+fn md_trace_taille(tr: liste<entier>) -> entier { retour md_to_p(tr) + tr[1] }
+
+# ─── 5. Passe avant ────────────────────────────────────────────────────────
+
+fn md_avant(m: liste<entier>, ctx: liste<entier>) -> liste<entier> {
+  $v = m[0]
+  $d = m[1]
+  $h = m[2]
+  $dh = $d ÷ $h
+  $l = longueur(ctx)
+  $il = $l - 1
+  $e = $d * 4
+  $tr = [$l, $v, $d, $h, $dh]
+
+  # x[i][k] = E[tok_i][k] + P[i][k]
+  $i = 0
+  tant_que ($i < $l) {
+    $k = 0
+    tant_que ($k < $d) {
+      joindre($tr, m[md_off_e(m) + ctx[$i] * $d + $k]
+        + m[md_off_p(m) + $i * $d + $k])
+      $k = $k + 1
+    }
+    $i = $i + 1
+  }
+
+  # q, k, v : trois matrices d×d appliquées à chaque x_i.
+  $bloc = 0
+  tant_que ($bloc < 3) {
+    $base = md_off_wq(m)
+    si ($bloc == 1) { $base = md_off_wk(m) }
+    si ($bloc == 2) { $base = md_off_wv(m) }
+    $i = 0
+    tant_que ($i < $l) {
+      $j = 0
+      tant_que ($j < $d) {
+        $acc = 0
+        $k = 0
+        tant_que ($k < $d) {
+          $p = m[$base + $j * $d + $k] * $tr[md_to_x($tr) + $i * $d + $k]
+          si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+          sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+          $k = $k + 1
+        }
+        joindre($tr, $acc)
+        $j = $j + 1
+      }
+      $i = $i + 1
+    }
+    $bloc = $bloc + 1
+  }
+
+  # a[H][L] : SEULEMENT la dernière ligne (i = L-1).
+  # ch[d] : concaténation des vecteurs d'attention de la dernière position.
+  $head = 0
+  tant_que ($head < $h) {
+    $scores = [0]
+    $j = 0
+    tant_que ($j < $l) {
+      $qk = 0
+      $kk = 0
+      tant_que ($kk < $dh) {
+        $p = $tr[md_to_q($tr) + $il * $d + $head * $dh + $kk]
+          * $tr[md_to_k($tr) + $j * $d + $head * $dh + $kk]
+        si ($p >= 0) { $qk = $qk + ($p ÷ md_E()) }
+        sinon { $qk = $qk - ((0 - $p) ÷ md_E()) }
+        $kk = $kk + 1
+      }
+      joindre($scores, ts_div($qk * md_echelle_scores($dh), md_E()))
+      $j = $j + 1
+    }
+    $aa = ts_softmax(ts_sans_sentinel($scores), $l, md_E())
+    $j = 0
+    tant_que ($j < $l) { joindre($tr, $aa[$j]) ; $j = $j + 1 }
+    $jj = 0
+    tant_que ($jj < $dh) {
+      $acc = 0
+      $j = 0
+      tant_que ($j < $l) {
+        $p = $aa[$j] * $tr[md_to_v($tr) + $j * $d + $head * $dh + $jj]
+        si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+        sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+        $j = $j + 1
+      }
+      joindre($tr, $acc)
+      $jj = $jj + 1
+    }
+    $head = $head + 1
+  }
+
+  # c = Wo·ch ; u1 = x_{L-1} + c ; v1 = u1 - moy(u1) ; y = LN1(v1)
+  $c = [0]
+  $k = 0
+  tant_que ($k < $d) {
+    $acc = 0
+    $q = 0
+    tant_que ($q < $d) {
+      $p = m[md_off_wo(m) + $k * $d + $q] * $tr[md_to_ch($tr) + $q]
+      si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+      sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+      $q = $q + 1
+    }
+    joindre($c, $acc)
+    $k = $k + 1
+  }
+  $c = ts_sans_sentinel($c)
+  $u = [0]
+  $k = 0
+  tant_que ($k < $d) {
+    joindre($u, $tr[md_to_x($tr) + $il * $d + $k] + $c[$k])
+    $k = $k + 1
+  }
+  $u = ts_sans_sentinel($u)
+  $moy = 0
+  $k = 0
+  tant_que ($k < $d) { $moy = $moy + $u[$k] ; $k = $k + 1 }
+  $moy = ts_div($moy, $d)
+  $k = 0
+  tant_que ($k < $d) { joindre($tr, $u[$k] - $moy) ; $k = $k + 1 }
+
+  $k = 0
+  tant_que ($k < $d) {
+    joindre($tr, ts_div(($tr[md_to_v1($tr) + $k]
+      * m[md_off_g1(m) + $k]) ÷ md_E(), 1) + m[md_off_b1(m) + $k])
+    $k = $k + 1
+  }
+
+  # FFN : pre = W1·y + bf1 ; act = sig(pre) ; f = W2·act + bf2
+  $j = 0
+  tant_que ($j < $e) {
+    $acc = m[md_off_fb1(m) + $j]
+    $k = 0
+    tant_que ($k < $d) {
+      $p = m[md_off_w1(m) + $j * $d + $k] * $tr[md_to_y($tr) + $k]
+      si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+      sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+      $k = $k + 1
+    }
+    joindre($tr, $acc)
+    $j = $j + 1
+  }
+  $j = 0
+  tant_que ($j < $e) { joindre($tr, md_sig($tr[md_to_pre($tr) + $j])) ; $j = $j + 1 }
+
+  $u = [0]
+  $k = 0
+  tant_que ($k < $d) {
+    $acc = m[md_off_fb2(m) + $k]
+    $j = 0
+    tant_que ($j < $e) {
+      $p = m[md_off_w2(m) + $k * $e + $j] * $tr[md_to_act($tr) + $j]
+      si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+      sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+      $j = $j + 1
+    }
+    joindre($u, $tr[md_to_y($tr) + $k] + $acc)
+    $k = $k + 1
+  }
+  $u = ts_sans_sentinel($u)
+  $moy = 0
+  $k = 0
+  tant_que ($k < $d) { $moy = $moy + $u[$k] ; $k = $k + 1 }
+  $moy = ts_div($moy, $d)
+  $k = 0
+  tant_que ($k < $d) { joindre($tr, $u[$k] - $moy) ; $k = $k + 1 }
+
+  # o = LN2 ; z = Bout + Wout·o ; p = softmax(z)
+  $k = 0
+  tant_que ($k < $d) {
+    joindre($tr, ts_div(($tr[md_to_v2($tr) + $k]
+      * m[md_off_g2(m) + $k]) ÷ md_E(), 1) + m[md_off_b2(m) + $k])
+    $k = $k + 1
+  }
+  $z = [0]
+  $vv = 0
+  tant_que ($vv < $v) {
+    $acc = m[md_off_bout(m) + $vv]
+    $k = 0
+    tant_que ($k < $d) {
+      $p = m[md_off_wout(m) + $vv * $d + $k] * $tr[md_to_o($tr) + $k]
+      si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+      sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+      $k = $k + 1
+    }
+    joindre($z, $acc)
+    joindre($tr, $acc)
+    $vv = $vv + 1
+  }
+  $pp = ts_softmax(ts_sans_sentinel($z), $v, md_E())
+  $vv = 0
+  tant_que ($vv < $v) { joindre($tr, $pp[$vv]) ; $vv = $vv + 1 }
+  retour $tr
+}
+
+# ─── 6. Sortie publique ────────────────────────────────────────────────────
+
+fn md_sortie(modele: liste<entier>, tokens: liste<entier>, n: entier) -> liste<entier> {
+  si (md_est_valide(modele) == faux) {
+    afficher("ERREUR md_sortie : modèle invalide")
+    quitter(91)
+  }
+  $ctx = md_contexte(tokens, n, modele[0])
+  $tr = md_avant(modele, $ctx)
+  $o = [0]
+  $i = 0
+  tant_que ($i < modele[0]) { joindre($o, $tr[md_to_p($tr) + $i]) ; $i = $i + 1 }
+  retour ts_sans_sentinel($o)
+}
+
+fn md_prediction(modele: liste<entier>, tokens: liste<entier>, n: entier) -> entier {
+  retour ts_argmax(md_sortie(modele, tokens, n), modele[0])
+}
+
+# Perte proxy réelle : E - p(cible), en virgule fixe.
+fn md_perte(modele: liste<entier>, tokens: liste<entier>, n: entier, cible: entier) -> entier {
+  $p = md_sortie(modele, tokens, n)
+  $c = cible
+  si ($c < 0 ou $c >= modele[0]) { $c = 0 }
+  retour md_E() - $p[$c]
+}
+
+# ─── 7. Rétropropagation ───────────────────────────────────────────────────
+
+# Centrage exact du gradient d'une LayerNorm simplifiée :
+# d(u[k]-moy)/du[j] = 1{k=j} - 1/d.
+fn md_centrer_grad(dt: liste<entier>, d: entier) -> liste<entier> {
+  $s = 0
+  $k = 0
+  tant_que ($k < $d) { $s = $s + dt[$k] ; $k = $k + 1 }
+  $moy = ts_div($s, $d)
+  $o = [0]
+  $k = 0
+  tant_que ($k < $d) { joindre($o, dt[$k] - $moy) ; $k = $k + 1 }
+  retour ts_sans_sentinel($o)
+}
+
+# Gradient de softmax : ds_j = a_j·(da_j - Σ_k a_k·da_k).
+fn md_softmax_grad(a: liste<entier>, da: liste<entier>, n: entier) -> liste<entier> {
+  $s = 0
+  $j = 0
+  tant_que ($j < $n) {
+    $s = $s + ts_div($a[$j] * $da[$j], md_E())
+    $j = $j + 1
+  }
+  # Correction exacte : Σ_k a_k·da_k / E (pas division par n). La somme des
+  # poids a vaut E, donc Σ_j ds_j = 0 a une troncature près — vérifié au test 51.
+  $moy = $s
+  $o = [0]
+  $j = 0
+  tant_que ($j < $n) {
+    joindre($o, ts_div($a[$j] * ($da[$j] - $moy), md_E()))
+    $j = $j + 1
+  }
+  retour ts_sans_sentinel($o)
+}
+
+# Produit scalaire fixe de deux vecteurs plats de même longueur.
+fn md_dot(l1: liste<entier>, l2: liste<entier>, n: entier, off1: entier, off2: entier) -> entier {
+  retour ts_dot_fixe($l1, $l2, $n, md_E())
+}
+
+# Ajoute un bloc (déjà mises à jour) à la fin d'une liste en construction.
+fn md_ajouter_bloc(base: liste<entier>, bloc: liste<entier>) -> liste<entier> {
+  $r = [0]
+  $k = 0
+  tant_que ($k < longueur(base)) { joindre($r, base[$k]) ; $k = $k + 1 }
+  $k = 0
+  tant_que ($k < longueur(bloc)) { joindre($r, bloc[$k]) ; $k = $k + 1 }
+  retour ts_sans_sentinel($r)
+}
+
+# Un Pas SGD, avec normalisation par bloc. `debut`/`fin` sont des OFFSETS DANS
+# LE MODÈLE (en-tête de 4 cases inclus) ; `g` ne contient QUE les poids, donc
+# l'indice gradient correspondant est k - 4. Le facteur d'échelle est calculé
+# une fois par bloc.
+fn md_maj_bloc(m: liste<entier>, g: liste<entier>, debut: entier, fin: entier, pas: entier) -> liste<entier> {
+  $maxg = 0
+  $k = $debut
+  tant_que ($k < $fin) {
+    $a = md_abs($g[$k - 4])
+    si ($a > $maxg) { $maxg = $a }
+    $k = $k + 1
+  }
+  $o = [0]
+  $k = $debut
+  tant_que ($k < $fin) {
+    $sc = $g[$k - 4]
+    si ($maxg > 0) { $sc = ts_div($g[$k - 4] * md_G0(), $maxg) }
+    joindre($o, $m[$k] - ts_div($pas * $sc, md_E()))
+    $k = $k + 1
+  }
+  retour ts_sans_sentinel($o)
+}
+
+fn md_gradients(modele: liste<entier>, tokens: liste<entier>, n: entier, cible: entier) -> liste<entier> {
+  si (md_est_valide(modele) == faux) {
+    afficher("ERREUR md_apprendre : modèle invalide")
+    quitter(92)
+  }
+  $v = modele[0]
+  $d = modele[1]
+  $h = modele[2]
+  $e = 4 * $d
+
+  $ctx = md_contexte(tokens, n, $v)
+  $tr = md_avant(modele, $ctx)
+  $l = $tr[0]
+  $il = $l - 1
+
+  $cible2 = cible
+  si ($cible2 < 0 ou $cible2 >= $v) { $cible2 = 0 }
+
+  # ── erreur de sortie et do = err·Wout ───────────────────────────────────
+  $err = [0]
+  $vv = 0
+  tant_que ($vv < $v) {
+    $tgt = 0
+    si ($vv == $cible2) { $tgt = md_E() }
+    joindre($err, $tr[md_to_p($tr) + $vv] - $tgt)
+    $vv = $vv + 1
+  }
+  $err = ts_sans_sentinel($err)
+
+  $gWout = [0]
+  $gBout = [0]
+  $vv = 0
+  tant_que ($vv < $v) {
+    joindre($gBout, $err[$vv])
+    $k = 0
+    tant_que ($k < $d) {
+      joindre($gWout, ts_div($err[$vv] * $tr[md_to_o($tr) + $k], md_E()))
+      $k = $k + 1
+    }
+    $vv = $vv + 1
+  }
+  $gWout = ts_sans_sentinel($gWout)
+  $gBout = ts_sans_sentinel($gBout)
+
+  $do = [0]
+  $k = 0
+  tant_que ($k < $d) {
+    $acc = 0
+    $vv = 0
+    tant_que ($vv < $v) {
+      $p = $err[$vv] * modele[md_off_wout(modele) + $vv * $d + $k]
+      si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+      sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+      $vv = $vv + 1
+    }
+    joindre($do, $acc)
+    $k = $k + 1
+  }
+  $do = ts_sans_sentinel($do)
+
+  # ── LN2 ─────────────────────────────────────────────────────────────────
+  $gG2 = [0]
+  $gB2 = [0]
+  $dtmp = [0]
+  $k = 0
+  tant_que ($k < $d) {
+    joindre($gG2, ts_div($do[$k] * $tr[md_to_v2($tr) + $k], md_E()))
+    joindre($gB2, $do[$k])
+    joindre($dtmp, ts_div($do[$k] * modele[md_off_g2(modele) + $k], md_E()))
+    $k = $k + 1
+  }
+  $gG2 = ts_sans_sentinel($gG2)
+  $gB2 = ts_sans_sentinel($gB2)
+  $du2 = md_centrer_grad(ts_sans_sentinel($dtmp), $d)
+
+  # ── FFN ─────────────────────────────────────────────────────────────────
+  $df = $du2
+  $gBf2 = [0]
+  $gW2 = [0]
+  $gAct = [0]
+  $k = 0
+  tant_que ($k < $d) {
+    joindre($gBf2, $df[$k])
+    $j = 0
+    tant_que ($j < $e) {
+      joindre($gW2, ts_div($df[$k] * $tr[md_to_act($tr) + $j], md_E()))
+      $j = $j + 1
+    }
+    $k = $k + 1
+  }
+  $gBf2 = ts_sans_sentinel($gBf2)
+  $gW2 = ts_sans_sentinel($gW2)
+
+  $j = 0
+  tant_que ($j < $e) {
+    $acc = 0
+    $k = 0
+    tant_que ($k < $d) {
+      $p = $df[$k] * modele[md_off_w2(modele) + $k * $e + $j]
+      si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+      sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+      $k = $k + 1
+    }
+    joindre($gAct, $acc)
+    $j = $j + 1
+  }
+  $gAct = ts_sans_sentinel($gAct)
+
+  $gPre = [0]
+  $gBf1 = [0]
+  $gW1 = [0]
+  $dyFfn = [0]
+  $j = 0
+  tant_que ($j < $e) {
+    $dpre = ts_div($gAct[$j] * md_sig_der($tr[md_to_pre($tr) + $j]), md_E())
+    joindre($gPre, $dpre)
+    joindre($gBf1, $dpre)
+    $k = 0
+    tant_que ($k < $d) { joindre($gW1, ts_div($dpre * $tr[md_to_y($tr) + $k], md_E())) ; $k = $k + 1 }
+    $j = $j + 1
+  }
+  $gPre = ts_sans_sentinel($gPre)
+  $gBf1 = ts_sans_sentinel($gBf1)
+  $gW1 = ts_sans_sentinel($gW1)
+  $k = 0
+  tant_que ($k < $d) {
+    $acc = 0
+    $j = 0
+    tant_que ($j < $e) {
+      $p = $gPre[$j] * modele[md_off_w1(modele) + $j * $d + $k]
+      si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+      sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+      $j = $j + 1
+    }
+    joindre($dyFfn, $acc)
+    $k = $k + 1
+  }
+  $dyFfn = ts_sans_sentinel($dyFfn)
+
+  # dy = du2 (résidu 2) + dFFN
+  $dy = [0]
+  $k = 0
+  tant_que ($k < $d) { joindre($dy, $du2[$k] + $dyFfn[$k]) ; $k = $k + 1 }
+  $dy = ts_sans_sentinel($dy)
+
+  # ── LN1 ─────────────────────────────────────────────────────────────────
+  $gG1 = [0]
+  $gB1 = [0]
+  $dtmp = [0]
+  $k = 0
+  tant_que ($k < $d) {
+    joindre($gG1, ts_div($dy[$k] * $tr[md_to_v1($tr) + $k], md_E()))
+    joindre($gB1, $dy[$k])
+    joindre($dtmp, ts_div($dy[$k] * modele[md_off_g1(modele) + $k], md_E()))
+    $k = $k + 1
+  }
+  $gG1 = ts_sans_sentinel($gG1)
+  $gB1 = ts_sans_sentinel($gB1)
+  $du1 = md_centrer_grad(ts_sans_sentinel($dtmp), $d)
+
+  # ── Wo ──────────────────────────────────────────────────────────────────
+  $gWo = [0]
+  $k = 0
+  tant_que ($k < $d) {
+    $q = 0
+    tant_que ($q < $d) {
+      joindre($gWo, ts_div($du1[$k] * $tr[md_to_ch($tr) + $q], md_E()))
+      $q = $q + 1
+    }
+    $k = $k + 1
+  }
+  $gWo = ts_sans_sentinel($gWo)
+
+  $dch = [0]
+  $q = 0
+  tant_que ($q < $d) {
+    $acc = 0
+    $k = 0
+    tant_que ($k < $d) {
+      $p = $du1[$k] * modele[md_off_wo(modele) + $k * $d + $q]
+      si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+      sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+      $k = $k + 1
+    }
+    joindre($dch, $acc)
+    $q = $q + 1
+  }
+  $dch = ts_sans_sentinel($dch)
+
+  # ── Attention, dernière ligne uniquement ────────────────────────────────
+  $dq = [0]
+  $dk = [0]
+  $dv = [0]
+  $gWq = [0]
+  $gWk = [0]
+  $gWv = [0]
+
+  $head = 0
+  tant_que ($head < $h) {
+    # da[L] = dch(head) · v_j(head)
+    $da = [0]
+    $j = 0
+    tant_que ($j < $l) {
+      $acc = 0
+      $jj = 0
+      tant_que ($jj < $tr[4]) {
+        $p = $dch[$head * $tr[4] + $jj]
+          * $tr[md_to_v($tr) + $j * $d + $head * $tr[4] + $jj]
+        si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+        sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+        $jj = $jj + 1
+      }
+      joindre($da, $acc)
+      $j = $j + 1
+    }
+    $da = ts_sans_sentinel($da)
+
+    $a = [0]
+    $j = 0
+    tant_que ($j < $l) { joindre($a, $tr[md_to_a($tr) + $head * $l + $j]) ; $j = $j + 1 }
+    $a = ts_sans_sentinel($a)
+    $ds = md_softmax_grad($a, $da, $l)
+
+    # dq_{L-1}, dk_j, dv_j
+    $jj = 0
+    tant_que ($jj < $tr[4]) {
+      $accq = 0
+      $j = 0
+      tant_que ($j < $l) {
+        $dsr = ts_div($ds[$j] * md_echelle_scores($tr[4]) * md_echelle_grad_attn(), md_E())
+        $p = $dsr * $tr[md_to_k($tr) + $j * $d + $head * $tr[4] + $jj]
+        si ($p >= 0) { $accq = $accq + ($p ÷ md_E()) }
+        sinon { $accq = $accq - ((0 - $p) ÷ md_E()) }
+        $j = $j + 1
+      }
+      joindre($dq, $accq)
+      $j = 0
+      tant_que ($j < $l) {
+        $dsr = ts_div($ds[$j] * md_echelle_scores($tr[4]) * md_echelle_grad_attn(), md_E())
+        $p = $dsr * $tr[md_to_q($tr) + $il * $d + $head * $tr[4] + $jj]
+        si ($p >= 0) { joindre($dk, $p ÷ md_E()) }
+        sinon { joindre($dk, 0 - ((0 - $p) ÷ md_E())) }
+        $p2 = $a[$j] * $dch[$head * $tr[4] + $jj]
+        si ($p2 >= 0) { joindre($dv, $p2 ÷ md_E()) }
+        sinon { joindre($dv, 0 - ((0 - $p2) ÷ md_E())) }
+        $j = $j + 1
+      }
+      $jj = $jj + 1
+    }
+    $head = $head + 1
+  }
+  $dq = ts_sans_sentinel($dq)
+  $dk = ts_sans_sentinel($dk)
+  $dv = ts_sans_sentinel($dv)
+
+  # dWq/dWk/dWv : dq n'est non nul qu'en position L-1.
+  $r = 0
+  tant_que ($r < $d) {
+    $m = 0
+    tant_que ($m < $d) {
+      joindre($gWq, ts_div($dq[$r] * $tr[md_to_x($tr) + $il * $d + $m], md_E()))
+      $acc = 0
+      $j = 0
+      tant_que ($j < $l) {
+        $p = $dk[$j * $d + $r] * $tr[md_to_x($tr) + $j * $d + $m]
+        si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+        sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+        $j = $j + 1
+      }
+      joindre($gWk, $acc)
+      $acc = 0
+      $j = 0
+      tant_que ($j < $l) {
+        $p = $dv[$j * $d + $r] * $tr[md_to_x($tr) + $j * $d + $m]
+        si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+        sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+        $j = $j + 1
+      }
+      joindre($gWv, $acc)
+      $m = $m + 1
+    }
+    $r = $r + 1
+  }
+  $gWq = ts_sans_sentinel($gWq)
+  $gWk = ts_sans_sentinel($gWk)
+  $gWv = ts_sans_sentinel($gWv)
+
+  # dx_j = Qᵀdq_j + Kᵀdk_j + Vᵀdv_j (dq_j = 0 pour j < L-1),
+  # plus le résidu du1 sur la dernière position.
+  $dxNew = [0]
+  $j = 0
+  tant_que ($j < $l) {
+    $m = 0
+    tant_que ($m < $d) {
+      $acc = 0
+      $r = 0
+      tant_que ($r < $d) {
+        $dqj = 0
+        si ($j == $il) { $dqj = $dq[$r] }
+        $p1 = $dqj * modele[md_off_wq(modele) + $r * $d + $m]
+        $p2 = $dk[$j * $d + $r] * modele[md_off_wk(modele) + $r * $d + $m]
+        $p3 = $dv[$j * $d + $r] * modele[md_off_wv(modele) + $r * $d + $m]
+        si ($p1 >= 0) { $acc = $acc + ($p1 ÷ md_E()) }
+        sinon { $acc = $acc - ((0 - $p1) ÷ md_E()) }
+        si ($p2 >= 0) { $acc = $acc + ($p2 ÷ md_E()) }
+        sinon { $acc = $acc - ((0 - $p2) ÷ md_E()) }
+        si ($p3 >= 0) { $acc = $acc + ($p3 ÷ md_E()) }
+        sinon { $acc = $acc - ((0 - $p3) ÷ md_E()) }
+        $r = $r + 1
+      }
+      $residu = 0
+      si ($j == $il) { $residu = $du1[$m] }
+      joindre($dxNew, $acc + $residu)
+      $m = $m + 1
+    }
+    $j = $j + 1
+  }
+  $dxNew = ts_sans_sentinel($dxNew)
+
+  # dE et dP depuis dx_j.
+  # gE : boucle V*d*L. Une tentative d'accumulation par `tableau`/`table`
+  # a été REJETÉE : Rose 0.1.93 refuse l'indexation variables dans une fonction
+  # (« Variable utilisée sans valeur ») et rend `?` sur une lecture de table.
+  # Aucun fallback silencieux : on garde la boucle déterministe, même si elle
+  # est le goulot mesuré à V=256.
+  $gE = [0]
+  $gP = [0]
+  $t = 0
+  tant_que ($t < $v) {
+    $m = 0
+    tant_que ($m < $d) {
+      $acc = 0
+      $j = 0
+      tant_que ($j < $l) {
+        si ($ctx[$j] == $t) { $acc = $acc + $dxNew[$j * $d + $m] }
+        $j = $j + 1
+      }
+      joindre($gE, $acc)
+      $m = $m + 1
+    }
+    $t = $t + 1
+  }
+  $j = 0
+  tant_que ($j < $l) {
+    $m = 0
+    tant_que ($m < $d) { joindre($gP, $dxNew[$j * $d + $m]) ; $m = $m + 1 }
+    $j = $j + 1
+  }
+  $gE = ts_sans_sentinel($gE)
+  $gP = ts_sans_sentinel($gP)
+
+  # ── Assemblage du gradient dans le layout du modèle ─────────────────────
+  $g = [0]
+  $i = 0
+  tant_que ($i < $v * $d) { joindre($g, $gE[$i]) ; $i = $i + 1 }
+  # Les lignes de P au-delà de L n'ont pas été utilisées : gradient 0 explicite.
+  $i = 0
+  tant_que ($i < md_T() * $d) {
+    $gp = 0
+    si ($i < longueur($gP)) { $gp = $gP[$i] }
+    joindre($g, $gp)
+    $i = $i + 1
+  }
+  $i = 0
+  tant_que ($i < $d * $d) { joindre($g, $gWq[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $d * $d) { joindre($g, $gWk[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $d * $d) { joindre($g, $gWv[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $d * $d) { joindre($g, $gWo[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $d) { joindre($g, $gG1[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $d) { joindre($g, $gB1[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $d) { joindre($g, $gG2[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $d) { joindre($g, $gB2[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < 4 * $d * $d) { joindre($g, $gW1[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < 4 * $d) { joindre($g, $gBf1[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < 4 * $d * $d) { joindre($g, $gW2[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $d) { joindre($g, $gBf2[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $v * $d) { joindre($g, $gWout[$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $v) { joindre($g, $gBout[$i]) ; $i = $i + 1 }
+  $g = ts_sans_sentinel($g)
+  retour $g
+}
+
+fn md_apprendre(modele: liste<entier>, tokens: liste<entier>, n: entier, cible: entier, pas: entier) -> liste<entier> {
+  si (md_est_valide(modele) == faux) {
+    afficher("ERREUR md_apprendre : modèle invalide")
+    quitter(92)
+  }
+  $v = modele[0]
+  $d = modele[1]
+  $h = modele[2]
+  $g = md_gradients(modele, tokens, n, cible)
+
+  # ── Mise à jour par blocs normalisés ────────────────────────────────────
+  # Chaque appel retourne UNIQUEMENT le bloc mis à jour ; on l'ajoute à la
+  # suite de l'en-tête dans l'ordre exact du layout.
+  $resultat = [modele[0], modele[1], modele[2], modele[3]]
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_e($v, $d, $h), md_o_p($v, $d, $h), $pas))
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_p($v, $d, $h), md_o_wq($v, $d, $h), $pas))
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_wq($v, $d, $h), md_o_wk($v, $d, $h), $pas))
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_wk($v, $d, $h), md_o_wv($v, $d, $h), $pas))
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_wv($v, $d, $h), md_o_wo($v, $d, $h), $pas))
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_wo($v, $d, $h), md_o_g1($v, $d, $h), $pas))
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_g1($v, $d, $h), md_o_b2($v, $d, $h), $pas))
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_b2($v, $d, $h), md_o_w1($v, $d, $h), $pas))
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_w1($v, $d, $h), md_o_fb2($v, $d, $h), $pas))
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_fb2($v, $d, $h), md_o_wout($v, $d, $h), $pas))
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_wout($v, $d, $h), md_o_bout($v, $d, $h), $pas))
+  $resultat = md_ajouter_bloc($resultat,
+    md_maj_bloc(modele, $g, md_o_bout($v, $d, $h), md_o_bout($v, $d, $h) + $v, $pas))
+  retour $resultat
+}
+
+# ─── 8. Fin de fichier ───────────────────────────────────────────────────

@@ -1,0 +1,224 @@
+# briques/tests_llm_chat_modele.rose — banc du CŒR de modèle conversationnel.
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/tests_llm_chat_modele.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_chat_modele.rose
+#
+# 70 cas. Mode impératif (ROSE_SANS_JIT=1) : les boucles imbriquées du modèle
+# cassent sous le JIT 0.1.93, comme pour les autres prototypes LLM du dépôt.
+# Aucun cas ne dépend d'un fichier externe sauf la sauvegarde dans /tmp/opencode.
+
+importer "briques/ia/llm_chat/entrainer.rose"
+
+fn mdt_test(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + chaine(obtenu) + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn mdt_test_b(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn mdt_somme(l: liste<entier>, n: entier) -> entier {
+  $s = 0
+  $k = 0
+  tant_que ($k < $n) { $s = $s + l[$k] ; $k = $k + 1 }
+  retour $s
+}
+
+fn mdt_max(l: liste<entier>, n: entier) -> entier {
+  $m = 0
+  $k = 0
+  tant_que ($k < $n) {
+    $a = md_abs(l[$k])
+    si ($a > $m) { $m = $a }
+    $k = $k + 1
+  }
+  retour $m
+}
+
+fn mdt_max_bloc(g: liste<entier>, a: entier, b: entier) -> entier {
+  $m = 0
+  $k = a
+  tant_que ($k < b) {
+    $x = md_abs($g[$k - 4])
+    si ($x > $m) { $m = $x }
+    $k = $k + 1
+  }
+  retour $m
+}
+
+fn mdt_egal(m1: liste<entier>, m2: liste<entier>) -> booleen {
+  si (longueur(m1) != longueur(m2)) { retour faux }
+  $i = 0
+  tant_que ($i < longueur(m1)) {
+    si (m1[$i] != m2[$i]) { retour faux }
+    $i = $i + 1
+  }
+  retour vrai
+}
+
+fn mdt_perturb(m: liste<entier>, idx: entier, delta: entier) -> liste<entier> {
+  $r = [m[0], m[1], m[2], m[3]]
+  $k = 4
+  tant_que ($k < longueur(m)) {
+    $x = m[$k]
+    si ($k == idx) { $x = $x + delta }
+    joindre($r, $x)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+$V = 16
+$D = 4
+$H = 2
+$GRAINE = 7
+$CIBLE = 5
+$toks = [0, 3, 5, 7, 9, 2, 4, 6]
+$N = longueur($toks)
+$m = md_creer($V, $D, $H, $GRAINE)
+$g = md_gradients($m, $toks, $N, $CIBLE)
+$p = md_sortie($m, $toks, $N)
+
+# ─── 1. Constantes et création (1–13) ─────────────────────────────────────
+mdt_test("md_taille canonique", md_taille(), 5588, 1)
+mdt_test("poids canoniques", md_nb_poids(), 5584, 2)
+mdt_test("fenetre T", md_T(), 16, 3)
+mdt_test("echelle E", md_E(), 100000, 4)
+mdt_test("echelle scores dh8", md_echelle_scores(8), 35355, 5)
+mdt_test("echelle scores dh4", md_echelle_scores(4), 50000, 6)
+mdt_test("isqrt 8", md_isqrt(8), 2, 7)
+mdt_test("longueur modele test", longueur($m), 440, 8)
+mdt_test_b("modele valide", md_est_valide($m), 9)
+mdt_test_b("creer deterministe", mdt_egal($m, md_creer($V,$D,$H,$GRAINE)), 10)
+mdt_test_b("graine change le modele", mdt_egal($m, md_creer($V,$D,$H,8)) == faux, 11)
+mdt_test("config invalide d%H", md_taille_config(16,3,2), 0-1, 12)
+mdt_test_b("modele tronque invalide",
+  md_est_valide(en_limite($m, longueur($m)-1)) == faux, 13)
+
+# ─── 2. Distribution (14–25) ──────────────────────────────────────────────
+mdt_test("longueur distribution", longueur($p), $V, 14)
+mdt_test_b("somme softmax dans [E-V,E]", mdt_somme($p,$V) <= md_E() et mdt_somme($p,$V) >= md_E()-$V, 15)
+mdt_test_b("distribution deterministe", mdt_egal($p, md_sortie($m,$toks,$N)), 16)
+mdt_test_b("argmax dans vocab", md_prediction($m,$toks,$N) >= 0 et md_prediction($m,$toks,$N) < $V, 17)
+$pvide = md_sortie($m, [$toks[0]], 0)
+mdt_test("longueur contexte vide", longueur($pvide), $V, 18)
+mdt_test_b("contexte vide somme", mdt_somme($pvide,$V) <= md_E() et mdt_somme($pvide,$V) >= md_E()-$V, 19)
+mdt_test_b("n superieur a longueur",
+  mdt_egal(md_sortie($m,$toks,999), md_sortie($m,$toks,$N)), 20)
+$tout_unk = [0,0,0,0,0,0,0,0]
+mdt_test_b("jetons invalides -> UNK",
+  mdt_egal(md_sortie($m,[-1,-2,-3,-4,-5,-6,-7,-8],$N), md_sortie($m,$tout_unk,$N)), 21)
+$futur = [0,3,5,7,9,2,4,6,99,88,77,66]
+mdt_test_b("CAUSALITE : changer le futur",
+  mdt_egal(md_sortie($m,$toks,$N), md_sortie($m,$futur,$N)), 22)
+mdt_test_b("CAUSALITE : prefixe identique",
+  mdt_egal(md_sortie($m,$toks,4), md_sortie($m,$futur,4)), 23)
+mdt_test_b("contexte different change la sortie",
+  mdt_egal(md_sortie($m,$toks,$N), md_sortie($m,$tout_unk,$N)) == faux, 24)
+mdt_test_b("perte dans [0,E]",
+  md_perte($m,$toks,$N,$CIBLE) >= 0 et md_perte($m,$toks,$N,$CIBLE) <= md_E(), 25)
+
+# ─── 3. Rétropropagation (26–44) ──────────────────────────────────────────
+mdt_test("longueur gradient", longueur($g), md_nb_poids_config($V,$D,$H), 26)
+mdt_test_b("gradient global non nul", mdt_max($g,longueur($g)) > 0, 27)
+mdt_test_b("gradient E non nul", mdt_max_bloc($g,md_o_e($V,$D,$H),md_o_p($V,$D,$H)) > 0, 28)
+mdt_test_b("gradient P non nul", mdt_max_bloc($g,md_o_p($V,$D,$H),md_o_wq($V,$D,$H)) > 0, 29)
+mdt_test_b("gradient Wq non nul", mdt_max_bloc($g,md_o_wq($V,$D,$H),md_o_wk($V,$D,$H)) > 0, 30)
+mdt_test_b("gradient Wk non nul", mdt_max_bloc($g,md_o_wk($V,$D,$H),md_o_wv($V,$D,$H)) > 0, 31)
+mdt_test_b("gradient Wv non nul", mdt_max_bloc($g,md_o_wv($V,$D,$H),md_o_wo($V,$D,$H)) > 0, 32)
+mdt_test_b("gradient Wo non nul", mdt_max_bloc($g,md_o_wo($V,$D,$H),md_o_g1($V,$D,$H)) > 0, 33)
+mdt_test_b("gradient LN non nul", mdt_max_bloc($g,md_o_g1($V,$D,$H),md_o_b2($V,$D,$H)) > 0, 34)
+mdt_test_b("gradient FFN non nul", mdt_max_bloc($g,md_o_b2($V,$D,$H),md_o_wout($V,$D,$H)) > 0, 35)
+mdt_test_b("gradient tete non nul", mdt_max_bloc($g,md_o_wout($V,$D,$H),md_o_bout($V,$D,$H)+$V) > 0, 36)
+$m0 = md_apprendre($m, $toks, $N, $CIBLE, 0)
+mdt_test_b("pas zero = identite", mdt_egal($m,$m0), 37)
+$m1 = md_apprendre($m, $toks, $N, $CIBLE, 50000)
+mdt_test_b("pas non nul valide", md_est_valide($m1), 38)
+mdt_test_b("pas non nul modifie", mdt_egal($m,$m1) == faux, 39)
+mdt_test_b("apprentissage deterministe",
+  mdt_egal($m1, md_apprendre($m,$toks,$N,$CIBLE,50000)), 40)
+$diffpas = md_apprendre($m, $toks, $N, $CIBLE, 90000)
+mdt_test_b("pas different -> modele different", mdt_egal($m1,$diffpas) == faux, 41)
+$mcible0 = md_apprendre($m, $toks, $N, 999, 50000)
+mdt_test_b("cible hors vocab -> UNK sans crash", md_est_valide($mcible0), 42)
+$mempty = md_apprendre($m, [$toks[0]], 0, $CIBLE, 50000)
+mdt_test_b("contexte vide apprentissage sans crash", md_est_valide($mempty), 43)
+$mdec = $m
+$j = 0
+tant_que ($j < 5) { $mdec = md_apprendre($mdec,$toks,$N,$CIBLE,50000) ; $j = $j + 1 }
+mdt_test_b("perte descend apres 5 pas",
+  md_perte($mdec,$toks,$N,$CIBLE) < md_perte($m,$toks,$N,$CIBLE), 44)
+
+# ─── 4. Vérifications numériques documentées (45–55) ──────────────────────
+mdt_test("sig(0) = E/2", md_sig(0), 50000, 45)
+mdt_test_b("sig croissante", md_sig(50000) > md_sig(0), 46)
+mdt_test("sig_der(0) = E/2", md_sig_der(0), 50000, 47)
+mdt_test_b("sig_der decroissante", md_sig_der(50000) < md_sig_der(0), 48)
+mdt_test("isqrt 16", md_isqrt(16), 4, 49)
+$dt = [10, 20, 30, 40]
+$dc = md_centrer_grad($dt, 4)
+mdt_test("centrage somme nulle", mdt_somme($dc,4), 0, 50)
+$aa = [25000, 25000, 25000, 25000]
+$dd = [100, 200, 300, 400]
+$ds = md_softmax_grad($aa, $dd, 4)
+mdt_test_b("softmax_grad somme ~ 0", md_abs(mdt_somme($ds,4)) <= 4, 51)
+mdt_test("echelle scores dh1", md_echelle_scores(1), 100000, 52)
+# Identité exacte de la tête : dBout[cible] = p[cible] - E.
+$idxB = md_o_bout($V,$D,$H) + $CIBLE
+mdt_test("dBout = p(cible) - E", $g[$idxB-4], $p[$CIBLE]-md_E(), 53)
+# Descente directionnelle : +sign(g) sur un poids de la tête diminue la perte.
+$sg = 1
+si ($g[$idxB-4] < 0) { $sg = 0 - 1 }
+$base = md_perte($m,$toks,$N,$CIBLE)
+$plus = md_perte(mdt_perturb($m,$idxB,$sg*3000),$toks,$N,$CIBLE)
+$moins = md_perte(mdt_perturb($m,$idxB,0-$sg*3000),$toks,$N,$CIBLE)
+# descente = -sign(g) (SGD : w <- w - pas*g/E).
+mdt_test_b("descente directionnelle tete", $plus >= $base et $moins <= $base, 54)
+# Différences finies sur le biais de sortie : la dérivée théorique de
+# Lfix = E - p par rapport a Bout est -p(1-p), mesurable a h=3000.
+$df = ts_div(($moins - $plus) * md_E(), 6000)
+$attendu_df = 0 - ts_div($p[$CIBLE] * (md_E() - $p[$CIBLE]), md_E())
+mdt_test_b("diff finies Bout (echelle E)", md_abs($df - $attendu_df) <= 200, 55)
+
+# ─── 5. Persistance et intégration (56–70) ────────────────────────────────
+$chemin = "/tmp/opencode/tests_llm_chat_modele.txt"
+mdt_test_b("sauvegarde reussie", en_sauvegarder($m,$chemin), 56)
+$charge = en_charger($chemin)
+mdt_test_b("recharge identique", mdt_egal($m,$charge), 57)
+mdt_test("longueur rechargee", longueur($charge), longueur($m), 58)
+$mc = md_creer(256,16,2,424242)
+$chemin2 = "/tmp/opencode/tests_llm_chat_modele_canon.txt"
+mdt_test_b("sauvegarde canonique", en_sauvegarder($mc,$chemin2), 59)
+mdt_test_b("recharge canonique identique", mdt_egal($mc,en_charger($chemin2)), 60)
+$mb = en_pas_batch($m, $toks, 1, $N-1, 50000)
+mdt_test_b("mini-batch valide", md_est_valide($mb), 61)
+mdt_test_b("mini-batch modifie", mdt_egal($m,$mb) == faux, 62)
+$preds = [0]
+$cibles = [0]
+$j = 1
+tant_que ($j < $N) { joindre($preds, md_prediction($m,$toks,$j)) ; joindre($cibles,$toks[$j]) ; $j = $j + 1 }
+$preds = ts_sans_sentinel($preds)
+$cibles = ts_sans_sentinel($cibles)
+mdt_test_b("ev_precision dans domaine", ev_precision($preds,$cibles,1000) >= 0 et ev_precision($preds,$cibles,1000) <= 1000, 63)
+mdt_test_b("ev_precision arithmetique",
+  ev_precision([0,1,2,3],[0,1,9,3],1000) == 750, 64)
+mdt_test("ev_repetition fixture",
+  ev_repetition([0,1,0,1,2,3],2,16,1000), 250, 65)
+mdt_test("ev_nouveaute fixture",
+  ev_nouveaute(["jardin"], ev_fixture_train(), ev_fixture_val(), 1000), 1000, 66)
+mdt_test_b("sortie canonique longueur", longueur(md_sortie($mc,$toks,$N)) == 256, 67)
+$gc = md_gradients($mc, $toks, $N, 5)
+mdt_test("gradient canonique longueur", longueur($gc), 11920, 68)
+$mcanon2 = md_apprendre($mc,$toks,$N,5,50000)
+mdt_test_b("pas canonique valide", md_est_valide($mcanon2), 69)
+mdt_test_b("bornes des poids canoniques", mdt_max($mcanon2,longueur($mcanon2)) < 1000000000000, 70)
+
+afficher("TOUS LES CAS SONT VERTS : 70")
