@@ -3,6 +3,11 @@
 **État : livré et vérifié le 30/11/2026.** Ce document décrit ce qui tourne
 réellement dans `briques/ia/llm_mots.rose`, pas un projet annoncé.
 
+⚠ **L'addendum du 30/11/2026 en fin de document remplace les mesures
+ci-dessous** : celles qui suivent datent de la version sans séparation
+train/validation. La version livrée entraîne sur 167 mots et tient 41 mots
+à l'écart ; lire l'addendum pour les chiffres courants.
+
 ## Ce que c'est
 
 Un modèle de langage **caractère par caractère** qui apprend ses propres
@@ -158,3 +163,140 @@ sauvegardé réutilisé) puis affiche `continuation=roeree`.
 - Aucune affirmation de performance n'est recopiée d'une spécification ou
   d'un README : tous les chiffres ci-dessus ont été mesurés avec le binaire
   indiqué et `millisecondes()`.
+
+---
+
+# Addendum du 30/11/2026 — validation tenue à l'écart et tentative d'amélioration
+
+Toutes les valeurs de cet addendum ont été **mesurées** avec
+`ROSE_SANS_JIT=1 ./rose/target/release/rose` sur cette machine. Aucune n'est
+reprise d'une spec, d'un README ou d'une session précédente. Aucun poids ni
+corpus externe, aucun Rust ajouté au moteur, aucun `git commit`/`push`.
+
+## Architecture exacte de la version livrée
+
+Inchangée par rapport au corps de ce document : modèle **log-bilinéaire à
+fenêtre 2 caractères**, `V = 28`, `d = 8`, `2 + 2·V·d + V = 478` entiers
+(476 paramètres), `x[k] = E[c_{t-1},k] + E[c_{t-2},k]`,
+`z[v] = Bo[v] + Σ_k W[v,k]·x[k]`, `p = softmax(z)`, virgule fixe `1/100000`.
+Les trois blocs `E`, `W`, `Bo` sont appris par rétropropagation sur le batch
+complet. Aucune couche cachée, aucune attention, aucun Q/K/V.
+
+**Séparation déterministe (nouvelle)** : on parcourt `lm2_mots()` dans son
+ordre intégré ; `indice % 5 == 4` → validation, sinon entraînement.
+Aucun tirage au sort, aucun recouvrement possible.
+
+| Ensemble | Mots | Jetons | Positions d'apprentissage |
+|---|---:|---:|---:|
+| Entraînement | 167 | 1069 | 1068 |
+| Validation (tenue à l'écart) | 41 | 251 | 250 |
+| Total | 208 | 1320 | 1319 |
+
+L'entraînement utilise **uniquement** les 1069 jetons d'entraînement. Les
+jetons de validation servent seulement à la mesure : ils ne contribuent à
+aucun gradient. La précision est le nombre de caractères suivants correctement
+prédits par `argmax`, divisé par le nombre de positions (250 en validation).
+
+## Métrique principale : précision sur la validation
+
+Réglage de la démo : graine `424242`, pas `200000` (= 2,0 en virgule fixe),
+20 itérations, `MIN=6`, `MAX=14`.
+
+| Mesure | Avant entraînement | Après entraînement |
+|---|---:|---:|
+| Validation (`--temps`, 20 itérations) | `10/250` = 4,0 % | `65/250` = 26,0 % |
+| Entraînement (20 itérations) | `47/1068` | `281/1068` |
+| Perte sur entraînement | `96357` | `87521` |
+| Validation (banc, 8 itérations) | `10/250` | `48/250` |
+
+Temps mesurés par `millisecondes()` : perte avant `368 ms`, entraînement
+`26367 ms` (20 pas), total mur `28026 ms`. Le banc à 8 pas prend `22550 ms`.
+
+## Génération et nouveauté — résultat NÉGATIF assumé
+
+Boucle autorégressive inchangée ; le jeton FIN est masqué avant 6 caractères
+(`lm2_generer_mot`). Les 12 mots générés à partir des préfixes
+`ro fl ma ch lum vert jour ka zy bon ar sole` sont :
+
+`roeree, fleree, maeree, cheree, lumere, verter, jouree, kareer, zyaree, boneer, areere, solere`
+
+- Hors du corpus complet des 208 mots : **12/12**.
+- Hors du corpus d'entraînement **et présents dans le corpus de validation**
+  (`lm2_nouveau_val`) : **0/12**.
+
+**Objectif > 0 non atteint.** Les 12 mots sont bien formés par le modèle,
+mais aucun n'égale un mot réel laissé en validation. Ce chiffre est mesuré,
+pas fabriqué : le banc vérifie que la métrique est cohérente
+(`lm2_nouveau_val(mot)` équivalent à `¬train ∧ val`) et que `rivage` (mot de
+validation) est bien classé vrai, `rose` (mot d'entraînement) et `roeree`
+(invention) faux. Aucun échantillonnage aléatoire ni élargissement du nombre
+de préfixes n'a été employé pour gonfler ce compteur.
+
+## Tentatives d'amélioration — toutes mesurées, toutes rejetées
+
+Un seul changement à la fois, avec la même graine, le même split et la même
+mesure de validation. La référence à battre est `65/250` (20 pas, pas `200000`).
+
+**Option (b) — entraîner plus longtemps / pas adapté** (modèle à fenêtre 2) :
+
+| Pas | Itérations | Validation | Entraînement | Temps |
+|---:|---:|---:|---:|---:|
+| 200000 | 20 (référence) | 65/250 | 281/1068 | 26387 ms |
+| 100000 | 40 | 65/250 | 281/1068 | 53015 ms |
+| 200000 | 40 | 65/250 | 302/1068 | 52464 ms |
+| 100000 | 60 | 64/250 | 298/1068 | 79884 ms |
+| 50000 | 100 | 64/250 | 285/1068 | 130440 ms |
+| 100000 | 80 | 66/250 | 299/1068 | 103762 ms |
+
+Le meilleur écart est `+1 mot` pour `4×` le temps : bruit de quantification,
+pas un gain. La précision d'entraînement monte, la validation plafonne.
+
+**Option (a1) — fenêtre 3, plongements positionnels additifs, tête `W`
+partagée** (502 entiers). `x = E[c-1]+E[c-2]+E[c-3]+P[0]+P[1]+P[2]`.
+Avec une tête partagée, `dP[pos]` est identique pour les 3 positions : les
+plongements positionnels ne peuvent pas se spécialiser.
+
+| Pas | Itérations | Validation | Temps |
+|---:|---:|---:|---:|
+| 200000 | 20 | 52/250 | 28583 ms |
+| 100000 | 40 | 40/250 | 56493 ms |
+| 200000 | 40 | 65/250 | 55859 ms |
+| 100000 | 60 | 52/250 | 84921 ms |
+
+**Option (a2) — fenêtre 3 avec têtes `W_pos` par position** (950 entiers),
+`x_pos = E[c_pos]+P[pos]`, `z = Bo + Σ_pos W_pos·x_pos`, gradients réellement
+distincts par position : `54/250` à 20 pas (`95460 ms`), `61/250` à 40 pas
+(`186455 ms`). Toujours under la référence `65/250`, et 3,6× plus lent.
+
+**Conclusion : gain nul ou négatif.** Les trois variantes ont été
+**revertées** ; le fichier livré est bien le modèle à fenêtre 2. Aucune
+option (c) n'a été tentée : les deux échecs de l'option (a) et l'échec de
+l'option (b) ne justifiaient pas une complexité supplémentaire sans indice
+mesuré de gain.
+
+## Bancs et reproductibilité de la version livrée
+
+```
+ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_mots.rose   # 76/76
+ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_mini.rose   # 57/57 (non modifié)
+scripts/parler-llm.sh ro                                                  # continuation=roeree
+```
+
+Les 60 cas d'origine sont conservés et numérotés 1..60 ; 16 cas nouveaux
+(61..76) couvrent la séparation, l'absence de recouvrement, les jetons de
+validation, la précision validation et la cohérence de la métrique de
+nouveauté. La démo sans argument a été rejouée 3 fois : **le même md5**
+`5b97d5484307977908b86f79c00e99dd` pour les trois sorties (les temps ne
+sont affichés qu'avec `--temps`). La démo vérifie aussi en interne
+`reproductible=vrai` et `recharge_identique=vrai`.
+
+## Limites honnêtes (addendum)
+
+- Pas de BPE, pas de sous-mots, vocabulaire 28 caractères.
+- Pas de GPU, pas de FMA, pas de parallélisme, pas de Rust dans le moteur.
+- `ROSE_SANS_JIT=1` obligatoire : le JIT casse les boucles imbriquées du prototype.
+- Virgule fixe `1/100000` : troncature de softmax tolérée dans les tests.
+- Corpus local de 208 mots : suites de caractères plausibles, **pas du français
+  garanti**. `novelty_val = 0/12` est un échec mesuré, pas un succès déguisé.
+- Aucune affirmation de performance n'est recopiée d'une spécification ou d'un
+  README : tous les chiffres ci-dessus ont été mesurés avec le binaire indiqué.

@@ -40,6 +40,18 @@
 #   fausses retirées ; le modèle livré garde des plongements réellement
 #   appris et une perte qui descend.
 #
+# SÉPARATION TRAIN/VALIDATION (mesurée le 30/11/2026) : les 208 mots locaux
+# sont répartis DÉTERMINISTIQUEMENT par `indice % 5 == 4` → validation (41
+# mots / 251 jetons), sinon entraînement (167 mots / 1069 jetons). La démo
+# entraîne sur les 1069 jetons seulement et mesure l'argmax sur les 250
+# positions de validation : 10/250 avant, 65/250 après 20 pas (banc à 8 pas :
+# 10 → 48/250). Les mots générés sont 12/12 hors corpus, mais 0/12 dans la
+# validation : voir l'addendum de rose/docs/LLM_MOTS.md.
+#
+# TENTATIVES REJETÉES (revertées) : plus d'itérations/pas adapté (65 → 65/64,
+# jusqu'à 5× plus lent), fenêtre 3 à tête partagée (52/250), fenêtre 3 à têtes
+# par position (54/250, 3,6× plus lent). Aucune n'a battu 65/250.
+#
 # LIMITES HONNÊTES : petit vocabulaire (pas de BPE), fenêtre de 2 caractères,
 # pas d'attention, pas de Q/K/V, pas de couches empilées, pas de GPU, pas de
 # FMA, pas de tokenizer sous-mots. Ce n'est PAS comparable à GPT-2. La sortie
@@ -232,14 +244,81 @@ fn lm2_corpus() -> liste<entier> {
   retour lm2_sans_sentinel($c)
 }
 
-fn lm2_dans_corpus(mot: chaine) -> booleen {
-  $mots = lm2_mots()
+fn lm2_dans_liste(mots: liste<chaine>, mot: chaine) -> booleen {
   $i = 0
   tant_que ($i < longueur($mots)) {
     si ($mots[$i] == mot) { retour vrai }
     $i = $i + 1
   }
   retour faux
+}
+
+# ─── 2b. Séparation DÉTERMINISTE entraînement / validation ────────────────
+#
+# Règle unique, sans tirage au sort : on parcourt lm2_mots() dans son ordre
+# intégré ; les mots dont l'INDICE vaut 4 mod 5 vont en validation, les autres
+# à l'entraînement. Aucun mot ne peut être dans les deux ensembles.
+# Sur les 208 mots : 167 entraînement / 41 validation (19,7 % tenus à l'écart).
+
+fn lm2_sans_sentinel_s(l: liste<chaine>) -> liste<chaine> {
+  $o = [l[1]]
+  $k = 2
+  tant_que ($k < longueur(l)) { joindre($o, l[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+fn lm2_est_val_index(idx: entier) -> booleen {
+  si (idx % 5 == 4) { retour vrai }
+  retour faux
+}
+
+fn lm2_mots_train() -> liste<chaine> {
+  $r = [""]
+  $tous = lm2_mots()
+  $i = 0
+  tant_que ($i < longueur($tous)) {
+    si (lm2_est_val_index($i) == faux) { joindre($r, $tous[$i]) }
+    $i = $i + 1
+  }
+  retour lm2_sans_sentinel_s($r)
+}
+
+fn lm2_mots_val() -> liste<chaine> {
+  $r = [""]
+  $tous = lm2_mots()
+  $i = 0
+  tant_que ($i < longueur($tous)) {
+    si (lm2_est_val_index($i) == vrai) { joindre($r, $tous[$i]) }
+    $i = $i + 1
+  }
+  retour lm2_sans_sentinel_s($r)
+}
+
+fn lm2_corpus_de(mots: liste<chaine>) -> liste<entier> {
+  $c = [0]
+  $i = 0
+  tant_que ($i < longueur($mots)) {
+    $t = lm2_tokens($mots[$i])
+    $k = 0
+    tant_que ($k < longueur($t)) { joindre($c, $t[$k]) ; $k = $k + 1 }
+    joindre($c, lm2_FIN())
+    $i = $i + 1
+  }
+  retour lm2_sans_sentinel($c)
+}
+
+fn lm2_corpus_train() -> liste<entier> { retour lm2_corpus_de(lm2_mots_train()) }
+fn lm2_corpus_val() -> liste<entier> { retour lm2_corpus_de(lm2_mots_val()) }
+fn lm2_dans_train(mot: chaine) -> booleen { retour lm2_dans_liste(lm2_mots_train(), mot) }
+fn lm2_dans_val(mot: chaine) -> booleen { retour lm2_dans_liste(lm2_mots_val(), mot) }
+fn lm2_dans_corpus(mot: chaine) -> booleen { retour lm2_dans_liste(lm2_mots(), mot) }
+
+# Nouveauté au sens strict demandé : le mot généré est ABSENT de l'entraînement
+# et PRÉSENT dans la validation (un vrai mot que le modèle n'a pas vu).
+fn lm2_nouveau_val(mot: chaine) -> booleen {
+  si (lm2_dans_train(mot) == vrai) { retour faux }
+  si (lm2_dans_val(mot) == faux) { retour faux }
+  retour vrai
 }
 
 # ─── 3. Inférence ────────────────────────────────────────────────────────
