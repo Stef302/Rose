@@ -61,12 +61,20 @@ $ITER = 8
 
 $toks = lm2_corpus()
 $n = longueur($toks)
+# L'apprentissage porte sur les 167 mots d'entraînement ; les 41 mots de
+# validation restent tenus à l'écart et servent SEULEMENT à la mesure.
+$toks_train = lm2_corpus_train()
+$ntr = longueur($toks_train)
+$toks_val = lm2_corpus_val()
+$nva = longueur($toks_val)
 $m0 = lm2_creer(lm2_V(), lm2_D(), $GRAINE)
-$m1 = lm2_apprendre($m0, $toks, $n, $ITER, $PAS)
-$perte0 = lm2_perte($m0, $toks, $n)
-$perte1 = lm2_perte($m1, $toks, $n)
-$correct0 = lm2_correct($m0, $toks, $n)
-$correct1 = lm2_correct($m1, $toks, $n)
+$m1 = lm2_apprendre($m0, $toks_train, $ntr, $ITER, $PAS)
+$perte0 = lm2_perte($m0, $toks_train, $ntr)
+$perte1 = lm2_perte($m1, $toks_train, $ntr)
+$correct0 = lm2_correct($m0, $toks_train, $ntr)
+$correct1 = lm2_correct($m1, $toks_train, $ntr)
+$val0 = lm2_correct($m0, $toks_val, $nva)
+$val1 = lm2_correct($m1, $toks_val, $nva)
 
 # ── 1. Constantes et tokenisation ───────────────────────────────────────
 lm2_test("echelle E", lm2_E(), 100000, 1)
@@ -116,7 +124,7 @@ lm2_test_b("biais appris", $m1[2 + 2 * 28 * 8] != $m0[2 + 2 * 28 * 8], 30)
 lm2_test_b("perte positive", $perte0 > 0 et $perte1 > 0, 31)
 lm2_test_b("perte decroissante", $perte1 < $perte0, 32)
 lm2_test_b("precision progresse", $correct1 > $correct0, 33)
-lm2_test_b("apprentissage deterministe", $m1 == lm2_apprendre($m0, $toks, $n, $ITER, $PAS), 34)
+lm2_test_b("apprentissage deterministe", $m1 == lm2_apprendre($m0, $toks_train, $ntr, $ITER, $PAS), 34)
 $bornes = vrai
 $i = 0
 tant_que ($i < longueur($m1)) {
@@ -179,5 +187,48 @@ $rejouer = lm2_generer_mot(lm2_charger($chem), "ro", 6, 14)
 lm2_test_b("generation depuis fichier", $rejouer == $g1, 59)
 lm2_test_b("modele distinct apres entrainement", $m1 != $m0, 60)
 
-afficher("=== " + chaine(60) + " cas OK | perte " + chaine($perte0) + " -> " + chaine($perte1) + " | novelty " + chaine($novel) + " ===")
+# ── 9. Séparation train/validation et métrique de nouveauté ──────────────
+lm2_test("mots train", longueur(lm2_mots_train()), 167, 61)
+lm2_test("mots val", longueur(lm2_mots_val()), 41, 62)
+lm2_test_b("split couvre tout", longueur(lm2_mots_train()) + longueur(lm2_mots_val()) == longueur(lm2_mots()), 63)
+lm2_test("tokens train", $ntr, 1069, 64)
+lm2_test("tokens val", $nva, 251, 65)
+$mv = lm2_mots_val()
+$aucun_recouvrement = vrai
+$i = 0
+tant_que ($i < longueur($mv)) {
+  si (lm2_dans_train($mv[$i]) == vrai) { $aucun_recouvrement = faux }
+  $i = $i + 1
+}
+lm2_test_b("train et val disjoints", $aucun_recouvrement, 66)
+lm2_test_b("mot de val rivage", lm2_dans_val("rivage") == vrai et lm2_dans_train("rivage") == faux, 67)
+lm2_test_b("mot de train rose", lm2_dans_train("rose") == vrai et lm2_dans_val("rose") == faux, 68)
+lm2_test_b("nouveau_val vrai sur mot de val", lm2_nouveau_val("rivage"), 69)
+lm2_test_b("nouveau_val faux sur mot de train", lm2_nouveau_val("rose") == faux, 70)
+lm2_test_b("nouveau_val faux sur invention", lm2_nouveau_val("roeree") == faux, 71)
+lm2_test("precision val avant", $val0, 10, 72)
+# 8 itérations ici (20 dans la démo) : mesure réelle = 48/250, pas 65/250.
+lm2_test("precision val apres", $val1, 48, 73)
+lm2_test_b("precision val progresse", $val1 > $val0, 74)
+$val_bornes = vrai
+$i = 0
+tant_que ($i < $nva) {
+  si ($toks_val[$i] < 0 ou $toks_val[$i] >= 28) { $val_bornes = faux }
+  $i = $i + 1
+}
+lm2_test_b("tokens val bornes", $val_bornes, 75)
+$nv_direct = 0
+$nv_predicat = 0
+$i = 0
+tant_que ($i < longueur($prefixes)) {
+  $mot = lm2_generer_mot($m1, $prefixes[$i], 6, 14)
+  si (lm2_nouveau_val($mot) == vrai) { $nv_direct = $nv_direct + 1 }
+  si (lm2_dans_train($mot) == faux et lm2_dans_val($mot) == vrai) { $nv_predicat = $nv_predicat + 1 }
+  $i = $i + 1
+}
+lm2_test("nouveaute val coherent", $nv_direct, $nv_predicat, 76)
+
+afficher("=== " + chaine(76) + " cas OK | perte " + chaine($perte0) + " -> " + chaine($perte1)
+         + " | val " + chaine($val0) + " -> " + chaine($val1) + "/" + chaine($nva - 1)
+         + " | novelty " + chaine($novel) + " | novelty_val " + chaine($nv_direct) + " ===")
 quitter(0)
