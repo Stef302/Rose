@@ -46,7 +46,7 @@ avec le même allocateur bump.
 | `moteur.elf rir moteur_complet.rose` | 24 min | 1 572 505 o | référence selfhost |
 | `rose rir moteur_complet.rose` (binaire hôte) | **0,08 s** | 1 572 428 o | produit un RIR, mais |
 | émetteur PE hôte avec ce RIR | 18 s | — | **échec** : `index sur une valeur qui n'est pas une liste` |
-| émetteur PE **C0** avec ce RIR | en cours | — | non conclu |
+| émetteur PE **C0** avec ce RIR | **900 s (timeout)** | 0 o, RSS 2,2 Gio | **échec** : aucun PE |
 
 Les deux RIR different de 77 octets : les formats ne sont pas
 interchangeables. **Je n'adopte pas la voie rapide sans preuve qu'un PE32+
@@ -63,8 +63,8 @@ et aucun artefact n'est remplacé par un binaire externe.
 
 ## 5. Ce qui reste à faire pour reduire le temps d'un vrai rebuild
 
-1. Attendre le resultat de l'emetteur C0 sur le RIR rapide ; s'il echoue,
-   garder le RIR selfhost et se contenter du cache.
+1. Voie rapide RIR **écartée** : les deux émetteurs (hôte et C0) échouent avec
+   le RIR du binaire hôte. Garder le RIR selfhost et se contenter du cache.
 2. Reconstruire un compilateur avec l'optimisation `RNAT_FRONT_OPT=1`
    (`scripts/generer_rose_natif.py`) deja mesuree a -80 % de RSS sur les
    composites, puis verifier qu'il emet un RIR octet-pour-octet compatible.
