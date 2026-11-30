@@ -48,7 +48,7 @@
     <string name="url_checksums">https://claudiusachelaru.pages.dev/rose-wasm.wasm.sha256</string>
     <!-- Empreinte du module embarqué, utilisée tant qu'aucun checksum du site
          n'est disponible. -->
-    <string name="sha_wasm_attendu">1d4f03956e3bbcf410bb15beaafd28a8588332ddc2bacf1899fb84f00b537b05</string>
+    <string name="sha_wasm_attendu">96c16e29a89d83104d923fa2f49e9f6fafca1bb75021e0366244584b328d7cf9</string>
     <string name="maj_auto">true</string>
     <string name="delai_saisie_ms">30000</string>
     <bool name="masquer_barre_onglets">false</bool>

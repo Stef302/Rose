@@ -849,7 +849,7 @@ rSet(v_etat, "navvisible", true);
   var DEFAUT = {
     urlWasm: 'https://claudiusachelaru.pages.dev/rose-wasm.wasm',
     urlChecksums: 'https://claudiusachelaru.pages.dev/rose-wasm.wasm.sha256',
-    shaAttendu: '1d4f03956e3bbcf410bb15beaafd28a8588332ddc2bacf1899fb84f00b537b05',
+    shaAttendu: '96c16e29a89d83104d923fa2f49e9f6fafca1bb75021e0366244584b328d7cf9',
     majAuto: true
   };
 
