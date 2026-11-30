@@ -1,0 +1,100 @@
+# formel_multivar.rose — banc dédié au calcul formel MULTIVARIÉ et aux
+# préfixes >>~ / >>~*. 38 cas, tous en Rose pur (aucune primitive Rust,
+# aucun JIT, aucun WASM).
+#
+# Ce banc appelle les fonctions du MODULE FORMEL INLINE de
+# compilateur/moteur_complet.rose. Ce module n'est pas `importer`-able par
+# le moteur auto-hébergé C0 : on le concatène, comme pour les autres bancs
+# self-host :
+#
+#   cd /home/clausake/Stefan/ROSE
+#   awk 'index($0,"module : formel.rose"){f=1} \
+#        f && index($0,"POINT D"){exit} f' compilateur/moteur_complet.rose \
+#        > /tmp/formel_multivar_module.rose
+#   cat /tmp/formel_multivar_module.rose tests_selfhost/formel_multivar.rose \
+#        > /tmp/formel_multivar_banc.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose /tmp/formel_multivar_banc.rose
+#   /tmp/opencode/v25cmd1_build/C0_new.elf /tmp/formel_multivar_banc.rose
+#
+# Syntaxe testée (identique dans les deux moteurs) :
+#   >>~ EXPR          multivarié implicite (rétrocompatible pour 3x-7x)
+#   >>~ VAR EXPR      canon univarié : toute lettre est ramenée à VAR
+#   >>~* EXPR         ERREUR : repli désactivé sans variable déclarée
+#   >>~* VAR EXPR     strict : aucune fusion de variables
+
+fn fmv_ver(n: entier, obtenu: chaine, attendu: chaine) -> booleen {
+  si (obtenu == attendu) {
+    >> "OK " + chaine(n) + " [" + obtenu + "]"
+    retour vrai
+  }
+  >> "ECHEC " + chaine(n) + " | obtenu=[" + obtenu + "] attendu=[" + attendu + "]"
+  retour faux
+}
+
+fn fmv_erreur(n: entier, obtenu: chaine) -> booleen {
+  si (sous_chaine($obtenu, 0, 7) == "ERREUR ") {
+    >> "OK " + chaine(n) + " [ERREUR explicite]"
+    retour vrai
+  }
+  >> "ECHEC " + chaine(n) + " | attendu=ERREUR obtenu=[" + $obtenu + "]"
+  retour faux
+}
+
+$fmv_total = 0
+$fmv_ok = 0
+
+# ── 1..4 : défaut et rétrocompatibilité ──────────────────────────────────
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(1, simplifier("3x-7x"), "-4x")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(2, simplifier(">>~ 3x - 7x"), "-4x")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(3, simplifier("3*x - 7*x"), "-4x")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(4, simplifier(">>~ x - x"), "0")) { $fmv_ok = $fmv_ok + 1 }
+
+# ── 5..9 : variable explicite (canon univarié) ───────────────────────────
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(5, simplifier(">>~ y 3y - 7y"), "-4y")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(6, simplifier(">>~ y 3x - 7x"), "-4y")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(7, simplifier(">>~ x 3y - 7y"), "-4x")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(8, simplifier(">>~ z 2x + 3y"), "5z")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(9, simplifier(">>~ y 2x*y"), "2y²")) { $fmv_ok = $fmv_ok + 1 }
+
+# ── 10..15 : repli DÉSACTIVÉ (>>~*) ──────────────────────────────────────
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(10, simplifier(">>~* y 3x + 2y - x"), "2x + 2y")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(11, simplifier(">>~* x 3x + 2y - x"), "2x + 2y")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(12, simplifier(">>~* y 3x"), "3x")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(13, simplifier(">>~* y 5"), "5")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_erreur(14, simplifier(">>~* 3x + 2y"))) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_erreur(15, simplifier(">>~*"))) { $fmv_ok = $fmv_ok + 1 }
+
+# ── 16..25 : plusieurs variables, aucune transformation silencieuse ─────
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(16, simplifier("3x + 2y - x"), "2x + 2y")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(17, simplifier("2y + 3x"), "3x + 2y")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(18, simplifier("x + y + z"), "x + y + z")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(19, simplifier("2x - 3y + 4x - y"), "6x - 4y")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(20, simplifier("x^2 + y^2"), "x² + y²")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(21, simplifier("x*y + y*x"), "2xy")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(22, simplifier("x*y + 2*x*y"), "3xy")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(23, simplifier("2(x+y)"), "2x + 2y")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(24, simplifier("y"), "y")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(25, simplifier(">>~ y + 2x"), "2x + y")) { $fmv_ok = $fmv_ok + 1 }
+
+# ── 26..30 : constantes et ordre déterministe ────────────────────────────
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(26, simplifier("5"), "5")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(27, simplifier("3+2"), "5")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(28, simplifier("3x+2"), "2 + 3x")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(29, simplifier("x - x + 7"), "7")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(30, simplifier("z + y + x"), "x + y + z")) { $fmv_ok = $fmv_ok + 1 }
+
+# ── 31..34 : erreurs explicites ──────────────────────────────────────────
+$fmv_total = $fmv_total + 1 ; si (fmv_erreur(31, simplifier(">>~* 3x+2y"))) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_erreur(32, simplifier(">>~* 2"))) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_erreur(33, simplifier(">>~* y"))) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(34, simplifier(">>~* y 2x + 3y - y"), "2x + 2y")) { $fmv_ok = $fmv_ok + 1 }
+
+# ── 35..38 : API publique ────────────────────────────────────────────────
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(35, formel_normaliser("3x + 2y - x"), "2x + 2y")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(36, formel_canoniser("3y-7y", "y"), "-4y")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(37, formel_canoniser("3x+2y", "x"), "5x")) { $fmv_ok = $fmv_ok + 1 }
+$fmv_total = $fmv_total + 1 ; si (fmv_ver(38, formel_deriver("x^2+y^2", "x"), "2x")) { $fmv_ok = $fmv_ok + 1 }
+
+>> "FORMEL MULTIVAR : " + chaine($fmv_ok) + "/" + chaine($fmv_total) + " cas OK"
+si ($fmv_ok != $fmv_total) { quitter(1) }
+quitter(0)

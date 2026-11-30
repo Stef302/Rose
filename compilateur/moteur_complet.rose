@@ -22830,6 +22830,41 @@ fn fm_rad_simplifier(r: entier) -> liste<entier> {
   retour $rr
 }
 
+# Arithmétique portable sur des coefficients SIGNÉS. Mesuré sous C0_new.elf
+# (compilation native) : `(0-4)*1` et `partie_entiere((0-4)/1)` rendent
+# 288230376151711740 (un rationnel étiqueté) au lieu de -4, tandis que `4*1`
+# et `partie_entiere(4/1)` rendent 4. On travaille donc sur les valeurs
+# absolues et on réapplique le signe explicitement — aucun `/` ni `*` sur un
+# négatif dans ces helpers.
+fn fm_mul_exact(a: entier, b: entier) -> entier {
+  $s = 1
+  $x = a
+  $y = b
+  si ($x < 0) { $s = 0 - $s; $x = 0 - $x }
+  si ($y < 0) { $s = 0 - $s; $y = 0 - $y }
+  $r = $x * $y
+  si ($s < 0) { retour 0 - $r }
+  retour $r
+}
+
+fn fm_add_exact(a: entier, b: entier) -> entier {
+  si ($a >= 0 et $b >= 0) { retour $a + $b }
+  si ($a < 0 et $b < 0) { retour 0 - ((0 - $a) + (0 - $b)) }
+  si ($a >= 0) { retour $a - (0 - $b) }
+  retour $b - (0 - $a)
+}
+
+fn fm_div_exact(n: entier, d: entier) -> entier {
+  $s = 1
+  $x = n
+  $y = d
+  si ($x < 0) { $s = 0 - $s; $x = 0 - $x }
+  si ($y < 0) { $s = 0 - $s; $y = 0 - $y }
+  $r = partie_entiere($x / $y)
+  si ($s < 0) { retour 0 - $r }
+  retour $r
+}
+
 # ────────────────────────── 2. Termes ─────────────────────────────────────
 
 fn fm_terme_nb(n: entier, d: entier) -> liste<entier> {
@@ -22837,8 +22872,8 @@ fn fm_terme_nb(n: entier, d: entier) -> liste<entier> {
   $b = d
   si ($b < 0) { $a = -$a; $b = -$b }
   $g = fm_pgcd($a, $b)
-  $a = partie_entiere($a / $g)
-  $b = partie_entiere($b / $g)
+  $a = fm_div_exact($a, $g)
+  $b = fm_div_exact($b, $g)
   $t = [$a, $b, 0, 1]
   retour $t
 }
@@ -22848,8 +22883,8 @@ fn fm_set_coeff(t: liste<entier>, n: entier, d: entier) -> liste<entier> {
   $b = d
   si ($b < 0) { $a = -$a; $b = -$b }
   $g = fm_pgcd($a, $b)
-  $a = partie_entiere($a / $g)
-  $b = partie_entiere($b / $g)
+  $a = fm_div_exact($a, $g)
+  $b = fm_div_exact($b, $g)
   $r = [$a, $b]
   $i = 2
   tant_que ($i < longueur(t)) { joindre($r, t[$i]); $i = $i + 1 }
@@ -22910,8 +22945,8 @@ fn fm_cmp(a: liste<entier>, b: liste<entier>) -> entier {
 
 # a et b ont la MÊME clé : on additionne seulement les coefficients.
 fn fm_term_add(a: liste<entier>, b: liste<entier>) -> liste<entier> {
-  $n = a[0] * b[1] + b[0] * a[1]
-  $d = a[1] * b[1]
+  $n = fm_add_exact(fm_mul_exact(a[0], b[1]), fm_mul_exact(b[0], a[1]))
+  $d = fm_mul_exact(a[1], b[1])
   retour fm_set_coeff(a, $n, $d)
 }
 
@@ -22920,8 +22955,8 @@ fn fm_term_neg(a: liste<entier>) -> liste<entier> {
 }
 
 fn fm_term_mul(a: liste<entier>, b: liste<entier>) -> liste<entier> {
-  $n = a[0] * b[0]
-  $d = a[1] * b[1]
+  $n = fm_mul_exact(a[0], b[0])
+  $d = fm_mul_exact(a[1], b[1])
   $rs = fm_rad_simplifier(a[3] * b[3])
   $n = $n * $rs[0]
   $rad = $rs[1]
@@ -23137,8 +23172,8 @@ fn fm_div(a: liste<entier>, b: liste<entier>) -> liste<entier> {
   tant_que ($i <= a[0]) {
     $t = fm_term_at($a, $i)
     $ok = 1
-    $n = t[0] * q[1]
-    $d = t[1] * q[0]
+    $n = fm_mul_exact(t[0], q[1])
+    $d = fm_mul_exact(t[1], q[0])
     $k = 0
     tant_que ($k < q[2]) {
       $v = q[4 + 2 * $k]
@@ -23499,7 +23534,7 @@ fn fm_derive(p: liste<entier>, vid: entier) -> liste<entier> {
       $j = $j + 1
     }
     si ($e > 0) {
-      $u = fm_set_coeff($t, t[0] * $e, t[1])
+      $u = fm_set_coeff($t, fm_mul_exact(t[0], $e), t[1])
       $u = fm_set_exp($u, vid, $e - 1)
       $r = fm_app_term($r, $u)
     }
@@ -23534,7 +23569,7 @@ fn fm_pair_reduc(n: entier, d: entier) -> liste<entier> {
   $b = d
   si ($b < 0) { $a = -$a; $b = -$b }
   $g = fm_pgcd($a, $b)
-  $r = [partie_entiere($a / $g), partie_entiere($b / $g)]
+  $r = [fm_div_exact($a, $g), fm_div_exact($b, $g)]
   retour $r
 }
 
@@ -23554,8 +23589,8 @@ fn fm_evalue(p: liste<entier>, valeurs: table) -> liste<entier> {
       si (cle_existe($valeurs, $v)) { $val = valeurs[$v] }
       $k = 0
       tant_que ($k < $e) {
-        $n = $n * $val[0]
-        $d = $d * $val[1]
+        $n = fm_mul_exact($n, $val[0])
+        $d = fm_mul_exact($d, $val[1])
         $k = $k + 1
       }
       $j = $j + 1
@@ -23566,10 +23601,10 @@ fn fm_evalue(p: liste<entier>, valeurs: table) -> liste<entier> {
         $z = [0, 1]
         retour $z
       }
-      $n = $n * $s
+      $n = fm_mul_exact($n, $s)
     }
-    $sn = $sn * $d + $n * $sd
-    $sd = $sd * $d
+    $sn = fm_add_exact(fm_mul_exact($sn, $d), fm_mul_exact($n, $sd))
+    $sd = fm_mul_exact($sd, $d)
     $i = $i + 1
   }
   retour fm_pair_reduc($sn, $sd)
@@ -23580,14 +23615,115 @@ fn fm_pair_texte(pair: liste<entier>) -> chaine {
   retour chaine(pair[0]) + "/" + chaine(pair[1])
 }
 
-# ────────────────────────── 9. API publique ───────────────────────────────
+# ────────────────────────── 9. Préfixe >>~ / >>~* ────────────────────────
+# Le moteur formel est MULTIVARIÉ par défaut : `3x + 2y - x` -> `2x + 2y`.
+# Le repli « toute lettre est la variable x » reste disponible de façon
+# EXPLICITE (c'était le comportement historique du noyau >>~ du WASM), pour
+# la rigueur d'un polynôme univarié. Syntaxe acceptée par `simplifier` :
+#   "3x - 7x"        -> -4x          (multivarié implicite)
+#   ">>~ 3x - 7x"    -> -4x          (multivarié implicite, préfixe toléré)
+#   ">>~ y 3y - 7y"  -> -4y          (canon : TOUTE lettre est ramenée à y)
+#   ">>~* y 3x+2y-x" -> 2x + 2y      (strict : repli désactivé)
+#   ">>~* 3x+2y"     -> ERREUR ...   (aucune variable spécifiée)
+#
+# Un mot placé juste après `>>~` est une DÉCLARATION de variable seulement
+# s'il est suivi d'un chiffre, d'une parenthèse ou d'une autre lettre.
+# `>>~ y + 2x` commence donc bien l'expression par y (et rend `y + 2x`).
+
+fn fm_est_blanc(c: entier) -> booleen {
+  si ($c == 32 ou $c == 9 ou $c == 10 ou $c == 13) { retour vrai }
+  retour faux
+}
+
+# Résultat : [mode, fin, vid]. mode 0 = multivarié implicite, 1 = canon sur
+# vid, 2 = repli désactivé sans variable (erreur), 3 = strict multivarié.
+fn fm_prefixe(e: chaine) -> liste<entier> {
+  $n = longueur($e)
+  $i = 0
+  tant_que ($i < $n et fm_est_blanc(ordre(sous_chaine($e, $i, $i + 1)))) { $i = $i + 1 }
+  $r = [0, $i, 0]
+  si (sous_chaine($e, $i, $i + 3) != ">>~") { retour $r }
+  $j = $i + 3
+  $strict = 0
+  si (sous_chaine($e, $j, $j + 1) == "*") { $strict = 1; $j = $j + 1 }
+  tant_que ($j < $n et fm_est_blanc(ordre(sous_chaine($e, $j, $j + 1)))) { $j = $j + 1 }
+  $d = $j
+  tant_que ($d < $n et fm_est_lettre(ordre(sous_chaine($e, $d, $d + 1)))) { $d = $d + 1 }
+  $vid = 0
+  $fin = $i + 3
+  si ($d > $j) {
+    $k = $d
+    tant_que ($k < $n et fm_est_blanc(ordre(sous_chaine($e, $k, $k + 1)))) { $k = $k + 1 }
+    si ($k < $n) {
+      $c = ordre(sous_chaine($e, $k, $k + 1))
+      $declaration = 0
+      si ($c >= 48 et $c <= 57) { $declaration = 1 }
+      si ($c == 40) { $declaration = 1 }
+      si (fm_est_lettre($c)) { $declaration = 1 }
+      si ($declaration == 1) {
+        $vid = fm_var_id(sous_chaine($e, $j, $d))
+        $fin = $k
+      }
+    }
+  }
+  si ($strict == 1 et $vid == 0) {
+    $err = [2, $n, 0]
+    retour $err
+  }
+  si ($vid != 0) {
+    $m = 1
+    si ($strict == 1) { $m = 3 }
+    $canon = [$m, $fin, $vid]
+    retour $canon
+  }
+  retour $r
+}
+
+# Repli univarié : toutes les variables d'un terme sont remplacées par une
+# seule, dont l'exposant est la SOMME des exposants (xy -> x² si on replie y).
+fn fm_plier_term(t: liste<entier>, vid: entier) -> liste<entier> {
+  si (t[2] == 0) { retour t }
+  $e = 0
+  $j = 0
+  tant_que ($j < t[2]) {
+    $e = $e + t[5 + 2 * $j]
+    $j = $j + 1
+  }
+  $u = [t[0], t[1], 1, t[3], $vid, $e]
+  retour $u
+}
+
+fn fm_plier_poly(p: liste<entier>, vid: entier) -> liste<entier> {
+  $r = [0]
+  $i = 1
+  tant_que ($i <= p[0]) {
+    $r = fm_app_term($r, fm_plier_term(fm_term_at($p, $i), $vid))
+    $i = $i + 1
+  }
+  retour fm_collect($r)
+}
+
+# ────────────────────────── 10. API publique ──────────────────────────────
 
 fn simplifier(e: chaine) -> chaine {
-  retour fm_ecrire(fm_expression_poly($e))
+  $pre = fm_prefixe($e)
+  si ($pre[0] == 2) {
+    retour "ERREUR formel : >>~* : aucune variable specifiee (ex. >>~* y 3x + 2y)"
+  }
+  $reste = sous_chaine($e, $pre[1], longueur($e))
+  $p = fm_expression_poly($reste)
+  si ($pre[0] == 1) { $p = fm_plier_poly($p, $pre[2]) }
+  # mode 3 = strict : le repli est désactivé, aucune fusion de variables.
+  retour fm_ecrire($p)
 }
 
 fn formel_normaliser(e: chaine) -> chaine {
   retour simplifier($e)
+}
+
+# Canon univarié explicite (équivalent de `>>~ y EXPR` sans préfixe).
+fn formel_canoniser(e: chaine, variable: chaine) -> chaine {
+  retour fm_ecrire(fm_plier_poly(fm_expression_poly($e), fm_var_id($variable)))
 }
 
 fn formel_deriver(e: chaine, variable: chaine) -> chaine {
@@ -23706,11 +23842,17 @@ si ($mc_cmd == "info") {
 
 # ── formel : calcul formel en Rose pur (brique briques/maths/formel.rose) ──
 #   rose formel "3x-7x"                    -> -4x
+#   rose formel "3x+2y-x"                  -> 2x + 2y
+#   rose formel ">>~ y 3y-7y"              -> -4y   (canon sur y)
+#   rose formel ">>~* y 3x+2y-x"           -> 2x + 2y (repli désactivé)
+#   rose formel ">>~* 3x+2y"               -> erreur (aucune variable)
 #   rose formel "x^2+2x" deriver x         -> 2 + 2x
 #   rose formel "2x" integrer x            -> x²
 #   rose formel "3x-7x" evaluer x=5         -> -20
+# Note : sous le moteur auto-hébergé, `argument(0)` est la commande (le nom
+# du fichier source n'est PAS compté) : le garde-fou est donc `< 2`, pas `< 3`.
 si ($mc_cmd == "formel") {
-  si ($mc_n < 3) { cli_err("rose formel : expression attendue"); quitter(1) }
+  si ($mc_n < 2) { cli_err("rose formel : expression attendue"); quitter(1) }
   $fm_expr = argument(1)
   $fm_action = "simplifier"
   si ($mc_n >= 4) { $fm_action = argument(2) }
@@ -23747,6 +23889,10 @@ si ($mc_cmd == "formel") {
     $fm_sortie = simplifier($fm_expr)
   } sinon {
     cli_err("rose formel : action inconnue : " + $fm_action)
+    quitter(1)
+  }
+  si (sous_chaine($fm_sortie, 0, 7) == "ERREUR ") {
+    cli_err($fm_sortie)
     quitter(1)
   }
   ecrire_bytes("/dev/stdout", $fm_sortie + "\n")
