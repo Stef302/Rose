@@ -42,6 +42,12 @@
 #                     les émetteurs Rose compilés par C0. Option désactivée
 #                     par défaut : le chemin Linux n'est pas modifié.
 #
+# Variables d'environnement (A/B explicite, jamais de repli silencieux) :
+#   ROSE_SEQ_PRECOMP=1   recompile les 4 petits ELF Windows séquentiellement
+#                        (comportement d'avant le 30/11) au lieu du parallèle.
+#   ROSE_PRECOMP_ONLY=1  avec --windows : s'arrête après ces 4 compilations.
+#                        Sert à mesurer A/B sans les 24 min de RIR ni le PE.
+#
 # COUVERTURE (vérifiée sur l'ELF, pas déduite de la doc)
 #   COUVERT   : exécution directe, run/jit/interprete/methode, verif, rir,
 #               tokens, ast, latex, transpile --cible wasm, wasm SOURCE.rose
@@ -273,8 +279,12 @@ if [[ $WINDOWS -eq 1 ]]; then
 
   comp_c0_windows() {
     local src="$1" dst="$2" nom="$3" rc=0
+    local log="$dst.tent"
     [[ -r "$src" ]] || { echo "BLOQUÉ $nom : source absent ($src)" >&2; return 1; }
-    echo "COMPILATION C0 $nom : $(basename "$src") -> $(basename "$dst")" >> "$TENT"
+    # Chaque tâche parallèle écrit son propre journal : le rapport global est
+    # reconstitué ensuite DANS L'ORDRE FIXE, donc déterministe.
+    : > "$log"
+    echo "COMPILATION C0 $nom : $(basename "$src") -> $(basename "$dst")" >> "$log"
     : > "$dst.tmp"; : > "$dst.err"
     ( cd "$WIN" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
         timeout "$TLIMIT" "$C0" "$src" > "$dst.tmp" 2> "$dst.err" ) || rc=$?
@@ -284,15 +294,34 @@ if [[ $WINDOWS -eq 1 ]]; then
     fi
     mv "$dst.tmp" "$dst"; chmod 755 "$dst"
     printf '%s\t%s octets\tmd5=%s\n' "$nom" "$(stat -c%s "$dst")" \
-      "$(md5sum "$dst" | cut -d' ' -f1)" >> "$TENT"
+      "$(md5sum "$dst" | cut -d' ' -f1)" >> "$log"
   }
-  comp_c0_windows "$EMIT_SRC" "$EMIT" "émetteur PE x64" || exit 1
-  comp_c0_windows "$GEN_SRC" "$GEN" "générateur PE + .rsrc (setup/payload)" || exit 1
+  # Les 4 compilations sont indépendantes : sources distinctes, ELF distincts.
+  # Par défaut elles tournent en parallèle (4 cœurs sur 20). A/B : forcer
+  # l'ancien ordre séquentiel avec ROSE_SEQ_PRECOMP=1.
+  precomp_emit() { comp_c0_windows "$EMIT_SRC" "$EMIT" "émetteur PE x64"; }
+  precomp_gen()  { comp_c0_windows "$GEN_SRC" "$GEN" "générateur PE + .rsrc (setup/payload)"; }
   # Lanceurs RÉELS écrits en Rose (plus de stubs pour ces trois cibles).
-  comp_c0_windows "$ROOT/compilateur/rose_shell_win.rose" \
-    "$WIN/rose_shell_win.elf" "lanceur shell Rose" || exit 1
-  comp_c0_windows "$ROOT/compilateur/rose_tray_win.rose" \
-    "$WIN/rose_tray_win.elf" "lanceur tray Rose" || exit 1
+  precomp_shell() { comp_c0_windows "$ROOT/compilateur/rose_shell_win.rose" \
+    "$WIN/rose_shell_win.elf" "lanceur shell Rose"; }
+  precomp_tray() { comp_c0_windows "$ROOT/compilateur/rose_tray_win.rose" \
+    "$WIN/rose_tray_win.elf" "lanceur tray Rose"; }
+  PRECOMP_FNS=(precomp_emit precomp_gen precomp_shell precomp_tray)
+  PRECOMP_DSTS=("$EMIT" "$GEN" "$WIN/rose_shell_win.elf" "$WIN/rose_tray_win.elf")
+  if [[ "${ROSE_SEQ_PRECOMP:-0}" == "1" ]]; then
+    for f in "${PRECOMP_FNS[@]}"; do "$f" || exit 1; done
+  else
+    pids=()
+    for f in "${PRECOMP_FNS[@]}"; do "$f" & pids+=($!); done
+    rc_pre=0
+    for pid in "${pids[@]}"; do wait "$pid" || rc_pre=1; done
+    [[ $rc_pre -eq 0 ]] || exit 1
+  fi
+  for dst in "${PRECOMP_DSTS[@]}"; do cat "$dst.tent" >> "$TENT"; done
+  if [[ "${ROSE_PRECOMP_ONLY:-0}" == "1" ]]; then
+    echo "PRÉCOMP ONLY : 4 ELF Windows produits, arrêt explicite (aucune étape RIR/PE)."
+    exit 0
+  fi
 
   # 1) MOTEUR COMPLET par C0 : RIR du moteur_complet.rose, puis PE par
   #    l'émetteur C0. Plus AUCUN repli : ni pilote entier (stub 2,5 Ko), ni
