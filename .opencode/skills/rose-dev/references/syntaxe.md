@@ -21,6 +21,20 @@ premier coup. Un exemple vivant de tout cela : `rose exemples/tour.rose`.
 | `tampon` | — | tampon d'octets `tampon(64)` |
 | `vide` | — | absence de valeur |
 
+### Calcul formel (0.1.97)
+
+```rose
+>>~ 3x + 2y - x        # 2x + 2y   : multivarié, x et y restent distincts
+>>~ y 3y - 7y         # -4y       : canonisation sur la variable y
+>>~* 3x + 2y          # erreur    : repli automatique sur x désactivé
+>>~* y 3x + 2y - x    # 2x + 2y   : strict, chaque lettre garde son identité
+```
+
+`>>~ 3x - 7x` rend toujours `-4x`. Dans le moteur complet, les mêmes
+fonctionnalités sont exposées par `simplifier(expr)` et
+`formel_canoniser(expr, variable)`. Le noyau WASM reste **linéaire** : pas de
+produit `2x*y` ni d'exposant ; les coefficients sont des entiers exacts.
+
 Le type courant est retenu à la première affectation : les promotions
 numériques passent (`$a = 2` puis `$a = 2.5` → flottant), mais écrire une
 chaîne dans une variable numérique est refusé (`$n = 5` puis

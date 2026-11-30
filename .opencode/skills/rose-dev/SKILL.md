@@ -1,6 +1,6 @@
 ---
 name: Rose
-description: Écrire, corriger et faire tourner des programmes dans le langage Rose (langage compilé en français — entiers exacts illimités, rationnels, complexes, constantes irrationnelles π/e/φ, LaTeX automatique, JIT Cranelift, AOT LLVM ORC, WASM). Utiliser ce skill dès qu'il s'agit de coder en Rose (.rose), d'utiliser la CLI rose (run/latex/comp/orc/link/info), ou de développer dans le dépôt ROSE.
+description: Écrire, corriger et faire tourner des programmes dans le langage Rose 0.1.97 (français, arithmétique exacte, calcul formel multi-variables >>~, JIT, AOT, WASM, Android, extension VS Code, compilation Rose/C0 auto-hébergée). Utiliser ce skill dès qu'il s'agit de coder en Rose (.rose), d'utiliser la CLI rose, de travailler sur l'app Android, l'extension VS Code ou le dépôt ROSE.
 metadata:
   opencode/autoinvoke: true
 ---
@@ -19,6 +19,35 @@ Avant d'écrire du Rose, lis la référence complète :
   installation.
 
 L'exemple vivant de toute la syntaxe : `rose/exemples/tour.rose`.
+
+## État courant — 0.1.97 (constat daté du 30/11/2026)
+
+- **Version unique** : sources, WASM, APK Android, extension VS Code et exes
+  Windows sont en **0.1.97**. Aucune mention de 0.1.73 ne doit subsister
+  dans un produit livré.
+- **Calcul formel multi-variables** (Rose et WASM) :
+  - `>>~ 3x + 2y - x` → `2x + 2y` : chaque lettre garde son identité ;
+  - `>>~ y 3y - 7y` → `-4y` : canonisation sur une variable ;
+  - `>>~* EXPR` : repli automatique désactivé (erreur explicite si aucune
+    variable) ; `>>~* y EXPR` : strict.
+  - `>>~ 3x - 7x` → `-4x` reste inchangé. `simplifier(...)` et
+    `formel_canoniser(e, variable)` existent dans le moteur complet.
+- **Self-host : partiel, ne pas survendre.** Le moteur ELF/PE et les 5 artefacts
+  Windows sont produits par Rose/C0 sans cargo. En revanche le WASM livré est
+  encore généré via le binaire de référence, la transpilation JS de l'app
+  Android aussi, et le bootstrap de C0 a nécessité un oracle. Voir
+  `rose/docs/COMPILATION_GOULOTS.md` et `rose/docs/WASM_SELFHOST.md`.
+- **Pas de HIR/MIR nommés comme tels.** La chaîne est tokens → AST → **RIR**
+  (`rose rir`) → IR machine NU (`compilateur/abaisser_nu.rose`) → émetteurs
+  ELF/PE/WASM/JS/C/C++. Le JIT Cranelift a sa propre IR côté Rust, pas une IR Rose.
+- **IA** : `briques/ia/llm_mini.rose` (attention causale, 57 tests) et
+  `briques/ia/llm_mots.rose` (modèle génératif de caractères, plongements
+  appris, 76 tests), `scripts/parler-llm.sh`. Ce sont des explorations, pas
+  des LLM fonctionnels ; aucun poids externe.
+- **Android** : `android/` (WebView + WASM, build sans Gradle), palette rouge
+  vif + lime, mise à jour WASM vérifiée par SHA-256, multifichier, `input()`.
+- **Compilation** : goulot mesuré sur `moteur.elf rir moteur_complet.rose`
+  (~24 min) ; cache ELF/RIR par empreinte source dans `scripts/build-sans-cargo.sh`.
 
 ## Règle d'or : vérifier avec le moteur
 
