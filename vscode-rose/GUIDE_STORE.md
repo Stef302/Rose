@@ -49,3 +49,12 @@ ovsx publish rose-langage-0.1.72.vsix -p <TOKEN>
 - Preuve : `GET https://marketplace.visualstudio.com/_apis/public/gallery/publishers/stef302/vsextensions/rose-langage/0.1.72/vspackage` renvoie un VSIX dont le SHA-256 est identique au fichier local. (La page HTML et `vsce show` peuvent rester en cache sur l'ancienne version quelques minutes : se fier au VSIX téléchargé.)
 - L'ancien identifiant `stef302.rose-language` reste non disponible ; le VSIX 0.1.7 reste téléchargeable depuis le site et la release GitHub si l'utilisateur préfère l'installation manuelle.
 - Le PAT est mémorisé dans `~/.config/opencode/.azdo_token` (600), jamais affiché.
+
+## Note du 30/11/2026 — version 0.1.97 (préparation locale)
+
+- Le code de l'extension est passé en **0.1.97** : coloration `>>~` / `>>~*`,
+  snippets formels, commande `rose.formel` (`Ctrl+Alt+F`), réglage
+  `rose.moteurSource`, survol de `simplifier` et `formel_canoniser`.
+- Le VSIX local est reconstruit en `rose-langage-0.1.97.vsix` quand l'outil
+  `vsce` est disponible. **Aucune publication** sur le marketplace n'a été
+  faite dans ce chantier : publier reste une décision explicite.

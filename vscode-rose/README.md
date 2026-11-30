@@ -25,7 +25,21 @@ LaTeX automatique, l'auto-hébergement, une interface graphique native
 - **Exécution** du fichier actif dans un terminal intégré.
 - **Rendu LaTeX** : du programme entier ou des seules lignes marquées `%%`.
 - **Commandes** : exécuter le fichier, générer le LaTeX complet, générer le
-  LaTeX des lignes marquées `%%`, ouvrir un terminal Rose, valider le fichier.
+  LaTeX des lignes marquées `%%`, ouvrir un terminal Rose, valider le fichier,
+  et **calcul formel multi-variables** (`Ctrl+Alt+F`).
+- **Calcul formel** : coloration et snippets pour `>>~`, `>>~ VAR` et `>>~*`.
+
+## Calcul formel (0.1.97)
+
+```rose
+>>~ 3x + 2y - x        # 2x + 2y : chaque lettre garde son identité
+>>~ y 3y - 7y         # -4y : canonisation sur y
+>>~* 3x + 2y          # erreur explicite : repli sur x désactivé
+```
+
+`>>~ 3x - 7x` rend toujours `-4x`. La commande VS Code **Rose : calcul formel**
+demande une expression et l'évalue avec le moteur complet Rose ; le chemin du
+source est réglable via `rose.moteurSource`.
 
 ## Le langage en un exemple
 

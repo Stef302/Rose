@@ -224,5 +224,26 @@
       "%% $${1:x^2}$ ${2:commentaire}"
     ],
     "description": "Ligne marquée pour le rendu LaTeX (rose latex fichier --lignes)"
+  },
+  "Calcul formel": {
+    "prefix": "formel",
+    "body": [
+      ">>~ ${1:3x + 2y - x}"
+    ],
+    "description": "Calcul formel multi-variables (chaque lettre garde son identité)"
+  },
+  "Calcul formel canonise": {
+    "prefix": "formelvar",
+    "body": [
+      ">>~ ${1:y} ${2:3y - 7y}"
+    ],
+    "description": "Calcul formel canonisé sur une variable (les autres lettres sont ramenées à elle)"
+  },
+  "Calcul formel strict": {
+    "prefix": "formelstrict",
+    "body": [
+      ">>~* ${1:y} ${2:3x + 2y - x}"
+    ],
+    "description": "Calcul formel strict : repli automatique désactivé"
   }
 }
