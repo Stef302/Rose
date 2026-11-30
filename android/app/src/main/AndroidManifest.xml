@@ -6,6 +6,9 @@
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
 
+    <!-- Mise à jour optionnelle du moteur WASM depuis le site (HTTPS). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"

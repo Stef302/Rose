@@ -1,8 +1,12 @@
 package com.stef302.roseandroid;
 
 import android.app.Activity;
+import android.content.res.Resources;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
+import android.view.View;
+import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -37,6 +41,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        appliquerAffichageBordEnBord();
+
         web = new WebView(this);
         // Évite le flash blanc avant l'application du thème sombre par le JS.
         web.setBackgroundColor(0xFF212121);
@@ -52,11 +58,66 @@ public class MainActivity extends Activity {
                 // devenait plusieurs modules concaténés (instantiation en échec).
                 if (initialisationLancee) return;
                 initialisationLancee = true;
+                if (!attenteJs.isEmpty()) {
+                    web.evaluateJavascript(attenteJs, null);
+                    attenteJs = "";
+                }
+                transmettreReglagesWasm();
                 if (preparerMorceaux()) injecter(0);
             }
         });
         setContentView(web);
         web.loadUrl("file:///android_asset/rose/index.html");
+    }
+
+    /**
+     * Masque la BARRE DE NAVIGATION SYSTÈME (boutons Android en bas de
+     * l'écran) et, quand l'API le permet, rend la barre d'état transparente :
+     * c'est la « barre rose » visible sur la capture. Détection par API :
+     *   - API >= 19  : SYSTEM_UI_FLAG_IMMERSIVE_STICKY + HIDE_NAVIGATION ;
+     *   - API >= 21  : barre d'état translucide (coloré en #212121 par le WebView) ;
+     *   - API >= 35  : Window.setNavigationBarColor force le noir car Android 15
+     *                  interdit les barres transparentes (edge-to-edge obligatoire).
+     * La BARRE D'ONGLETS DE L'APP (Éditeur/Console/…) est, elle, contrôlée
+     * depuis l'écran « À propos » (`btn_nav` -> classe CSS `sans-nav`) :
+     * `res/values/strings.xml` contient aussi `masquer_barre_onglets` pour un
+     * réglage persistant simple (false par défaut = onglets visibles).
+     * INCERTITUDE : sans appareil ici, le rendu réel des barres système n'a
+     * pas pu être vérifié ; seul le code Java est compilé et signé dans l'APK.
+     */
+    private void appliquerAffichageBordEnBord() {
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            int drapeaux = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                drapeaux |= View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+                getWindow().setStatusBarColor(0xFF212121);
+            }
+            decor.setSystemUiVisibility(drapeaux);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            // Android 15+ (API 35) refuse une barre de navigation transparente.
+            if (Build.VERSION.SDK_INT >= 35) getWindow().setNavigationBarColor(0xFF212121);
+            else getWindow().setNavigationBarColor(0x00000000);
+        }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        // Le réglage déclaratif peut masquer les onglets dès le premier rendu.
+        try {
+            Resources res = getResources();
+            int id = res.getIdentifier("masquer_barre_onglets", "bool", getPackageName());
+            if (id != 0 && res.getBoolean(id)) {
+                webEvalApresChargement("document.body.classList.add('sans-nav')");
+            }
+        } catch (Exception ignore) { /* ressource optionnelle */ }
+    }
+
+    private String attenteJs = "";
+
+    private void webEvalApresChargement(String js) {
+        attenteJs = attenteJs.isEmpty() ? js : attenteJs + ";" + js;
     }
 
     private boolean preparerMorceaux() {
@@ -78,6 +139,22 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             signalerErreur("Lecture de rose.wasm impossible : " + e);
             return false;
+        }
+    }
+
+    /** Transmet à la WebView les réglages WASM déclarés dans strings.xml.
+     *  Le JS ne les écrase QUE si l'utilisateur n'a pas déjà enregistré un
+     *  réglage personnalisé dans localStorage (voir pont.reglagesWasm()). */
+    private void transmettreReglagesWasm() {
+        try {
+            JSONObject r = new JSONObject();
+            r.put("urlWasm", getString(R.string.url_wasm));
+            r.put("urlChecksums", getString(R.string.url_checksums));
+            r.put("shaAttendu", getString(R.string.sha_wasm_attendu));
+            r.put("majAuto", Boolean.parseBoolean(getString(R.string.maj_auto)));
+            web.evaluateJavascript("pont.definirReglagesParDefaut(" + r.toString() + ")", null);
+        } catch (Exception e) {
+            signalerErreur("Réglages WASM : " + e);
         }
     }
 

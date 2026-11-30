@@ -248,10 +248,20 @@ function v_est_chiffre(v_c) {
   return false;
 }
 
+function v_est_ident(v_c) {
+  if (v_est_lettre(v_c)) {
+    return true;
+  }
+  if (v_est_chiffre(v_c)) {
+    return true;
+  }
+  return false;
+}
+
 function v_est_mot_cle(v_m) {
   let v_mots, v_k;
-  v_mots = rList("fn", "si", "sinon", "tant_que", "pour", "de", "vers", "retour", "vrai", "faux", "table", "inserer", "afficher", "fonction");
-  let __r1 = 0n, __r2 = 14n;
+  v_mots = rList("fn", "si", "sinon", "tant_que", "pour", "de", "vers", "retour", "vrai", "faux", "table", "inserer", "afficher", "fonction", "et", "ou", "non", "importer", "constante", "inserer", "cle", "valeur", "booleen");
+  let __r1 = 0n, __r2 = 23n;
   for (v_k = __r1; rLt(v_k, __r2); v_k = rAdd(v_k, 1n)) {
     if (rEq(v_m, rGet(v_mots, v_k))) {
       return true;
@@ -260,54 +270,192 @@ function v_est_mot_cle(v_m) {
   return false;
 }
 
-function v_couleur_mot(v_m) {
+function v_est_type(v_m) {
+  let v_types, v_k;
+  v_types = rList("entier", "rationnel", "reel", "reelle", "chaine", "booleen", "table", "liste", "complexe", "nombre");
+  let __r3 = 0n, __r4 = 10n;
+  for (v_k = __r3; rLt(v_k, __r4); v_k = rAdd(v_k, 1n)) {
+    if (rEq(v_m, rGet(v_types, v_k))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function v_couleur_mot(v_m, v_suivant) {
   if (v_est_mot_cle(v_m)) {
     return "§M";
+  }
+  if (v_est_type(v_m)) {
+    return "§T";
+  }
+  if (rEq(v_suivant, "(")) {
+    return "§F";
   }
   return "§D";
 }
 
-function v_couleur_car(v_c, v_comment) {
-  if (v_comment) {
-    return "§C";
-  }
-  if (rEq(v_c, ">")) {
-    return "§A";
-  }
-  if (v_est_chiffre(v_c)) {
-    return "§N";
+function v_couleur_car(v_c) {
+  let v_ops, v_n, v_j;
+  v_ops = "+ - * / % ^ = < > ! : ; { } ( ) [ ] , . | & ~ ? @";
+  v_n = rLen(v_ops);
+  v_j = 0n;
+  while (rLt(v_j, v_n)) {
+    if (rEq(rSubch(v_ops, v_j, rAdd(v_j, 1n)), v_c)) {
+      return "§O";
+    }
+    v_j = rAdd(v_j, 1n);
   }
   return "§D";
 }
 
 function v_colorer(v_src) {
-  let v_out, v_mot, v_n, v_k, v_comment, v_c;
+  let v_out, v_mot, v_n, v_k, v_j, v_c, v_d, v_suivant, v_echappe, v_continue, v_nombre, v_chaine;
   v_out = "";
   v_mot = "";
   v_n = rLen(v_src);
   v_k = 0n;
-  v_comment = false;
+  v_j = 0n;
+  v_c = "";
+  v_d = "";
+  v_suivant = "";
+  v_echappe = false;
+  v_continue = true;
+  v_nombre = "";
+  v_chaine = "";
   while (rLt(v_k, v_n)) {
     v_c = rSubch(v_src, v_k, rAdd(v_k, 1n));
+    v_suivant = "";
+    if (rLt(rAdd(v_k, 1n), v_n)) {
+      v_suivant = rSubch(v_src, rAdd(v_k, 1n), rAdd(v_k, 2n));
+    }
     if (v_est_lettre(v_c)) {
       v_mot = rAdd(v_mot, v_c);
+      v_k = rAdd(v_k, 1n);
     } else {
       if (rGt(rLen(v_mot), 0n)) {
-        v_out = rAdd(rAdd(v_out, v_couleur_mot(v_mot)), v_mot);
+        v_out = rAdd(rAdd(v_out, v_couleur_mot(v_mot, v_c)), v_mot);
         v_mot = "";
       }
       if (rEq(v_c, "#")) {
-        v_comment = true;
+        v_chaine = "#";
+        v_continue = true;
+        v_j = rAdd(v_k, 1n);
+        while ((rLt(v_j, v_n) && v_continue)) {
+          v_d = rSubch(v_src, v_j, rAdd(v_j, 1n));
+          v_chaine = rAdd(v_chaine, v_d);
+          if (rEq(v_d, "\n")) {
+            v_continue = false;
+          }
+          v_j = rAdd(v_j, 1n);
+        }
+        v_out = rAdd(rAdd(v_out, "§C"), v_chaine);
+        v_k = v_j;
+      } else {
+        if (rEq(v_c, "\"")) {
+          v_chaine = "\"";
+          v_echappe = false;
+          v_continue = true;
+          v_j = rAdd(v_k, 1n);
+          while ((rLt(v_j, v_n) && v_continue)) {
+            v_d = rSubch(v_src, v_j, rAdd(v_j, 1n));
+            v_chaine = rAdd(v_chaine, v_d);
+            if (v_echappe) {
+              v_echappe = false;
+            } else {
+              if (rEq(v_d, "\\")) {
+                v_echappe = true;
+              } else {
+                if (rEq(v_d, "\"")) {
+                  v_continue = false;
+                }
+              }
+            }
+            v_j = rAdd(v_j, 1n);
+          }
+          v_out = rAdd(rAdd(v_out, "§S"), v_chaine);
+          v_k = v_j;
+        } else {
+          if (v_est_chiffre(v_c)) {
+            v_nombre = v_c;
+            v_continue = true;
+            v_j = rAdd(v_k, 1n);
+            while ((rLt(v_j, v_n) && v_continue)) {
+              v_d = rSubch(v_src, v_j, rAdd(v_j, 1n));
+              if ((v_est_chiffre(v_d) || rEq(v_d, "."))) {
+                v_nombre = rAdd(v_nombre, v_d);
+                v_j = rAdd(v_j, 1n);
+              } else {
+                v_continue = false;
+              }
+            }
+            v_out = rAdd(rAdd(v_out, "§N"), v_nombre);
+            v_k = v_j;
+          } else {
+            if ((rEq(v_c, ">") && rEq(v_suivant, ">"))) {
+              v_out = rAdd(v_out, "§A>>");
+              v_k = rAdd(v_k, 2n);
+            } else {
+              v_out = rAdd(rAdd(v_out, v_couleur_car(v_c)), v_c);
+              v_k = rAdd(v_k, 1n);
+            }
+          }
+        }
       }
-      v_out = rAdd(rAdd(v_out, v_couleur_car(v_c, v_comment)), v_c);
-      if (rEq(v_c, "\n")) {
-        v_comment = false;
+    }
+  }
+  if (rGt(rLen(v_mot), 0n)) {
+    v_out = rAdd(rAdd(v_out, v_couleur_mot(v_mot, "")), v_mot);
+  }
+  return v_out;
+}
+
+function v_stats_source(v_src) {
+  let v_lignes, v_mots, v_dans_mot, v_n, v_k, v_c, v_resultat;
+  v_lignes = 1n;
+  v_mots = 0n;
+  v_dans_mot = false;
+  v_n = rLen(v_src);
+  v_k = 0n;
+  v_c = "";
+  while (rLt(v_k, v_n)) {
+    v_c = rSubch(v_src, v_k, rAdd(v_k, 1n));
+    if (rEq(v_c, "\n")) {
+      v_lignes = rAdd(v_lignes, 1n);
+      v_dans_mot = false;
+    } else {
+      if (v_est_ident(v_c)) {
+        if ((!v_dans_mot)) {
+          v_mots = rAdd(v_mots, 1n);
+        }
+        v_dans_mot = true;
+      } else {
+        v_dans_mot = false;
       }
     }
     v_k = rAdd(v_k, 1n);
   }
-  if (rGt(rLen(v_mot), 0n)) {
-    v_out = rAdd(rAdd(v_out, v_couleur_mot(v_mot)), v_mot);
+  v_resultat = rTable();
+  rSet(v_resultat, "lignes", v_lignes);
+  rSet(v_resultat, "caracteres", v_n);
+  rSet(v_resultat, "mots", v_mots);
+  return v_resultat;
+}
+
+function v_numeros_lignes(v_src) {
+  let v_out, v_n, v_k, v_c;
+  v_out = "";
+  v_n = rLen(v_src);
+  v_k = 0n;
+  v_c = "";
+  while (rLt(v_k, v_n)) {
+    v_c = rSubch(v_src, v_k, rAdd(v_k, 1n));
+    if (rEq(v_c, "\n")) {
+      v_out = rAdd(v_out, "\n§N§");
+    } else {
+      v_out = rAdd(v_out, " ");
+    }
+    v_k = rAdd(v_k, 1n);
   }
   return v_out;
 }
@@ -319,6 +467,12 @@ function v_ecran_editeur(v_v, v_code, v_etat) {
   rSet(v_v, "ed:btn_analyse", v_bouton("btn_analyse", "Analyser", "bleu"));
   rSet(v_v, "ed:btn_latex", v_bouton("btn_latex", "LaTeX", "bleu"));
   rSet(v_v, "ed:btn_effacer", v_bouton("btn_effacer", "Effacer", "gris"));
+  rSet(v_v, "ed:btn_copier", v_bouton("btn_copier", "Copier le code", "bleu"));
+  rSet(v_v, "ed:btn_lignes", v_bouton("btn_lignes", "Numéros de ligne", "bleu"));
+  rSet(v_v, "ed:btn_stats", v_bouton("btn_stats", "Stats du fichier", "bleu"));
+  rSet(v_v, "ed:recherche", v_zone("recherche", rGet(v_etat, "recherche")));
+  rSet(v_v, "ed:btn_rechercher", v_bouton("btn_rechercher", "Rechercher", "bleu"));
+  rSet(v_v, "ed:rstatut", v_label("ed:rstatut", rGet(v_etat, "recherche_statut"), "gris"));
   rSet(v_v, "ed:sep", v_widget("separateur", "ed:sep", "", "gris", "normal"));
   rSet(v_v, "ed:col_titre", v_label("ed:col_titre", "Coloration (calculée en Rose)", "gris"));
   rSet(v_v, "ed:apercu", v_bloc("apercu", v_colorer(v_code)));
@@ -334,8 +488,8 @@ function v_ecran_console(v_v, v_etat) {
 function v_ecran_exemples(v_v) {
   let v_k, v_e, v_prefixe;
   rSet(v_v, "ex:entete", v_label("ex:entete", "5 exemples exécutables", "gris"));
-  let __r3 = 0n, __r4 = 5n;
-  for (v_k = __r3; rLt(v_k, __r4); v_k = rAdd(v_k, 1n)) {
+  let __r5 = 0n, __r6 = 5n;
+  for (v_k = __r5; rLt(v_k, __r6); v_k = rAdd(v_k, 1n)) {
     v_e = rGet(v_exemples, rGet(v_ex_keys, v_k));
     v_prefixe = rAdd(rAdd("ex:", rGet(v_ex_keys, v_k)), ":");
     rSet(v_v, rAdd(v_prefixe, "titre"), v_titre(rAdd(v_prefixe, "titre"), rGet(v_e, "nom")));
@@ -350,13 +504,18 @@ function v_ecran_fichiers(v_v, v_etat, v_fichiers) {
   rSet(v_v, "fi:entete", v_label("fi:entete", "Fichiers .rose (stockage local WebView)", "gris"));
   rSet(v_v, "fi:nom", v_zone("nomfichier", rGet(v_etat, "nomfichier")));
   rSet(v_v, "fi:sauver", v_bouton("btn_sauver", "Enregistrer", "vert"));
+  rSet(v_v, "fi:nouveau", v_bouton("btn_nouveau", "Nouveau fichier", "bleu"));
+  rSet(v_v, "fi:renommer", v_bouton("btn_renommer", "Renommer", "bleu"));
+  rSet(v_v, "fi:supprimer", v_bouton("btn_supprimer", "Supprimer", "rouge"));
   rSet(v_v, "fi:statut", v_label("fi:statut", rGet(v_etat, "fstatut"), "gris"));
+  rSet(v_v, "fi:stats", v_label("fi:stats", rGet(v_etat, "fichiers_stats"), "gris"));
   v_noms = rKeys(v_fichiers);
   v_n = rLen(v_noms);
-  rSet(v_v, "fi:liste_titre", v_label("fi:liste_titre", "Enregistrements", "gris"));
-  let __r5 = 0n, __r6 = v_n;
-  for (v_j = __r5; rLt(v_j, __r6); v_j = rAdd(v_j, 1n)) {
+  rSet(v_v, "fi:liste_titre", v_label("fi:liste_titre", "Fichiers enregistrés (toucher pour ouvrir)", "gris"));
+  let __r7 = 0n, __r8 = v_n;
+  for (v_j = __r7; rLt(v_j, __r8); v_j = rAdd(v_j, 1n)) {
     rSet(v_v, rAdd("fi:f:", rGet(v_noms, v_j)), v_bouton(rAdd("fichier:", rGet(v_noms, v_j)), rGet(v_noms, v_j), "bleu"));
+    rSet(v_v, rAdd("fi:x:", rGet(v_noms, v_j)), v_bouton(rAdd("supprimer:", rGet(v_noms, v_j)), rAdd("✕ ", rGet(v_noms, v_j)), "rouge"));
   }
 }
 
@@ -364,8 +523,18 @@ function v_ecran_apropos(v_v, v_etat) {
   rSet(v_v, "ap:versions", v_bloc("versions", rGet(v_etat, "versions")));
   rSet(v_v, "ap:methode", v_label("ap:methode", "Interface : Rose transpilé en JS. Moteur : Rose compilé en WASM.", "gris"));
   rSet(v_v, "ap:limites", v_label("ap:limites", "Pas de test sur appareil. Signature de debug. Durée mesurée côté JS.", "gris"));
+  rSet(v_v, "ap:aide", v_label("ap:aide", "Saisie : x = input(\"Votre nom ?\") affiche un champ et un bouton Envoyer ; Annuler/délai 30 s refusent explicitement. Modules : importer \"lib.rose\" résout un fichier de l'onglet Fichiers (le moteur ne sait pas charger plusieurs sources).", "gris"));
   rSet(v_v, "ap:test", v_bouton("btn_test", "Tester >> 2^100", "vert"));
   rSet(v_v, "ap:theme", v_bouton("btn_theme", "Basculer le thème", "bleu"));
+  rSet(v_v, "ap:nav", v_bouton("btn_nav", "Afficher/masquer la barre d'onglets", "bleu"));
+  rSet(v_v, "ap:sep_maj", v_widget("separateur", "ap:sep_maj", "", "gris", "normal"));
+  rSet(v_v, "ap:maj_titre", v_titre("ap:maj_titre", "Mise à jour du moteur WASM"));
+  rSet(v_v, "ap:maj_statut", v_label("ap:maj_statut", rGet(v_etat, "majstatut"), "gris"));
+  rSet(v_v, "ap:url", v_zone("urlwasm", rGet(v_etat, "urlwasm")));
+  rSet(v_v, "ap:checksum", v_zone("urlchecksum", rGet(v_etat, "urlchecksum")));
+  rSet(v_v, "ap:shaattendu", v_zone("shaattendu", rGet(v_etat, "shaattendu")));
+  rSet(v_v, "ap:maj_verifier", v_bouton("btn_maj_verifier", "Vérifier le moteur en ligne", "bleu"));
+  rSet(v_v, "ap:maj_reinitialiser", v_bouton("btn_maj_reinitialiser", "Réinitialiser les réglages", "rouge"));
 }
 
 function v_vue(v_etat, v_code, v_fichiers) {
@@ -388,8 +557,8 @@ function v_vue(v_etat, v_code, v_fichiers) {
     v_ecran_apropos(v_v, v_etat);
   }
   rSet(v_v, "nav:titre", v_label("nav:titre", "Rose · Android", "accent"));
-  let __r7 = 0n, __r8 = 5n;
-  for (v_k = __r7; rLt(v_k, __r8); v_k = rAdd(v_k, 1n)) {
+  let __r9 = 0n, __r10 = 5n;
+  for (v_k = __r9; rLt(v_k, __r10); v_k = rAdd(v_k, 1n)) {
     v_c = "gris";
     if (rEq(v_e, v_k)) {
       v_c = "vert";
@@ -412,8 +581,8 @@ function v_intention(v_type, v_valeur, v_code, v_mode) {
 function v_action(v_etat, v_fichiers, v_id, v_valeur) {
   let v_rien, v_k, v_j, v_p, v_noms, v_nf, v_m;
   v_rien = v_intention("", "", "", "");
-  let __r9 = 0n, __r10 = 5n;
-  for (v_k = __r9; rLt(v_k, __r10); v_k = rAdd(v_k, 1n)) {
+  let __r11 = 0n, __r12 = 5n;
+  for (v_k = __r11; rLt(v_k, __r12); v_k = rAdd(v_k, 1n)) {
     if (rEq(v_id, rGet(v_nav_ids, v_k))) {
       rSet(v_etat, "ecran", v_k);
     }
@@ -423,6 +592,30 @@ function v_action(v_etat, v_fichiers, v_id, v_valeur) {
   }
   if (rEq(v_id, "saisie:nomfichier")) {
     rSet(v_etat, "nomfichier", v_valeur);
+  }
+  if (rEq(v_id, "saisie:recherche")) {
+    rSet(v_etat, "recherche", v_valeur);
+  }
+  if (rEq(v_id, "saisie:urlwasm")) {
+    rSet(v_etat, "urlwasm", v_valeur);
+  }
+  if (rEq(v_id, "saisie:urlchecksum")) {
+    rSet(v_etat, "urlchecksum", v_valeur);
+  }
+  if (rEq(v_id, "saisie:shaattendu")) {
+    rSet(v_etat, "shaattendu", v_valeur);
+  }
+  if (rEq(v_id, "btn_copier")) {
+    return v_intention("copier", "", rGet(v_etat, "code"), "");
+  }
+  if (rEq(v_id, "btn_lignes")) {
+    return v_intention("lignes", "", rGet(v_etat, "code"), "");
+  }
+  if (rEq(v_id, "btn_stats")) {
+    return v_intention("stats", "", rGet(v_etat, "code"), "");
+  }
+  if (rEq(v_id, "btn_rechercher")) {
+    return v_intention("rechercher", rGet(v_etat, "recherche"), rGet(v_etat, "code"), "");
   }
   if (rEq(v_id, "btn_exec")) {
     return v_intention("executer", "", rGet(v_etat, "code"), "execute");
@@ -442,8 +635,8 @@ function v_action(v_etat, v_fichiers, v_id, v_valeur) {
     rSet(v_etat, "ecran", 0n);
     rSet(v_etat, "statut", "Exemple « Calcul formel » chargé.");
   }
-  let __r11 = 0n, __r12 = 5n;
-  for (v_j = __r11; rLt(v_j, __r12); v_j = rAdd(v_j, 1n)) {
+  let __r13 = 0n, __r14 = 5n;
+  for (v_j = __r13; rLt(v_j, __r14); v_j = rAdd(v_j, 1n)) {
     v_p = rAdd(rAdd("ex:", rGet(v_ex_keys, v_j)), ":");
     if (rEq(v_id, rAdd(v_p, "charger"))) {
       rSet(v_etat, "code", rGet(rGet(v_exemples, rGet(v_ex_keys, v_j)), "source"));
@@ -461,17 +654,46 @@ function v_action(v_etat, v_fichiers, v_id, v_valeur) {
     rSet(v_etat, "statut", "Console effacée.");
   }
   if (rEq(v_id, "btn_sauver")) {
+    rSet(v_etat, "fichiercourant", rGet(v_etat, "nomfichier"));
     rSet(v_etat, "fstatut", rAdd("Enregistré : ", rGet(v_etat, "nomfichier")));
     return v_intention("sauver", rGet(v_etat, "nomfichier"), rGet(v_etat, "code"), "");
   }
+  if (rEq(v_id, "btn_nouveau")) {
+    rSet(v_etat, "code", "");
+    rSet(v_etat, "nomfichier", rAdd("nouveau-", rGet(v_etat, "fichiers_stats")));
+    rSet(v_etat, "fichiercourant", "");
+    rSet(v_etat, "ecran", 0n);
+    rSet(v_etat, "fstatut", "Nouveau fichier : l'éditeur est vide ; Enregistrer pour le nommer.");
+    return v_intention("nouveau", "", "", "");
+  }
+  if (rEq(v_id, "btn_renommer")) {
+    return v_intention("renommer", rGet(v_etat, "nomfichier"), "", "");
+  }
+  if (rEq(v_id, "btn_supprimer")) {
+    return v_intention("supprimer", rGet(v_etat, "nomfichier"), "", "");
+  }
   v_noms = rKeys(v_fichiers);
   v_nf = rLen(v_noms);
-  let __r13 = 0n, __r14 = v_nf;
-  for (v_m = __r13; rLt(v_m, __r14); v_m = rAdd(v_m, 1n)) {
+  let __r15 = 0n, __r16 = v_nf;
+  for (v_m = __r15; rLt(v_m, __r16); v_m = rAdd(v_m, 1n)) {
     if (rEq(v_id, rAdd("fichier:", rGet(v_noms, v_m)))) {
+      rSet(v_etat, "nomfichier", rGet(v_noms, v_m));
+      rSet(v_etat, "fichiercourant", rGet(v_noms, v_m));
       rSet(v_etat, "fstatut", rAdd("Fichier sélectionné : ", rGet(v_noms, v_m)));
       return v_intention("ouvrir", rGet(v_noms, v_m), "", "");
     }
+    if (rEq(v_id, rAdd("supprimer:", rGet(v_noms, v_m)))) {
+      return v_intention("supprimer", rGet(v_noms, v_m), "", "");
+    }
+  }
+  if (rEq(v_id, "btn_nav")) {
+    return v_intention("navvisible", "", "", "");
+  }
+  if (rEq(v_id, "btn_maj_verifier")) {
+    return v_intention("majverifier", "", "", "");
+  }
+  if (rEq(v_id, "btn_maj_reinitialiser")) {
+    return v_intention("majreset", "", "", "");
   }
   if (rEq(v_id, "btn_test")) {
     return v_intention("executer", "", ">> 2^100", "execute");
@@ -522,6 +744,36 @@ function v_echec(v_etat, v_texte) {
   rSet(v_etat, "statut", rAdd("Erreur moteur : ", v_texte));
 }
 
+function v_definir_fichier_courant(v_etat, v_nom) {
+  rSet(v_etat, "fichiercourant", v_nom);
+}
+
+function v_definir_stats_fichiers(v_etat, v_texte) {
+  rSet(v_etat, "fichiers_stats", v_texte);
+}
+
+function v_definir_recherche(v_etat, v_texte) {
+  rSet(v_etat, "recherche_statut", v_texte);
+}
+
+function v_definir_maj_statut(v_etat, v_texte) {
+  rSet(v_etat, "majstatut", v_texte);
+}
+
+function v_definir_reglages_maj(v_etat, v_url, v_checksum, v_sha) {
+  rSet(v_etat, "urlwasm", v_url);
+  rSet(v_etat, "urlchecksum", v_checksum);
+  rSet(v_etat, "shaattendu", v_sha);
+}
+
+function v_definir_nav_visible(v_etat, v_visible) {
+  rSet(v_etat, "navvisible", v_visible);
+}
+
+function v_confirmer_saisie(v_etat, v_texte) {
+  rSet(v_etat, "statut", v_texte);
+}
+
 // Programme principal
 let v_exemples, v_ex_keys, v_nav_ids, v_nav_noms, v_etat;
 v_exemples = rTable();
@@ -543,3 +795,15 @@ rSet(v_etat, "versions", "Rose (CLI) : ? | moteur WASM : ?");
 rSet(v_etat, "nomfichier", "mon-programme");
 rSet(v_etat, "fstatut", "Aucun fichier enregistré.");
 rSet(v_etat, "fichiers", rTable());
+rSet(v_etat, "fichiercourant", "");
+rSet(v_etat, "fichiers_stats", "0 fichier · 0 caractère");
+rSet(v_etat, "saisie", "");
+rSet(v_etat, "majstatut", "Mise à jour WASM : non vérifiée.");
+rSet(v_etat, "urlwasm", "");
+rSet(v_etat, "urlchecksum", "");
+rSet(v_etat, "shaattendu", "");
+rSet(v_etat, "recherche", "");
+rSet(v_etat, "recherche_statut", "Recherche : aucun terme.");
+rSet(v_etat, "afficherstats", true);
+rSet(v_etat, "afficherlignes", true);
+rSet(v_etat, "navvisible", true);

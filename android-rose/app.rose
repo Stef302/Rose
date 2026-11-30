@@ -92,9 +92,24 @@ inserer($etat, "versions", "Rose (CLI) : ? | moteur WASM : ?")
 inserer($etat, "nomfichier", "mon-programme")
 inserer($etat, "fstatut", "Aucun fichier enregistré.")
 inserer($etat, "fichiers", table())
+# Nouveaux états (multifichier, saisie input(), mise à jour WASM, utilitaires).
+inserer($etat, "fichiercourant", "")
+inserer($etat, "fichiers_stats", "0 fichier · 0 caractère")
+inserer($etat, "saisie", "")
+inserer($etat, "majstatut", "Mise à jour WASM : non vérifiée.")
+inserer($etat, "urlwasm", "")
+inserer($etat, "urlchecksum", "")
+inserer($etat, "shaattendu", "")
+inserer($etat, "recherche", "")
+inserer($etat, "recherche_statut", "Recherche : aucun terme.")
+inserer($etat, "afficherstats", vrai)
+inserer($etat, "afficherlignes", vrai)
+inserer($etat, "navvisible", vrai)
 
 # ── 4. Coloration syntaxique — calculée en Rose ────────────────────────────
-# Balisage : §A accent, §M mot-clé, §N nombre, §C commentaire, §D défaut.
+# Balisage : §A accent/sortie (>>), §M mot-clé, §T type, §N nombre,
+#            §S chaîne, §C commentaire, §O opérateur, §F fonction, §D défaut.
+# Le pont JS interprète ces marqueurs (regex mise à jour en conséquence).
 
 fn est_lettre(c: chaine) -> booleen {
   si (c >= "a" et c <= "z") { retour vrai }
@@ -108,23 +123,43 @@ fn est_chiffre(c: chaine) -> booleen {
   retour faux
 }
 
+fn est_ident(c: chaine) -> booleen {
+  si (est_lettre(c)) { retour vrai }
+  si (est_chiffre(c)) { retour vrai }
+  retour faux
+}
+
 fn est_mot_cle(m: chaine) -> booleen {
-  $mots = ["fn", "si", "sinon", "tant_que", "pour", "de", "vers", "retour", "vrai", "faux", "table", "inserer", "afficher", "fonction"]
-  pour $k de 0 vers 14 {
+  $mots = ["fn", "si", "sinon", "tant_que", "pour", "de", "vers", "retour", "vrai", "faux", "table", "inserer", "afficher", "fonction", "et", "ou", "non", "importer", "constante", "inserer", "cle", "valeur", "booleen"]
+  pour $k de 0 vers 23 {
     si (m == $mots[$k]) { retour vrai }
   }
   retour faux
 }
 
-fn couleur_mot(m: chaine) -> chaine {
+fn est_type(m: chaine) -> booleen {
+  $types = ["entier", "rationnel", "reel", "reelle", "chaine", "booleen", "table", "liste", "complexe", "nombre"]
+  pour $k de 0 vers 10 {
+    si (m == $types[$k]) { retour vrai }
+  }
+  retour faux
+}
+
+fn couleur_mot(m: chaine, suivant: chaine) -> chaine {
   si (est_mot_cle(m)) { retour "§M" }
+  si (est_type(m)) { retour "§T" }
+  si (suivant == "(") { retour "§F" }
   retour "§D"
 }
 
-fn couleur_car(c: chaine, comment: booleen) -> chaine {
-  si (comment) { retour "§C" }
-  si (c == ">") { retour "§A" }
-  si (est_chiffre(c)) { retour "§N" }
+fn couleur_car(c: chaine) -> chaine {
+  $ops = "+ - * / % ^ = < > ! : ; { } ( ) [ ] , . | & ~ ? @"
+  $n = longueur($ops)
+  $j = 0
+  tant_que ($j < $n) {
+    si (sous_chaine($ops, $j, $j + 1) == c) { retour "§O" }
+    $j = $j + 1
+  }
   retour "§D"
 }
 
@@ -133,24 +168,141 @@ fn colorer(src: chaine) -> chaine {
   $mot = ""
   $n = longueur(src)
   $k = 0
-  $comment = faux
+  $j = 0
+  $c = ""
+  $d = ""
+  $suivant = ""
+  $echappe = faux
+  $continue = vrai
+  $nombre = ""
+  $chaine = ""
   tant_que ($k < $n) {
     $c = sous_chaine(src, $k, $k + 1)
+    $suivant = ""
+    si ($k + 1 < $n) { $suivant = sous_chaine(src, $k + 1, $k + 2) }
     si (est_lettre($c)) {
       $mot = $mot + $c
+      $k = $k + 1
     } sinon {
       si (longueur($mot) > 0) {
-        $out = $out + couleur_mot($mot) + $mot
+        $out = $out + couleur_mot($mot, $c) + $mot
         $mot = ""
       }
-      si ($c == "#") { $comment = vrai }
-      $out = $out + couleur_car($c, $comment) + $c
-      si ($c == "\n") { $comment = faux }
+      si ($c == "#") {
+        # Commentaire complet (jusqu'au saut de ligne) en un seul token §C.
+        $chaine = "#"
+        $continue = vrai
+        $j = $k + 1
+        tant_que ($j < $n et $continue) {
+          $d = sous_chaine(src, $j, $j + 1)
+          $chaine = $chaine + $d
+          si ($d == "\n") { $continue = faux }
+          $j = $j + 1
+        }
+        $out = $out + "§C" + $chaine
+        $k = $j
+      } sinon {
+        si ($c == "\"") {
+          # Chaîne complète, guillemets compris, en un seul token §S.
+          $chaine = "\""
+          $echappe = faux
+          $continue = vrai
+          $j = $k + 1
+          tant_que ($j < $n et $continue) {
+            $d = sous_chaine(src, $j, $j + 1)
+            $chaine = $chaine + $d
+            si ($echappe) {
+              $echappe = faux
+            } sinon {
+              si ($d == "\\") {
+                $echappe = vrai
+              } sinon {
+                si ($d == "\"") { $continue = faux }
+              }
+            }
+            $j = $j + 1
+          }
+          $out = $out + "§S" + $chaine
+          $k = $j
+        } sinon {
+          si (est_chiffre($c)) {
+            $nombre = $c
+            $continue = vrai
+            $j = $k + 1
+            tant_que ($j < $n et $continue) {
+              $d = sous_chaine(src, $j, $j + 1)
+              si (est_chiffre($d) ou $d == ".") {
+                $nombre = $nombre + $d
+                $j = $j + 1
+              } sinon {
+                $continue = faux
+              }
+            }
+            $out = $out + "§N" + $nombre
+            $k = $j
+          } sinon {
+            si ($c == ">" et $suivant == ">") {
+              $out = $out + "§A>>"
+              $k = $k + 2
+            } sinon {
+              $out = $out + couleur_car($c) + $c
+              $k = $k + 1
+            }
+          }
+        }
+      }
+    }
+  }
+  si (longueur($mot) > 0) {
+    $out = $out + couleur_mot($mot, "") + $mot
+  }
+  retour $out
+}
+
+# ── 4b. Utilitaires réels et testables (stats, numéros de ligne) ───────────
+
+fn stats_source(src: chaine) -> table {
+  $lignes = 1
+  $mots = 0
+  $dans_mot = faux
+  $n = longueur(src)
+  $k = 0
+  $c = ""
+  tant_que ($k < $n) {
+    $c = sous_chaine(src, $k, $k + 1)
+    si ($c == "\n") {
+      $lignes = $lignes + 1
+      $dans_mot = faux
+    } sinon {
+      si (est_ident($c)) {
+        si (non $dans_mot) { $mots = $mots + 1 }
+        $dans_mot = vrai
+      } sinon {
+        $dans_mot = faux
+      }
     }
     $k = $k + 1
   }
-  si (longueur($mot) > 0) {
-    $out = $out + couleur_mot($mot) + $mot
+  $resultat = table()
+  inserer($resultat, "lignes", $lignes)
+  inserer($resultat, "caracteres", $n)
+  inserer($resultat, "mots", $mots)
+  retour $resultat
+}
+
+fn numeros_lignes(src: chaine) -> chaine {
+  $out = ""
+  $n = longueur(src)
+  $k = 0
+  $c = ""
+  tant_que ($k < $n) {
+    $c = sous_chaine(src, $k, $k + 1)
+    si ($c == "\n") {
+      $out = $out + "\n§N§"
+    } sinon {
+      $out = $out + " "
+    }
+    $k = $k + 1
   }
   retour $out
 }
@@ -164,6 +316,12 @@ fn ecran_editeur(v: table, code: chaine, etat: table) {
   inserer($v, "ed:btn_analyse", bouton("btn_analyse", "Analyser", "bleu"))
   inserer($v, "ed:btn_latex", bouton("btn_latex", "LaTeX", "bleu"))
   inserer($v, "ed:btn_effacer", bouton("btn_effacer", "Effacer", "gris"))
+  inserer($v, "ed:btn_copier", bouton("btn_copier", "Copier le code", "bleu"))
+  inserer($v, "ed:btn_lignes", bouton("btn_lignes", "Numéros de ligne", "bleu"))
+  inserer($v, "ed:btn_stats", bouton("btn_stats", "Stats du fichier", "bleu"))
+  inserer($v, "ed:recherche", zone("recherche", etat["recherche"]))
+  inserer($v, "ed:btn_rechercher", bouton("btn_rechercher", "Rechercher", "bleu"))
+  inserer($v, "ed:rstatut", label("ed:rstatut", etat["recherche_statut"], "gris"))
   inserer($v, "ed:sep", widget("separateur", "ed:sep", "", "gris", "normal"))
   inserer($v, "ed:col_titre", label("ed:col_titre", "Coloration (calculée en Rose)", "gris"))
   inserer($v, "ed:apercu", bloc("apercu", colorer(code)))
@@ -192,12 +350,17 @@ fn ecran_fichiers(v: table, etat: table, fichiers: table) {
   inserer($v, "fi:entete", label("fi:entete", "Fichiers .rose (stockage local WebView)", "gris"))
   inserer($v, "fi:nom", zone("nomfichier", etat["nomfichier"]))
   inserer($v, "fi:sauver", bouton("btn_sauver", "Enregistrer", "vert"))
+  inserer($v, "fi:nouveau", bouton("btn_nouveau", "Nouveau fichier", "bleu"))
+  inserer($v, "fi:renommer", bouton("btn_renommer", "Renommer", "bleu"))
+  inserer($v, "fi:supprimer", bouton("btn_supprimer", "Supprimer", "rouge"))
   inserer($v, "fi:statut", label("fi:statut", etat["fstatut"], "gris"))
+  inserer($v, "fi:stats", label("fi:stats", etat["fichiers_stats"], "gris"))
   $noms = cles(fichiers)
   $n = longueur($noms)
-  inserer($v, "fi:liste_titre", label("fi:liste_titre", "Enregistrements", "gris"))
+  inserer($v, "fi:liste_titre", label("fi:liste_titre", "Fichiers enregistrés (toucher pour ouvrir)", "gris"))
   pour $j de 0 vers $n {
     inserer($v, "fi:f:" + $noms[$j], bouton("fichier:" + $noms[$j], $noms[$j], "bleu"))
+    inserer($v, "fi:x:" + $noms[$j], bouton("supprimer:" + $noms[$j], "✕ " + $noms[$j], "rouge"))
   }
 }
 
@@ -205,8 +368,18 @@ fn ecran_apropos(v: table, etat: table) {
   inserer($v, "ap:versions", bloc("versions", etat["versions"]))
   inserer($v, "ap:methode", label("ap:methode", "Interface : Rose transpilé en JS. Moteur : Rose compilé en WASM.", "gris"))
   inserer($v, "ap:limites", label("ap:limites", "Pas de test sur appareil. Signature de debug. Durée mesurée côté JS.", "gris"))
+  inserer($v, "ap:aide", label("ap:aide", "Saisie : x = input(\"Votre nom ?\") affiche un champ et un bouton Envoyer ; Annuler/délai 30 s refusent explicitement. Modules : importer \"lib.rose\" résout un fichier de l'onglet Fichiers (le moteur ne sait pas charger plusieurs sources).", "gris"))
   inserer($v, "ap:test", bouton("btn_test", "Tester >> 2^100", "vert"))
   inserer($v, "ap:theme", bouton("btn_theme", "Basculer le thème", "bleu"))
+  inserer($v, "ap:nav", bouton("btn_nav", "Afficher/masquer la barre d'onglets", "bleu"))
+  inserer($v, "ap:sep_maj", widget("separateur", "ap:sep_maj", "", "gris", "normal"))
+  inserer($v, "ap:maj_titre", titre("ap:maj_titre", "Mise à jour du moteur WASM"))
+  inserer($v, "ap:maj_statut", label("ap:maj_statut", etat["majstatut"], "gris"))
+  inserer($v, "ap:url", zone("urlwasm", etat["urlwasm"]))
+  inserer($v, "ap:checksum", zone("urlchecksum", etat["urlchecksum"]))
+  inserer($v, "ap:shaattendu", zone("shaattendu", etat["shaattendu"]))
+  inserer($v, "ap:maj_verifier", bouton("btn_maj_verifier", "Vérifier le moteur en ligne", "bleu"))
+  inserer($v, "ap:maj_reinitialiser", bouton("btn_maj_reinitialiser", "Réinitialiser les réglages", "rouge"))
 }
 
 # ── 6. Vue complète ────────────────────────────────────────────────────────
@@ -248,6 +421,23 @@ fn action(etat: table, fichiers: table, id: chaine, valeur: chaine) -> table {
   # Saisies
   si (id == "saisie:code") { inserer(etat, "code", valeur) }
   si (id == "saisie:nomfichier") { inserer(etat, "nomfichier", valeur) }
+  si (id == "saisie:recherche") { inserer(etat, "recherche", valeur) }
+  si (id == "saisie:urlwasm") { inserer(etat, "urlwasm", valeur) }
+  si (id == "saisie:urlchecksum") { inserer(etat, "urlchecksum", valeur) }
+  si (id == "saisie:shaattendu") { inserer(etat, "shaattendu", valeur) }
+  # Éditeur — utilitaires
+  si (id == "btn_copier") {
+    retour intention("copier", "", etat["code"], "")
+  }
+  si (id == "btn_lignes") {
+    retour intention("lignes", "", etat["code"], "")
+  }
+  si (id == "btn_stats") {
+    retour intention("stats", "", etat["code"], "")
+  }
+  si (id == "btn_rechercher") {
+    retour intention("rechercher", etat["recherche"], etat["code"], "")
+  }
   # Éditeur
   si (id == "btn_exec") {
     retour intention("executer", "", etat["code"], "execute")
@@ -288,18 +478,47 @@ fn action(etat: table, fichiers: table, id: chaine, valeur: chaine) -> table {
   }
   # Fichiers
   si (id == "btn_sauver") {
+    inserer(etat, "fichiercourant", etat["nomfichier"])
     inserer(etat, "fstatut", "Enregistré : " + etat["nomfichier"])
     retour intention("sauver", etat["nomfichier"], etat["code"], "")
+  }
+  si (id == "btn_nouveau") {
+    inserer(etat, "code", "")
+    inserer(etat, "nomfichier", "nouveau-" + $etat["fichiers_stats"])
+    inserer(etat, "fichiercourant", "")
+    inserer(etat, "ecran", 0)
+    inserer(etat, "fstatut", "Nouveau fichier : l'éditeur est vide ; Enregistrer pour le nommer.")
+    retour intention("nouveau", "", "", "")
+  }
+  si (id == "btn_renommer") {
+    retour intention("renommer", etat["nomfichier"], "", "")
+  }
+  si (id == "btn_supprimer") {
+    retour intention("supprimer", etat["nomfichier"], "", "")
   }
   $noms = cles(fichiers)
   $nf = longueur($noms)
   pour $m de 0 vers $nf {
     si (id == "fichier:" + $noms[$m]) {
+      inserer(etat, "nomfichier", $noms[$m])
+      inserer(etat, "fichiercourant", $noms[$m])
       inserer(etat, "fstatut", "Fichier sélectionné : " + $noms[$m])
       retour intention("ouvrir", $noms[$m], "", "")
     }
+    si (id == "supprimer:" + $noms[$m]) {
+      retour intention("supprimer", $noms[$m], "", "")
+    }
   }
   # À propos
+  si (id == "btn_nav") {
+    retour intention("navvisible", "", "", "")
+  }
+  si (id == "btn_maj_verifier") {
+    retour intention("majverifier", "", "", "")
+  }
+  si (id == "btn_maj_reinitialiser") {
+    retour intention("majreset", "", "", "")
+  }
   si (id == "btn_test") {
     retour intention("executer", "", ">> 2^100", "execute")
   }
@@ -345,4 +564,34 @@ fn pret(etat: table, texte: chaine) {
 
 fn echec(etat: table, texte: chaine) {
   inserer(etat, "statut", "Erreur moteur : " + texte)
+}
+
+fn definir_fichier_courant(etat: table, nom: chaine) {
+  inserer(etat, "fichiercourant", nom)
+}
+
+fn definir_stats_fichiers(etat: table, texte: chaine) {
+  inserer(etat, "fichiers_stats", texte)
+}
+
+fn definir_recherche(etat: table, texte: chaine) {
+  inserer(etat, "recherche_statut", texte)
+}
+
+fn definir_maj_statut(etat: table, texte: chaine) {
+  inserer(etat, "majstatut", texte)
+}
+
+fn definir_reglages_maj(etat: table, url: chaine, checksum: chaine, sha: chaine) {
+  inserer(etat, "urlwasm", url)
+  inserer(etat, "urlchecksum", checksum)
+  inserer(etat, "shaattendu", sha)
+}
+
+fn definir_nav_visible(etat: table, visible: booleen) {
+  inserer(etat, "navvisible", visible)
+}
+
+fn confirmer_saisie(etat: table, texte: chaine) {
+  inserer(etat, "statut", texte)
 }

@@ -26,10 +26,48 @@
   pre.w-pre { white-space: pre-wrap; word-break: break-word; background: rgba(127,127,127,0.10);
     border: 1px solid rgba(127,127,127,0.35); border-radius: 4px; padding: 10px; margin: 6px 0 14px;
     font-size: 13px; line-height: 1.4; }
-  .c-accent { color: #e65100; } .c-rouge { color: #d32f2f; } .c-vert { color: #2e7d32; }
-  .c-bleu { color: #1565c0; } .c-gris { color: #888; } .c-neutre { color: inherit; }
-  .rich-A { color: #e65100; font-weight: bold; } .rich-M { color: #d32f2f; font-weight: bold; }
-  .rich-N { color: #2e7d32; } .rich-C { color: #888; font-style: italic; } .rich-D { color: inherit; }
+  /* L'utilisateur voulait du ROUGE là où la capture montrait de l'orange.
+     Deux teintes, choisies pour rester lisibles sur les DEUX thèmes :
+       sombre (#212121) : #ff6b6b  -> contraste ≈ 6,0:1
+       clair   (#fafafa) : #b71c1c -> contraste ≈ 6,4:1
+     Les autres couleurs (vert des boutons, bleu, gris) restent inchangées. */
+  body.sombre .c-accent, body.sombre .rich-A { color: #ff6b6b; }
+  body.clair .c-accent,  body.clair .rich-A  { color: #b71c1c; }
+  .c-accent, .rich-A { font-weight: bold; }
+  body.sombre .c-rouge, body.sombre .rich-M { color: #ff5c5c; }
+  body.clair .c-rouge,  body.clair .rich-M  { color: #c62828; }
+  .c-vert { color: #2e7d32; }
+  body.sombre .c-vert { color: #66bb6a; }
+  .c-bleu { color: #1565c0; }
+  body.sombre .c-bleu { color: #64b5f6; }
+  .c-gris { color: #888; } .c-neutre { color: inherit; }
+  body.sombre .c-gris, body.sombre .rich-C { color: #aaa; }
+  .rich-N { color: #2e7d32; } body.sombre .rich-N { color: #81c784; }
+  .rich-C { font-style: italic; } .rich-D { color: inherit; }
+  /* Nouveaux marqueurs de coloration (§S / §T / §O / §F). */
+  .rich-S { color: #ffb74d; }                 /* chaînes */
+  body.clair .rich-S { color: #e65100; }
+  .rich-T { color: #ba68c8; font-weight: bold; } /* types */
+  body.clair .rich-T { color: #6a1b9a; }
+  .rich-O { color: #90a4ae; }                 /* opérateurs */
+  body.clair .rich-O { color: #546e7a; }
+  .rich-F { color: #4fc3f7; }                 /* appels de fonction */
+  body.clair .rich-F { color: #0d47a1; }
+  /* Champ de saisie input() — posé par le pont, pas par la table Rose. */
+  #pont-saisie { position: fixed; left: 50%; transform: translateX(-50%); bottom: 58px;
+    z-index: 30; width: min(92vw, 620px); padding: 12px; border-radius: 8px;
+    background: #2b2b2b; color: #fafafa; border: 1px solid #ff6b6b;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.5); font-size: 14px; }
+  body.clair #pont-saisie { background: #fff; color: #212121; border-color: #b71c1c; }
+  #pont-saisie input { width: 100%; padding: 8px; margin: 8px 0; font-family: inherit;
+    font-size: 15px; border: 1px solid currentColor; background: transparent; color: inherit; }
+  #pont-saisie button { margin-right: 8px; }
+  .w-lignes { display: inline-block; vertical-align: top; text-align: right;
+    padding-right: 10px; margin-right: 10px; border-right: 1px solid #666;
+    color: #888; font-size: 13px; line-height: 1.4; }
+  .w-colonnes { display: flex; align-items: flex-start; }
+  body.sans-nav button[data-widget^="nav:"],
+  body.sans-nav p[data-widget="nav:titre"] { display: none !important; }
   /* La barre de navigation est assemblée par le rendu générique : ce sont les
      derniers boutons de la vue Rose, repérés par data-widget^="nav:".
      Chaque bouton doit avoir SA position : sans ces 5 règles, tous les boutons

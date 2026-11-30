@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="accent">#2E7D32</color>
+    <!-- Ancien vert remplacé par le rouge demandé (titres/barre du site). -->
+    <color name="accent">#C62828</color>
     <color name="fond_clair">#FAFAFA</color>
     <color name="texte_clair">#212121</color>
     <color name="fond_sombre">#212121</color>
