@@ -1,0 +1,569 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# llm_mots.rose — PETIT MODÈLE DE LANGAGE GÉNÉRATIF EN ROSE PUR
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Ce fichier construit, entraîne et utilise un modèle de langage CARACTÈRE
+# par caractère. AUCUN poids externe, AUCUN téléchargement, AUCUNE primitive
+# Rust, AUCUN flottant, AUCUN JIT (ROSE_SANS_JIT=1).
+#
+# ARCHITECTURE EXACTE — ce n'est PAS un transformeur :
+#
+#   Vocabulaire V = 28 jetons : 'a'..'z' (0..25), espace (26), fin (27).
+#   Corpus LOCAL intégré au source (liste de mots français courants).
+#
+#   Pour prédire le caractère c_t, on utilise les DEUX caractères précédents
+#   c_{t-1}, c_{t-2} (fenêtre causale de taille 2 ; à t=1, c_{-1} = fin).
+#
+#     x[k]   = E[c_{t-1},k] + E[c_{t-2},k]          (plongements APPRIS)
+#     z[v]   = Bo[v] + Σ_k W[v,k]·x[k]              (tête de sortie)
+#     p      = softmax(z)                            (stable, virgule fixe)
+#
+#   C'est un modèle log-bilinéaire à fenêtre 2 (une factorisation de bas
+#   rang de la matrice des bigrammes/trigrammes). LES TROIS BLOCS E, W, Bo
+#   SONT TOUS MODIFIÉS PAR RÉTROPROPAGATION. Les plongements E ne sont PAS
+#   gelés : le gradient de l'entropie croisée remonte jusqu'à eux. Le LCG
+#   sert UNIQUEMENT à initialiser les poids de façon déterministe.
+#
+#   Gradient (cross-entropie, err[v] = p[v] - 1{v = cible}, virgule fixe) :
+#     dBo[v] += err[v]
+#     dW[v,k] += err[v]·x[k]
+#     dx[k]   = Σ_v err[v]·W[v,k]
+#     dE[c_{t-1},k] += dx[k] ; dE[c_{t-2},k] += dx[k]
+#
+#   Pas = moyenne des gradients sur TOUT le corpus (batch complet), puis une
+#   seule mise à jour simultanée de tous les paramètres.
+#
+#   POURQUOI PAS DE COUCHE CACHÉE ? Une première version avec couche cachée
+#   sigmoïde a été écrite puis MESURÉE : le double produit en virgule fixe
+#   (err·W puis du·A avec sig'(u)≈0.35) tombait sous la précision 1/100000
+#   et rendait dE exactement nul (dxs0=0, E avant = E après). Parties
+#   fausses retirées ; le modèle livré garde des plongements réellement
+#   appris et une perte qui descend.
+#
+# LIMITES HONNÊTES : petit vocabulaire (pas de BPE), fenêtre de 2 caractères,
+# pas d'attention, pas de Q/K/V, pas de couches empilées, pas de GPU, pas de
+# FMA, pas de tokenizer sous-mots. Ce n'est PAS comparable à GPT-2. La sortie
+# est produite par la distribution apprise, jamais par une table de réponses.
+#
+# REPRÉSENTATION — virgule fixe E = 100000, entiers exacts :
+#   x réel ↔ X entier = x·E ; mul(a,b) = a·b ÷ E (troncature vers zéro).
+#   exp(x≤0) = (1 + x/256)^256 par 8 carrés, softmax soustrait le maximum.
+#   Tout tient dans i64 : E³ = 10^15 ≪ 2^63.
+#
+# CONVENTION DE LISTE : les listes construites par `[0]` + `joindre` portent
+# une case sentinelle en tête ; `lm2_sans_sentinel` la retire avant lecture
+# indexée (même convention que briques/ia/llm_mini.rose).
+#
+# USAGE :
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_mots.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/ia/demo_llm_mots.rose
+#   scripts/parler-llm.sh ro
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ─── 0. Arithmétique virgule fixe ────────────────────────────────────────
+
+fn lm2_E() -> entier { retour 100000 }
+fn lm2_V() -> entier { retour 28 }
+fn lm2_D() -> entier { retour 8 }
+fn lm2_FIN() -> entier { retour 27 }
+
+fn lm2_div(a: entier, b: entier) -> entier {
+  si (b == 0) { retour 0 }
+  si (a >= 0) {
+    si (b >= 0) { retour a ÷ b }
+    retour 0 - (a ÷ (0 - b))
+  }
+  si (b >= 0) { retour 0 - ((0 - a) ÷ b) }
+  retour (0 - a) ÷ (0 - b)
+}
+
+fn lm2_mul(a: entier, b: entier) -> entier {
+  $p = a * b
+  si ($p >= 0) { retour $p ÷ 100000 }
+  retour 0 - ((0 - $p) ÷ 100000)
+}
+
+fn lm2_abs(x: entier) -> entier {
+  si (x < 0) { retour 0 - x }
+  retour x
+}
+
+fn lm2_exp(x: entier) -> entier {
+  $xx = x
+  si ($xx > 0) { $xx = 0 }
+  si ($xx < -1600000) { $xx = -1600000 }
+  $y = 100000 + lm2_div($xx, 256)
+  $k = 0
+  tant_que ($k < 8) { $y = ($y * $y) ÷ 100000 ; $k = $k + 1 }
+  retour $y
+}
+
+fn lm2_sans_sentinel(l: liste<entier>) -> liste<entier> {
+  $o = [l[1]]
+  $k = 2
+  tant_que ($k < longueur(l)) { joindre($o, l[$k]) ; $k = $k + 1 }
+  retour $o
+}
+
+fn lm2_argmax(p: liste<entier>, n: entier) -> entier {
+  $mieux = 0
+  $k = 1
+  tant_que ($k < n) { si (p[$k] > p[$mieux]) { $mieux = $k } ; $k = $k + 1 }
+  retour $mieux
+}
+
+fn lm2_softmax(l: liste<entier>, n: entier) -> liste<entier> {
+  $mx = l[0]
+  $k = 1
+  tant_que ($k < n) { si (l[$k] > $mx) { $mx = l[$k] } ; $k = $k + 1 }
+  $e = [0]
+  $tot = 0
+  $k = 0
+  tant_que ($k < n) {
+    $z = lm2_exp(l[$k] - $mx)
+    joindre($e, $z)
+    $tot = $tot + $z
+    $k = $k + 1
+  }
+  $e = lm2_sans_sentinel($e)
+  $p = [0]
+  $k = 0
+  tant_que ($k < n) { joindre($p, ($e[$k] * 100000) ÷ $tot) ; $k = $k + 1 }
+  retour lm2_sans_sentinel($p)
+}
+
+# ─── 1. Structure du modèle (liste plate d'entiers) ──────────────────────
+#
+# [ V, d, E(V*d), W(V*d), Bo(V) ]
+
+fn lm2_off_e(m: liste<entier>) -> entier { retour 2 }
+fn lm2_off_w(m: liste<entier>) -> entier { retour 2 + m[0] * m[1] }
+fn lm2_off_bo(m: liste<entier>) -> entier { retour lm2_off_w(m) + m[0] * m[1] }
+fn lm2_taille(m: liste<entier>) -> entier { retour lm2_off_bo(m) + m[0] }
+
+fn lm2_creer(vocab: entier, d: entier, graine: entier) -> liste<entier> {
+  $m = [vocab, d]
+  $etat = graine
+  $k = 0
+  $nb = vocab * d + vocab * d + vocab
+  tant_que ($k < nb) {
+    $etat = ($etat * 1103515245 + 12345) % 2147483648
+    $v = ($etat % 2001) - 1000
+    joindre($m, lm2_div($v * 50000, 1000))
+    $k = $k + 1
+  }
+  retour $m
+}
+
+# ─── 2. Tokenisation du corpus local ─────────────────────────────────────
+
+fn lm2_token(c: chaine) -> entier {
+  si (longueur(c) == 0) { retour lm2_FIN() }
+  $o = ordre(sous_chaine(c, 0, 1))
+  si ($o >= 97 et $o <= 122) { retour $o - 97 }
+  si ($o >= 65 et $o <= 90) { retour $o - 65 }
+  si ($o == 32) { retour 26 }
+  retour lm2_FIN()
+}
+
+fn lm2_car(t: entier) -> chaine {
+  si (t >= 0 et t <= 25) { retour caractere(97 + t) }
+  si (t == 26) { retour " " }
+  retour ""
+}
+
+fn lm2_tokens(s: chaine) -> liste<entier> {
+  si (longueur(s) == 0) { $vide = [lm2_FIN()] ; retour $vide }
+  $r = [0]
+  $k = 0
+  tant_que ($k < longueur(s)) {
+    joindre($r, lm2_token(sous_chaine(s, $k, $k + 1)))
+    $k = $k + 1
+  }
+  retour lm2_sans_sentinel($r)
+}
+
+# Corpus LOCAL (mots français courants) — aucun fichier, aucun réseau.
+fn lm2_mots() -> liste<chaine> {
+  $r = ["rose", "rouge", "roseraie", "riviere", "rivage", "rire", "rison",
+          "arbre", "arbreau", "branche", "brun", "vert", "verte", "feuille",
+          "fleur", "floraison", "soleil", "soleilleux", "lumiere", "lune",
+          "ciel", "cielbleu", "mer", "merveille", "terre", "terrain", "monde",
+          "maison", "maisonnee", "porte", "portail", "fenetre", "chambre",
+          "chat", "chaton", "chien", "chiot", "cheval", "chevaux", "oiseau",
+          "oiseaux", "nuage", "nuageux", "pluie", "pluvieux", "vent", "venteux",
+          "bonjour", "bonsoir", "bonne", "bon", "jour", "journee", "nuit",
+          "nuitee", "merci", "mere", "pere", "frere", "soeur", "enfant",
+          "enfants", "homme", "femme", "ami", "amie", "amour", "amoureux",
+          "vivre", "vive", "vivent", "manger", "mange", "boire", "boit",
+          "parler", "parle", "ecrire", "ecrit", "lire", "lit", "aller", "va",
+          "venir", "vient", "voir", "voit", "savoir", "sait", "aimer", "aime",
+          "dormir", "dort", "marcher", "marche", "courir", "court", "jouer",
+          "joue", "rit", "chanter", "chante", "travailler", "travaille",
+          "grand", "grande", "petit", "petite", "beau", "belle", "joli", "jolie",
+          "heureux", "heureuse", "content", "contente", "rapide", "lent",
+          "douce", "doux", "claire", "clair", "noir", "noire", "blanc", "blanche",
+          "jaune", "bleu", "bleue", "gris", "grise", "roses",
+          "pomme", "poire", "banane", "cerise", "raisin", "orange", "citron",
+          "pain", "beurre", "fromage", "legume", "legumes", "soupe", "salade",
+          "eau", "cafe", "the", "lait", "vin", "sucre", "sel", "repas",
+          "ville", "village", "campagne", "foret", "jardin", "jardins",
+          "route", "chemin", "pont", "rue", "place", "ecole", "livre", "livres",
+          "papier", "crayon", "table", "chaise", "clef",
+          "temps", "moment", "annee", "mois", "semaine", "heures",
+          "matin", "soir", "demain", "hier", "aujourd", "toujours", "jamais",
+          "avec", "sans", "dans", "sur", "sous", "pour", "par", "vers",
+          "bien", "mal", "tout", "toute", "tous", "rien", "plus",
+          "moins", "beaucoup", "peu", "encore", "deja", "vite", "doucement"]
+  retour $r
+}
+
+fn lm2_corpus() -> liste<entier> {
+  $mots = lm2_mots()
+  $c = [0]
+  $i = 0
+  tant_que ($i < longueur($mots)) {
+    $t = lm2_tokens($mots[$i])
+    $k = 0
+    tant_que ($k < longueur($t)) { joindre($c, $t[$k]) ; $k = $k + 1 }
+    joindre($c, lm2_FIN())
+    $i = $i + 1
+  }
+  retour lm2_sans_sentinel($c)
+}
+
+fn lm2_dans_corpus(mot: chaine) -> booleen {
+  $mots = lm2_mots()
+  $i = 0
+  tant_que ($i < longueur($mots)) {
+    si ($mots[$i] == mot) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+# ─── 3. Inférence ────────────────────────────────────────────────────────
+
+fn lm2_cache_x(m: liste<entier>, c1: entier, c2: entier) -> liste<entier> {
+  $d = m[1]
+  $x = [0]
+  $k = 0
+  tant_que ($k < $d) {
+    joindre($x, m[lm2_off_e(m) + $c1 * $d + $k] + m[lm2_off_e(m) + $c2 * $d + $k])
+    $k = $k + 1
+  }
+  retour lm2_sans_sentinel($x)
+}
+
+fn lm2_proba(m: liste<entier>, c1: entier, c2: entier) -> liste<entier> {
+  $V = m[0]
+  $d = m[1]
+  $x = lm2_cache_x(m, c1, c2)
+  $z = [0]
+  $v = 0
+  tant_que ($v < $V) {
+    $acc = m[lm2_off_bo(m) + $v]
+    $j = 0
+    tant_que ($j < $d) {
+      $pp = m[lm2_off_w(m) + $v * $d + $j] * $x[$j]
+      si ($pp >= 0) { $acc = $acc + ($pp ÷ 100000) } sinon { $acc = $acc - ((0 - $pp) ÷ 100000) }
+      $j = $j + 1
+    }
+    joindre($z, $acc)
+    $v = $v + 1
+  }
+  retour lm2_softmax(lm2_sans_sentinel($z), $V)
+}
+
+fn lm2_pred(m: liste<entier>, c1: entier, c2: entier) -> entier {
+  retour lm2_argmax(lm2_proba(m, c1, c2), m[0])
+}
+
+# Perte réelle mesurée : moyenne de (E - p(cible)), en virgule fixe.
+fn lm2_perte(m: liste<entier>, toks: liste<entier>, n: entier) -> entier {
+  $total = 0
+  $t = 1
+  tant_que ($t < n) {
+    $c2 = lm2_FIN()
+    si ($t >= 2) { $c2 = toks[$t - 2] }
+    $p = lm2_proba(m, toks[$t - 1], $c2)
+    $total = $total + (100000 - $p[toks[$t]])
+    $t = $t + 1
+  }
+  retour lm2_div($total, n - 1)
+}
+
+fn lm2_correct(m: liste<entier>, toks: liste<entier>, n: entier) -> entier {
+  $c = 0
+  $t = 1
+  tant_que ($t < n) {
+    $c2 = lm2_FIN()
+    si ($t >= 2) { $c2 = toks[$t - 2] }
+    si (lm2_pred(m, toks[$t - 1], $c2) == toks[$t]) { $c = $c + 1 }
+    $t = $t + 1
+  }
+  retour $c
+}
+
+# ─── 4. Entraînement — rétropropagation réelle sur E, W, Bo ─────────────
+
+# Un pas de descente sur le batch complet. `pas` est en virgule fixe.
+fn lm2_apprendre(m: liste<entier>, toks: liste<entier>, n: entier, iterations: entier, pas: entier) -> liste<entier> {
+  $res = m
+  $V = $res[0]
+  $d = $res[1]
+  $nb = n - 1
+
+  $ctx1 = [0]
+  $ctx2 = [0]
+  $t = 1
+  tant_que ($t < n) {
+    joindre($ctx1, toks[$t - 1])
+    $c2 = lm2_FIN()
+    si ($t >= 2) { $c2 = toks[$t - 2] }
+    joindre($ctx2, $c2)
+    $t = $t + 1
+  }
+  $ctx1 = lm2_sans_sentinel($ctx1)
+  $ctx2 = lm2_sans_sentinel($ctx2)
+
+  $it = 0
+  tant_que ($it < iterations) {
+
+    # ── passe avant : xs(nb*d), errs(nb*V) ──────────────────────────────
+    $xs = [0]
+    $errs = [0]
+    $t = 0
+    tant_que ($t < $nb) {
+      $x = lm2_cache_x($res, $ctx1[$t], $ctx2[$t])
+      $k = 0
+      tant_que ($k < $d) { joindre($xs, $x[$k]) ; $k = $k + 1 }
+      $z = [0]
+      $v = 0
+      tant_que ($v < $V) {
+        $acc = $res[lm2_off_bo($res) + $v]
+        $j = 0
+        tant_que ($j < $d) {
+          $pp = $res[lm2_off_w($res) + $v * $d + $j] * $x[$j]
+          si ($pp >= 0) { $acc = $acc + ($pp ÷ 100000) } sinon { $acc = $acc - ((0 - $pp) ÷ 100000) }
+          $j = $j + 1
+        }
+        joindre($z, $acc)
+        $v = $v + 1
+      }
+      $probs = lm2_softmax(lm2_sans_sentinel($z), $V)
+      $v = 0
+      tant_que ($v < $V) {
+        $cible = 0
+        si (toks[$t + 1] == $v) { $cible = 100000 }
+        joindre($errs, $probs[$v] - $cible)
+        $v = $v + 1
+      }
+      $t = $t + 1
+    }
+    $xs = lm2_sans_sentinel($xs)
+    $errs = lm2_sans_sentinel($errs)
+
+    # ── dx[t,k] = Σ_v errs[t,v]·W[v,k] ─────────────────────────────────
+    $dxs = [0]
+    $t = 0
+    tant_que ($t < $nb) {
+      $k = 0
+      tant_que ($k < $d) {
+        $g = 0
+        $v = 0
+        tant_que ($v < $V) {
+          $pp = $errs[$t * $V + $v] * $res[lm2_off_w($res) + $v * $d + $k]
+          si ($pp >= 0) { $g = $g + ($pp ÷ 100000) } sinon { $g = $g - ((0 - $pp) ÷ 100000) }
+          $v = $v + 1
+        }
+        joindre($dxs, $g)
+        $k = $k + 1
+      }
+      $t = $t + 1
+    }
+    $dxs = lm2_sans_sentinel($dxs)
+
+    # ── gradients moyens ────────────────────────────────────────────────
+    $gBo = [0]
+    $v = 0
+    tant_que ($v < $V) {
+      $g = 0
+      $t = 0
+      tant_que ($t < $nb) { $g = $g + $errs[$t * $V + $v] ; $t = $t + 1 }
+      joindre($gBo, lm2_div($g, $nb))
+      $v = $v + 1
+    }
+    $gW = [0]
+    $v = 0
+    tant_que ($v < $V) {
+      $k = 0
+      tant_que ($k < $d) {
+        $g = 0
+        $t = 0
+        tant_que ($t < $nb) {
+          $pp = $errs[$t * $V + $v] * $xs[$t * $d + $k]
+          si ($pp >= 0) { $g = $g + ($pp ÷ 100000) } sinon { $g = $g - ((0 - $pp) ÷ 100000) }
+          $t = $t + 1
+        }
+        joindre($gW, lm2_div($g, $nb))
+        $k = $k + 1
+      }
+      $v = $v + 1
+    }
+    $gE = [0]
+    $c = 0
+    tant_que ($c < $V) {
+      $k = 0
+      tant_que ($k < $d) {
+        $g = 0
+        $t = 0
+        tant_que ($t < $nb) {
+          si ($ctx1[$t] == $c) { $g = $g + $dxs[$t * $d + $k] }
+          si ($ctx2[$t] == $c) { $g = $g + $dxs[$t * $d + $k] }
+          $t = $t + 1
+        }
+        joindre($gE, lm2_div($g, $nb))
+        $k = $k + 1
+      }
+      $c = $c + 1
+    }
+    $gBo = lm2_sans_sentinel($gBo)
+    $gW = lm2_sans_sentinel($gW)
+    $gE = lm2_sans_sentinel($gE)
+
+    # ── une seule mise à jour simultanée ────────────────────────────────
+    $nouv = [$V, $d]
+    $i = 0
+    tant_que ($i < $V * $d) {
+      $pp = $pas * $gE[$i]
+      $maj = 0
+      si ($pp >= 0) { $maj = $pp ÷ 100000 } sinon { $maj = 0 - ((0 - $pp) ÷ 100000) }
+      joindre($nouv, $res[lm2_off_e($res) + $i] - $maj)
+      $i = $i + 1
+    }
+    $i = 0
+    tant_que ($i < $V * $d) {
+      $pp = $pas * $gW[$i]
+      $maj = 0
+      si ($pp >= 0) { $maj = $pp ÷ 100000 } sinon { $maj = 0 - ((0 - $pp) ÷ 100000) }
+      joindre($nouv, $res[lm2_off_w($res) + $i] - $maj)
+      $i = $i + 1
+    }
+    $i = 0
+    tant_que ($i < $V) {
+      $pp = $pas * $gBo[$i]
+      $maj = 0
+      si ($pp >= 0) { $maj = $pp ÷ 100000 } sinon { $maj = 0 - ((0 - $pp) ÷ 100000) }
+      joindre($nouv, $res[lm2_off_bo($res) + $i] - $maj)
+      $i = $i + 1
+    }
+    $res = $nouv
+    $it = $it + 1
+  }
+  retour $res
+}
+
+# ─── 5. Génération autorégressive ────────────────────────────────────────
+
+fn lm2_generer(m: liste<entier>, prefixe: chaine, maximum: entier) -> chaine {
+  $ts = lm2_tokens(prefixe)
+  $out = ""
+  $i = 0
+  tant_que ($i < longueur($ts)) { $out = $out + lm2_car($ts[$i]) ; $i = $i + 1 }
+  $n = longueur($ts)
+  $compte = 0
+  $continuer = vrai
+  tant_que ($compte < maximum et $continuer == vrai) {
+    $c1 = lm2_FIN()
+    $c2 = lm2_FIN()
+    si ($n >= 1) { $c1 = $ts[$n - 1] }
+    si ($n >= 2) { $c2 = $ts[$n - 2] }
+    $suivant = lm2_pred(m, $c1, $c2)
+    si ($suivant == lm2_FIN()) { $continuer = faux }
+    sinon {
+      joindre($ts, $suivant)
+      $out = $out + lm2_car($suivant)
+      $n = $n + 1
+    }
+    $compte = $compte + 1
+  }
+  retour $out
+}
+
+# Variante « mot » : on masque le jeton FIN tant que le mot est plus court
+# que `minimum`. C'est une contrainte de décodage (pas une réponse codée) :
+# le caractère choisi reste l'argmax de la distribution apprise, calculé à
+# chaque étape sur les deux caractères précédents.
+fn lm2_argmax_sans(p: liste<entier>, n: entier, exclu: entier) -> entier {
+  $mieux = 0
+  si ($mieux == exclu) { $mieux = 1 }
+  $k = 1
+  tant_que ($k < n) {
+    si ($k != exclu et p[$k] > p[$mieux]) { $mieux = $k }
+    $k = $k + 1
+  }
+  retour $mieux
+}
+
+fn lm2_generer_mot(m: liste<entier>, prefixe: chaine, minimum: entier, maximum: entier) -> chaine {
+  $ts = lm2_tokens(prefixe)
+  $out = ""
+  $i = 0
+  tant_que ($i < longueur($ts)) { $out = $out + lm2_car($ts[$i]) ; $i = $i + 1 }
+  $n = longueur($ts)
+  $compte = 0
+  $continuer = vrai
+  tant_que ($compte < maximum et $continuer == vrai) {
+    $c1 = lm2_FIN()
+    $c2 = lm2_FIN()
+    si ($n >= 1) { $c1 = $ts[$n - 1] }
+    si ($n >= 2) { $c2 = $ts[$n - 2] }
+    $p = lm2_proba(m, $c1, $c2)
+    $suivant = lm2_argmax($p, m[0])
+    si ($n < minimum) { $suivant = lm2_argmax_sans($p, m[0], lm2_FIN()) }
+    si ($suivant == lm2_FIN()) { $continuer = faux }
+    sinon {
+      joindre($ts, $suivant)
+      $out = $out + lm2_car($suivant)
+      $n = $n + 1
+    }
+    $compte = $compte + 1
+  }
+  retour $out
+}
+
+# ─── 6. Persistance locale (modèle entraîné ici) ─────────────────────────
+
+fn lm2_sauvegarder(m: liste<entier>, chemin: chaine) -> booleen {
+  $s = ""
+  $i = 0
+  tant_que ($i < longueur(m)) {
+    si ($i > 0) { $s = $s + " " }
+    $s = $s + chaine(m[$i])
+    $i = $i + 1
+  }
+  ecrire_texte(chemin, $s)
+  retour vrai
+}
+
+fn lm2_charger(chemin: chaine) -> liste<entier> {
+  $s = lire_texte(chemin)
+  $r = [0]
+  $n = 0
+  $sg = 1
+  $dedans = 0
+  $i = 0
+  tant_que ($i < longueur($s)) {
+    $c = ordre(sous_chaine($s, $i, $i + 1))
+    si ($c == 45) { $sg = -1 ; $dedans = 1 }
+    sinon si ($c >= 48 et $c <= 57) { $n = $n * 10 + ($c - 48) ; $dedans = 1 }
+    sinon {
+      si ($dedans == 1) { joindre($r, $sg * $n) }
+      $n = 0 ; $sg = 1 ; $dedans = 0
+    }
+    $i = $i + 1
+  }
+  si ($dedans == 1) { joindre($r, $sg * $n) }
+  retour lm2_sans_sentinel($r)
+}

@@ -1,0 +1,183 @@
+# briques/tests_llm_mots.rose — banc du modèle génératif Rose pur.
+#
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose verif briques/tests_llm_mots.rose
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/tests_llm_mots.rose
+#
+# Mode interprète IMPÉRATIF (ROSE_SANS_JIT=1) : le JIT du binaire présent
+# casse les boucles imbriquées du prototype LLM (voir tests_llm_mini.rose).
+# Chaque cas imprime son numéro ; tout échec termine par quitter(num).
+
+importer "briques/ia/llm_mots.rose"
+
+fn lm2_test(nom: chaine, obtenu: entier, attendu: entier, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + chaine(obtenu) + " != " + chaine(attendu))
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lm2_test_s(nom: chaine, obtenu: chaine, attendu: chaine, num: entier) {
+  si (obtenu != attendu) {
+    afficher("ECHEC " + chaine(num) + " " + nom + " : " + obtenu + " != " + attendu)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lm2_test_b(nom: chaine, cond: booleen, num: entier) {
+  si (cond != vrai) {
+    afficher("ECHEC " + chaine(num) + " " + nom)
+    quitter(num)
+  }
+  afficher("OK " + chaine(num) + " " + nom)
+}
+
+fn lm2_ecart(a: entier, b: entier) -> entier {
+  si (a > b) { retour a - b }
+  retour b - a
+}
+
+fn lm2_somme(l: liste<entier>, n: entier) -> entier {
+  $s = 0
+  $k = 0
+  tant_que ($k < n) { $s = $s + l[$k] ; $k = $k + 1 }
+  retour $s
+}
+
+fn lm2_lettres_seules(s: chaine) -> booleen {
+  $k = 0
+  tant_que ($k < longueur(s)) {
+    $t = lm2_token(sous_chaine(s, $k, $k + 1))
+    si ($t > 26) { retour faux }
+    $k = $k + 1
+  }
+  retour vrai
+}
+
+$GRAINE = 424242
+$PAS = 200000
+$ITER = 8
+
+$toks = lm2_corpus()
+$n = longueur($toks)
+$m0 = lm2_creer(lm2_V(), lm2_D(), $GRAINE)
+$m1 = lm2_apprendre($m0, $toks, $n, $ITER, $PAS)
+$perte0 = lm2_perte($m0, $toks, $n)
+$perte1 = lm2_perte($m1, $toks, $n)
+$correct0 = lm2_correct($m0, $toks, $n)
+$correct1 = lm2_correct($m1, $toks, $n)
+
+# ── 1. Constantes et tokenisation ───────────────────────────────────────
+lm2_test("echelle E", lm2_E(), 100000, 1)
+lm2_test("vocabulaire V", lm2_V(), 28, 2)
+lm2_test("dimension d", lm2_D(), 8, 3)
+lm2_test("jeton fin", lm2_FIN(), 27, 4)
+lm2_test("token a", lm2_token("a"), 0, 5)
+lm2_test("token z", lm2_token("z"), 25, 6)
+lm2_test("token espace", lm2_token(" "), 26, 7)
+lm2_test("token majuscule", lm2_token("A"), 0, 8)
+lm2_test("token accent -> fin", lm2_token("é"), 27, 9)
+lm2_test("token vide -> fin", lm2_token(""), 27, 10)
+lm2_test_s("decodage a", lm2_car(0), "a", 11)
+lm2_test_s("decodage z", lm2_car(25), "z", 12)
+lm2_test_s("decodage espace", lm2_car(26), " ", 13)
+lm2_test_s("decodage fin", lm2_car(27), "", 14)
+$ts = lm2_tokens("ro")
+lm2_test("tokens ro longueur", longueur($ts), 2, 15)
+lm2_test("tokens ro r", $ts[0], 17, 16)
+lm2_test("tokens ro o", $ts[1], 14, 17)
+
+# ── 2. Corpus local ─────────────────────────────────────────────────────
+lm2_test("corpus mots", longueur(lm2_mots()), 208, 18)
+lm2_test("corpus tokens", $n, 1320, 19)
+$tout_valide = vrai
+$i = 0
+tant_que ($i < $n) {
+  si ($toks[$i] < 0 ou $toks[$i] >= 28) { $tout_valide = faux }
+  $i = $i + 1
+}
+lm2_test_b("corpus tokens bornes", $tout_valide, 20)
+lm2_test_b("corpus contient fin", lm2_dans_corpus("rose") == vrai, 21)
+lm2_test_b("corpus mot absent", lm2_dans_corpus("roeree") == faux, 22)
+
+# ── 3. Structure et déterminisme ────────────────────────────────────────
+lm2_test("taille modele", lm2_taille($m0), 478, 23)
+lm2_test("longueur modele", longueur($m0), 478, 24)
+$m0b = lm2_creer(28, 8, $GRAINE)
+lm2_test_b("creation deterministe", $m0 == $m0b, 25)
+lm2_test_b("graine change poids", lm2_creer(28, 8, $GRAINE + 1) != $m0, 26)
+lm2_test_b("plongements non nuls", $m0[2] != 0, 27)
+lm2_test_b("plongements appris", $m1[2] != $m0[2], 28)
+lm2_test_b("tete appris", $m1[2 + 28 * 8] != $m0[2 + 28 * 8], 29)
+lm2_test_b("biais appris", $m1[2 + 2 * 28 * 8] != $m0[2 + 2 * 28 * 8], 30)
+
+# ── 4. Perte et apprentissage réel ──────────────────────────────────────
+lm2_test_b("perte positive", $perte0 > 0 et $perte1 > 0, 31)
+lm2_test_b("perte decroissante", $perte1 < $perte0, 32)
+lm2_test_b("precision progresse", $correct1 > $correct0, 33)
+lm2_test_b("apprentissage deterministe", $m1 == lm2_apprendre($m0, $toks, $n, $ITER, $PAS), 34)
+$bornes = vrai
+$i = 0
+tant_que ($i < longueur($m1)) {
+  si (lm2_abs($m1[$i]) > 1000000) { $bornes = faux }
+  $i = $i + 1
+}
+lm2_test_b("poids bornes", $bornes, 35)
+
+# ── 5. Distribution ─────────────────────────────────────────────────────
+$p = lm2_proba($m1, 17, 14)
+lm2_test("distribution longueur", longueur($p), 28, 36)
+lm2_test_b("distribution somme ~ E", lm2_ecart(lm2_somme($p, 28), 100000) <= 30, 37)
+$nonneg = vrai
+$i = 0
+tant_que ($i < 28) { si ($p[$i] < 0) { $nonneg = faux } ; $i = $i + 1 }
+lm2_test_b("probabilites positives", $nonneg, 38)
+$arg = lm2_argmax($p, 28)
+lm2_test_b("argmax borne", $arg >= 0 et $arg < 28, 39)
+lm2_test_b("prediction = argmax", lm2_pred($m1, 17, 14) == $arg, 40)
+
+# ── 6. Génération ───────────────────────────────────────────────────────
+$g1 = lm2_generer_mot($m1, "ro", 6, 14)
+$g2 = lm2_generer_mot($m1, "ro", 6, 14)
+lm2_test_b("generation deterministe", $g1 == $g2, 41)
+lm2_test_b("generation non vide", longueur($g1) >= 2, 42)
+lm2_test_b("generation commence par prefixe", sous_chaine($g1, 0, 2) == "ro", 43)
+lm2_test_b("generation lettres", lm2_lettres_seules($g1), 44)
+lm2_test_b("generation longueur bornee", longueur($g1) <= 16, 45)
+$gfin = lm2_generer($m1, "ro", 14)
+lm2_test_b("arret sur fin", longueur($gfin) <= 16, 46)
+lm2_test_b("arret sur fin lettres", lm2_lettres_seules($gfin), 47)
+$gacc = lm2_generer_mot($m1, "é", 6, 14)
+lm2_test_b("prefixe accentue sans crash", longueur($gacc) >= 4, 48)
+$gvid = lm2_generer_mot($m1, "", 6, 14)
+lm2_test_b("prefixe vide sans crash", longueur($gvid) >= 4, 49)
+$glong = lm2_generer_mot($m1, "bonjour", 6, 14)
+lm2_test_b("prefixe long sans crash", longueur($glong) >= 6, 50)
+lm2_test_b("prefixe long lettres", lm2_lettres_seules($glong), 51)
+
+# ── 7. Nouveauté (le modèle FORME ses propres mots) ─────────────────────
+$prefixes = ["ro", "fl", "ma", "ch", "lum", "vert", "jour", "ka", "zy", "bon", "ar", "sole"]
+lm2_test("nb prefixes", longueur($prefixes), 12, 52)
+$novel = 0
+$i = 0
+tant_que ($i < longueur($prefixes)) {
+  $mot = lm2_generer_mot($m1, $prefixes[$i], 6, 14)
+  si (lm2_dans_corpus($mot) == faux) { $novel = $novel + 1 }
+  $i = $i + 1
+}
+lm2_test_b("novelty > 0", $novel > 0, 53)
+lm2_test_b("novelty >= 6", $novel >= 6, 54)
+lm2_test_b("novelty <= 12", $novel <= 12, 55)
+
+# ── 8. Persistance et contraintes de décodage ───────────────────────────
+$chem = "/tmp/opencode/llm_mots_tests.modele"
+lm2_test_b("sauvegarde", lm2_sauvegarder($m1, $chem), 56)
+lm2_test_b("chargement exact", lm2_charger($chem) == $m1, 57)
+lm2_test("argmax sans fin", lm2_argmax_sans([0, 50000, 90000], 3, 2), 1, 58)
+$rejouer = lm2_generer_mot(lm2_charger($chem), "ro", 6, 14)
+lm2_test_b("generation depuis fichier", $rejouer == $g1, 59)
+lm2_test_b("modele distinct apres entrainement", $m1 != $m0, 60)
+
+afficher("=== " + chaine(60) + " cas OK | perte " + chaine($perte0) + " -> " + chaine($perte1) + " | novelty " + chaine($novel) + " ===")
+quitter(0)
