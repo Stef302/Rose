@@ -1,0 +1,294 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# entrainer.rose — boucle d'entraînement, persistance et évaluation du modèle
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Date d'écriture : 30/11/2026. 100 % Rose, ROSE_SANS_JIT=1, aucun poids externe.
+#
+# Ce fichier est le SEUL endroit où le corpus est lu, tokenisé, parcouru et
+# où les métriques de eval.rose sont appelées. Il n'écrit que dans /tmp/opencode
+# (poids sauvegardés en texte) et n'appelle aucun réseau.
+#
+# MÉTRIQUES — deux familles, NON interchangeables :
+#   - ev_precision_modele / ev_proxy_modele de eval.rose sont codés sur le
+#     modèle lm2_* (vocab 28, fenêtre 2) : ils ne PEUVENT PAS être appelés sur
+#     un modèle md_*. Aucun fallback silencieux n'est introduit : on appelle
+#     ev_precision(preds, cibles, 250) avec les prédictions produites par
+#     md_prediction, et ev_somme_ecarts / ev_proxy_moyen sur les probabilités
+#     cibles calculées par md_sortie.
+#   - ev_nouveaute / ev_repetition / ev_coherence sont génériques et appelées
+#     directement.
+#
+# CONTRAT DE BUDGET : la démo s'arrête après au plus BUDGET_MS millisecondes
+# de entraînement (borné à 180 000 ms = 3 min), mesurées par millisecondes().
+#
+# USAGE :
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose briques/ia/llm_chat/entrainer.rose
+# ═══════════════════════════════════════════════════════════════════════════
+
+importer "briques/ia/llm_chat/modele.rose"
+importer "briques/ia/llm_chat/tokeniseur.rose"
+importer "briques/ia/llm_chat/eval.rose"
+
+# ─── 0. Configuration expérimentale (valeurs réellement utilisées) ─────────
+
+fn en_vocab() -> entier { retour 256 }
+fn en_d() -> entier { retour 8 }
+fn en_tetes() -> entier { retour 2 }
+fn en_graine() -> entier { retour 424242 }
+fn en_pas() -> entier { retour 50000 }
+fn en_budget_ms() -> entier { retour 180000 }
+fn en_limite_train() -> entier { retour 1200 }
+fn en_chemin() -> chaine { retour "/tmp/opencode/modele_chat.txt" }
+
+# ─── 1. Corpus tokenisé ────────────────────────────────────────────────────
+
+fn en_aplat(morceaux: liste<chaine>, tok: liste<entier>) -> liste<entier> {
+  $r = [0]
+  $j = 0
+  tant_que ($j < longueur(morceaux)) {
+    $enc = dc_encoder($tok, $morceaux[$j])
+    $k = 0
+    tant_que ($k < longueur($enc)) { joindre($r, $enc[$k]) ; $k = $k + 1 }
+    $j = $j + 1
+  }
+  retour ts_sans_sentinel($r)
+}
+
+fn en_limite(l: liste<entier>, n: entier) -> liste<entier> {
+  si (n >= longueur(l)) { retour l }
+  $r = [l[0]]
+  $k = 1
+  tant_que ($k < n) { joindre($r, l[$k]) ; $k = $k + 1 }
+  retour ts_sans_sentinel($r)
+}
+
+# ─── 2. Persistance en texte ───────────────────────────────────────────────
+
+fn en_sauvegarder(m: liste<entier>, chemin: chaine) -> booleen {
+  si (md_est_valide(m) == faux) { retour faux }
+  $s = ""
+  $i = 0
+  tant_que ($i < longueur(m)) {
+    si ($i > 0) { $s = $s + " " }
+    $s = $s + chaine(m[$i])
+    $i = $i + 1
+  }
+  ecrire_texte(chemin, $s)
+  retour vrai
+}
+
+fn en_charger(chemin: chaine) -> liste<entier> {
+  $s = lire_texte(chemin)
+  $r = [0]
+  $n = 0
+  $sg = 1
+  $dedans = 0
+  $i = 0
+  tant_que ($i < longueur($s)) {
+    $c = ordre(sous_chaine($s, $i, $i + 1))
+    si ($c == 45) { $sg = 0 - 1 ; $dedans = 1 }
+    sinon si ($c >= 48 et $c <= 57) { $n = $n * 10 + ($c - 48) ; $dedans = 1 }
+    sinon {
+      si ($dedans == 1) { joindre($r, $sg * $n) }
+      $n = 0 ; $sg = 1 ; $dedans = 0
+    }
+    $i = $i + 1
+  }
+  si ($dedans == 1) { joindre($r, $sg * $n) }
+  retour ts_sans_sentinel($r)
+}
+
+# ─── 3. Mini-batch : moyenne des gradients puis une seule mise à jour ──────
+
+# Applique un gradient moyen (layout des poids, sans en-tête) au modèle.
+fn en_appliquer(m: liste<entier>, g: liste<entier>, pas: entier) -> liste<entier> {
+  $v = m[0]
+  $d = m[1]
+  $h = m[2]
+  $r = [m[0], m[1], m[2], m[3]]
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_e($v,$d,$h), md_o_p($v,$d,$h), pas))
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_p($v,$d,$h), md_o_wq($v,$d,$h), pas))
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_wq($v,$d,$h), md_o_wk($v,$d,$h), pas))
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_wk($v,$d,$h), md_o_wv($v,$d,$h), pas))
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_wv($v,$d,$h), md_o_wo($v,$d,$h), pas))
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_wo($v,$d,$h), md_o_g1($v,$d,$h), pas))
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_g1($v,$d,$h), md_o_b2($v,$d,$h), pas))
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_b2($v,$d,$h), md_o_w1($v,$d,$h), pas))
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_w1($v,$d,$h), md_o_fb2($v,$d,$h), pas))
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_fb2($v,$d,$h), md_o_wout($v,$d,$h), pas))
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_wout($v,$d,$h), md_o_bout($v,$d,$h), pas))
+  $r = md_ajouter_bloc($r, md_maj_bloc(m, g, md_o_bout($v,$d,$h), md_o_bout($v,$d,$h) + $v, pas))
+  retour $r
+}
+
+fn en_pas_batch(modele: liste<entier>, tokens: liste<entier>, debut: entier, fin: entier, pas: entier) -> liste<entier> {
+  $nb = fin - debut
+  si ($nb < 1) { retour modele }
+  # Un seul mini-batch : gradients concatenes dans une LISTE PLATE (Rose
+  # interdit les listes de listes et l'indexation variable sur un tableau),
+  # puis moyenne par position de poids, puis UNE mise à jour. Pas de SGD
+  # stochastique déguisé, aucun état global.
+  $nb_poids = md_taille_config(modele[0], modele[1], modele[2]) - 4
+  $plat = [0]
+  $t = debut
+  tant_que ($t < fin) {
+    $g = md_gradients(modele, tokens, $t, tokens[$t + 1])
+    $i = 0
+    tant_que ($i < $nb_poids) { joindre($plat, $g[$i]) ; $i = $i + 1 }
+    $t = $t + 1
+  }
+  $plat = ts_sans_sentinel($plat)
+  $moy = [0]
+  $i = 0
+  tant_que ($i < $nb_poids) {
+    $somme = 0
+    $b = 0
+    tant_que ($b < $nb) {
+      $somme = $somme + $plat[$b * $nb_poids + $i]
+      $b = $b + 1
+    }
+    joindre($moy, ts_div($somme, $nb))
+    $i = $i + 1
+  }
+  $moy = ts_sans_sentinel($moy)
+  retour en_appliquer(modele, $moy, pas)
+}
+
+# ─── 4. Évaluation ─────────────────────────────────────────────────────────
+
+# 250 positions de validation, choisies déterminISTEMENT (pas d'aléa).
+fn en_positions_val(nb_tokens: entier, nb: entier) -> liste<entier> {
+  $r = [0]
+  $pas = (nb_tokens - 17) ÷ nb
+  si ($pas < 1) { $pas = 1 }
+  $j = 0
+  tant_que ($j < nb) {
+    $p = 16 + $j * $pas
+    si ($p >= nb_tokens - 1) { $p = nb_tokens - 2 }
+    joindre($r, $p)
+    $j = $j + 1
+  }
+  retour ts_sans_sentinel($r)
+}
+
+fn en_valider(m: liste<entier>, toks: liste<entier>, positions: liste<entier>) -> liste<entier> {
+  $preds = [0]
+  $cibles = [0]
+  $probs = [0]
+  $j = 0
+  tant_que ($j < longueur(positions)) {
+    $p = positions[$j]
+    $dist = md_sortie(m, toks, $p)
+    joindre($preds, ts_argmax($dist, m[0]))
+    joindre($cibles, toks[$p])
+    joindre($probs, $dist[toks[$p]])
+    $j = $j + 1
+  }
+  $preds = ts_sans_sentinel($preds)
+  $cibles = ts_sans_sentinel($cibles)
+  $probs = ts_sans_sentinel($probs)
+  $r = [0]
+  joindre($r, ev_precision($preds, $cibles, longueur(positions)))   # 0 : exactitude /250
+  joindre($r, ev_somme_ecarts($probs, md_E()))                      # 1 : somme des écarts
+  joindre($r, ev_proxy_moyen($probs, md_E()))                       # 2 : proxy moyen
+  joindre($r, ev_produit_cibles($probs, md_E()))                    # 3 : proxy multiplicatif
+  joindre($r, ev_repetition($preds, 3, m[0], md_E()))               # 4 : répétition
+  retour ts_sans_sentinel($r)
+}
+
+# ─── 5. Démonstration complète ─────────────────────────────────────────────
+
+fn en_demo() {
+  afficher("=== ENTRAINEMENT LLM_CHAT (ROSE pur, ROSE_SANS_JIT=1) ===")
+
+  $tok = dc_apprendre(en_vocab())
+  afficher("BPE : vocab=" + chaine(dc_vocab($tok)) + " base=" + chaine(dc_nb_base($tok)))
+
+  $debut_ms = millisecondes()
+  $train = en_aplat(dc_corpus_entrainement(), $tok)
+  $val = en_aplat(dc_corpus_validation(), $tok)
+  afficher("Corpus : train=" + chaine(longueur($train)) + " jetons, val=" + chaine(longueur($val))
+    + " jetons, tokenisation=" + chaine(millisecondes() - $debut_ms) + "ms")
+
+  $train = en_limite($train, en_limite_train())
+  afficher("Sous-ensemble d'entraînement : " + chaine(longueur($train)) + " positions (budget mur)")
+
+  $positions = en_positions_val(longueur($val), 250)
+  $m = md_creer(en_vocab(), en_d(), en_tetes(), en_graine())
+  afficher("Modele : taille=" + chaine(longueur($m)) + " valide=" + chaine(md_est_valide($m)))
+
+  $avant = en_valider($m, $val, $positions)
+  $perte0 = md_perte($m, $train, longueur($train) - 1, $train[longueur($train) - 1])
+  afficher("AVANT  exactitude=" + chaine($avant[0]) + "/250 perte=" + chaine($perte0)
+    + " proxy=" + chaine($avant[2]))
+
+  # Entraînement : mini-batch de 8 positions, budget mur 180 s au maximum.
+  $B = 8
+  $debut_train = millisecondes()
+  $etape = 0
+  $epoch = 0
+  $terminer = faux
+  tant_que ($etape < longueur($train) - 1 - $B et $terminer == faux) {
+    $debut_ms = millisecondes()
+    $m = en_pas_batch($m, $train, $etape, $etape + $B, en_pas())
+    $etape = $etape + $B
+    $epoch = $epoch + 1
+    si ($epoch % 20 == 0) {
+      $ms = millisecondes() - $debut_ms
+      $perte = md_perte($m, $train, $etape, $train[$etape])
+      afficher("batch=" + chaine($epoch) + " positions=" + chaine($etape)
+        + " perte=" + chaine($perte) + " ms_dernier_lot=" + chaine($ms)
+        + " total=" + chaine(millisecondes() - $debut_train))
+    }
+    si (millisecondes() - $debut_train > en_budget_ms()) { $terminer = vrai }
+  }
+  $duree = millisecondes() - $debut_train
+  afficher("ENTRAINEMENT : " + chaine($epoch) + " mini-batchs, " + chaine($etape)
+    + " positions, " + chaine($duree) + "ms")
+
+  $apres = en_valider($m, $val, $positions)
+  $perte1 = md_perte($m, $train, longueur($train) - 1, $train[longueur($train) - 1])
+  afficher("APRES  exactitude=" + chaine($apres[0]) + "/250 perte=" + chaine($perte1)
+    + " proxy=" + chaine($apres[2]) + " somme_ecarts=" + chaine($apres[1])
+    + " repetition=" + chaine($apres[4]))
+
+  $ok = en_sauvegarder($m, en_chemin())
+  $m2 = en_charger(en_chemin())
+  $identique = vrai
+  $i = 0
+  tant_que ($i < longueur($m)) { si ($m[$i] != $m2[$i]) { $identique = faux } ; $i = $i + 1 }
+  afficher("PERSISTANCE : sauvegarde=" + chaine($ok) + " recharge_identique=" + chaine($identique)
+    + " taille_chargee=" + chaine(longueur($m2)))
+
+  # Génération courte depuis un préfixe de validation, puis métriques génériques.
+  $prefixe = [0]
+  $j = 0
+  tant_que ($j < 16) { joindre($prefixe, $val[$j]) ; $j = $j + 1 }
+  $prefixe = ts_sans_sentinel($prefixe)
+  $gen = [0]
+  $j = 0
+  tant_que ($j < longueur($prefixe)) { joindre($gen, $prefixe[$j]) ; $j = $j + 1 }
+  $compte = 0
+  tant_que ($compte < 24) {
+    $suiv = md_prediction($m, $gen, longueur($gen))
+    joindre($gen, $suiv)
+    $compte = $compte + 1
+  }
+  $gen = ts_sans_sentinel($gen)
+  $txt = dc_decoder($tok, $gen)
+  afficher("GENERE : " + $txt)
+  $seqs = [$txt]
+  $nouv = ev_nouveaute($seqs, dc_corpus_entrainement(), dc_corpus_validation(), 1000)
+  afficher("NOUVEAUTE : " + chaine($nouv) + "/1000 (1 sequence)")
+  afficher("REPETITION n=3 sur genere : " + chaine(ev_repetition($gen, 3, m[0], 1000)) + "/1000")
+
+  si ($apres[0] > 65) {
+    afficher("VERDICT : exactitude > 65/250 (seuil de l'architecture).")
+  } sinon {
+    afficher("VERDICT : ECHEC du critere d'abandon — exactitude <= 65/250. Modele NON revendique.")
+  }
+}
+
+# Le demo ne tourne QUE si on le demande explicitement : importer ce fichier
+# depuis un banc de tests ne declenche aucun entrainement.
+si (nb_arguments() > 0 et argument(0) == "--demo") { en_demo() }
