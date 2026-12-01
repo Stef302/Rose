@@ -32,7 +32,7 @@ veut éviter d'écrire des barres.
 | flottant | flottant exact (représentation `f:<num>/<den>` du moteur) | `| -2.5 | == 2.5` → `vrai` |
 | complexe | **refusé** dans le moteur self-host (cause nommée) | voir § Refus |
 
-Le moteur Rust historique (`reference/rust-oracle/`) convertit le rationnel
+Le moteur Rust historique (`reference/rust-oracle (retiré du dépôt 01/12/2026)/`) convertit le rationnel
 en flottant pour `abs` ; le moteur self-host C0 garde le rationnel exact.
 Les deux acceptent la notation `|x|` et les deux refusent le complexe.
 

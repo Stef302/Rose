@@ -6,7 +6,7 @@
 // (voir `scripts/build-sans-cargo.sh` et `rose/docs/REFERENCE_RUST.md`).
 //
 // Les anciennes sources du moteur et des outils sont conservées, SANS être
-// compilées, dans `reference/rust-oracle/` à la racine du dépôt. Elles servent
+// compilées, dans `reference/rust-oracle (retiré du dépôt 01/12/2026)/` à la racine du dépôt. Elles servent
 // uniquement de référence de comparaison/inspiration (oracle historique).
 //
 // Ce fichier ne déclare plus QUE les modules dont `cargo check --bin
