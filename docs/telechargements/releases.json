@@ -3,6 +3,40 @@
   "genere": "2026-11-29",
   "versions": [
     {
+      "version": "0.1.98",
+      "tag": "v0.1.98",
+      "titre": "Rose v0.1.98 — calcul formel multi-variables, réversibilité, WASM, Android",
+      "date": "2026-12-01",
+      "changelog": [
+        "Calcul formel multi-variables : >>~ EXPR multi-var, >>~ VAR EXPR, >>~* sans repli automatique",
+        "Compilation multi-fichiers et auto-mise a jour du WASM verifiee par empreinte",
+        "WASM Rose regenere 0.1.98 (8 347 o) embarque dans l'APK (versionName 0.1.98, versionCode 98)",
+        "Extension VS Code 0.1.98 (coloration >>~/>>~*, rose.formel Ctrl+Alt+F, snippets)",
+        "IA : bancs 91/91 mots + 57/57 mini ; attention testee puis rejetee avec chiffres",
+        "Self-host partiel : moteur ELF/PE par C0 sans cargo ; WASM RIR/emetteur encore par le binaire de reference (honnete)"
+      ],
+      "assets": [
+        {
+          "nom": "rose-langage-0.1.98.vsix",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-langage-0.1.98.vsix",
+          "sha256": "4e76c3e2fdfc457a85942e6d8b22026e70d9ce725fbbd49fdb5928ef579773e5",
+          "taille": 74726
+        },
+        {
+          "nom": "rose-wasm.wasm",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-wasm.wasm",
+          "sha256": "c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe",
+          "taille": 8347
+        },
+        {
+          "nom": "rose-skill.zip",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-skill.zip",
+          "sha256": "d98bd7e4625c761035510ac14c923d3d73e595b485d16200967e47ca52d323c6",
+          "taille": 37941
+        }
+      ]
+    },
+    {
       "version": "0.1.96",
       "tag": "v0.1.96",
       "titre": "Rose v0.1.96 — binaires Rose natifs",
@@ -16,23 +50,6 @@
           "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.96-full.nupkg",
           "sha256": "5f022779047c6556291a9c06f63c7c804c5d6158b4169d7abc21cec81db91ccf",
           "taille": 2428251
-        }
-      ]
-    },
-    {
-      "version": "0.1.95",
-      "tag": "v0.1.95",
-      "titre": "Rose v0.1.95 — setup corrigé",
-      "date": "2026-11-28",
-      "changelog": [
-        "CAUSE FINALE: rose-setup.res (23/11) embarquait rose.exe 0.1.73 (7 occurrences). Regénéré: 0 occurrence de 0.1.73, 7 de 0.1.93. Setup recompile avec les bonnes ressources. Moteur self-hoste C0: 0.1.93. Parite 141/141, JIT 141/141."
-      ],
-      "assets": [
-        {
-          "nom": "Rose-0.1.95-full.nupkg",
-          "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.95-full.nupkg",
-          "sha256": "babaf7bf0dffea74f2663413039f9f469ccf791af2322b0d1dd871a906a24639",
-          "taille": 11449205
         }
       ]
     },
@@ -360,8 +377,8 @@
         {
           "nom": "releases.win.json",
           "url": "https://stef302.github.io/Rose/telechargements/releases.win.json",
-          "sha256": "436844f11c1482532cb25344ff8bc62b2b525de1dc322fa9600538c662c49ad1",
-          "taille": 11289
+          "sha256": "43d346d4141dc99cb502a27e363f61b991f3fee02f5fb4f2a67e82dfd03158ad",
+          "taille": 10885
         },
         {
           "nom": "rose-aarch64-linux",
@@ -378,8 +395,8 @@
         {
           "nom": "rose-wasm.wasm",
           "url": "https://stef302.github.io/Rose/telechargements/rose-wasm.wasm",
-          "sha256": "140566e461398b6f7ca00aa1df84cfc84e9e4837eba3a587095326860ee0aafe",
-          "taille": 967750
+          "sha256": "c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe",
+          "taille": 8347
         }
       ]
     },
@@ -932,46 +949,6 @@
           "taille": 5255132
         }
       ]
-    },
-    {
-      "version": "0.1.3",
-      "tag": "v0.1.3",
-      "titre": "Rose v0.1.3 — le million ! en ~0,9 s",
-      "date": "2026-11-13",
-      "changelog": [
-        "Factorielle multi-cœur (facteurs premiers + arbre glouton) : 1000000! en ~0,93 s (parité avec le Rust natif, même algorithme). Visionneuse paginée view() pour les gros nombres (façon nano). Stirling complet pour approx(). Symboles ! !! !?, alias courts rapide/approx/type."
-      ],
-      "assets": []
-    },
-    {
-      "version": "0.1.2",
-      "tag": "v0.1.2",
-      "titre": "Rose v0.1.2",
-      "date": "2026-11-13",
-      "changelog": [
-        "Stirling complet pour approx()/!? (série 1/12n − 1/360n³ + 1/1260n⁵), validé contre lgamma. Fix segfault factorial_rapide (Gz::clone_val)."
-      ],
-      "assets": []
-    },
-    {
-      "version": "0.1.1",
-      "tag": "v0.1.1",
-      "titre": "Rose v0.1.1",
-      "date": "2026-11-13",
-      "changelog": [
-        "Optimisations de la multiplication multi-précision (gmp_pow_ui / pow_u64 : puissance(3,15000000) de 1,75 s à 1,08 s)."
-      ],
-      "assets": []
-    },
-    {
-      "version": "0.1.0",
-      "tag": "v0.1.0",
-      "titre": "Rose v0.1.0 — le moteur Rust devient la référence",
-      "date": "2026-11-13",
-      "changelog": [
-        "Nouvelle numérotation 0.1.x. Moteur Rust = LE moteur : interprète exact · JIT Cranelift · AOT LLVM ORC · WASM. Notation factorielle postfixe : n! exact, n!! rapide, n!? Stirling ; alias courts rapide/approx/type. Constantes irrationnelles exactes π/e/φ avec LaTeX automatique. Parité C++ 54/54, zéro dépendance (pas de GMP)."
-      ],
-      "assets": []
     }
   ]
 }

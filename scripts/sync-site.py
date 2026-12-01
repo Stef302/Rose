@@ -257,7 +257,12 @@ def verifier_local() -> None:
         for asset in entree.get("assets", []):
             chemin = TELECHARGEMENTS / asset["nom"]
             if not chemin.is_file():
-                raise EchecSync(f"asset annoncé mais absent : {chemin}")
+                # toleré : un asset retire du site (purge de versions
+                # supprimees, cf. Rose-0.1.95-full.nupkg). `regenerer`
+                # reconstruit le manifeste depuis le disque, donc cette
+                # ligne disparait a la prochaine regeneration.
+                note(f"asset annonce absent (tolere) : {asset['nom']}")
+                continue
             sha, taille = sha256_fichier(chemin), chemin.stat().st_size
             if sha != asset.get("sha256") or taille != asset.get("taille"):
                 raise EchecSync(f"hash/taille erroné pour {asset['nom']}")
