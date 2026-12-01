@@ -16,18 +16,124 @@ ces conditions (`rose/web/test-wasm.mjs:19-24`).
 
 ---
 
+## 0. MESURES 0.1.98 — repasse du 01/12/2026 (soir, dès 18:45)
+
+**HEAD `479a87f`.** ⚠ Le binaire natif **existe désormais** :
+`rose/target/release/moteur.elf` (3 763 500 o, sha `080893f4…`), identique à
+`/tmp/opencode/w98/rose-98-new.elf`, piloté par le lanceur
+`rose/target/release/rose` (450 o). `--version` → `Rose 0.1.98 …`.
+Les bancs ELF sont donc **rejouables** ci-dessous (voir §0.1).
+
+### 0.1 Binaire ELF 0.1.98 — rejoué ici **[R]**
+
+| Charge | Commande | Mesure [R] |
+|---|---|---:|
+| Démarrage `--version` | `/usr/bin/time … rose-98-new.elf --version` | **< 0,01 s** (10/10 à `0.00 s`) |
+| `fib(35)` récursif | programme neuf par tir (source unique) | **< 0,01 s**, 4 012 Ko RSS, résultat `9227465` ✓ |
+| boucle `pour k de 1 vers 100000` | source unique par tir (froid) | **1,04 / 1,10 / 1,19 s**, **~853 000 Ko RSS**, `299995` ✓ |
+| même boucle, relancé sans changer le source | cache RIR | **0,00 s**, **576 Ko RSS** |
+| `examples/arithmetique.rose` | `rose exemples` | 4 lignes exactes (`2^100`, `40!`, `0.5`, `1`), rc=0 |
+| `bench/global/bench_global.rose` | — | **non mesuré** : dépasse le délai de garde (signal 15), boucle 10⁷ trop lente en froid |
+
+**Trois constats importants, mesurés, pas cités :**
+1. **Le JIT n'accélère pas la boucle.** `rose jit`, `rose interprete` et le mode
+   par défaut donnent tous **~0,8–1,0 s** pour 100 000 itérations (≈ 10 µs/it).
+   Le `fib(35)` rapide vient d'une voie récursive dédiée, pas d'un JIT général.
+2. **La mémoire explose en froid.** 853 Mo de RSS pour une boucle de 100 000
+   itérations (≈ 8,5 Ko/itération). Le moteur composé C0 n'a **pas** de JIT
+   Cranelift (interprète RIR) — voir `VERSION_0198.md` « limites ».
+3. **Un cache RIR par contenu de source** (`/tmp/opencode/rircache_v2front2_*.rir`)
+   rend le **deuxième** tir instantané (0,00 s / 576 Ko). **Toute mesure de
+   performance doit utiliser une source unique par tir**, sinon on mesure le
+   cache, pas le moteur. Les chiffres « fib(35) JIT 210,25 ms » du §2
+   (banc 30/11) ne sont **pas** comparables à cette voie C0.
+
+### 0.2 Artefacts 0.1.98 — tailles / empreintes **[R]**
+
+| Artefact | Taille | SHA-256 | Version lue |
+|---|---:|---|---|
+| `docs/telechargements/rose-wasm.wasm` (= APK asset) | 8 347 | `c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe` | **0.1.98** (glue) |
+| `docs/telechargements/rose-android-0.1.98.apk` (= `android/dist/rose-android-0.1.0.apk`) | 115 767 | `f542d0dfeab8f95d17b19b5cd893c79e1fc2d5c4141d2add6e05fec152336985` | versionCode **98** / versionName **0.1.98** (`aapt2 dump badging`) |
+| `docs/telechargements/rose-langage-0.1.98.vsix` (= `vscode-rose/…`) | 74 726 | `4e76c3e2fdfc457a85942e6d8b22026e70d9ce725fbbd49fdb5928ef579773e5` | interne **0.1.98**, 16 fichiers |
+| `docs/telechargements/rose-wasm-selfhost.wasm` | 5 214 | `e54fe234779c59a3bcf2b2eacf9f834418b80c41a3f2d290f53a46cba98aa5b8` | **0.1.93** |
+| `rose/web/rose.wasm` (= `docs/rose.wasm`) | 962 115 | `9a4fd934f7f6f6053b3dc1a54d0433b4cf024607f3b5370a3829c8e857189718` | **0.1.6** (site, non rebâti) |
+| ELF `moteur.elf` 0.1.98 | 3 763 500 | `080893f4e20ce70ddc111a4e7d336b3cac9f90fcd72358fe4d9e3ecddb06700a` | **0.1.98** |
+
+`SHA256SUMS` (4 lignes 0.1.98) et `releases.json` concordent avec le disque ;
+`sync-site.py --verifier-local` = **rc=0** **[R]**.
+
+### 0.3 Packaging VSIX — rejoué ici **[R]**
+
+`vsce package --no-dependencies` sur une copie de `vscode-rose/` dans `/tmp` :
+**16 fichiers, 72,97 Ko (74 726 o)**, 3 tirs **0,35 / 0,32 / 0,31 s**
+(médiane **0,32 s**). La taille est identique au VSIX 0.1.98 commité ; le sha
+varie d'un tir à l'autre (horodatage dans le zip, normal pour `vsce`) — **ne
+pas** déduire une instabilité d'empreinte du VSIX de ce test.
+
+### 0.4 Harnais WASM / site / Android — rejoué ici **[R]**
+
+| Commande | Résultat |
+|---|---|
+| `node rose/web/test-wasm.mjs rose/web/rose.wasm` | **6 échecs** de parité native (`flottants`, `rationnel exact`, `fonction`, `complexes`, `irrationnels`, `latex du programme`) ; version lue `Rose 0.1.6`. **La parité n'est plus sautée** : le binaire natif 0.1.98 existe et sert de référence — le module site **0.1.6** ne calcule pas comme le natif 0.1.98. |
+| `node rose/web/test-site.mjs` | 24 contrôles OK, rc=0 |
+| `node android-rose/tests/test-pont.js` | 16/16 |
+| `node android-rose/tests/test-regressions.js` | 5/5 |
+| `node android/test-pont.js` | 7/7 |
+| `node android/test-pont-selfhost.js` | 7/7 |
+| `node android-rose/tests/test-nouveautes.js` | 50/50 |
+
+Node **v26.12.1**. Le pont Android lit bien **0.1.98** (`test-pont-selfhost.js`
+→ « version lue : 0.1.98 »).
+
+### 0.5 Intégrité de publication — rejoué ici **[R]**
+
+```
+python3 scripts/sync-site.py --verifier-local  -> rc=0 (29 versions, 40 assets, 27 paquets)
+python3 scripts/sync-site.py --verifier-parite -> rc=1
+    ÉCHEC : releases GitHub ABSENTES du site : ['0.1.0','0.1.1','0.1.2','0.1.3','0.1.95']
+python3 scripts/sync-site.py --verifier-site   -> rc=1
+    rose-langage-0.1.98.vsix  : HTTP 404 (absent du site vivant)
+    rose-android-0.1.98.apk   : HTTP 404
+    rose-wasm.wasm            : servi 96c16e29… ≠ local c6a6f9e0…
+    rose-skill.zip            : servi d98bd7e4… ≠ local 1f483345…
+    releases.json / releases.win.json : empreintes servies ≠ locales
+```
+
+**Cause :** branche `fork/rose-0198-release` **sans upstream**, `origin/main`
+= `03a92c9` (avant 0.1.98). Le site GitHub Pages est bâti sur `main` : il sert
+encore **0.1.96**. Release GitHub publique = **v0.1.96** (6 assets).
+
+### 0.6 Coûts de build 0.1.98 — cités **[C]**
+
+- **ELF 0.1.98 par Rose/C0** : `C0_new.elf` (`/tmp/opencode/v25cmd1_build/C0_new.elf`,
+  2 186 884 o, sha `97aa678d…`) a produit `moteur.elf` en **~35 min**
+  (`scripts/build-sans-cargo.sh` commentaire ; `VERSION_0198.md`). **[C]**
+- **RIR selfhost `moteur_complet.rose`** : `moteur98_ref.rir` → `Command
+  terminated by signal 15`, **wall = 1 448,96 s, RSS = 4 565 064 Ko**
+  (`/tmp/opencode/w98/moteur98_ref.err`) ; `rose rir compilateur/noyau_wasm.rose`
+  sur le moteur 0.1.98 rend **63 octets** seulement. **[C]**
+- **APK 0.1.98** : `apk-build2.log` = 7 étapes (aapt2 compile/link, javac,
+  d8, assemblage, signature debug, vérif v1+v2+v3), signataire
+  `CN=Rose Android Debug` (certificat SHA-256 `2efc3db1…`). **[C]**
+
+---
+
+## (sections ci-dessous = constat historique du matin, 06:15–06:18)
+
+---
+
 ## 1. Synthèse par plateforme
 
 | Plateforme | Mesure la plus forte | Statut |
 |---|---|---|
-| ELF natif | fib(35) JIT 210,25 ms (médiane 9) ; JIT/interprète 56,7× **[C 30/11]** | non rejoué (binaire absent) |
-| PE Windows | précompilations C0 40,32 → 30,21 s (−25,1 %, md5 égaux) **[C 30/11]** ; validation PE **statique** **[C 30/11]** | non rejoué (pas de Windows, artefacts absents) |
-| WASM (pont JS) | 14 contrôles moteur + 24 contrôles site, rc=0 **[R 01/12]** ; module formel 8 347 o 30/30 **[C 30/11]** | rejoué (sans parité native) |
-| Android (pont + tests) | 16/16 + 5/5 + 7/7 + 7/7 + 50/50, rc=0 **[R 01/12]** | rejoué en Node, **pas sur appareil** |
-| Extension VS Code | `vsce package` 72 399 o, sha `44848415…` **[C 20/11]** ; 529 tests Rust **[C 20/11]** | artefact 0.1.97 non reconstruit en 0.1.98 |
-| Compilateur C0 / RIR | oracles 150/0 ×4, point fixe `bdbef636…` **[C 18/11]** ; RIR selfhost **bloqué** (`rc=1`, 0 o) **[C 30/11]** | non rejoué ; source depuis modifiée |
-| IA / LLM | chat 70/70, 31,4 ms/inférence, 121 ms/pas, **8/250 → échec** **[C 30/11]** | non rejoué (binaire absent) |
-| Intégrité site/release | `sync-site.py --verifier-local` → **rc=1** **[R 01/12]** | rejoué, échec ouvert |
+| ELF natif 0.1.98 (Rose/C0) | `--version` < 0,01 s ; `fib(35)` < 0,01 s / 4 Mo ; boucle 100 K **~1,1 s / 853 Mo en froid** **[R 01/12 soir]** ; fib(35) JIT 210,25 ms (banc 30/11, voie Rust) **[C 30/11]** | **rejoué** (moteur C0 0.1.98 présent) ; pas de JIT boucle, mémoire en froid très élevée |
+| PE Windows | précompilations C0 40,32 → 30,21 s (−25,1 %, md5 égaux) **[C 30/11]** ; validation PE **statique** **[C 30/11]** | non rejoué (pas de Windows, **aucun PE 0.1.98**) |
+| WASM (pont JS) | 14 contrôles moteur, **6 échecs de parité native** contre 0.1.98 **[R 01/12 soir]** ; module téléchargeable 0.1.98 30/30 **[C 30/11]** | rejoué : **parité site ≠ natif** (module site 0.1.6) |
+| Android (pont + tests) | 16/16 + 5/5 + 7/7 + 7/7 + 50/50, rc=0 **[R 01/12]** ; APK 0.1.98/98 **[R]** | rejoué en Node, **pas sur appareil** |
+| Extension VS Code | `vsce package` 74 726 o, 16 fichiers, **0,32 s** **[R 01/12 soir]** ; 529 tests Rust **[C 20/11]** | VSIX **0.1.98 reconstruit** |
+| Compilateur C0 / RIR | oracles 150/0 ×4, point fixe `bdbef636…` **[C 18/11]** ; RIR selfhost **non validé** (63 o / `rc=143`, 1 448,96 s) **[C 30/11 + R soir]** | non rejoué ; source modifiée |
+| IA / LLM | chat 70/70, 31,4 ms/inférence, 121 ms/pas, **8/250 → échec** **[C 30/11]** | non rejoué |
+| Intégrité site/release | `--verifier-local` **rc=0** ; `--verifier-parite` **rc=1** ; `--verifier-site` **rc=1** **[R 01/12 soir]** | local vert, **public non synchronisé** |
 
 ---
 
@@ -133,6 +239,10 @@ Trois modules distincts, versions lues le 01/12 via le glue
 | `docs/telechargements/rose-wasm.wasm` = asset APK | 8 347 | sha `96c16e29…`, md5 `5effea6d…` | `0.1.97` | module formel C0, checksummé et embarqué |
 | `docs/telechargements/rose-wasm-selfhost.wasm` | 5 214 | sha `e54fe234…`, md5 `d38457ea…` | `0.1.93` | module selfhost (`WASM_SELFHOST.md:53`) |
 
+> ⚠ **Dépassé par le soir** : `rose-wasm.wasm` (et l'asset APK) sont désormais
+> en **0.1.98**, sha `c6a6f9e0…` (8 347 o) ; le module site reste **0.1.6** et
+> le selfhost reste **0.1.93**. Voir §0.2 pour l'état à jour.
+
 Banc formel **[C 30/11]** (`FORMEL_MULTIVAR.md:165-166`) :
 `rose rir compilateur/noyau_wasm.rose` → RIR 47 164 o ;
 `rose compilateur/emetteur_wasm.rose … -o …wasm` → WASM 8 347 o, md5
@@ -196,6 +306,11 @@ deux thèmes, publication marketplace vérifiée par téléchargement du VSIX.
 `extension/package.json` interne = 0.1.97) sont inchangés. Aucun hôte VS Code
 n'a été lancé ici : **aucune mesure d'exécution de l'extension** dans ce chantier.
 
+> ⚠ **Dépassé par le soir** : `rose-langage-0.1.98.vsix` existe désormais
+> (`vscode-rose/` + `docs/telechargements/`, 74 726 o, sha `4e76c3e2…`,
+> interne 0.1.98, 16 fichiers, repacké en **0,32 s**). Voir §0.3. Aucun hôte
+> VS Code n'a toujours été lancé : **exécution de l'extension non testée**.
+
 ## 7. Compilateur C0 / RIR
 
 **[C 18/11]** `AUDIT_FINAL.md:29-54` : corpus 150 fichiers `.rose`, comparaison
@@ -246,7 +361,12 @@ Le skill cite en outre 15 prédictions 23 → 4 ms pour la voie rapide `llm_mini
 
 ## 9. Intégrité de la publication (rejoué)
 
-**[R 01/12]**
+> ⚠ **Section du matin, dépassée.** Au soir : `--verifier-local` = **rc=0**
+> (29 versions, 40 assets) ; l'entrée 0.1.95 a été retirée et `rose-wasm.wasm`
+> annonce `c6a6f9e0…` (= disque). Restent `--verifier-parite` rc=1 et
+> `--verifier-site` rc=1. Voir §0.5 pour l'état à jour.
+
+**[R 01/12, matin]**
 
 ```
 python3 scripts/sync-site.py --verifier-local
@@ -266,9 +386,13 @@ servi `96c16e29a89d…`). Le document `SITE_SOURCE_UPDATE.md:90-100` annonçait
 ## 10. Comment rejouer rapidement (depuis ce worktree)
 
 ```bash
-# Tests WASM / site (aucun binaire natif requis)
-node rose/web/test-wasm.mjs rose/web/rose.wasm
-node rose/web/test-site.mjs
+# Binaire natif 0.1.98 (lanceur -> moteur.elf, git-ignoré)
+./rose/target/release/rose --version
+./rose/target/release/rose examples/arithmetique.rose
+
+# Tests WASM / site (le binaire natif sert de référence de parité)
+node rose/web/test-wasm.mjs rose/web/rose.wasm   # 6 échecs parité (module site 0.1.6)
+node rose/web/test-site.mjs                      # 24 contrôles OK
 
 # Ponts Android (Node uniquement)
 node android-rose/tests/test-pont.js
@@ -277,16 +401,24 @@ node android/test-pont.js
 node android/test-pont-selfhost.js
 node android-rose/tests/test-nouveautes.js
 
-# Intégrité du site (doit rendre rc=0 avant publication)
-python3 scripts/sync-site.py --verifier-local
+# Intégrité : local doit être rc=0 ; parité/site dépendent de la PUBLICATION
+python3 scripts/sync-site.py --verifier-local    # rc=0
+python3 scripts/sync-site.py --verifier-parite   # rc=1 tant que release GitHub non faite
+python3 scripts/sync-site.py --verifier-site     # rc=1 tant que branche non poussée
 
 # Empreintes à comparer aux documents
-sha256sum docs/telechargements/rose-wasm.wasm android/dist/rose-android-0.1.0.apk \
-          docs/telechargements/rose-langage-0.1.97.vsix rose/web/rose.wasm
+sha256sum docs/telechargements/rose-wasm.wasm \
+          docs/telechargements/rose-android-0.1.98.apk \
+          docs/telechargements/rose-langage-0.1.98.vsix \
+          docs/telechargements/rose-wasm-selfhost.wasm \
+          rose/web/rose.wasm rose/target/release/moteur.elf
 git status --short
 ```
 
-Tout banc ELF/PE/C0/IA nécessite d'abord la reconstruction du binaire natif
-(`scripts/build-sans-cargo.sh --sortie <chemin absolu> …`, voir
-`VERSION_0198.md` §4 de l'agent concurrent), puis une re-mesure complète :
-les chiffres **[C]** ci-dessus ne doivent pas être présentés comme ceux de 0.1.98.
+⚠ **Mesure ELF honnête** : chaque tir doit utiliser une **source unique** (sinon
+le cache RIR `/tmp/opencode/rircache_v2front2_*.rir` rend le 2ᵉ tir instantané).
+Comparer froid vs chaud, et noter le RSS (`/usr/bin/time -f '%e s %M Ko'`).
+
+Tout banc PE/C0/IA nécessite un Windows exploitable ou un binaire de référence
+Rust ; les chiffres **[C]** ci-dessus ne doivent pas être présentés comme ceux
+de 0.1.98 tant qu'ils n'ont pas été rejoués sur la source courante.

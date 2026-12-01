@@ -1,11 +1,73 @@
 # ANALYSE_MANQUES_0198 — contradictions de l'update, tri priorisé et plan de nettoyage
 
-**Constat daté : 01/12/2026, 06:15–06:18 (UTC+1).** Même worktree isolé que
+**Constat initial : 01/12/2026, 06:15–06:18 (UTC+1).** Même worktree isolé que
 `ETAT_REPO_0198.md`. Lecture seule + ce document ; **aucune suppression, aucun
 commit, aucun push**. L'agent concurrent a modifié des fichiers pendant la
 mesure (voir `ETAT_REPO_0198.md` §3) : re-mesurer avant toute action.
 
 Légende : **[R]** rejoué le 01/12/2026 ; **[C]** cité d'un document daté.
+
+---
+
+## 0. REPASSE du 01/12/2026 (soir, dès 18:45) — état RÉEL après les travaux
+
+**Constat daté : 01/12/2026 à partir de 18:45 (UTC+1)**, HEAD `479a87f`,
+branche `fork/rose-0198-release`. Cette repasse re-mesure chaque point ;
+le détail commande-par-commande est dans **`MANQUES_0198_REPASSE.md`**.
+
+**Ce qui a changé depuis l'analyse du matin** (tous **[R]**) :
+- **Bump 0.1.98 complet et aligné en local** : README badge `0.1.98`,
+  `VERSION` 0.1.98, `Cargo.toml` 0.1.98, `package.json` 0.1.98, APK
+  `0.1.98`/`versionCode 98`, VSIX 0.1.98 (interne 0.1.98), WASM
+  téléchargeable **0.1.98** (`c6a6f9e0…`, 8 347 o), `releases.json` max
+  **0.1.98**.
+- **`sync-site.py --verifier-local` → rc=0** (29 versions, 40 assets) ;
+  l'entrée 0.1.95 fantôme a été retirée.
+- **Moteur ELF 0.1.98 produit par Rose/C0** (`C0_new.elf`), exécutable :
+  `--version` → `Rose 0.1.98`, exécute de vrais programmes.
+- **`reference/rust-oracle/` retiré** (commit `66b600e`).
+
+**Ce qui reste ouvert** (détail `MANQUES_0198_REPASSE.md` §4) :
+- **Site public non synchronisé** : branche sans upstream, `origin/main` =
+  `03a92c9` ; le site vivant sert **0.1.96** ; `--verifier-site` **rc=1**
+  (VSIX/APK 0.1.98 en **404**, WASM servi `96c16e29…`). Release GitHub
+  publique = **v0.1.96** (`--verifier-parite` rc=1).
+- **SHA du skill périmé** dans `docs/index.html` : `3480d358…` affiché,
+  disque = `1f483345…`.
+- **Parité WASM site ≠ natif** : `test-wasm.mjs` → **6 échecs** ; module site
+  encore **0.1.6**.
+- **P1-6** : `cli_rose.rose` toujours sans `comp-nu`/`install` (0 vs 12).
+- **Docs périmées** : `APP_ANDROID*.md`, `EXTENSION*.md`, `SITE_WASM.md`,
+  `SELECTEUR_VERSIONS.md`.
+- **PE Windows 0.1.98 absents**, voie RIR selfhost non validée (63 o).
+
+Statut par point (repasse du soir) :
+
+| # | Statut | Motif court |
+|---|---|---|
+| P0-1 | **CORRIGÉ (local)** | badge/VERSION/Cargo/pkg/APK/VSIX/WASM tous 0.1.98 ; sauf WASM site (0.1.6) et selfhost (0.1.93) |
+| P0-2 | **CORRIGÉ (local)** | `--verifier-local` rc=0 ; mais `--verifier-parite` et `--verifier-site` rc=1 |
+| P0-3 | **CORRIGÉ (local)** | `releases.json` annonce `c6a6f9e0…` (= disque) pour 0.1.98 et 0.1.76 |
+| P0-4 | **TOUJOURS OUVERT** | GitHub max v0.1.96 ; site vivant 0.1.96 ; 404 sur VSIX/APK 0.1.98 |
+| P0-5 | **TOUJOURS OUVERT** (PE 0.1.98 existe) | ELF 0.1.98 OK (C0_new) ; RIR selfhost non validé (63 o) ; aucun PE 0.1.98 |
+| P1-6 | **TOUJOURS OUVERT** | `cli_rose` 0 `comp-nu`, 0 `install` vs `moteur_complet` 12/12 |
+| P1-7 | **TOUJOURS OUVERT** | docs Android 365 773 o / 0.1.7 / code 1, réels 115 767 o / 0.1.98 / 98 |
+| P1-8 | **PARTIELLEMENT CORRIGÉ** | VSIX 0.1.98 reconstruit ; `EXTENSION*.md` restent périmés |
+| P1-9 | **TOUJOURS OUVERT** | `SELECTEUR_VERSIONS.md` non marqué historique |
+| P1-10 | **CORRIGÉ (local) / OUVERT (public)** | local aligné ; site vivant en retard |
+| P1-11 | **PARTIELLEMENT CORRIGÉ** | 0.1.98 cité ; `llm_chat` 8/250 absent du skill ; `rose/rose` toujours cité |
+| P1-12 | **TOUJOURS OUVERT** | trois canaux toujours non distingués par le skill |
+| P2-13 | **TOUJOURS OUVERT** | `SITE_WASM.md:18` 736 683 o vs réel 962 115 o |
+| P2-14 | **TOUJOURS OUVERT** | `APP_ANDROID_ROSE.md` `cc756917…` vs `build-info` `f542d0df…` |
+| P2-15 | **TOUJOURS OUVERT** | PE 0.1.97/0.1.98 absents du worktree |
+| P2-16 | **CORRIGÉ** | journalisé dans `VERSION_0198.md` |
+| P2-17 | **TOUJOURS OUVERT (doc)** | commentaire « oracle 0.1.97 » présent |
+| P2-18 | **DEVENU CADUC** | point de méthode, aucune action |
+| bonus | **CORRIGÉ** | `reference/rust-oracle/` retiré (commit `66b600e`) |
+
+> Les sections 1 et 2 ci-dessous sont **l'analyse initiale du matin**, conservée
+> comme constat historique. Elles ont été **superseded** par le §0 ci-dessus
+> pour P0-1, P0-2, P0-3, P1-10 et le candidat `rust-oracle`.
 
 ---
 
@@ -62,7 +124,7 @@ supprimé.
 | `docs/telechargements/rose-language-0.1.5.vsix`, `rose-language-0.1.7.vsix`, `rose-language-0.1.72.vsix` | 69 392 / 72 399 / 73 623 o | ancienne convention `rose-language-*` (la nouvelle est `rose-langage-*`), tous référencés dans `SHA256SUMS` | **élevé** : suppression = rupture des releases historiques et échec `sha256sum -c` | **ne pas supprimer** ; archiver ou marquer « legacy » dans le manifeste |
 | `docs/Rose-Setup-3.14.0.exe` | 854 198 o | setup d'une version `3.14.0` sans rapport avec la numérotation 0.1.x ; cité dans `archive/`, `docs/index.html`, `rose/src/setup.html` | moyen : peut être utilisé par une page historique | vérifier les références HTML avant toute suppression |
 | `docs/assets/android-screens/rose.wasm` | 967 750 o | ancien WASM dupliqué, mais **porteur de l'empreinte `140566e4…` annoncée par `releases.json`** : indispensable au diagnostic P0-3 | **élevé** : le supprimer casserait la preuve de divergence | **conserver** jusqu'à correction du manifeste |
-| `reference/rust-oracle/` | 2,7 Mio | candidat évoqué, mais `rose/Cargo.toml:20` le cite explicitement et `REFERENCE_RUST.md`/`VALEUR_ABSOLUE.md` le documentent | élevé : oracle historique des 5 artefacts | **ne pas supprimer** : non prouvé inutile |
+| `reference/rust-oracle/` | 2,7 Mio | candidat évoqué, mais `rose/Cargo.toml:20` le cite explicitement et `REFERENCE_RUST.md`/`VALEUR_ABSOLUE.md` le documentent | élevé : oracle historique des 5 artefacts | **ne pas supprimer** : non prouvé inutile — ⚠ **DEVENU CADUC** : retiré le 01/12/2026 (commit `66b600e`), `Cargo.toml:20` mis à jour en commentaire **[R]** |
 | `briques/wasm/pilote_arena.wasm`, `pilote_profil.wasm` | 2 573 / 1 527 o | petits modules pilotes | inconnu ; usage possible dans des bancs | inventorier `grep -rn pilote_arena` avant toute action |
 | Anciens `.nupkg` 0.1.4 → 0.1.96 (`docs/telechargements/`) | ~240 Mio au total | releases historiques, toutes référencées dans `releases.json` sauf le nupkg 0.1.95 **manquant** | **très élevé** | ne pas supprimer ; **compléter** 0.1.95 puis rejouer `--verifier-local` |
 
@@ -71,3 +133,12 @@ rejouer `sync-site.py --verifier-local` → reconstruire les artefacts 0.1.98 ou
 réécrire les revendications de version → seulement ensuite nettoyer les
 résidus `pn.*` / `prog` / doublons VSIX. Aucune suppression ne doit précéder
 un `sha256sum` de référence et un `git status` propres.
+
+> **Repasse du 01/12/2026 (soir)** : P0-2 et P0-3 sont **faits en local**
+> (`--verifier-local` rc=0, manifeste `c6a6f9e0…`). Les artefacts 0.1.98 sont
+> reconstruits (WASM/APK/VSIX/ELF). **Le vrai blocage restant n'est plus le
+> manifeste local mais la PUBLICATION** : branche non poussée → site vivant
+> en 0.1.96 → `--verifier-site` rc=1, VSIX/APK 0.1.98 en 404. Voir
+> `MANQUES_0198_REPASSE.md` §4 pour la liste priorisée. Le nettoyage des
+> résidus (`pn.*`, `prog`, doublons VSIX) reste **non fait** et ne bloque pas
+> la publication.
