@@ -108,6 +108,13 @@ Windows). La compilation a été arrêtée car le C0 fourni était le générate
 RIR et le résultat aurait échoué au contrôle ELF. Il ne faut pas compter cette
 tentative comme une précompilation des quatre ELF Windows.
 
+Un smoke séparé de reconstruction a utilisé le moteur 0.1.98 pour exécuter
+`compilateur/rose_natif.rose` sur un source de 17 octets, sous `timeout 120` et
+garde 2 000 000 Ko : **SIGTERM à 4,65 s**, sortie ELF vide, pic RSS reporté
+7 295 424 KiB. Le garde-fou échantillonne la mémoire toutes les 5 s et n'a pas
+bloqué le pic. Ne pas répéter cette commande ni relancer une reconstruction C0
+sous ce garde-fou ; aucun compilateur C0 n'a été récupéré par cette recherche.
+
 ## 5. Non testable ici
 
 - GUI/tray de Windows : aucun Windows natif / Wine dans l'environnement.
