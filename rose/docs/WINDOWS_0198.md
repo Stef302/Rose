@@ -143,9 +143,14 @@ Le C0 reconstruit a ensuite compilé deux sources témoins sous cgroup
 n'a pas affiché de texte ; le témoin minimal `>> 7` a produit un ELF AArch64 de
 10 120 o qui a affiché `7`, `rc=0`, RSS maximal 3 356 Ko.
 
-Enfin, le build du moteur complet 0.1.98 par ce nouveau C0 est **en cours**,
-sous cgroup `MemoryHigh=1536M`, `MemoryMax=2G`, swap interdit, CPUQuota 25%,
-timeout dur 90 min ; sorties et journaux persistent dans
+Première tentative du moteur complet 0.1.98 par le C0 reconstruit : **timeout**
+`rc=124` après 90 min sous CPUQuota 25%, RSS max 245 088 Ko, 1 349,59 s CPU,
+stderr vide et ELF de sortie 0 o. Le goulot observé est CPU/temps, pas la
+mémoire. Aucune augmentation de plafond mémoire n'a été faite.
+
+Une deuxième tentative distincte est maintenant lancée sous cgroup
+`MemoryHigh=1G`, `MemoryMax=2G`, swap interdit, CPUQuota 50%, priorité CPU et
+I/O basse, timeout dur 90 min. Sorties et journaux persistants dans
 `/home/clausake/.local/share/opencode/rose-release-0198-build/`. Aucun retry
-ni relèvement de plafond automatique. Il ne sera validé qu'après contrôle ELF,
-`--version`/`info`, vérifications et tests.
+automatique. Elle ne sera validée qu'après contrôle ELF, `--version`/`info`,
+vérifications et tests.
