@@ -121,3 +121,16 @@ sous ce garde-fou ; aucun compilateur C0 n'a été récupéré par cette recherc
 - Build Windows 0.1.98 : en attente d'un compilateur C0 source→ELF valide
   (`C0_new.elf`, md5 antérieur `c2ffa60d…`, temporaire perdu au reboot) ou
   d'une reconstruction équivalente, puis validation PE32+ et ressources.
+
+## 6. Bootstrap borné — état machine au 01/12/2026, 22:01 UTC
+
+Première étape réussie sans compilation lourde : le binaire de référence 0.1.93
+a émis le RIR de `compilateur/rose_natif.rose` sous cgroup
+`MemoryHigh=768M`, `MemoryMax=1G`, `CPUQuota=50%` : rc=0, 0,06 s,
+24 100 Ko RSS, RIR 925 198 o, sha256 `871e8b0e…`. Fichier conservé hors `/tmp`
+à `/home/clausake/.local/share/opencode/rose-release-0198-build/rose_natif.rir`.
+Ce n'est pas encore un C0 : l'émission ELF suivante (`emetteur_elf.rose`) n'a
+pas été lancée, car le serveur DeepSeek local était actif et la mémoire
+système disponible mesurée à 22:01 UTC était de 5,1 Gio. Le prochain essai
+doit rester sous cgroup dur, faible quota CPU et une fenêtre où il ne
+concurrence pas une longue requête d'inférence.
