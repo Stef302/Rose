@@ -94,10 +94,13 @@ Un essai de reprise a utilisé `/home/clausake/Stefan/ROSE/selfhost/C0-rir.elf`
 (md5 `3aa254940c58f0959d433679c8d26a8f`). Vérification directe sur un petit
 programme : cette commande produit du texte commençant par `rir\n`, pas un ELF.
 Elle n'est donc **pas** le C0 source→ELF exigé par `build-sans-cargo.sh`.
-L'essai a été arrêté après identification du mauvais rôle ; aucun artefact PE
-n'en a été accepté. `C0_new.elf` est absent de `/tmp` et de la recherche dans
-`/home/clausake` (hors caches modèle, non touchés). Sans ce C0 source→ELF, la
-reconstruction Windows est bloquée.
+`C0_new.elf` est absent de `/tmp` et de la recherche dans `/home/clausake`
+(hors caches modèle, non touchés). Un essai alternatif a fait produire au C0
+un RIR de 103 octets pour un petit programme puis a lancé le moteur 0.1.98 sur
+`emetteur_elf.rose` et ce RIR : il s'est terminé en `rc=143` après ~40 s,
+avec un ELF vide et stderr vide. La cause du SIGTERM n'est pas établie ; aucun
+artefact issu de cet essai n'a été accepté. Sans C0 source→ELF valide, la
+reconstruction Windows reste bloquée.
 
 Le lancement tenté avec `ROSE_PRECOMP_ONLY=1` a quand même commencé par
 compiler `moteur_complet.rose` (le script fait cette étape avant la section
