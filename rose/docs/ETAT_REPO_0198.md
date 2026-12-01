@@ -5,6 +5,46 @@
 HEAD `03a92c9` (`LLM chat : transformeur minimal Rose, 70 tests, gradients
 reels mais validation 8/250 -> echec documente`).
 
+---
+
+## 0. ÉTAT RÉEL du 01/12/2026 (soir, dès 18:45) — repasse
+
+**HEAD `479a87f`**, branche `fork/rose-0198-release` (sans upstream ;
+`origin/main` = `03a92c9`). `git status --short` = une seule ligne
+` M scripts/build-sans-cargo.sh` (autre agent, non touché).
+
+| Domaine | État réel [R] | Preuve |
+|---|---|---|
+| Marqueur source | **0.1.98 partout** | `README.md` badge `version-0.1.98` ; `docs/telechargements/VERSION` 0.1.98 ; `rose/Cargo.toml` 0.1.98 ; `vscode-rose/package.json` 0.1.98 |
+| **Binaire natif 0.1.98** | **PRÉSENT et exécutable** : `rose/target/release/moteur.elf` (3 763 500 o, sha `080893f4…`) + lanceur `rose/target/release/rose` (450 o) ; identique à `/tmp/opencode/w98/rose-98-new.elf` | `./rose/target/release/rose --version` → `Rose 0.1.98 …` ; `rose examples/arithmetique.rose` → 4 lignes exactes, rc=0. Produit par **Rose/C0** (`C0_new.elf`), **pas** cargo. ⚠ `rose/target/` est **git-ignoré** (non versionné) |
+| WASM téléchargeable / APK | **0.1.98** : `docs/telechargements/rose-wasm.wasm` = `android/…/rose.wasm` = 8 347 o, sha `c6a6f9e0…` | glue `Rose.version()` → `0.1.98` |
+| WASM site | **0.1.6** inchangé : `rose/web/rose.wasm` = `docs/rose.wasm` = 962 115 o, sha `9a4fd934…` | `Rose.version()` → `Rose 0.1.6 …` |
+| WASM selfhost | **0.1.93** inchangé : `rose-wasm-selfhost.wasm` = 5 214 o, sha `e54fe234…` | idem |
+| Android | `docs/telechargements/rose-android-0.1.98.apk` = `android/dist/rose-android-0.1.0.apk` (même sha `f542d0df…`), 115 767 o, versionCode **98**, versionName **0.1.98**, WASM embarqué `c6a6f9e0…`/0.1.98 | `aapt2 dump badging` ; `android/dist/build-info.txt` (2026-12-01T06:16:37Z) |
+| Extension VS Code | `vscode-rose/rose-langage-0.1.98.vsix` = `docs/telechargements/rose-langage-0.1.98.vsix` (74 726 o, sha `4e76c3e2…`, interne 0.1.98, 16 fichiers) | `unzip -p … extension/package.json` |
+| Manifeste local | `releases.json` max **0.1.98** (29 versions) ; entrée 0.1.98 = vsix + wasm + skill + apk, empreintes = disque | `--verifier-local` **rc=0** (29 versions, 40 assets) |
+| **Site PUBLIC** | **PAS synchronisé** : `stef302.github.io` sert 0.1.96 ; VSIX/APK 0.1.98 en **404** ; wasm servi `96c16e29…` ; skill servi `d98bd7e4…` | `sync-site.py --verifier-site` **rc=1** ; `curl …/releases.json` max 0.1.96 ; `curl …/index.html` 0 occurrence 0.1.9x |
+| Release GitHub | **v0.1.96** (6 assets), dernière publique | GitHub API |
+| Parité WASM site | **6 échecs** de parité native contre le moteur 0.1.98 (`flottants`, `rationnel exact`, `fonction`, `complexes`, `irrationnels`, `latex du programme`) | `node rose/web/test-wasm.mjs rose/web/rose.wasm` |
+| Ponts Android (Node) | 16/16 + 5/5 + 7/7 + 7/7 + 50/50, rc=0 | voir `PERFORMANCES_0198.md` §5 |
+| Site (harnais) | `node rose/web/test-site.mjs` → 24 contrôles OK, rc=0 | idem |
+| IA / LLM | `llm_chat` 70/70 mais validation **8/250 → échec documenté**, pas un assistant | `LLM_CHAT_MODELE.md:13,258,334` |
+| Self-host | **ELF/PE produit par Rose/C0 sans cargo** (moteur 0.1.98 vérifié) ; **WASM livré + transpilation JS Android encore via binaire de référence** ; bootstrap C0 via oracle ; voie **RIR selfhost NON validée** (sortie 63 o / `rc=143`) | binaire 0.1.98 + `SELFHOST_EXTENSION.md:6-8` ; `COMPILATION_GOULOTS.md` |
+| PE Windows 0.1.98 | **absents** | `rose.exe`/`rose-shell.exe`/`rose-tray.exe` introuvables |
+| `reference/rust-oracle/` | **retiré** (commit `66b600e`) | `ls reference/` = seulement 2 `.py` |
+| `cli_rose.rose` vs `moteur_complet.rose` | **divergents** : 0 vs 12 `comp-nu` ; pas de `install` dans `cli_rose` | `grep -c` |
+
+**Conclusion factuelle (soir) :** le bump **et** la reconstruction des
+artefacts principaux (WASM téléchargeable, APK, VSIX, **ELF 0.1.98**) sont
+faits en local et cohérents (`--verifier-local` rc=0, `SHA256SUMS` = disque).
+**Le blocage restant est la PUBLICATION** (branche non poussée → site vivant
+en 0.1.96 → `--verifier-site` rc=1) et la **parité WASM site** (module site
+figé en 0.1.6 → 6 échecs de parité native). Voir `MANQUES_0198_REPASSE.md`.
+
+---
+
+## (sections ci-dessous = constat historique du matin, 06:15–06:18)
+
 ⚠ **Dépôt partagé, agent concurrent actif pendant la mesure.** À l'ouverture
 de ce chantier, `rose/Cargo.toml` était en `0.1.97`, `docs/telechargements/VERSION`
 en `0.1.7` et le skill en `0.1.97`. Un autre agent a appliqué le bump 0.1.98
@@ -75,8 +115,17 @@ Elles ne correspondent **ni** au md5 `5ca4d458…` de `WINDOWS_0.1.97.md:5`,
 **ni** au md5 `ddc03bb0…` de `COMPILATION_GOULOTS.md:80` : le cache ELF/RIR
 est invalidé et la voie selfhost reste bloquée sur cette source.
 
-**Conclusion factuelle :** le bump 0.1.98 est un bump de **marqueurs texte**.
-Les artefacts binaires (WASM, APK, VSIX, PE, nupkg) sont restés aux versions
-0.1.6 / 0.1.93 / 0.1.97 ; aucune release 0.1.98 n'existe ; le contrôle
-d'intégrité du site échoue. Voir `ANALYSE_MANQUES_0198.md` (priorisation et
-correctifs) et `PERFORMANCES_0198.md` (constats multiplateformes).
+**Conclusion factuelle (matin, 06:15) :** le bump 0.1.98 était un bump de
+**marqueurs texte**. Les artefacts binaires (WASM, APK, VSIX, PE, nupkg) étaient
+restés aux versions 0.1.6 / 0.1.93 / 0.1.97 ; aucune release 0.1.98 n'existait ;
+le contrôle d'intégrité du site échouait.
+
+> **⚠ Dépassé par la repasse du soir (§0)** : depuis, WASM téléchargeable, APK
+> et VSIX ont été reconstruits en **0.1.98**, un **ELF 0.1.98** a été produit
+> par Rose/C0, `--verifier-local` est **rc=0**. Restent : site public non
+> synchronisé (`--verifier-site` rc=1), release GitHub v0.1.96, WASM site en
+> 0.1.6 (6 échecs de parité), PE Windows 0.1.98 absents.
+
+Voir `ANALYSE_MANQUES_0198.md` (priorisation et correctifs),
+`MANQUES_0198_REPASSE.md` (repasse du soir) et `PERFORMANCES_0198.md`
+(constats multiplateformes).

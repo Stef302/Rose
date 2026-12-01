@@ -39,6 +39,12 @@
           "url": "https://stef302.github.io/Rose/telechargements/rose-android-0.1.98.apk",
           "sha256": "f542d0dfeab8f95d17b19b5cd893c79e1fc2d5c4141d2add6e05fec152336985",
           "taille": 115767
+        },
+        {
+          "nom": "rose-aarch64-linux",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-aarch64-linux",
+          "sha256": "080893f4e20ce70ddc111a4e7d336b3cac9f90fcd72358fe4d9e3ecddb06700a",
+          "taille": 3763500
         }
       ]
     },
@@ -389,8 +395,8 @@
         {
           "nom": "rose-aarch64-linux",
           "url": "https://stef302.github.io/Rose/telechargements/rose-aarch64-linux",
-          "sha256": "53f93447bfee64207c425e74dd30d11a5dd70330e4def2e18dda8d60e9722d7c",
-          "taille": 5456976
+          "sha256": "080893f4e20ce70ddc111a4e7d336b3cac9f90fcd72358fe4d9e3ecddb06700a",
+          "taille": 3763500
         },
         {
           "nom": "rose-tray-aarch64-linux",

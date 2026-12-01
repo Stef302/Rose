@@ -25,8 +25,9 @@
 #
 # Options :
 #   --c0 ELF          compilateur natif auto-hébergé. Défaut : $ROSE_C0, puis
-#                     /tmp/opencode/C0_h.elf, C0_f.elf, C0_b.elf (le premier
-#                     ELF aarch64 exécutable trouvé).
+#                     /tmp/opencode/v25cmd1_build/C0_new.elf (seul C0 qui
+#                     compile moteur_complet.rose), puis C0_f.elf, C0_b.elf,
+#                     C0_h.elf (cassé, gardé en dernier repli).
 #   --source FICHIER  source composé (défaut compilateur/moteur_complet.rose).
 #   --sortie DOSSIER  artefacts (défaut /tmp/opencode/release-sans-cargo).
 #   --reference BIN   OPTIONNEL, HORS chemin autosuffisant : compare la sortie
@@ -115,8 +116,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 # ── Choix de C0 (jamais reconstruit ici) ────────────────────────────────
+# Ordre mesuré (décembre 2026) : C0_h.elf est CASSÉ (rc=1 ou timeout sur
+# moteur_complet.rose) et ne doit plus être proposé en premier. C0_new.elf a
+# produit un moteur 0.1.98 valide en ~35 min ; les anciens C0_f/C0_b restent
+# des replis.
 if [[ -z "$C0" ]]; then
-  for cand in /tmp/opencode/C0_h.elf /tmp/opencode/C0_f.elf /tmp/opencode/C0_b.elf "$ROOT/../C0.elf"; do
+  for cand in /tmp/opencode/v25cmd1_build/C0_new.elf /tmp/opencode/C0_f.elf \
+              /tmp/opencode/C0_b.elf /tmp/opencode/C0_h.elf "$ROOT/../C0.elf"; do
     [[ -x "$cand" ]] && { C0="$cand"; break; }
   done
 fi
