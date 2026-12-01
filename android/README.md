@@ -2,7 +2,7 @@
 
 Application Android légère : **une `Activity` WebView** qui affiche une interface
 écrite en Rose (`android-rose/app.rose`, transpilée en JS) et exécute le
-**vrai moteur Rose WASM 0.1.97** embarqué dans les assets. Aucun React Native,
+**vrai moteur Rose WASM 0.1.98** embarqué dans les assets. Aucun React Native,
 aucun Capacitor, aucun serveur, aucun moteur factice. Aucun layout XML d'écran.
 
 Documentation historique (architecture XML antérieure, maintenant obsolète) :
@@ -35,7 +35,7 @@ bash android-rose/build.sh
 node android-rose/tests/test-pont.js         # 16/16 — logique Rose transpilée, API Rose simulée
 node android-rose/tests/test-regressions.js  # 5/5  — navigation/global/erreurs/chaîne de build
 node android/test-pont.js                    # 7/7  — index.html + app.js + WASM réels, bout en bout
-node android/test-pont-selfhost.js           # 7/7  — glue + WASM réels (version lue : 0.1.97)
+node android/test-pont-selfhost.js           # 7/7  — glue + WASM réels (version lue : 0.1.98)
 node android-rose/tests/test-nouveautes.js   # 50/50 — checksum, input(), multifichier, coloration, utilitaires
 ```
 

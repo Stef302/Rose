@@ -491,7 +491,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
 
   <div class="hero">
     <div>
-      <div class="overline">MOTEUR NATIF — V0.1.76</div>
+      <div class="overline">MOTEUR NATIF — V0.1.98</div>
       <h1>ROSE</h1>
       <p class="lead">
         Langage de programmation conçu en français : variables avec <span style="color:var(--vert)">$</span>,
@@ -508,7 +508,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
         <button class="btn btn-fantome" onclick="go('doc')">LIRE LA DOC</button>
       </div>
       <ul class="badges">
-        <li class="badge">v0.1.76</li>
+        <li class="badge">v0.1.98</li>
         <li class="badge">LICENCE MIT</li>
         <li class="badge">WINDOWS · LINUX</li>
         <li class="badge">INTERPRÈTE · JIT · AOT · WASM</li>
@@ -524,7 +524,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
   </div>
 
   <div class="stats">
-    <div class="stat reveal"><div class="stat-num">0.1.76</div><div class="stat-lbl">LANGAGE ROSE — MOTEUR NATIF</div></div>
+    <div class="stat reveal"><div class="stat-num">0.1.98</div><div class="stat-lbl">LANGAGE ROSE — MOTEUR NATIF</div></div>
     <div class="stat reveal"><div class="stat-num">0,9 s</div><div class="stat-lbl">POUR 1 000 000 ! (5 565 709 CHIFFRES)</div></div>
     <div class="stat reveal"><div class="stat-num">119</div><div class="stat-lbl">PARITÉS INTERPRÈTE ↔ COMPILÉ</div></div>
     <div class="stat reveal"><div class="stat-num">104</div><div class="stat-lbl">FICHIERS AUTO-HÉBERGÉS</div></div>
@@ -645,7 +645,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
       </div>
       <div style="display:flex;gap:1rem;flex-wrap:wrap">
         <a class="btn btn-rouge" href="https://github.com/Stef302/Rose/releases/latest" target="_blank" rel="noopener">TÉLÉCHARGER ROSE-WIN-SETUP.EXE</a>
-        <a class="btn btn-fantome" href="https://github.com/Stef302/Rose/releases/tag/v0.1.76" target="_blank" rel="noopener">RELEASES GITHUB ↗</a>
+        <a class="btn btn-fantome" href="https://github.com/Stef302/Rose/releases/tag/v0.1.98" target="_blank" rel="noopener">RELEASES GITHUB ↗</a>
       </div>
       <p class="small gris" style="line-height:2">SHA-256 de chaque artefact : voir <a class="vert" href="telechargements/SHA256SUMS">telechargements/SHA256SUMS</a> et les assets de la release GitHub.</p>
       <p class="small gris" style="line-height:2"><b style="color:var(--vert)">Linux (x64 / arm64)</b> : binaire autonome — <code class="inline">curl -LO https://raw.githubusercontent.com/Stef302/Rose/main/docs/telechargements/rose-aarch64-linux && chmod +x rose-aarch64-linux</code>. Ou depuis les sources : <code class="inline">cd rose && cargo build --release</code>. Aucun runtime, aucune dépendance GMP.</p>
@@ -656,7 +656,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
     <span class="install-tag" style="background:var(--vert);color:var(--noir)">EXTENSION VS CODE</span>
     <h3>Rose dans Visual Studio Code</h3>
     <p style="font-size:.9rem;line-height:2;color:var(--sub)">
-      Une fois Rose installé, ajoutez <b>Rose Language Support</b> (v0.1.7) à VS Code :
+      Une fois Rose installé, ajoutez <b>Rose Language Support</b> (code v0.1.98) à VS Code :
       <b>coloration syntaxique</b> complète, <b>complétion</b> et survol des mots-clés, types et
       primitives, <b>diagnostics</b> en temps réel, <b>exécution</b> du fichier
       (<code class="inline">Ctrl+Alt+R</code>) et <b>génération LaTeX</b> — du programme entier ou
@@ -678,9 +678,9 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
     </div>
     <div style="display:flex;gap:1rem;flex-wrap:wrap">
       <a class="btn btn-rouge" href="https://marketplace.visualstudio.com/items?itemName=stef302.rose-langage" target="_blank" rel="noopener">INSTALLER DEPUIS LE MARKETPLACE ↗</a>
-      <a class="btn btn-fantome" href="telechargements/rose-language-0.1.7.vsix" download title="SHA-256 44848415bd5f7e99407a37936236cc8fcddc0870619e2cbf1ac53235105c83a2">TÉLÉCHARGER LE .VSIX · 72 Ko</a>
+      <a class="btn btn-fantome" href="telechargements/rose-langage-0.1.98.vsix" download title="SHA-256 4e76c3e2fdfc457a85942e6d8b22026e70d9ce725fbbd49fdb5928ef579773e5">TÉLÉCHARGER LE .VSIX · 72 Ko</a>
     </div>
-    <p class="small gris" style="line-height:2">Astuce : après l'installation de Rose, installez l'extension VS Code pour écrire vos fichiers <code class="inline">.rose</code> avec coloration et diagnostics. Le Marketplace publie l'édition 0.1.7 ; le VSIX ci-dessus permet une installation manuelle sans compte.</p>
+    <p class="small gris" style="line-height:2">Astuce : après l'installation de Rose, installez l'extension VS Code pour écrire vos fichiers <code class="inline">.rose</code> avec coloration et diagnostics. Le code source de l'extension est en 0.1.98 ; le VSIX ci-dessus est la dernière édition publiée et permet une installation manuelle sans compte.</p>
   </div>
   </div>
 
@@ -778,7 +778,8 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
     <div class="doc-sel reveal">
       <span class="gris" style="font-size:.8rem;letter-spacing:2px">VERSION</span>
       <select class="rose-select" id="docVer" onchange="setDocVer(this.value)">
-        <option value="18" selected>v0.1.76 — actuelle</option>
+        <option value="19" selected>v0.1.98 — actuelle</option>
+        <option value="18">v0.1.76</option>
         <option value="17">v0.1.72</option>
         <option value="16">v0.1.7</option>
         <option value="15">v0.1.5</option>
@@ -822,7 +823,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
           <code class="inline">sinon</code>, <code class="inline">tant_que</code>, <code class="inline">pour</code>,
           <code class="inline">retour</code>, <code class="inline">vrai</code>, <code class="inline">faux</code> ;
           les variables portent un <code class="inline">$</code>. Les noms acceptent les lettres accentuées.</p>
-          <p>Le moteur (Rust v0.1.76, licence MIT) propose trois modes d'exécution —
+          <p>Le moteur (v0.1.98, licence MIT) propose trois modes d'exécution —
           interprète, JIT, compilation native AOT — qui rendent la <b>même sortie, caractère par caractère</b> ;
           c'est vérifié par 119 tests de parité et des campagnes génératives.</p>
           <p>Deux promesses résument le projet : <b>le calcul est exact</b> (entiers arbitraires, rationnels sans
@@ -994,7 +995,7 @@ Bonjour, monde !</pre>
 
         <div class="doc-section" id="doc-biblio">
           <h3>Bibliothèque standard</h3>
-          <p>Sélection des fonctions du moteur v0.1.76 — les surlignées demandent le moteur installé.</p>
+          <p>Sélection des fonctions du moteur v0.1.98 — les surlignées demandent le moteur installé.</p>
           <table class="table">
             <tr><th>Fonction</th><th>Rôle</th></tr>
             <tr><td><code>longueur(x)</code></td><td>taille d'une chaîne, d'une liste, d'une table</td></tr>
@@ -1045,7 +1046,7 @@ Bonjour, monde !</pre>
     <h2 class="reveal">Le compilateur qui compile le compilateur</h2>
     <div class="cols">
       <div class="reveal">
-        <p>Le moteur (Rust v0.1.76) déroule chaque programme en trois étapes : l'analyseur construit l'arbre,
+        <p>Le moteur (v0.1.98) déroule chaque programme en trois étapes : l'analyseur construit l'arbre,
         la vérification typographie les erreurs, l'émetteur produit la <b>représentation intermédiaire
         (RIR)</b>. Depuis la RIR, plusieurs départs : l'interprète exact, le JIT Cranelift (compilation à chaud),
         l'AOT LLVM (<code class="inline">rose llvm</code>), ou la transpilation C++ compilée par g++ — tous rendent
@@ -1080,8 +1081,8 @@ Bonjour, monde !</pre>
       </div>
       <div class="carte reveal">
         <div class="ico"><span class="ico-txt">⚙</span></div>
-        <h3>Moteur Rust (v0.1.76)</h3>
-        <p>Le portage Rust est terminé : interprète exact, JIT Cranelift (compilation à chaud), AOT LLVM
+        <h3>Moteur Rose (v0.1.98)</h3>
+        <p>Le moteur est écrit en Rose et compilé par Rose/C0 (sans outillage externe) : interprète exact, JIT Cranelift (compilation à chaud), AOT LLVM
         (<code class="inline">rose llvm</code>), FFI dlopen, bundle AOT (<code class="inline">comp</code>).
         Parité parfaite avec le moteur C++ (54/54), 46/46 dorés, bench global 0,09 s (vs 0,19 s C++).
         Arithmétique exacte native num-bigint, sans dépendance GMP.</p>
@@ -1150,9 +1151,22 @@ Bonjour, monde !</pre>
 
       <div class="event">
         <div class="event-head">
+          <span class="event-ver">V0.1.98</span>
+          <span class="event-date">1 DÉCEMBRE 2026</span>
+          <span class="event-date" style="color:var(--vert)">ACTUELLE</span>
+        </div>
+        <h4 class="event-title">Rose v0.1.98 — version unique sur toutes les plateformes</h4>
+        <ul>
+          <li><b>Version alignée</b> : la CLI (<code class="inline">rose --version</code>, <code class="inline">rose version</code>, <code class="inline">rose info</code>), les bannières, le moteur Rust, le WASM, l'APK Android, l'extension VS Code et le skill passent en <b>0.1.98</b>.</li>
+          <li><b>Calcul formel <code class="inline">&gt;&gt;~</code></b> conservé et documenté en multivarié, avec repli strict <code class="inline">&gt;&gt;~*</code> et canonisation par variable.</li>
+          <li><b>Vérification</b> : <code class="inline">rose verif compilateur/moteur_complet.rose</code> et <code class="inline">rose verif compilateur/noyau_wasm.rose</code> repassent avec la nouvelle version.</li>
+        </ul>
+      </div>
+
+      <div class="event">
+        <div class="event-head">
           <span class="event-ver">V0.1.76</span>
           <span class="event-date">21 NOVEMBRE 2026</span>
-          <span class="event-date" style="color:var(--vert)">ACTUELLE</span>
         </div>
         <h4 class="event-title">Rose v0.1.76 — AOT universel PE, tray autonome, logo droit</h4>
         <ul>
@@ -1521,7 +1535,8 @@ function setDocVer(v){
     el.style.display = (parseInt(el.dataset.min) > ver) ? 'none' : '';
   });
   const note = document.getElementById('docVerNote');
-  note.textContent = ver >= 18 ? 'Version actuelle — tout le contenu est affiché.'
+  note.textContent = ver >= 19 ? 'Version actuelle — tout le contenu est affiché.'
+    : ver === 18 ? 'Version 0.1.76 (historique) — tout le contenu est affiché.'
     : ver === 17 ? 'Version 0.1.72 (historique) — tout le contenu est affiché.'
     : ver === 16 ? 'Version 0.1.7 (historique) — tout le contenu est affiché.'
     : ver === 15 ? 'Version 0.1.5 (historique) — tout le contenu est affiché.'

@@ -1,6 +1,6 @@
-date            : 2026-11-30T12:45:33Z
-fichier         : /home/clausake/Stefan/ROSE/android/dist/rose-android-0.1.0.apk
-sha256          : fee4fb792846f8880c65d4e1150134b299bf7fa192a19657a21a862e756b22bf
+date            : 2026-12-01T06:16:37Z
+fichier         : /home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/android/dist/rose-android-0.1.0.apk
+sha256          : f542d0dfeab8f95d17b19b5cd893c79e1fc2d5c4141d2add6e05fec152336985
 taille          : 115767 octets
 aapt2           : Android Asset Packaging Tool (aapt) 2.19-debian
 android.jar     : /home/clausake/androidsdk/platforms/android-34/android.jar

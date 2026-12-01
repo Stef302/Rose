@@ -849,7 +849,7 @@ rSet(v_etat, "navvisible", true);
   var DEFAUT = {
     urlWasm: 'https://stef302.github.io/Rose/telechargements/rose-wasm.wasm',
     urlChecksums: 'https://raw.githubusercontent.com/Stef302/Rose/main/docs/telechargements/SHA256SUMS',
-    shaAttendu: '96c16e29a89d83104d923fa2f49e9f6fafca1bb75021e0366244584b328d7cf9',
+    shaAttendu: 'c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe',
     majAuto: true
   };
 
@@ -1028,7 +1028,7 @@ rSet(v_etat, "navvisible", true);
       pret = true;
       if (typeof window !== 'undefined') window.roseOctets = null;
       var version = Rose.version();
-      v_definir_versions(v_etat, 'CLI Rose 0.1.97 | moteur WASM ' + version + ' (' + origine + ')');
+      v_definir_versions(v_etat, 'CLI Rose 0.1.98 | moteur WASM ' + version + ' (' + origine + ')');
       v_pret(v_etat, 'Moteur WASM ' + version + ' prêt (' + origine + ').');
       rendre();
       return version;
