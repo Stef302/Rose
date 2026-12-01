@@ -65,12 +65,15 @@ GMP). Cette version poursuit le travail commencé en 0.1.97 et 0.1.96.
   autonomes (`rose comp`), binaires machine NU (`rose comp-nu`), chaîne
   tokens → AST → RIR → émetteurs ELF/PE/WASM/JS/C/C++. Le JIT Cranelift a sa
   propre IR côté Rust ; il n'y a pas de HIR/MIR « Rose » nommés comme tels.
-- **WebAssembly** : module Rose/C0 exposant l'ABI `rose_execute`, utilisable
-  dans le navigateur et embarqué dans l'application Android.
-- **Android** : application WebView légère (sans Gradle), mineur rouge/lime,
-  éditeur, console, exemples, multifichier, `input()`. Mise à jour du moteur
-  WASM **vérifiée par SHA-256** avant remplacement atomique ; intègre le
-  correctif d'épinglage du checksum au tag décrit dans `WASM_ANDROID_SYNC.md`.
+- **WebAssembly** : module Rose exposant l'ABI `rose_execute`, utilisable dans
+  le navigateur et embarqué dans l'application Android. Pour cette livraison,
+  le RIR et l'émission ont été pilotés par le binaire de référence ; l'émetteur
+  est du code Rose, mais le chemin C0 complet de cet émetteur n'est pas validé.
+- **Android** : application WebView légère, éditeur, console, exemples,
+  multifichier et `input()`. La mise à jour WASM vérifie le SHA-256 et conserve
+  l'asset embarqué en cas d'échec. À noter : l'URL de checksum actuelle vise
+  `main`, pas un tag immuable ; épingler la source au tag reste requis avant
+  une publication officielle (voir `WASM_ANDROID_SYNC.md`).
 - **Extension VS Code** : coloration `>>~` / `>>~*`, commandes Rose, `.vsix`
   fourni en asset de release.
 - **Skill** : `rose-skill.zip` (agent Rose).
@@ -94,17 +97,17 @@ Vérifier chaque empreinte avec `sha256sum -c` avant d'installer. Le fichier
 
 | Asset | SHA-256 |
 |---|---|
-| `rose.exe` | À CALCULER |
-| `rose-shell.exe` | À CALCULER |
-| `rose-tray.exe` | À CALCULER |
-| `Rose-win-Setup.exe` | À CALCULER |
-| `rose-wasm.wasm` | À CALCULER |
-| `rose-android-0.1.0.apk` | À CALCULER |
-| `rose-skill.zip` | À CALCULER |
-| `rose-langage-0.1.98.vsix` | À CALCULER |
-| `rose-aarch64-linux` | À CALCULER |
-| `releases.win.json` | À CALCULER |
-| `Rose-0.1.98-full.nupkg` (si disponible) | À CALCULER |
+| `rose.exe` | En attente du build Windows |
+| `rose-shell.exe` | En attente du build Windows |
+| `rose-tray.exe` | En attente du build Windows |
+| `Rose-win-Setup.exe` | En attente du build Windows |
+| `rose-wasm.wasm` | `c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe` |
+| `rose-android-0.1.98.apk` | `53a7a7033435694847fc78c78a1277749a5f6cc65a49106f86069766f3017318` |
+| `rose-skill.zip` | `3480d3585dfefad5e7a29a4b623113a18b7e47c1f02e00ce0e5dec2bc54a4d5e` |
+| `rose-langage-0.1.98.vsix` | `4e76c3e2fdfc457a85942e6d8b22026e70d9ce725fbbd49fdb5928ef579773e5` |
+| `rose-aarch64-linux` | `080893f4e20ce70ddc111a4e7d336b3cac9f90fcd72358fe4d9e3ecddb06700a` |
+| `releases.win.json` | À recalculer au build Windows |
+| `Rose-0.1.98-full.nupkg` (si disponible) | À calculer si produit |
 
 ## Installer en toute sécurité
 
@@ -188,3 +191,25 @@ Ce chantier s'arrête à la checklist : **aucune publication n'a été faite**, 
 aucune commande de création de release n'est fournie ici. La publication
 éventuelle est une décision séparée, prise par une personne autorisée, après
 re-mesure de l'état des assets et des comptes.
+
+## 5. Addendum vérifié — 01/12/2026, 21:40 UTC
+
+Les constats de la section 1 sont historiques. État courant du worktree :
+- le WASM, APK 0.1.98 (versionCode 98), VSIX, skill ZIP et ELF aarch64 sont
+  présents ; leurs empreintes finales figurent dans le tableau de la section 2
+  et dans `docs/telechargements/SHA256SUMS` ;
+- l'APK a été reconstruite après le correctif de mise à jour : son checksum
+  pointe maintenant vers le fichier `SHA256SUMS` immuable du tag
+  `v0.1.98`, le parseur n'accepte que l'entrée exacte `rose-wasm.wasm`, et
+  une réponse illisible provoque un refus visible (pas de remplacement) ;
+- les tests Android rejoués : 16/16, 5/5, 50/50, 7/7 et 7/7 ;
+- le build PE n'est **pas prêt** : le redémarrage de la machine a effacé les
+  binaires C0 temporaires et l'émission en cours. `C0-rir.elf` survivant émet
+  du texte RIR, pas un ELF (test direct : sortie commence par `rir\\n`) ; il ne
+  peut donc pas remplacer `C0_new.elf` dans le build Windows ;
+- `scripts/sync-site.py --verifier-local` : OK, 29 versions, 41 assets,
+  27 paquets Velopack. Cela ne signifie pas que GitHub Pages a été redéployé.
+
+Blocage publication inchangé : artefacts PE Windows 0.1.98 manquants et
+release publique `v0.1.98` non créée. Ne pas publier tant qu'ils ne sont pas
+produits et contrôlés.
