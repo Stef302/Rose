@@ -129,31 +129,23 @@ a émis le RIR de `compilateur/rose_natif.rose` sous cgroup
 `MemoryHigh=768M`, `MemoryMax=1G`, `CPUQuota=50%` : rc=0, 0,06 s,
 24 100 Ko RSS, RIR 925 198 o, sha256 `871e8b0e…`. Fichier conservé hors `/tmp`
 à `/home/clausake/.local/share/opencode/rose-release-0198-build/rose_natif.rir`.
-Ce n'est pas encore un C0 : l'émission ELF suivante (`emetteur_elf.rose`) n'a
-pas été lancée, car le serveur DeepSeek local avait une requête active
-(`requests_running=1`) et la mémoire système disponible mesurée à 22:01 UTC
-était de 5,1 Gio. Le prochain essai doit rester sous cgroup dur, faible quota
-CPU et une fenêtre où il ne concurrence pas une longue requête d'inférence.
+L'émission RIR→ELF a maintenant réussi sous cgroup `MemoryHigh=1536M`,
+`MemoryMax=2G`, `MemorySwapMax=0`, `CPUQuota=50%` : sortie
+`C0-0198-rir-to-elf.elf`, 2 191 192 o, ELF64 AArch64 statique, SHA-256
+`b4ff6199a7a13c51033136c4ec3844101ea052b7d544c21a6221499ba72f3ffe`, `rc=0`,
+wall 48,73 s, RSS maximal 586 152 Ko, swap 0. Le producteur était le binaire
+référence 0.1.93 exécutant `emetteur_elf.rose` sur le RIR Rose ; c'est un
+bootstrap par oracle, pas une preuve de bootstrap autonome.
 
-Commande préparée mais **non lancée** (RIR déjà présent ; exécuter seulement
-lorsque `requests_running=0`, sous revue de la mémoire disponible) :
+Le C0 reconstruit a ensuite compilé deux sources témoins sous cgroup
+`MemoryHigh=512M`, `MemoryMax=1G`, `MemorySwapMax=0`, `CPUQuota=25%` :
+`afficher("C0 0198 OK")` a produit un ELF AArch64 valide mais son exécution
+n'a pas affiché de texte ; le témoin minimal `>> 7` a produit un ELF AArch64 de
+10 120 o qui a affiché `7`, `rc=0`, RSS maximal 3 356 Ko.
 
-```bash
-D=/home/clausake/.local/share/opencode/rose-release-0198-build
-ROOT=/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release
-REF=/home/clausake/Stefan/ROSE/rose/target/release/rose
-export D ROOT REF
-systemd-run --user --scope \
-  -p MemoryHigh=1536M -p MemoryMax=2G -p MemorySwapMax=0 -p CPUQuota=50% -- \
-  /bin/bash -c 'cd "$ROOT" && exec /usr/bin/time -v \
-    -o "$D/C0-0198-rir-to-elf.time.log" \
-    /usr/bin/timeout --signal=TERM --kill-after=15s 45m \
-    "$REF" compilateur/emetteur_elf.rose "$D/rose_natif.rir" \
-    > "$D/C0-0198-rir-to-elf.elf" \
-    2> "$D/C0-0198-rir-to-elf.stderr.log"'
-```
-
-Pas de retry automatique ni d'augmentation de plafond après OOM/timeout. Succès
-seulement si rc=0, sortie non vide, `file`/`readelf` confirment ELF64 AArch64
-(machine 183), puis un petit programme compilé s'exécute correctement. En cas
-d'échec, conserver les journaux et rejeter l'artefact partiel.
+Enfin, le build du moteur complet 0.1.98 par ce nouveau C0 est **en cours**,
+sous cgroup `MemoryHigh=1536M`, `MemoryMax=2G`, swap interdit, CPUQuota 25%,
+timeout dur 90 min ; sorties et journaux persistent dans
+`/home/clausake/.local/share/opencode/rose-release-0198-build/`. Aucun retry
+ni relèvement de plafond automatique. Il ne sera validé qu'après contrôle ELF,
+`--version`/`info`, vérifications et tests.
