@@ -35,6 +35,23 @@ quadratique observée. La source complète `cli_rose.rose` (611 Ko) a reçu SIGT
 à 560 s avec 4,5 Gio RSS. La cause exacte du signal (OOM/garde-fou/kill externe)
 n'a pas été prouvée, donc aucun diagnostic de cause système n'est affirmé.
 
+## Décision bootstrap C0 — analyse en lecture seule du 01/12/2026
+
+Un agent a examiné les scripts, le backend G4 minimal et les mesures historiques
+sans lancer de code. Décision : **NO-GO pour une émission C0 sous 2 Gio**. Le G4
+minimal ne couvre que constantes entières, affectation/retour et affichage ; il
+ne peut pas compiler `rose_natif.rose`. Le chemin général passe par
+`emetteur_elf.rose`, dont le RSS actuel n'a pas été mesuré ; l'ancien smoke a
+atteint 7,3 Gio. Les historiques d'émission 15–17 min ne donnent pas de pic RSS
+utilisable. Un cgroup 2 Gio empêcherait un pic hors limite, mais pourrait tuer
+le travail : ce n'est pas une preuve de réussite.
+
+Étape sûre effectivement réussie : le RIR de `rose_natif.rose` a été produit
+par le binaire de référence sous cgroup 1 Gio (925 198 o, sha256
+`871e8b0e…`, 0,06 s, 24 100 Ko RSS). L'étape suivante RIR→ELF n'a pas été
+lancée : le service DeepSeek était actif et la mémoire disponible mesurée
+était 5,1 Gio. Aucun C0, ELF ou PE n'a été produit par cette étape.
+
 ## État du dernier essai Windows après reboot
 
 Le job lancé avec `C0-rir.elf` a été arrêté après inspection prouvant que ce
