@@ -130,7 +130,30 @@ a émis le RIR de `compilateur/rose_natif.rose` sous cgroup
 24 100 Ko RSS, RIR 925 198 o, sha256 `871e8b0e…`. Fichier conservé hors `/tmp`
 à `/home/clausake/.local/share/opencode/rose-release-0198-build/rose_natif.rir`.
 Ce n'est pas encore un C0 : l'émission ELF suivante (`emetteur_elf.rose`) n'a
-pas été lancée, car le serveur DeepSeek local était actif et la mémoire
-système disponible mesurée à 22:01 UTC était de 5,1 Gio. Le prochain essai
-doit rester sous cgroup dur, faible quota CPU et une fenêtre où il ne
-concurrence pas une longue requête d'inférence.
+pas été lancée, car le serveur DeepSeek local avait une requête active
+(`requests_running=1`) et la mémoire système disponible mesurée à 22:01 UTC
+était de 5,1 Gio. Le prochain essai doit rester sous cgroup dur, faible quota
+CPU et une fenêtre où il ne concurrence pas une longue requête d'inférence.
+
+Commande préparée mais **non lancée** (RIR déjà présent ; exécuter seulement
+lorsque `requests_running=0`, sous revue de la mémoire disponible) :
+
+```bash
+D=/home/clausake/.local/share/opencode/rose-release-0198-build
+ROOT=/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release
+REF=/home/clausake/Stefan/ROSE/rose/target/release/rose
+export D ROOT REF
+systemd-run --user --scope \
+  -p MemoryHigh=1536M -p MemoryMax=2G -p MemorySwapMax=0 -p CPUQuota=50% -- \
+  /bin/bash -c 'cd "$ROOT" && exec /usr/bin/time -v \
+    -o "$D/C0-0198-rir-to-elf.time.log" \
+    /usr/bin/timeout --signal=TERM --kill-after=15s 45m \
+    "$REF" compilateur/emetteur_elf.rose "$D/rose_natif.rir" \
+    > "$D/C0-0198-rir-to-elf.elf" \
+    2> "$D/C0-0198-rir-to-elf.stderr.log"'
+```
+
+Pas de retry automatique ni d'augmentation de plafond après OOM/timeout. Succès
+seulement si rc=0, sortie non vide, `file`/`readelf` confirment ELF64 AArch64
+(machine 183), puis un petit programme compilé s'exécute correctement. En cas
+d'échec, conserver les journaux et rejeter l'artefact partiel.
