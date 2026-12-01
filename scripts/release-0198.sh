@@ -95,6 +95,8 @@ VERSION_CHECK=(
   'compilateur/emetteur_wasm.rose|$version = "0.1.98"'
   'vscode-rose/package.json|"version": "0.1.98"'
   'android/app/src/main/assets/rose/app.js|CLI Rose 0.1.98'
+  'android/app/src/main/res/values/strings.xml|raw.githubusercontent.com/Stef302/Rose/v0.1.98/docs/telechargements/SHA256SUMS'
+  'android-rose/pont.js|raw.githubusercontent.com/Stef302/Rose/v0.1.98/docs/telechargements/SHA256SUMS'
 )
 for entree in "${VERSION_CHECK[@]}"; do
   f="${entree%%|*}"

@@ -179,3 +179,28 @@ la ligne du `SHA256SUMS` du tag ; un checksum illisible ou une empreinte
 différente produit un refus visible, jamais une installation. Tant que la
 release `v0.1.98` n'existe pas, ces URL sont des **cibles proposées**, pas des
 faits mesurés — ne pas les recopier comme preuve.
+
+## 6. Addendum vérifié — branche de préparation 0.1.98, 01/12/2026
+
+Le code Android a maintenant été corrigé dans le worktree de préparation :
+- `url_checksums` pointe vers
+  `https://raw.githubusercontent.com/Stef302/Rose/v0.1.98/docs/telechargements/SHA256SUMS`
+  (tag immuable ; cette URL ne sera disponible qu'après création du tag) ;
+- `parserChecksums()` n'accepte plus une ligne/hash nu ni un autre module wasm ;
+  seul le nom exact `rose-wasm.wasm` (ou la clé JSON exacte) est accepté ;
+- si le checksum distant est illisible ou ne contient pas l'asset attendu,
+  l'application refuse l'installation, affiche la raison et conserve l'asset
+  embarqué. Aucun fallback vers `shaAttendu` ne peut autoriser un téléchargement
+  distant non identifié.
+
+Après ce correctif, APK reconstruite (versionName `0.1.98`, versionCode `98`),
+115 767 octets, SHA-256
+`53a7a7033435694847fc78c78a1277749a5f6cc65a49106f86069766f3017318`.
+Le WASM embarqué et celui du site restent identiques :
+`c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe`.
+Tests rejoués après correctif : `test-nouveautes` 50/50,
+`test-pont` 16/16, régressions 5/5, pont APK 7/7, pont WASM self-host 7/7.
+
+La référence taguée est une **configuration de future release**, pas encore une
+preuve de téléchargement live : tant que `v0.1.98` n'est pas publié, la mise à
+jour distante doit échouer fermée et laisser le WASM embarqué actif.

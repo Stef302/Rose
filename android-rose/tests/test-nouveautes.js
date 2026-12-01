@@ -96,11 +96,11 @@ const attendre = () => new Promise(r => setImmediate(r));
     pont.parserChecksums(sha + '  rose-wasm.wasm\n') === sha);
   ok('1b checksum format binaire (*) ',
     pont.parserChecksums(sha + ' *rose-wasm.wasm\n') === sha);
-  ok('1c checksum ligne nue', pont.parserChecksums(sha) === sha);
-  ok('1d checksum JSON', pont.parserChecksums(JSON.stringify({ 'rose-wasm.wasm': sha })) === sha);
+  ok('1c checksum ligne nue rejetée (nom absent)', pont.parserChecksums(sha) === null);
+  ok('1d checksum JSON exact', pont.parserChecksums(JSON.stringify({ 'rose-wasm.wasm': sha })) === sha);
   ok('1e checksum avec commentaire + plusieurs lignes',
     pont.parserChecksums('# sha256\n' + 'b'.repeat(64) + '  autre.txt\n' + sha + '  rose-wasm.wasm') === sha);
-  ok('1f checksum invalide rejeté', pont.parserChecksums('pas-un-sha') === null);
+  ok('1f nom WASM voisin rejeté', pont.parserChecksums(sha + '  rose-wasm-selfhost.wasm') === null);
   const empreinteCalculee = await pont.sha256Octets(new Uint8Array(octetsWasm));
   ok('1g SHA-256 du module embarqué exact',
     empreinteCalculee === shaWasm, empreinteCalculee);

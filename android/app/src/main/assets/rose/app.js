@@ -848,7 +848,7 @@ rSet(v_etat, "navvisible", true);
   // lit au démarrage via pont.reglagesWasm() et peut les remplacer.
   var DEFAUT = {
     urlWasm: 'https://stef302.github.io/Rose/telechargements/rose-wasm.wasm',
-    urlChecksums: 'https://raw.githubusercontent.com/Stef302/Rose/main/docs/telechargements/SHA256SUMS',
+    urlChecksums: 'https://raw.githubusercontent.com/Stef302/Rose/v0.1.98/docs/telechargements/SHA256SUMS',
     shaAttendu: 'c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe',
     majAuto: true
   };
@@ -913,35 +913,23 @@ rSet(v_etat, "navvisible", true);
 
   // ── Empreinte SHA-256 (WebCrypto + repli JS pur pour Node/WebView ancienne)
 
-  /** Parse un fichier de checksums : accepte "sha256  rose-wasm.wasm" (format
-   *  GNU coreutils, deux espaces), "sha256 *rose-wasm.wasm" (binaire), une
-   *  ligne "hex" nue, ou un JSON {"rose-wasm.wasm":"hex"}. Renvoie la
-   *  première empreinte 64 hex dont le nom (si fourni) contient "wasm". */
+  /** Parse un fichier de checksums en n'acceptant QUE l'asset exact
+   *  `rose-wasm.wasm`. Un hash nu ou le hash d'un autre module est ambigu. */
   function parserChecksums(texte) {
     var t = String(texte || '').trim();
     if (!t) return null;
     var json = null;
-    try { json = JSON.parse(t); } catch (e) { /* pas du JSON */ }
-    if (json && typeof json === 'object') {
-      var nomsJson = Object.keys(json);
-      for (var ci = 0; ci < nomsJson.length; ci++) {
-        var v = json[nomsJson[ci]];
-        if (/^[0-9a-fA-F]{64}$/.test(String(v))) return String(v).toLowerCase();
-      }
-      return null;
+    try { json = JSON.parse(t); } catch (e) { /* format coreutils */ }
+    if (json && typeof json === 'object' && !Array.isArray(json)) {
+      var v = json['rose-wasm.wasm'];
+      return /^[0-9a-fA-F]{64}$/.test(String(v || '')) ? String(v).toLowerCase() : null;
     }
     var lignes = t.split(/\r?\n/);
     for (var i = 0; i < lignes.length; i++) {
       var ligne = lignes[i].trim();
       if (!ligne || /^#/.test(ligne)) continue;
       var m = ligne.match(/^([0-9a-fA-F]{64})\s+[*]?([^\s]+)$/);
-      if (m) {
-        // On préfère une ligne dont le nom est lié au WASM, mais on accepte
-        // aussi une ligne nue (un seul fichier dans le manifeste).
-        if (/wasm/i.test(m[2]) || lignes.length === 1) return m[1].toLowerCase();
-        continue;
-      }
-      if (/^[0-9a-fA-F]{64}$/.test(ligne) && lignes.length === 1) return ligne.toLowerCase();
+      if (m && m[2] === 'rose-wasm.wasm') return m[1].toLowerCase();
     }
     return null;
   }
@@ -1079,7 +1067,10 @@ rSet(v_etat, "navvisible", true);
     }
     statutWasm('Mise à jour : téléchargement du checksum…');
     return recupererTexte(r.urlChecksums).then(function (texteChecksums) {
-      var attendu = parserChecksums(texteChecksums) || r.shaAttendu;
+      var attendu = parserChecksums(texteChecksums);
+      if (!attendu) {
+        throw new Error('checksum distant illisible ou sans entrée exacte rose-wasm.wasm');
+      }
       statutWasm('Mise à jour : téléchargement du moteur (' + attendu.slice(0, 12) + '…)');
       return recupererOctets(r.urlWasm).then(function (octets) {
         return sha256Octets(octets).then(function (obtenu) {

@@ -82,6 +82,32 @@ Contexte machine pendant l'étape lourde : `free -h` = 116 Gi de 121 Gi utilisé
 tourné avec un RSS de pointe bien inférieur au garde-fou de 12 000 000 Ko
 (observation à mi-parcours : 78 Mo).
 
-## 4. Non testable ici
+## 4. Redémarrage machine — reprise du 01/12/2026, 22:36 UTC
 
-(à compléter)
+Le redémarrage a effacé `/tmp/opencode/w98-win`, le RIR et le C0 temporaire
+`/tmp/opencode/v25cmd1_build/C0_new.elf`. Le PE lancé à 19:39 UTC n'a pas
+survécu ; aucun `rose_complet.exe` final ni checksum à valider après reboot.
+L'ELF moteur 0.1.98 persiste dans le worktree et reste vérifiable :
+`rose/target/release/moteur.elf`, sha256 `080893f4…`.
+
+Un essai de reprise a utilisé `/home/clausake/Stefan/ROSE/selfhost/C0-rir.elf`
+(md5 `3aa254940c58f0959d433679c8d26a8f`). Vérification directe sur un petit
+programme : cette commande produit du texte commençant par `rir\n`, pas un ELF.
+Elle n'est donc **pas** le C0 source→ELF exigé par `build-sans-cargo.sh`.
+L'essai a été arrêté après identification du mauvais rôle ; aucun artefact PE
+n'en a été accepté. `C0_new.elf` est absent de `/tmp` et de la recherche dans
+`/home/clausake` (hors caches modèle, non touchés). Sans ce C0 source→ELF, la
+reconstruction Windows est bloquée.
+
+Le lancement tenté avec `ROSE_PRECOMP_ONLY=1` a quand même commencé par
+compiler `moteur_complet.rose` (le script fait cette étape avant la section
+Windows). La compilation a été arrêtée car le C0 fourni était le générateur
+RIR et le résultat aurait échoué au contrôle ELF. Il ne faut pas compter cette
+tentative comme une précompilation des quatre ELF Windows.
+
+## 5. Non testable ici
+
+- GUI/tray de Windows : aucun Windows natif / Wine dans l'environnement.
+- Build Windows 0.1.98 : en attente d'un compilateur C0 source→ELF valide
+  (`C0_new.elf`, md5 antérieur `c2ffa60d…`, temporaire perdu au reboot) ou
+  d'une reconstruction équivalente, puis validation PE32+ et ressources.

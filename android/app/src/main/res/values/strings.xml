@@ -45,7 +45,7 @@
          Java au démarrage via le pont. Le téléchargement n'a PAS pu être testé
          sur cette machine (pas de réseau vers le site depuis le banc). -->
     <string name="url_wasm">https://stef302.github.io/Rose/telechargements/rose-wasm.wasm</string>
-    <string name="url_checksums">https://raw.githubusercontent.com/Stef302/Rose/main/docs/telechargements/SHA256SUMS</string>
+    <string name="url_checksums">https://raw.githubusercontent.com/Stef302/Rose/v0.1.98/docs/telechargements/SHA256SUMS</string>
     <!-- Empreinte du module embarqué, utilisée tant qu'aucun checksum du site
          n'est disponible. -->
     <string name="sha_wasm_attendu">c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe</string>
