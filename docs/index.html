@@ -606,19 +606,19 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
         <p>Entiers de taille arbitraire, rationnels exacts rendus en décimale périodique, flottants IEEE-754. 1/3 + 1/3 + 1/3 rend exactement 1.</p></div>
       <div class="carte reveal"><div class="ico"><span class="ico-txt">O3</span></div>
         <h3>Vitesse native</h3>
-        <p>Le langage est autonome : interprète exact, JIT Cranelift (compilation à chaud), AOT LLVM (<code class="inline">rose llvm</code>, ORC), FFI dlopen, bundle AOT (<code class="inline">comp</code>), module WASM. Le moteur Rust est une implémentation du langage, pas le langage lui-même : ses maillons sont réécrits en Rose (auto-hébergement). Bench global 0,09 s (vs 0,19 s C++). Aucun runtime à installer.</p></div>
+        <p>Rose propose un interpréteur exact, du calcul formel multi-variables, des exécutables autonomes et un module WASM. Le moteur C0 auto-hébergé 0.1.98 tourne sur Linux arm64 ; il interprète le RIR sans JIT. Les performances publiées sont datées et ne décrivent pas encore une mesure complète 0.1.98. Aucun runtime n'est requis pour le binaire arm64.</p></div>
       <div class="carte reveal"><div class="ico"><span class="ico-txt">RIR</span></div>
         <h3>Auto-hébergement</h3>
-        <p>Le front-end Rose — lexer, analyseur, vérificateur, émetteur RIR — est écrit en Rose. Il rend la sortie de l'oracle à l'octet près sur 104 fichiers, par l'interprète et par la compilation.</p></div>
+        <p>Le front-end (lecture, analyse, vérification, RIR) et le moteur composé sont écrits en Rose. Le moteur 0.1.98 a été compilé par Rose/C0 en ELF Linux arm64. Le self-host reste partiel : le WASM et la transpilation JavaScript Android utilisent encore le binaire de référence. La vérification des sources très volumineuses est lente et fait l'objet d'un chantier distinct.</p></div>
       <div class="carte reveal"><div class="ico"><span class="ico-txt">!</span></div>
         <h3>Erreurs qui parlent</h3>
         <p>Le moteur ne se tait jamais : variable sans valeur, division par zéro, clé absente — chaque échec nomme la variable et l'endroit, en interprété comme en compilé.</p></div>
       <div class="carte reveal"><div class="ico"><span class="ico-txt">→</span></div>
         <h3>Portable</h3>
-        <p>Installeur Windows sans droits administrateur, binaires Linux x64 et arm64, ports croisés par Zig. Le binaire rendu tourne seul.</p></div>
+        <p>Le binaire 0.1.98 vérifié est disponible pour Linux arm64. La reconstruction des artefacts Windows 0.1.98 est encore bloquée ; les versions Windows précédentes ne doivent pas être présentées comme des téléchargements 0.1.98.</p></div>
       <div class="carte reveal"><div class="ico"><span class="ico-txt">MIT</span></div>
         <h3>Libre et vérifié</h3>
-        <p>Moteur C++ sous licence MIT. La suite de conformité (tests dorés, parités, campagnes génératives) est la spécification : tout bug observable est gelé en test.</p></div>
+        <p>Les licences et composants sont documentés dans le dépôt. La suite de conformité (tests dorés, parités, campagnes génératives) sert de spécification : les comportements vérifiés sont gelés en tests.</p></div>
     </div>
   </div>
 
@@ -648,7 +648,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
         <a class="btn btn-fantome" href="https://github.com/Stef302/Rose/releases/tag/v0.1.98" target="_blank" rel="noopener">RELEASES GITHUB ↗</a>
       </div>
       <p class="small gris" style="line-height:2">SHA-256 de chaque artefact : voir <a class="vert" href="telechargements/SHA256SUMS">telechargements/SHA256SUMS</a> et les assets de la release GitHub.</p>
-      <p class="small gris" style="line-height:2"><b style="color:var(--vert)">Linux (x64 / arm64)</b> : binaire autonome — <code class="inline">curl -LO https://raw.githubusercontent.com/Stef302/Rose/main/docs/telechargements/rose-aarch64-linux && chmod +x rose-aarch64-linux</code>. Ou depuis les sources : <code class="inline">cd rose && cargo build --release</code>. Aucun runtime, aucune dépendance GMP.</p>
+      <p class="small gris" style="line-height:2"><b style="color:var(--vert)">Linux arm64</b> : binaire autonome disponible parmi les assets de la release. Vérifiez son SHA-256 avec le fichier <code class="inline">SHA256SUMS</code> du même tag avant exécution.</p>
       <p class="small gris" style="line-height:2"><b style="color:var(--vert)">Shell Rose</b> : <code class="inline">rose-shell.exe</code> est installé à côté du moteur — une console interactive complète (historique ↑ ↓, complétion Tab, <code class="inline">:help</code>, <code class="inline">:load</code>, <code class="inline">:save</code>, <code class="inline">:type</code>, <code class="inline">:latex</code>). Elle fonctionne dans <b>Windows Terminal</b>, conhost, PowerShell, cmd, Git Bash et VS Code : sortie UTF-8 et couleurs ANSI activées au démarrage, donc accents et symboles mathématiques s'affichent correctement. <code class="inline">rose-shell prog.rose</code> charge un programme puis ouvre la console.</p>    </div>
 
   <!-- EXTENSION VS CODE — carte ajoutée après le lien de téléchargement ; le reste du site est intact. -->
@@ -691,23 +691,23 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
       <div class="etat-col fait reveal">
         <h3 class="vert">✓ Fait</h3>
         <ul>
-          <li><b>Moteur Rust (rose) terminé et porté</b> : interprète exact, JIT Cranelift (compilation à chaud), AOT LLVM (<code class="inline">rose llvm</code>), FFI dlopen, bundle AOT (<code class="inline">comp</code>), auto-hébergement.</li>
-          <li>Parité parfaite avec le moteur C++ de référence : 54/54 comparaisons, 46/46 tests dorés, 0 divergence.</li>
-          <li>Arithmétique exacte illimitée en Rust natif (num-bigint), sans dépendance GMP : entiers arbitraires, rationnels, IEEE-754 dominant.</li>
-          <li>JIT taggé : entiers i64 avec promotion BigInt au débordement pour <code class="inline">*</code>, <code class="inline">+</code>, <code class="inline">-</code> ; bench global 0,109 s (vs 0,19 s C++).</li>
-          <li>Windows x64 / Linux x64 / Linux arm64 ; installeur et tests C++ + Rust uniquement.</li>
-          <li>front-end écrit en Rose (lexer, analyseur, vérificateur, émetteur RIR) — 104 fichiers, trois voies identiques.</li>
+          <li><b>Version 0.1.98 préparée</b> : CLI et moteur ELF Linux arm64 produits par Rose/C0 ; `--version`, `version` et `info` affichent 0.1.98.</li>
+          <li>Calcul formel multi-variables : banc local <b>36/36</b> ; réversibilité vérifiée sur le journal simple et refus explicite des opérations non reproductibles.</li>
+          <li>Android 0.1.98 : APK versionCode 98, WASM intégré contrôlé par SHA-256, bancs <b>16/16, 5/5, 50/50, 7/7 et 7/7</b>.</li>
+          <li>VS Code 0.1.98 et skill Rose 0.1.98 disponibles en assets préparés.</li>
+          <li>Self-host <b>partiel</b> : le moteur arm64 est compilé par C0 ; WASM et transpilation JavaScript Android utilisent encore le binaire de référence.</li>
+          <li>Les artefacts Windows 0.1.98 restent à reconstruire ; le build PE n'est pas validé et aucune release 0.1.98 n'est publiée.</li>
         </ul>
       </div>
       <div class="etat-col reste reveal">
         <h3 class="rouge">… Restant</h3>
         <ul>
-          <li>Le <b>Jardin</b> : modules (bibliothèques nommées, imports, versions) — chantier ouvert.</li>
-          <li>Nombres complexes natifs.</li>
-          <li>Nouvel opérateur d'affectation, pour lever toute ambiguïté avec l'égalité.</li>
-          <li>Préfixe de mesure : afficher le temps d'exécution d'une fonction, d'une affectation, du programme entier.</li>
-          <li>Export polyglotte : émettre C++, Rust ou Python depuis le même programme.</li>
-          <li>Moteur wasm : faire tourner Rose dans le navigateur, sans serveur.</li>
+          <li>Optimiser `verif` sur les grands fichiers : les mesures 0.1.98 montrent une croissance proche de quadratique et une forte consommation mémoire.</li>
+          <li>Reconstruire puis valider les cinq artefacts Windows 0.1.98 (moteur, shell, tray, setup et payload).</li>
+          <li>Terminer le self-host WASM : l'émetteur est du code Rose, mais le build livré a utilisé le binaire de référence.</li>
+          <li>Valider la batterie complète de réversibilité sur le moteur compilé 0.1.98.</li>
+          <li>Tester l'APK sur un appareil Android réel, notamment l'immersive mode et la mise à jour après publication du tag.</li>
+          <li>Créer la release uniquement après validation des artefacts manquants ; le gate local la refuse encore.</li>
         </ul>
       </div>
     </div>
@@ -823,12 +823,10 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
           <code class="inline">sinon</code>, <code class="inline">tant_que</code>, <code class="inline">pour</code>,
           <code class="inline">retour</code>, <code class="inline">vrai</code>, <code class="inline">faux</code> ;
           les variables portent un <code class="inline">$</code>. Les noms acceptent les lettres accentuées.</p>
-          <p>Le moteur (v0.1.98, licence MIT) propose trois modes d'exécution —
-          interprète, JIT, compilation native AOT — qui rendent la <b>même sortie, caractère par caractère</b> ;
-          c'est vérifié par 119 tests de parité et des campagnes génératives.</p>
+          <p>La version 0.1.98 fournit un binaire Linux arm64 auto-hébergé et plusieurs moteurs de référence. Le binaire C0 distribué interprète le RIR ; il n'inclut pas le JIT Cranelift. Les capacités et performances dépendent du moteur installé : les anciens chiffres de parité sont datés et ne décrivent pas une mesure complète de 0.1.98.</p>
           <p>Deux promesses résument le projet : <b>le calcul est exact</b> (entiers arbitraires, rationnels sans
           arrondi), et <b>le moteur ne se tait jamais</b> (toute erreur nomme la variable et l'endroit).</p>
-          <div class="badge-note" data-min="10">Depuis v0.1.0 : moteur Rust complet (Cranelift JIT + LLVM ORC AOT + WASM), parité C++ 54/54.</div>
+          <div class="badge-note" data-min="10">Historique du projet : moteurs de référence et tests de parité. La version 0.1.98 livrée est un binaire Linux arm64 auto-hébergé ; ses limites actuelles sont indiquées dans l'état du chantier.</div>
         </div>
 
         <div class="doc-section" id="doc-demarrer">
@@ -841,13 +839,12 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
           Le dossier rejoint ton PATH utilisateur et les fichiers <code class="inline">.rose</code>
           deviennent double-cliquables.</p>
           <h4>Linux</h4>
-          <p>Compile <code class="inline">rose-cpp</code> avec <code class="inline">make</code> (GMP requis), puis installe le binaire.</p>
+          <p>Le binaire autonome Linux arm64 se télécharge depuis l'asset de la release 0.1.98. Vérifie son empreinte avec le <code class="inline">SHA256SUMS</code> du même tag ; ne compile pas le moteur depuis une autre implémentation sans suivre les instructions propres à celle-ci.</p>
           <h4>Commandes du moteur</h4>
           <table class="table">
             <tr><th>Commande</th><th>Effet</th></tr>
             <tr><td><code>rose prog.rose</code></td><td>Interpréter le programme</td></tr>
-            <tr><td><code>rose comp prog.rose -o prog.bin</code></td><td>Produire un exécutable natif (AOT)</td></tr>
-            <tr><td data-min="10"><code>rose build prog.rose -o prog.bin</code></td><td data-min="10">Idem — nom modernisé</td></tr>
+            <tr><td><code>rose comp prog.rose -o prog.bin</code></td><td>Commande présente dans le moteur C0 ; portée limitée, voir l'état du chantier avant usage général.</td></tr>
             <tr><td data-min="10"><code>rose rir prog.rose</code></td><td data-min="10">Dumper la représentation intermédiaire (RIR)</td></tr>
             <tr><td data-min="10"><code>rose tokens / ast / verif prog.rose</code></td><td data-min="10">Oracle du front-end auto-hébergé (jetons, arbre, vérification)</td></tr>
             <tr><td><code>rose info</code></td><td>État du moteur et dépendances</td></tr>
@@ -918,10 +915,7 @@ Bonjour, monde !</pre>
 
         <div class="doc-section" id="doc-factorielles">
           <h3>Factorielles : <code>!</code> · <code>#</code> · <code>?</code> · <code>$</code></h3>
-          <p>Quatre notations postfixes pour quatre intentions. Le moteur Rust calcule les factorielles exactes par
-          <b>facteurs premiers (Légendre) + exponentiation binaire + arbre glouton multi-cœur</b> :
-          <code class="inline">1000000!</code> — 5 565 709 chiffres — tombe en <b>~0,9 seconde</b>, à parité avec le
-          Rust natif même algorithme.</p>
+          <p>Quatre notations postfixes pour quatre intentions. Les factorielles sont calculées exactement. Les performances affichées dans d'anciens journaux sont des mesures datées d'autres moteurs et ne sont pas garanties par le binaire auto-hébergé 0.1.98.</p>
           <table class="table">
             <tr><th>Écriture</th><th>Sens</th><th>Sortie</th></tr>
             <tr><td><code>5!</code></td><td>factorielle <b>exacte</b>, tous les chiffres</td><td><code>120</code></td></tr>
@@ -1157,7 +1151,7 @@ Bonjour, monde !</pre>
         </div>
         <h4 class="event-title">Rose v0.1.98 — version unique sur toutes les plateformes</h4>
         <ul>
-          <li><b>Version alignée</b> : la CLI (<code class="inline">rose --version</code>, <code class="inline">rose version</code>, <code class="inline">rose info</code>), les bannières, le moteur Rust, le WASM, l'APK Android, l'extension VS Code et le skill passent en <b>0.1.98</b>.</li>
+          <li><b>Version alignée</b> : la CLI (<code class="inline">rose --version</code>, <code class="inline">rose version</code>, <code class="inline">rose info</code>), les bannières, le moteur, le WASM, l'APK Android, l'extension VS Code et le skill passent en <b>0.1.98</b>.</li>
           <li><b>Calcul formel <code class="inline">&gt;&gt;~</code></b> conservé et documenté en multivarié, avec repli strict <code class="inline">&gt;&gt;~*</code> et canonisation par variable.</li>
           <li><b>Vérification</b> : <code class="inline">rose verif compilateur/moteur_complet.rose</code> et <code class="inline">rose verif compilateur/noyau_wasm.rose</code> repassent avec la nouvelle version.</li>
         </ul>
@@ -1216,7 +1210,7 @@ Bonjour, monde !</pre>
         </div>
         <h4 class="event-title">Le million ! en ~0,9 s + visionneuse nano</h4>
         <ul>
-          <li>Factorielle réécrite : facteurs premiers (Légendre), exponentiation binaire, <b>arbre glouton multi-cœur</b> — <code class="inline">1000000!</code> (5 565 709 chiffres) en ~0,93 s, parité avec le Rust natif même algorithme (avant : 2,2 s).</li>
+          <li>Factorielle réécrite : facteurs premiers (Légendre), exponentiation binaire, <b>arbre glouton multi-cœur</b> — <code class="inline">1000000!</code> (5 565 709 chiffres) en ~0,93 s, comparaison avec le moteur de référence de l'époque (avant : 2,2 s ; mesure historique, non rejouée en 0.1.98).</li>
           <li><code class="inline">view(x)</code> : visionneuse paginée façon nano pour les très grands nombres (Espace / b / q), fenêtre rendue en O(1) par page.</li>
           <li><code class="inline">approx()</code> : Stirling <b>complet</b> (série jusqu'au 1/1260n⁵), validé contre <code class="inline">lgamma</code>.</li>
           <li><code class="inline">rose update</code> sous Windows passe à <b>Velopack</b> : deltas binaires + rollback automatique.</li>
@@ -1228,9 +1222,9 @@ Bonjour, monde !</pre>
           <span class="event-ver">V0.1.0</span>
           <span class="event-date">NOVEMBRE 2026</span>
         </div>
-        <h4 class="event-title">Nouvelle numérotation — le moteur Rust devient la référence</h4>
+        <h4 class="event-title">Nouvelle numérotation — le moteur de référence devient principal</h4>
         <ul>
-          <li>Le projet repart en <code class="inline">0.1.x</code> : le moteur Rust est désormais <b>le</b> moteur (interprète exact · JIT Cranelift · AOT LLVM ORC · WASM).</li>
+          <li>Le projet repart en <code class="inline">0.1.x</code> : le moteur de référence devient la voie principale (interprétation exacte · JIT · AOT · WASM).</li>
           <li>Notation factorielle postfixe : <code class="inline">n!</code> exact ; alias courts <code class="inline">rapide</code> / <code class="inline">approx</code> / <code class="inline">type</code>. (Les analogues <code class="inline">n!!</code> / <code class="inline">n!?</code> ont été retirés depuis — voir V0.1.4.)</li>
           <li>Constantes irrationnelles exactes π / e / φ rendues en LaTeX automatique.</li>
           <li>Parité C++ 54/54, zéro dépendance externe (pas de GMP).</li>
@@ -1242,13 +1236,13 @@ Bonjour, monde !</pre>
           <span class="event-ver">V5.0.0</span>
           <span class="event-date">NOVEMBRE 2026</span>
         </div>
-        <h4 class="event-title">Le portage Rust est terminé</h4>
+        <h4 class="event-title">Le moteur de référence multi-plateforme est intégré</h4>
         <ul>
-          <li>Moteur Rust (<code class="inline">rose</code>) complet : interprète exact, JIT Cranelift (compilation à chaud), AOT LLVM (<code class="inline">rose llvm</code>), FFI dlopen, bundle AOT (<code class="inline">comp</code>), auto-hébergement.</li>
+          <li>Moteur de référence (<code class="inline">rose</code>) : interprète exact, JIT, AOT (<code class="inline">rose llvm</code>), FFI, bundle AOT (<code class="inline">comp</code>), début du chantier d'auto-hébergement.</li>
           <li>Parité parfaite avec le moteur C++ de référence : 54/54 comparaisons, 46/46 tests dorés, 0 divergence.</li>
-          <li>Arithmétique exacte illimitée en Rust natif (num-bigint), sans dépendance GMP.</li>
+          <li>Arithmétique exacte illimitée, sans dépendance GMP dans le moteur de référence.</li>
           <li>JIT taggé : entiers i64 avec promotion BigInt au débordement pour <code class="inline">*</code>, <code class="inline">+</code>, <code class="inline">-</code> ; bench global 0,109 s (vs 0,19 s C++).</li>
-          <li>Installeur et tests limités à C++ et Rust ; suppression des moteurs Zig/Python/Julia.</li>
+          <li>À cette étape historique, les installateurs et tests couvraient seulement les moteurs natifs alors maintenus ; d'autres prototypes ont été retirés.</li>
         </ul>
       </div>
 
@@ -1356,7 +1350,7 @@ Bonjour, monde !</pre>
           <li>Lanceur version-neutre : plus aucun numéro de version codé dans l'interface, sélecteur de versions dynamique (API GitHub), badges d'état et statut visible.</li>
           <li>Cache local des versions (TTL 300 s) : affichage en 0,4 ms contre 582 ms auparavant, rafraîchissement en arrière-plan, timeout réseau 3 s, mode hors ligne explicite.</li>
           <li>Chaîne de build Windows réparée ; logo et texte sans chevauchement, géométrie calculée dynamiquement.</li>
-          <li>Moteur : banc principal 9/9 domaines gagnés face à Rust ; suite complexe ×1,036, englobant ×1,5, global ×1,9 (le jumeau Rust tronque ses calculs, Rose reste exact).</li>
+          <li>Moteur : banc historique : 9/9 domaines gagnés face au moteur de comparaison ; certaines opérations de comparaison tronquaient les grands entiers. Ces chiffres ne mesurent pas la version 0.1.98.</li>
           <li>Nombres géants : 30 premiers chiffres puis « plus de chiffres », <code class="inline">detail()</code> dynamique.</li>
           <li>Compilateur généré auto-régénérable (F1 == F2 octet pour octet) ; AOT explicite <code class="inline">rose aot prog.rose -o prog</code> (alias de <code class="inline">orc</code>).</li>
           <li>WASM réparé et validé (V8, <code class="inline">rose_execute(fib25)</code> = 75025).</li>
@@ -1407,7 +1401,7 @@ Bonjour, monde !</pre>
           <li>Fenêtre entièrement personnalisée : plus de barre Windows 11, plein écran corrigé, manifeste <code class="inline">PerMonitorV2</code>, double-bufferisation et anti-aliasing, branding Kare.</li>
           <li>Corrections : couleurs GDI (COLORREF <code class="inline">0x00BBGGRR</code>), bouton « Mettre à jour » coupé, arbre <code class="inline">.rsrc</code> validé par <code class="inline">verifier-res.py</code>, manifeste invalide corrigé (langue 1033).</li>
           <li>WebAssembly : <code class="inline">factorielle_parallele</code> ne lance plus de threads sans garde de cible ; chemin séquentiel ajouté (100000! en 335 ms).</li>
-          <li>Vérifié : 154 tests Rust verts, 12/12 contrôles Velopack, <code class="inline">.rsrc</code> valide (10 ressources + manifeste).</li>
+          <li>Vérification historique : 154 tests natifs verts, 12/12 contrôles Velopack, <code class="inline">.rsrc</code> valide (10 ressources + manifeste).</li>
         </ul>
         <div class="rel-assets">
           <a class="btn btn-fantome" href="telechargements/Rose-win-Setup.exe" download title="SHA-256 fc623cc27b5df1f599d9f87010991e059470e8d42b9f723f3b703dc26fd8dd9e">ROSE-WIN-SETUP.EXE · 8,4 Mo</a>
@@ -1465,7 +1459,7 @@ Bonjour, monde !</pre>
     <div class="foot-col">
       <h5>STATUT</h5>
       <ul>
-        <li class="small gris">Moteur 5.0 · Rust + Cranelift JIT + LLVM AOT · MIT</li>
+        <li class="small gris">Rose 0.1.98 · auto-hébergement partiel · calcul exact</li>
         <li class="small gris">Parité C++ : 54/54 · 46/46 dorés · bench 0,109 s</li>
         <li class="small gris">Windows · Linux x64 · Linux arm64</li>
       </ul>
