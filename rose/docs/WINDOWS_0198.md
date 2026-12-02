@@ -180,7 +180,14 @@ timeout 90 min : `rc=124`, RIR 0 o, stderr 0 o, RSS max 1 794 620 Ko,
 Voie RIR hôte testée dans l’état courant, sans l’adopter par avance : le binaire
 de référence 0.1.93 a produit un RIR complet du moteur en **0,07 s**, 36 896 Ko
 RSS, 1 579 903 o, sha256 `9707c94d43fe200750585388e5387e2282c378e447d571f205202e1ce4fea99c`.
-Une émission PE C0 par `emetteur_pe_x64.elf` à partir de ce RIR est **en cours**,
-sous cgroup MemoryHigh=1536M, MemoryMax=2G, swap interdit, CPUQuota=50%,
-timeout 80 min. Un PE n’est accepté que s’il présente MZ, PE32+ 0x20B, machine
-0x8664 ; sinon la voie est rejetée comme dans les mesures historiques.
+Émission PE C0 depuis le RIR hôte (`emetteur_pe_x64.elf`) : **échec confirmé**
+après 80 min, `rc=124`, sortie 0 o, RSS max 1 669 248 Ko, 672,84 s CPU, 14 %
+CPU réel. Aucun `MZ` : la voie RIR hôte est rejetée dans cet état, comme dans
+les mesures historiques.
+
+Un dernier essai RIR par l’ELF 0.1.98 est en cours avec une configuration
+réellement différente : un cœur entier (`CPUQuota=100%`), `MemoryHigh=1800M`,
+`MemoryMax=2G`, swap interdit, `nice=5`, timeout 60 min. Les essais précédents
+à 50 % n’obtenaient que ~21 min de CPU en 90 min mur, proches des ~22 min
+de la réussite historique ; cette tentative vise à lever la limitation CPU.
+Aucune sortie PE ne sera tentée sans RIR complet validé.
