@@ -151,3 +151,19 @@ cette étape dans le temps imparti.
   reconstruit disponible n'a pas réussi cette compilation en 90 min : il
   faut d'abord récupérer/reconstruire le C0 qui a produit `moteur.elf`
   (sha256 `080893f4…`). Aucune modification du dépôt n'a été faite dans ce sens.
+
+## 7. Reprise du PE RIR-hôte à plein cœur — 02/12
+
+L'échec PE précédent sur `moteur_complet-host.rir` n'avait obtenu que 672,84 s
+CPU en 4 800 s murs (14 % CPU). Le serveur d'inférence local étant arrêté et la
+machine disposant de ~24 Gio libres, une seule tentative à configuration
+réellement différente est lancée :
+
+`emetteur_pe_x64.elf moteur_complet-host.rir` sous cgroup `MemoryHigh=1800M`,
+`MemoryMax=2G`, `MemorySwapMax=0`, `CPUQuota=100%`, `CPUWeight=1`, `IOWeight=1`,
+`nice` par défaut, timeout 90 min, sortie
+`/home/clausake/.local/share/opencode/rose-release-0198-build/w98-win/rose_complet-host-fullcpu.exe`.
+
+Ce n'est pas un retry identique : le facteur limitant identifié était le temps
+CPU disponible, pas le format du RIR. Un PE n'est accepté que si `file` et
+`readelf` confirment MZ, PE32+ (`0x20B`) et machine `0x8664`, avec taille > 1 Mio.
