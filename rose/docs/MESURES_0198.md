@@ -135,6 +135,11 @@ RIR du même moteur par le binaire de référence 0.1.93 : rc=0, wall 0,07 s, RS
 PE C0 depuis ce RIR hôte : timeout 80 min, rc=124, sortie 0 o, RSS max
 1 669 248 Ko, 672,84 s CPU (14 % CPU réel). Voie rejetée dans cet état.
 
-Dernier essai RIR par l’ELF 0.1.98 en cours : un cœur entier, MemoryHigh=1800M,
-MemoryMax=2G, swap interdit, nice=5, timeout 60 min. Les essais à 50 % plafonnaient
-à ~21 min de CPU en 90 min mur ; la réussite historique demandait ~22 min CPU.
+Quatrième essai RIR par l’ELF 0.1.98 : un cœur entier, MemoryHigh=1800M,
+MemoryMax=2G, swap interdit, nice=5, timeout 60 min → rc=124, RIR 0 o,
+stderr 0 o, RSS max 2 090 316 Ko, 1 262,18 s CPU, 35 % CPU réel.
+
+Bilan : aucun des essais RIR par le moteur auto-hébergé ne produit de RIR
+complet. Le RIR par le binaire de référence est disponible mais le PE C0
+échoue à en produire un binaire valide. La chaîne Windows 0.1.98 reste
+bloquée sur la génération RIR/PE ; les artefacts non-Windows sont validés.
