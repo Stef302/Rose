@@ -125,7 +125,11 @@ RIR du moteur via cet ELF 0.1.98 :
 - MemoryHigh=950M, MemoryMax=1G, CPUQuota=75%, timeout 75 min → SIGTERM
   `rc=143` après 28:59, sortie vide ; le kernel confirme un OOM **dans le
   cgroup**, RSS anonyme 1 045 760 Ko ;
-- troisième essai en cours sous MemoryHigh=1536M, MemoryMax=2G, CPUQuota=50%,
-  swap interdit, timeout 90 min.
+- troisième essai MemoryHigh=1536M, MemoryMax=2G, CPUQuota=50%, timeout 90 min :
+  `rc=124`, RIR 0 o, stderr 0 o, RSS max 1 794 620 Ko, 1 269,27 s CPU, 23 % CPU réel.
 
-L'émission PE n'a pas démarré ; elle attend un RIR complet et contrôlé.
+RIR du même moteur par le binaire de référence 0.1.93 : rc=0, wall 0,07 s, RSS
+36 896 Ko, 1 579 903 o, SHA-256
+`9707c94d43fe200750585388e5387e2282c378e447d571f205202e1ce4fea99c`. Une émission
+PE C0 depuis ce RIR est en cours sous cgroup 2 Gio, CPUQuota 50%, timeout 80 min.
+Le résultat n’est pas encore connu ; un rejet reste conforme aux mesures historiques.
