@@ -149,21 +149,13 @@ sans sortie, stderr vide :
 - CPUQuota 50%, 90 min : `rc=124`, RSS max 1 146 848 Ko, 2 118,27 s CPU ;
 - CPUQuota 75%, 90 min : `rc=124`, RSS max 1 720 652 Ko, 2 111,88 s CPU ;
 - CPUQuota 100%, 60 min : `rc=124`, RSS max 2 032 204 Ko, ELF vide.
-Aucun n'a dépassé le plafond dur 2 Gio ; la compilation du moteur complet
-reste trop lente dans ces budgets. Aucune nouvelle tentative n'est prévue
-dans cette voie.
+Aucun n'a dépassé le plafond dur 2 Gio ; cette voie est trop lente dans ces
+budgets. Le moteur 0.1.98 déjà validé (sha256 `080893f4…`) est réutilisé
+pour continuer Windows sans refaire ce moteur.
 
-Pour avancer Windows sans refaire ce moteur, le moteur 0.1.98 déjà validé
-(sha256 `080893f4…`) a été copié dans le dossier persistant `w98-win`, avec
-son md5 de source exact (`94518b6b…`). Une précompilation **séquentielle**
-des quatre petits ELF est lancée via le C0 reconstruit, `--reutiliser`,
-`ROSE_PRECOMP_ONLY=1`, cgroup `MemoryMax=2G`, swap interdit, CPUQuota 25%,
-timeout 20 min. Sorties dans
-`/home/clausake/.local/share/opencode/rose-release-0198-build/w98-win/`.
-Cette étape n'est pas encore validée ; elle ne recompilera pas le moteur.
-Précompilation séquentielle réellement rejouée le 02/12 avec le C0 reconstruit
-(et moteur `moteur.elf` réutilisé) : **rc=0**, 2 min 22 s, RSS maximal
-226 048 Ko, `MemoryMax=2G`, `CPUQuota=25%`. Les quatre ELF sont valides AArch64 :
+La précompilation séquentielle des quatre petits ELF par le C0 reconstruit
+est **validée** : `rc=0`, 2 min 22 s, RSS maximal 226 048 Ko, MemoryMax 2G,
+CPUQuota 25%. Fichiers dans `w98-win/` :
 
 | ELF | octets | md5 |
 |---|---:|---|
@@ -172,7 +164,11 @@ Précompilation séquentielle réellement rejouée le 02/12 avec le C0 reconstru
 | `rose_shell_win.elf` | 104 520 | `889a6b071b30735de2bc44ab01243336` |
 | `rose_tray_win.elf` | 112 400 | `0c8a0543d5bc502405da8c0eeb26387c` |
 
-Ces hashes diffèrent de la précompilation avec `C0_new.elf` ; ils ne sont pas
-supposés octet-identiques. L'étape suivante RIR du moteur est maintenant lancée
-séparément sous cgroup `MemoryMax=1G`, `CPUQuota=50%`, timeout 60 min ; l'émission
-PE attendra son verdict.
+Les hashes diffèrent de l’ancien C0_new : pas de parité byte-à-byte revendiquée.
+Premier essai RIR du moteur via l’ELF 0.1.98, MemoryHigh=768M, MemoryMax=1G,
+CPUQuota=50%, timeout 60 min : `rc=124`, RIR vide, stderr vide, RSS max
+893 660 Ko, CPU 1 266,70 s. Pas d’OOM rapporté.
+
+Deuxième essai RIR **en cours** : même moteur, `MemoryHigh=950M`, `MemoryMax=1G`,
+swap interdit, CPUQuota=75%, timeout 75 min. L’émission PE ne commencera
+qu’après un RIR complet non vide et contrôle de sa provenance.
