@@ -161,5 +161,18 @@ des quatre petits ELF est lancée via le C0 reconstruit, `--reutiliser`,
 timeout 20 min. Sorties dans
 `/home/clausake/.local/share/opencode/rose-release-0198-build/w98-win/`.
 Cette étape n'est pas encore validée ; elle ne recompilera pas le moteur.
-Après validation des quatre ELF, la suite prévue sera le RIR par ce moteur
-C0 déjà validé puis l'émission PE, chacun dans un budget séparé et borné.
+Précompilation séquentielle réellement rejouée le 02/12 avec le C0 reconstruit
+(et moteur `moteur.elf` réutilisé) : **rc=0**, 2 min 22 s, RSS maximal
+226 048 Ko, `MemoryMax=2G`, `CPUQuota=25%`. Les quatre ELF sont valides AArch64 :
+
+| ELF | octets | md5 |
+|---|---:|---|
+| `emetteur_pe_x64.elf` | 263 424 | `627ab44201fd08059d871a6b62668a57` |
+| `pe_stub_ressources.elf` | 123 928 | `c38a4755fab5f25c4f45fdf4fc4eb436` |
+| `rose_shell_win.elf` | 104 520 | `889a6b071b30735de2bc44ab01243336` |
+| `rose_tray_win.elf` | 112 400 | `0c8a0543d5bc502405da8c0eeb26387c` |
+
+Ces hashes diffèrent de la précompilation avec `C0_new.elf` ; ils ne sont pas
+supposés octet-identiques. L'étape suivante RIR du moteur est maintenant lancée
+séparément sous cgroup `MemoryMax=1G`, `CPUQuota=50%`, timeout 60 min ; l'émission
+PE attendra son verdict.
