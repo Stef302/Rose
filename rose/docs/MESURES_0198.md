@@ -119,8 +119,13 @@ quatre petits ELF a réussi en réutilisant le moteur 0.1.98 déjà validé : rc
 2 min 22 s, RSS 226 048 Ko, MemoryMax=2G, CPUQuota=25%. Les quatre ELF sont
 valides AArch64 ; leurs tailles et md5 figurent dans `rose/docs/WINDOWS_0198.md`.
 
-RIR du moteur via cet ELF 0.1.98 : premier essai sous MemoryHigh=768M,
-MemoryMax=1G, CPUQuota=50%, timeout 60 min → `rc=124`, RIR 0 o, stderr 0 o,
-RSS max 893 660 Ko, CPU 1 266,70 s. Deuxième essai sous MemoryHigh=950M,
-MemoryMax=1G, CPUQuota=75%, timeout 75 min : **en cours** au moment de ce
-constat. L'émission PE n'a pas démarré.
+RIR du moteur via cet ELF 0.1.98 :
+- MemoryHigh=768M, MemoryMax=1G, CPUQuota=50%, timeout 60 min → `rc=124`, RIR
+  0 o, stderr 0 o, RSS max 893 660 Ko, CPU 1 266,70 s ;
+- MemoryHigh=950M, MemoryMax=1G, CPUQuota=75%, timeout 75 min → SIGTERM
+  `rc=143` après 28:59, sortie vide ; le kernel confirme un OOM **dans le
+  cgroup**, RSS anonyme 1 045 760 Ko ;
+- troisième essai en cours sous MemoryHigh=1536M, MemoryMax=2G, CPUQuota=50%,
+  swap interdit, timeout 90 min.
+
+L'émission PE n'a pas démarré ; elle attend un RIR complet et contrôlé.
