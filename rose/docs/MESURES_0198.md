@@ -111,8 +111,16 @@ Quatre essais plafonnés du moteur complet ont timeout sans sortie (stderr vide)
 | 100 % | 60 min | non consigné dans le rapport terminal | 2 032 204 Ko | 0 o | rc=124 |
 
 Ces chiffres indiquent un coût CPU/temps important ; ils ne prouvent pas à eux
-seuls une complexité précise ni une cause algorithmique unique. Aucune limite
-mémoire n'a été dépassée (plafond dur 2 Gio). Pour avancer Windows sans refaire
-ce moteur, la précompilation séquentielle des quatre petits ELF a été lancée en
-réutilisant le moteur 0.1.98 déjà validé, sous cgroup 2 Gio / CPUQuota 25 % ;
-son résultat doit encore être contrôlé.
+seuls une complexité précise ni une cause algorithmique unique. Aucun essai n'a
+atteint le plafond dur de 2 Gio.
+
+Pour avancer Windows sans refaire le moteur, la précompilation séquentielle des
+quatre petits ELF a réussi en réutilisant le moteur 0.1.98 déjà validé : rc=0,
+2 min 22 s, RSS 226 048 Ko, MemoryMax=2G, CPUQuota=25%. Les quatre ELF sont
+valides AArch64 ; leurs tailles et md5 figurent dans `rose/docs/WINDOWS_0198.md`.
+
+RIR du moteur via cet ELF 0.1.98 : premier essai sous MemoryHigh=768M,
+MemoryMax=1G, CPUQuota=50%, timeout 60 min → `rc=124`, RIR 0 o, stderr 0 o,
+RSS max 893 660 Ko, CPU 1 266,70 s. Deuxième essai sous MemoryHigh=950M,
+MemoryMax=1G, CPUQuota=75%, timeout 75 min : **en cours** au moment de ce
+constat. L'émission PE n'a pas démarré.
