@@ -167,3 +167,19 @@ réellement différente est lancée :
 Ce n'est pas un retry identique : le facteur limitant identifié était le temps
 CPU disponible, pas le format du RIR. Un PE n'est accepté que si `file` et
 `readelf` confirment MZ, PE32+ (`0x20B`) et machine `0x8664`, avec taille > 1 Mio.
+
+### Résultat de l'essai §7 — OOM cgroup confirmé
+
+`pe-host-rir-fullcpu` : SIGTERM `rc=143`, sortie 0 o, stderr 0 o. `systemd`
+rapporte `Result=oom-kill` après 48:41, avec 11:18 CPU. Le kernel a tué
+`emetteur_pe_x64` (pid 1563623) à RSS anonyme 2 088 820 Ko dans le cgroup
+`MemoryMax=2G`. Même à plein cœur, l'émetteur PE ne termine pas sur le RIR
+complet : le facteur limitant est la mémoire de l'émetteur, pas le quota CPU.
+
+**Arrêt des essais** : aucune autre configuration n'est tentative dans le
+budget ≤2 Gio. Le diagnostic complet est : (1) le RIR selfhost ne termine pas à
+cause de la concaténation O(n²) dans le moteur livré ; (2) le RIR hôte est
+disponible mais l'émetteur PE C0 consomme >2 Gio et échoue ; (3) le patch
+dichotomique de `x_func_lbl` est rejeté (gain dans le bruit + PE différant de
+316 octets). Le blocage Windows 0.1.98 reste donc ouvert et la publication
+doit rester refusée par le gate.
