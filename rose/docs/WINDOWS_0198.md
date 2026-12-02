@@ -185,9 +185,16 @@ après 80 min, `rc=124`, sortie 0 o, RSS max 1 669 248 Ko, 672,84 s CPU, 14 %
 CPU réel. Aucun `MZ` : la voie RIR hôte est rejetée dans cet état, comme dans
 les mesures historiques.
 
-Un dernier essai RIR par l’ELF 0.1.98 est en cours avec une configuration
-réellement différente : un cœur entier (`CPUQuota=100%`), `MemoryHigh=1800M`,
-`MemoryMax=2G`, swap interdit, `nice=5`, timeout 60 min. Les essais précédents
-à 50 % n’obtenaient que ~21 min de CPU en 90 min mur, proches des ~22 min
-de la réussite historique ; cette tentative vise à lever la limitation CPU.
-Aucune sortie PE ne sera tentée sans RIR complet validé.
+Quatrième et dernier essai RIR par l’ELF 0.1.98 : un cœur entier,
+MemoryHigh=1800M, MemoryMax=2G, swap interdit, nice=5, timeout 60 min →
+`rc=124`, RIR 0 o, stderr 0 o, RSS max 2 090 316 Ko, 1 262,18 s CPU,
+35 % CPU réel. Aucun des quatre budgets testés ne produit de RIR complet.
+
+**Blocage précis** : la génération du RIR complet du moteur par le moteur
+auto-hébergé 0.1.98 ne termine dans aucun budget sûr testé. Quatre essais
+bornés (1 Gio / 50 %, 1 Gio / 75 % → OOM cgroup, 2 Gio / 50 %, 2 Gio / 100 %)
+ont rendu rc=124 ou rc=143 avec une sortie vide ; le RIR hôte est disponible
+en 0,07 s mais l’émetteur PE C0 échoue à en produire un PE valide (timeout
+80 min, 0 octet). Le chemin Windows 0.1.98 reste donc bloqué sur cette étape.
+Les artefacts Linux arm64, WASM, APK, VSIX et skill 0.1.98 sont déjà validés.
+La release ne doit pas être publiée avec des artefacts Windows périmés.
