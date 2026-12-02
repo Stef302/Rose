@@ -183,3 +183,11 @@ disponible mais l'émetteur PE C0 consomme >2 Gio et échoue ; (3) le patch
 dichotomique de `x_func_lbl` est rejeté (gain dans le bruit + PE différant de
 316 octets). Le blocage Windows 0.1.98 reste donc ouvert et la publication
 doit rester refusée par le gate.
+
+## 8. Essai PE 4 Gio (02/12, après reprise)
+
+Essai unique `emetteur_pe_x64.elf moteur_complet-host.rir` sous cgroup
+`MemoryHigh=3600M MemoryMax=4G MemorySwapMax=0 CPUQuota=100%`, timeout 5400 s,
+démarré 19:55:26Z. Configuration jamais testée pour le PE (les précédents
+étaient bornés à 2 Gio : OOM à 2 088 820 Ko). Le résultat (rc, octets, validité
+MZ/0x20B/0x8664) est consigné à la fin de l'essai, sans relance à l'identique.
