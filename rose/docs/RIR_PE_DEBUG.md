@@ -225,3 +225,20 @@ d'oom-kill).
 de 4 Gio. Les échecs précédents venaient du plafond 2 Gio, pas du format.
 Il reste à assembler les 5 artefacts Windows (rose.exe, shell, tray, setup,
 payload) avec ce PE comme moteur, puis rejouer `scripts/release-0198.sh`.
+
+## 10. PE Windows complet 0.1.98 — PRODUIT (02/12, 22:15)
+
+L'essai 4 Gio du §8 a abouti (rc=0, `Exit status: 0`) :
+- `w98-win/rose_complet-4g.exe` : **2 663 936 octets**, sha256
+  `303a5dda99c09c62ec0e9aebd7d74c0bea1863c0c59cdf7e2774c071f6385f07`
+- En-têtes validés par lecture binaire : `MZ`, signature `PE\0\0`, machine
+  `0x8664`, magic `0x20B` (PE32+), 4 sections.
+- Coût : 4 775,46 s CPU (99 % du quota) pour 4 777 s murs, RSS max 2 540 992 Ko.
+- Comparaison avec l'échec §7 (2 Gio) : le plafond 2 Gio était bien le facteur
+  bloquant (pic 2 540 992 Ko > 2 097 152 Ko). Le 4 Gio est donc la première
+  configuration qui termine ; la mémoire de l'émetteur, pas le CPU, était la
+  limite.
+
+Conséquence : les 5 artefacts Windows peuvent être assemblés à partir de ce PE
+(`rose.exe`, shell, tray, setup avec RCDATA 3 = payload) et la release v0.1.98
+n'est plus bloquée par le RIR/PE, sous réserve des contrôles d'assemblage.
