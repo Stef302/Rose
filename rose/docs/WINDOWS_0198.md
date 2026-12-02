@@ -143,17 +143,18 @@ Le C0 reconstruit a ensuite compilé deux sources témoins sous cgroup
 n'a pas affiché de texte ; le témoin minimal `>> 7` a produit un ELF AArch64 de
 10 120 o qui a affiché `7`, `rc=0`, RSS maximal 3 356 Ko.
 
-Deux tentatives du moteur complet 0.1.98 par le C0 reconstruit ont expiré sans
-sortie, stderr vide :
+Trois tentatives du moteur complet 0.1.98 par le C0 reconstruit ont expiré
+sans sortie, stderr vide :
 - CPUQuota 25%, 90 min : `rc=124`, RSS max 245 088 Ko, 1 349,59 s CPU ;
-- CPUQuota 50%, 90 min : `rc=124`, RSS max 1 146 848 Ko, 2 118,27 s CPU.
-Ces mesures indiquent un goulot CPU/temps ; aucun dépassement de MemoryMax 2 Gio
-n'a été rapporté. La deuxième tentative avait `MemoryHigh=1G`, ce qui a pu
-ralentir le processus ; aucune hausse du plafond dur n'a été faite.
+- CPUQuota 50%, 90 min : `rc=124`, RSS max 1 146 848 Ko, 2 118,27 s CPU ;
+- CPUQuota 75%, 90 min : `rc=124`, RSS max 1 720 652 Ko, 2 111,88 s CPU.
+Aucun essai n'a atteint `MemoryMax=2G`. Le temps CPU plafonne autour de 35 min
+malgré des quotas plus hauts ; `MemoryHigh`/reclaim et la charge concurrente
+peuvent ralentir le processus. Aucun relèvement du plafond dur n'a été fait.
 
-Troisième tentative distincte **en cours** : `MemoryHigh=1536M`, `MemoryMax=2G`,
-swap interdit, CPUQuota 75%, priorité CPU et I/O basse, timeout dur 90 min.
-Sorties/journaux persistants dans
+Quatrième tentative distincte **en cours** : `MemoryHigh=1843M`, `MemoryMax=2G`,
+swap interdit, CPUQuota 100% (un cœur), priorité `nice 5` et I/O basse,
+timeout dur 60 min. Sorties/journaux persistants dans
 `/home/clausake/.local/share/opencode/rose-release-0198-build/`. Pas de retry
 automatique. Succès seulement après contrôle ELF, `--version`/`info`,
 vérifications et tests.
