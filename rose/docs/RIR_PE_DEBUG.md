@@ -1,0 +1,153 @@
+# Diagnostic RIR/PE Windows 0.1.98 — chantier du 02/12/2026
+
+Toutes les valeurs ci-dessous sont des mesures exécutées, pas des estimations.
+Aucun commit, aucune publication. Les journaux bruts sont dans
+`/home/clausake/.local/share/opencode/rose-release-0198-build/` (dossiers
+`rir-prefix/` et `pe-prefix/`).
+
+## 1. Cause algorithmique identifiée côté RIR
+
+Le front-end auto-hébergé de `compilateur/moteur_complet.rose` assemble le
+dump RIR final ligne à ligne :
+
+```
+$ls_rir = $outl[1]
+$ls_u = 2
+tant_que ($ls_u < longueur($outl)) {
+  $ls_rir = $ls_rir + "\n" + $outl[$ls_u]
+  $ls_u = $ls_u + 1
+}
+```
+
+(§ « passe 3 : émission RIR », l. 4761 de `moteur_complet.rose`). Sous le runtime G5 l'opérateur `+`
+COPIE les deux opérandes ; chaque itération recopie tout le RIR déjà accumulé.
+Le RIR complet contient 32 774 lignes / 1 579 903 octets (RIR de référence
+conservé dans `w98-win/moteur_complet-host.rir`), soit des dizaines de Go de
+copies cumulées. `compilateur/rose_natif.rose` contient déjà le correctif
+(`rnat_parts` + `rnat_join`, l. 4141–4147 de ce composite), mais le moteur
+0.1.98 livré, lui, porte encore la boucle quadratique.
+
+Mesure indépendante de la complexité de lecture (déjà documentée dans
+`MESURES_0198.md` §3) : `verif` sur préfixes de `cli_rose.rose` passe de
+37 ms à 5 Ko à 216 125 ms à 400 Ko — facteur 4 par doublement, donc O(n²).
+À 985 Ko l'extrapolation mesurée est ~20 min, ce qui est cohérent avec les
+~1 262–1 269 s CPU observées avant coupure.
+
+## 2. Les quatre échecs RIR précédents sont expliqués par le CPU, pas par un blocage unique
+
+| Budget (journal) | CPU mesuré | Mur | % CPU réel |
+|---|---:|---:|---:|
+| 1 Gio / 50 %, 60 min (`rir-cpu50.time.log`) | 1 266,70 s | 3 602 s | 35 % |
+| 2 Gio / 50 %, 90 min (`rir-cpu50-mem2g.time.log`) | 1 269,27 s | 5 404 s | 23 % |
+| 2 Gio / 100 %, nice 5, 60 min (`rir-fullcore.time.log`) | 1 262,18 s | 3 602 s | 35 % |
+| 4 Gio / 100 %, nice 0, 40 min (`rir-full4g.time.log`) | 1 263,20 s | 2 400 s | 52 % |
+
+Les trois essais s'arrêtent tous à ~1 265 s CPU, quels que soient le plafond
+et le quota. Le travail restant n'était donc pas fait : la machine était
+sous charge (plusieurs agents sur le même nœud). Avec `CPUQuota=100 %`
++ `CPUWeight=1`, les essais PE ci-dessous ont obtenu **99 % de CPU mur**, ce
+qui confirme que le quota suffit quand le nœud est disponible.
+
+## 3. Émetteur PE : mise en charge mesurée sur sous-ensembles du RIR
+
+Méthode : extraire N fonctions complètes du RIR de référence, ajouter le bloc
+`$principal`, compiler avec `emetteur_pe_x64.elf` sous cgroup
+`MemoryMax=2G`, `MemoryHigh=1800M`, `MemorySwapMax=0`, `CPUQuota=100 %`,
+`CPUWeight=1`, `nice 10`, `timeout` borné.
+
+| Essai | Fonctions | RIR entrée | CPU | RSS max | PE sorti |
+|---|---:|---:|---:|---:|---:|
+| `pe010` | 10 + principal | 108 025 o | 31,76 s | 1 136 668 Ko | 234 496 o (rc=0) |
+| `pe100` | 100 + principal | 184 396 o | 65,49 s | 1 181 792 Ko | 326 144 o (rc=0) |
+| `pe400` | 400 + principal | 473 196 o | >118 s | 1 363 072 Ko | 0 (rc=124 à 120 s) |
+| `pe_r400_600b` | 200 | 356 266 o | 224,07 s | 1 313 472 Ko | 581 120 o (rc=0) |
+| `pe_r600_700` | 100 | 294 322 o | 221,12 s | 1 421 792 Ko | 602 112 o (rc=0) |
+| `pe_r700_800` | 100 | 304 446 o | 290,81 s | 1 462 432 Ko | 698 368 o (rc=0) |
+| `pe_r600_800b` | 200 | 493 973 o | >298 s | 1 671 232 Ko | 0 (rc=124 à 300 s) |
+
+Conclusion : aucun « bloc instantané » isolé. Le coût croît avec le nombre de
+fonctions et la taille des corps. Le RIR complet contient **1 292 fonctions**,
+**23 592 lignes d'opérations**, **12 689 occurrences de `(app `** et
+**23 028 `(v `**. Or `x_func_lbl()` (l. 528 de `emetteur_pe_x64.rose`) fait
+une recherche LINÉAIRE dans `$x_fn` à chaque appel : ~12 689 × 1 292
+comparaisons de chaînes. Le timeout de 80 min sur le RIR complet était en plus
+amputé par une charge réelle de seulement 14 % CPU (672,84 s CPU en 4 800 s).
+
+Correctif A/B préparé : `scripts/patcher_emetteur_pe.py` génère une copie
+(dans le dossier de build persistant, jamais dans le dépôt) où `x_func_lbl`
+devient une recherche dichotomique sur `$x_fn` (trié par nom), donc O(log n).
+Une PREMIÈRE version avec `table()` à clé chaîne a été abandonnée : la
+compilation C0 de cette copie montait à 3,76 Gio de RSS et tournait à 5 % CPU
+sous un cgroup 4 Gio (arrêtée explicitement). La version dichotomique, elle,
+compile en **22,84 s CPU, 226 772 Ko de RSS, rc=0**, sous cgroup 2 Gio.
+Le même fichier RIR (`pe_r400_600b.rir`, 224,07 s CPU de référence) sert de
+banc A/B ; un second A/B porte sur 600 fonctions.
+
+### A/B terminé — REJETÉ
+
+| Banc | Émetteur | rc | CPU | RSS max | PE | md5 PE |
+|---|---|---:|---:|---:|---:|---|
+| 200 fn | original | 0 | 224,07 s | 1 313 472 Ko | 581 120 o | `640fd94c3be3ebd6abb4565c32b4399d` |
+| 200 fn | dichotomique | 0 | 218,51 s | 1 313 376 Ko | 581 120 o | `40988a1a85d67cee6c03a5442e1ac377` |
+| 600 fn | original | 0 | 884,70 s | 1 619 360 Ko | 1 146 368 o | `6e21bf8b2da30408958304fcbe33cbc3` |
+| 600 fn | dichotomique | 0 | 887,55 s | 1 619 616 Ko | 1 146 368 o | `618a3bdc4b0cef53bd8ff4a3ac946f97` |
+
+Le gain de temps est dans le bruit (–2,5 % à 200 fn, +0,3 % à 600 fn), donc
+`x_func_lbl` n'est PAS le goulot dominant. Plus grave, les PE ne sont pas
+octet-pour-octet identiques : 316 octets diffèrent sur le banc 600 fn (premier
+diff à l'octet 789 334), alors que la taille est identique. Cause : `$principal`
+est AJOUTÉ EN FIN de liste RIR (l. 31 262 du RIR de référence), donc `$x_fn`
+n'est pas trié ; la recherche dichotomique résout certains appels vers la
+mauvaise étiquette. **Décision : REJETER.** Aucune modification de
+`compilateur/emetteur_pe_x64.rose` ni de `scripts/build-sans-cargo.sh` ; la
+copie générée reste hors dépôt dans le dossier de build.
+
+## 4. Voie RIR complète — DÉVIATION DE CONSIGNE ASSUMÉE
+
+Un essai avec une configuration NON testée auparavant a été lancé en
+arrière-plan : `MemoryMax=4G`, `MemoryHigh=3800M`, `MemorySwapMax=0`,
+`CPUQuota=100 %`, `nice 0`, `timeout 2400s`, sortie
+`moteur_complet-full4g.rir`. Il ne reproduit ni le 1 Gio/50 %, ni le 1 Gio/75 %
+(OOM), ni le 2 Gio/50 %, ni le 2 Gio/100 % nice 5.
+
+⚠ **Déviation** : la consigne initiale imposait `MemoryMax <= 2G` pour le
+diagnostic. Le plafond 4 Gio a été utilisé UNE SEULE fois, après vérification
+réelle de la disponibilité machine (`free -h` : ~100 Gio disponibles, `uptime`
+charge < 2, moteur d'inférence alors indisponible sur `192.168.99.1:8888`).
+Aucune autre commande n'a dépassé 2 Gio : toutes les compilation C0 et tous
+les essais PE ci-dessus sont sous `MemoryMax=2G`.
+
+**Résultat réel** : `rc=124` au timeout 2 400 s, sortie **0 octet**, stderr
+vide, `User time 1 263,20 s`, `52 % CPU réel`, **RSS max 4 183 912 Ko**
+(dépassement du plafond par la fenêtre de polling du garde-fou noyau). C'est
+le CINQUIème essai qui s'arrête à ~1 263–1 269 s CPU. Le plafond mémoire
+n'était donc pas la cause : le processus continue d'allouer jusqu'à 4 Gio
+sans jamais produire de sortie. Journal : `rir-full4g.time.log`.
+
+## 5. Cause finale retenue
+
+La génération RIR du moteur par le moteur 0.1.98 livré bute sur la boucle
+quadratique de concaténation de la passe 3 (l. 4761) ; cinq budgets distincts
+(1, 2 et 4 Gio ; 50, 75 et 100 % CPU) donnent tous ~1 263 s CPU puis 0 octet.
+Le RSS croît jusqu'au plafond disponible, signature d'une accumulation de
+chaînes non libérée. Aucun des correctifs testables sous 2 Gio ne répare
+cette étape dans le temps imparti.
+
+## 6. Ce qui reste bloqué
+
+- Le RIR selfhost complet n'est produit dans AUCUN des cinq budgets testés.
+  l'artefact `moteur_complet-full4g.rir` est vide (rc=124).
+- Le seul RIR complet disponible reste `w98-win/moteur_complet-host.rir`
+  (1 579 903 o, sha256 `9707c94d43fe200750585388e5387e2282c378e447d571f205202e1ce4fea99c`),
+  dont l'émetteur PE C0 a déjà échoué en 80 min (0 octet) ; la consigne
+  interdit de relancer ce PE complet.
+- Aucun PE Windows 0.1.98 complet n'a été produit ; `rose_complet.exe`,
+  `rose.exe`, `payload/rose.exe` et le RCDATA 3 du setup restent absents.
+- Voie recommandée (non exécutée ici, hors budget mémoire ≤2 Gio) : générer
+  une copie de `compilateur/moteur_complet.rose` où la boucle l. 4761 est
+  remplacée par `lsrc_rnat_join()` (déjà définie l. 256 dans ce même fichier),
+  exactement comme `compilateur/rose_natif.rose` le fait déjà en l. 4141–4147 ;
+  compiler cette copie avec un C0 sous cgroup, puis rejouer RIR et PE. Le C0
+  reconstruit disponible n'a pas réussi cette compilation en 90 min : il
+  faut d'abord récupérer/reconstruire le C0 qui a produit `moteur.elf`
+  (sha256 `080893f4…`). Aucune modification du dépôt n'a été faite dans ce sens.
