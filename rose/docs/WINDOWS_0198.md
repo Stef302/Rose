@@ -143,18 +143,23 @@ Le C0 reconstruit a ensuite compilé deux sources témoins sous cgroup
 n'a pas affiché de texte ; le témoin minimal `>> 7` a produit un ELF AArch64 de
 10 120 o qui a affiché `7`, `rc=0`, RSS maximal 3 356 Ko.
 
-Trois tentatives du moteur complet 0.1.98 par le C0 reconstruit ont expiré
+Quatre tentatives du moteur complet 0.1.98 par le C0 reconstruit ont expiré
 sans sortie, stderr vide :
 - CPUQuota 25%, 90 min : `rc=124`, RSS max 245 088 Ko, 1 349,59 s CPU ;
 - CPUQuota 50%, 90 min : `rc=124`, RSS max 1 146 848 Ko, 2 118,27 s CPU ;
-- CPUQuota 75%, 90 min : `rc=124`, RSS max 1 720 652 Ko, 2 111,88 s CPU.
-Aucun essai n'a atteint `MemoryMax=2G`. Le temps CPU plafonne autour de 35 min
-malgré des quotas plus hauts ; `MemoryHigh`/reclaim et la charge concurrente
-peuvent ralentir le processus. Aucun relèvement du plafond dur n'a été fait.
+- CPUQuota 75%, 90 min : `rc=124`, RSS max 1 720 652 Ko, 2 111,88 s CPU ;
+- CPUQuota 100%, 60 min : `rc=124`, RSS max 2 032 204 Ko, ELF vide.
+Aucun n'a dépassé le plafond dur 2 Gio ; la compilation du moteur complet
+reste trop lente dans ces budgets. Aucune nouvelle tentative n'est prévue
+dans cette voie.
 
-Quatrième tentative distincte **en cours** : `MemoryHigh=1843M`, `MemoryMax=2G`,
-swap interdit, CPUQuota 100% (un cœur), priorité `nice 5` et I/O basse,
-timeout dur 60 min. Sorties/journaux persistants dans
-`/home/clausake/.local/share/opencode/rose-release-0198-build/`. Pas de retry
-automatique. Succès seulement après contrôle ELF, `--version`/`info`,
-vérifications et tests.
+Pour avancer Windows sans refaire ce moteur, le moteur 0.1.98 déjà validé
+(sha256 `080893f4…`) a été copié dans le dossier persistant `w98-win`, avec
+son md5 de source exact (`94518b6b…`). Une précompilation **séquentielle**
+des quatre petits ELF est lancée via le C0 reconstruit, `--reutiliser`,
+`ROSE_PRECOMP_ONLY=1`, cgroup `MemoryMax=2G`, swap interdit, CPUQuota 25%,
+timeout 20 min. Sorties dans
+`/home/clausake/.local/share/opencode/rose-release-0198-build/w98-win/`.
+Cette étape n'est pas encore validée ; elle ne recompilera pas le moteur.
+Après validation des quatre ELF, la suite prévue sera le RIR par ce moteur
+C0 déjà validé puis l'émission PE, chacun dans un budget séparé et borné.

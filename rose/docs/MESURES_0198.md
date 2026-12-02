@@ -74,3 +74,45 @@ est quadratique et consommateur de mémoire.
   le WASM 0.1.98 livré (`c6a6f9e0…`) a été produit par `emetteur_wasm.rose`
   exécuté par le binaire de référence.
 - PE Windows 0.1.98 : en cours d'émission au moment de ce constat.
+
+## Addendum bootstrap C0 — 02/12/2026
+
+Le C0 source→ELF temporaire perdu au reboot a été reconstruit en deux étapes
+sous cgroup :
+
+1. Le binaire de référence 0.1.93 a généré le RIR de
+   `compilateur/rose_natif.rose` : **925 198 o**, SHA-256
+   `871e8b0efa73cb1c695d850fcd8ce64ca8b0d1eda0ba5b1a9769bc8629c7db50`,
+   rc=0, **0,06 s**, RSS **24 100 Ko**, `MemoryMax=1G`, `CPUQuota=50%`.
+2. Le même binaire a exécuté `emetteur_elf.rose` sur ce RIR et produit
+   `C0-0198-rir-to-elf.elf` : ELF64 AArch64, **2 191 192 o**, SHA-256
+   `b4ff6199a7a13c51033136c4ec3844101ea052b7d544c21a6221499ba72f3ffe`,
+   rc=0, wall **48,73 s**, RSS **586 152 Ko**, swap 0,
+   `MemoryMax=2G`, `CPUQuota=50%`.
+3. Smoke `>> 7` compilé par ce C0 : ELF AArch64 **10 120 o**, exécution
+   `stdout=7`, rc=0, RSS max **3 356 Ko**, sous `MemoryMax=1G`, `CPUQuota=25%`.
+   Un témoin séparé `afficher("C0 0198 OK")` a donné un ELF valide mais n'a
+   pas affiché de texte ; il n'est pas compté comme réussite fonctionnelle.
+
+Ce bootstrap est **partiel** : le frontend RIR provient du binaire de référence
+et l'émetteur Rose a été exécuté par cette référence. Le C0 émis est autonome
+pour la compilation source→ELF, mais la propriété C1=C2 n'a pas encore été
+rejouée avec ce C0.
+
+### Compilation du moteur complet par le C0 reconstruit
+
+Quatre essais plafonnés du moteur complet ont timeout sans sortie (stderr vide) :
+
+| CPUQuota | Timeout mur | CPU effectif mesuré | RSS maximal | ELF sorti | Verdict |
+|---:|---:|---:|---:|---:|---|
+| 25 % | 90 min | 1 349,59 s | 245 088 Ko | 0 o | rc=124 |
+| 50 % | 90 min | 2 118,27 s | 1 146 848 Ko | 0 o | rc=124 |
+| 75 % | 90 min | 2 111,88 s | 1 720 652 Ko | 0 o | rc=124 |
+| 100 % | 60 min | non consigné dans le rapport terminal | 2 032 204 Ko | 0 o | rc=124 |
+
+Ces chiffres indiquent un coût CPU/temps important ; ils ne prouvent pas à eux
+seuls une complexité précise ni une cause algorithmique unique. Aucune limite
+mémoire n'a été dépassée (plafond dur 2 Gio). Pour avancer Windows sans refaire
+ce moteur, la précompilation séquentielle des quatre petits ELF a été lancée en
+réutilisant le moteur 0.1.98 déjà validé, sous cgroup 2 Gio / CPUQuota 25 % ;
+son résultat doit encore être contrôlé.
