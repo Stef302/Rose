@@ -206,3 +206,22 @@ Contrôle programmatique (script Python, un seul passage) sur
 
 Cette vérification ne dépend pas de l'essai PE en cours ; elle valide la chaîne
 non-Windows déjà publiée.
+
+## 10. PE32+ complet 0.1.98 OBTENU — essai 4 Gio (02/12)
+
+L'essai unique du §8 a terminé **rc=0** : le plafond 4 Gio lève l'OOM qui
+tuait l'émetteur à 2 Gio (pic 2 540 992 Ko, sous le plafond 4 Gio, pas
+d'oom-kill).
+
+- Fichier : `/home/clausake/.local/share/opencode/rose-release-0198-build/w98-win/rose_complet-4g.exe`
+- Taille : **2 663 936 o**
+- `sha256` : `303a5dda99c09c62ec0e9aebd7d74c0bea1863c0c59cdf7e2774c071f6385f07`
+- En-tête : `MZ` ; signature `PE\0\0` (`50450000`) ; machine `0x8664` ;
+  magic `0x20B` (PE32+) ; 4 sections.
+- Timing : 4 775,46 s CPU (99 % du quota), 1 h 19 min 37 s de mur ;
+  635 442 défauts de page mineurs, 0 échange.
+
+**Conclusion** : le PE Windows complet 0.1.98 existe, avec un plafond mémoire
+de 4 Gio. Les échecs précédents venaient du plafond 2 Gio, pas du format.
+Il reste à assembler les 5 artefacts Windows (rose.exe, shell, tray, setup,
+payload) avec ce PE comme moteur, puis rejouer `scripts/release-0198.sh`.
