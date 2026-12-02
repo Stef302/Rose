@@ -165,10 +165,14 @@ CPUQuota 25%. Fichiers dans `w98-win/` :
 | `rose_tray_win.elf` | 112 400 | `0c8a0543d5bc502405da8c0eeb26387c` |
 
 Les hashes diffèrent de l’ancien C0_new : pas de parité byte-à-byte revendiquée.
-Premier essai RIR du moteur via l’ELF 0.1.98, MemoryHigh=768M, MemoryMax=1G,
-CPUQuota=50%, timeout 60 min : `rc=124`, RIR vide, stderr vide, RSS max
-893 660 Ko, CPU 1 266,70 s. Pas d’OOM rapporté.
+Deux essais RIR ont échoué sous cgroup 1 Gio :
+- MemoryHigh=768M, CPUQuota=50%, timeout 60 min : `rc=124`, RIR vide, stderr
+  vide, RSS max 893 660 Ko, CPU 1 266,70 s ; pas d’OOM rapporté.
+- MemoryHigh=950M, CPUQuota=75%, timeout 75 min : SIGTERM `rc=143` après
+  28:59, RIR vide. `systemd` a confirmé `Result=oom-kill`; le kernel a tué
+  `moteur.elf` à RSS anonyme 1 045 760 Ko dans ce cgroup. Le quota dur 1 Gio
+  était insuffisant pour le RIR complet.
 
-Deuxième essai RIR **en cours** : même moteur, `MemoryHigh=950M`, `MemoryMax=1G`,
-swap interdit, CPUQuota=75%, timeout 75 min. L’émission PE ne commencera
-qu’après un RIR complet non vide et contrôle de sa provenance.
+Troisième essai RIR **en cours** : MemoryHigh=1536M, MemoryMax=2G, swap interdit,
+CPUQuota=50%, timeout 90 min. C’est le maximum mémoire autorisé. L’émission PE
+ne commencera qu’après un RIR complet non vide et contrôle de sa provenance.
