@@ -130,6 +130,11 @@ RIR du moteur via cet ELF 0.1.98 :
 
 RIR du même moteur par le binaire de référence 0.1.93 : rc=0, wall 0,07 s, RSS
 36 896 Ko, 1 579 903 o, SHA-256
-`9707c94d43fe200750585388e5387e2282c378e447d571f205202e1ce4fea99c`. Une émission
-PE C0 depuis ce RIR est en cours sous cgroup 2 Gio, CPUQuota 50%, timeout 80 min.
-Le résultat n’est pas encore connu ; un rejet reste conforme aux mesures historiques.
+`9707c94d43fe200750585388e5387e2282c378e447d571f205202e1ce4fea99c`.
+
+PE C0 depuis ce RIR hôte : timeout 80 min, rc=124, sortie 0 o, RSS max
+1 669 248 Ko, 672,84 s CPU (14 % CPU réel). Voie rejetée dans cet état.
+
+Dernier essai RIR par l’ELF 0.1.98 en cours : un cœur entier, MemoryHigh=1800M,
+MemoryMax=2G, swap interdit, nice=5, timeout 60 min. Les essais à 50 % plafonnaient
+à ~21 min de CPU en 90 min mur ; la réussite historique demandait ~22 min CPU.
