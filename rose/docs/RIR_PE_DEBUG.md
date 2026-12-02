@@ -191,3 +191,18 @@ Essai unique `emetteur_pe_x64.elf moteur_complet-host.rir` sous cgroup
 démarré 19:55:26Z. Configuration jamais testée pour le PE (les précédents
 étaient bornés à 2 Gio : OOM à 2 088 820 Ko). Le résultat (rc, octets, validité
 MZ/0x20B/0x8664) est consigné à la fin de l'essai, sans relance à l'identique.
+
+## 9. Cohérence des artefacts 0.1.98 — vérifiée le 02/12
+
+Contrôle programmatique (script Python, un seul passage) sur
+`docs/telechargements/` :
+
+- `SHA256SUMS` : **42 entrées, 42 sha256 identiques au disque, 0 divergence,
+  0 fichier manquant**.
+- `releases.json` : entrée `0.1.98` présente ; les 5 assets déclarés sont tous
+  sur disque et leur `sha256` correspond à l'octet près :
+  `rose-langage-0.1.98.vsix`, `rose-wasm.wasm`, `rose-skill.zip`,
+  `rose-android-0.1.98.apk`, `rose-aarch64-linux`.
+
+Cette vérification ne dépend pas de l'essai PE en cours ; elle valide la chaîne
+non-Windows déjà publiée.
