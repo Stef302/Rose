@@ -284,3 +284,18 @@ a servi d'entrée à l'assemblage prévu par `scripts/build-sans-cargo.sh` §5, 
   9 assets pour 0.1.98, `url` renseignée) et correction du gate qui prenait une
   copie périmée `docs/telechargements/Rose-win-Setup.exe` (0.1.97, conservée en
   `.bak-0.1.97`) à la place du dossier explicite `--assets-dir`.
+
+## 13. Publication v0.1.98 (03/12)
+
+- PR #14 `fork/rose-0198-release` → `main` : fusionnée, `main` = `758ade3a`.
+- Tag `v0.1.98` = `758ade3a`.
+- Release `https://github.com/Stef302/Rose/releases/tag/v0.1.98` publiée (non brouillon,
+  non prérelease) avec **9 assets** : `rose-aarch64-linux`, `Rose-win-Setup.exe`,
+  `rose.exe`, `rose-shell.exe`, `rose-tray.exe`, `rose-android-0.1.98.apk`,
+  `rose-langage-0.1.98.vsix`, `rose-wasm.wasm`, `rose-skill.zip`.
+- Empreintes revérifiées **après téléchargement** depuis la release :
+  `rose-wasm.wasm` = `c6a6f9e0…`, `rose-aarch64-linux` = `080893f4…`,
+  `rose.exe` = `303a5dda…` — identiques aux fichiers locaux.
+- GitHub Pages (construit à 06:32:50Z) : `SHA256SUMS` = `d04d013e…` (identique au
+  dépôt), `rose-wasm.wasm` = `c6a6f9e0…`, `index.html` = `071754c2…` (identique),
+  `Rose-win-Setup.exe` servi = `6513e864…` (3 396 096 o).
