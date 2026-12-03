@@ -16,7 +16,9 @@
 | `aot-rir` avec diagnostic (commande ajoutée hors dépôt) | `op non couverte : bloc (1 instrs)` | 704 s |
 | `aot-rir` sur RIR où la ligne `bloc` est remplacée par `expr (n 0)` (numérotation préservée) | ELF 3 763 305 o émis, **mais `SIGILL` dès `0x4000ac`** | 692 s, RSS 2 883 140 Ko |
 | RIR **frais** régénéré par `moteur-fix.elf rir` (1 580 357 o, **0 ligne `bloc`**) → `aot-rir` | ELF 3 764 901 o émis, **même `SIGILL` à `0x4000ac`** | 675 s, RSS 2 879 940 Ko |
-| C0 sur source compactée avec `MemoryMax=2G` | **exit 9** (`ExecMainStatus=9`), 0 octet — la compilation a besoin de > 2 Gio | — |
+| C0 sur source compactée avec `MemoryMax=2G` | **exit 9** (`ExecMainStatus=9`), 0 octet | — |
+| idem avec `MemoryMax=3G` | **exit 9**, 0 octet | — |
+| idem avec `MemoryMax=4G` | **ELF 3 764 900 o**, sha `253a16d5…` | 28 min 51 s |
 
 Le gain de la source compactée est réel et reproductible par
 `scripts/compact-source-0198.sh` : il ne change **aucun octet** de l'ELF produit.
@@ -38,8 +40,9 @@ le code dépasse une certaine taille. Les petits programmes émis par `aot`
 fonctionnent ; le moteur complet, non.
 
 Aucun ELF issu de cette voie n'est utilisable à ce stade. Le seuil de mémoire
-de la compilation C0 est par ailleurs mesuré : **2 Gio échouent** (exit 9),
-4 Gio réussissent ; un essai à 3 Gio est en cours.
+de la compilation C0 est par ailleurs mesuré : **2 Gio et 3 Gio échouent**
+(exit 9, 0 octet), **4 Gio réussissent** (28 min 51 s, ELF byte-identique).
+Le self-host actuel ne peut donc pas encore être qualifié de « peu de RAM ».
 
 ## 2. Pourquoi le front-end du moteur reste lent
 
