@@ -65,7 +65,7 @@ Sur des petits fichiers, les médianes de démarrage, exécution, vérification 
 les mesures effectuées : 50 Ko, 3,17 s ; 100 Ko, 14,27 s ; 200 Ko, 57,15 s ;
 400 Ko, 216,13 s. Un fichier de 611 Ko a été tué par SIGTERM après 560 s avec
 ~4,5 Gio RSS. La cause exacte du signal système n'a pas été établie.
-Le moteur C0 interprète le RIR et n'intègre pas le JIT Cranelift.
+Le moteur C0 interprète la RIR ; il n'émet pas de code machine à l'exécution (pas de compilation à chaud ni d'AOT dans le binaire distribué).
 
 ## IA en Rose
 

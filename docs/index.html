@@ -823,7 +823,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
           <code class="inline">sinon</code>, <code class="inline">tant_que</code>, <code class="inline">pour</code>,
           <code class="inline">retour</code>, <code class="inline">vrai</code>, <code class="inline">faux</code> ;
           les variables portent un <code class="inline">$</code>. Les noms acceptent les lettres accentuées.</p>
-          <p>La version 0.1.98 fournit un binaire Linux arm64 auto-hébergé et plusieurs moteurs de référence. Le binaire C0 distribué interprète le RIR ; il n'inclut pas le JIT Cranelift. Les capacités et performances dépendent du moteur installé : les anciens chiffres de parité sont datés et ne décrivent pas une mesure complète de 0.1.98.</p>
+          <p>La version 0.1.98 fournit un binaire Linux arm64 auto-hébergé et plusieurs moteurs de référence. Le binaire C0 distribué interprète la RIR, sans compilation à chaud ni AOT. Les capacités et performances dépendent du moteur installé : les anciens chiffres de parité sont datés et ne décrivent pas une mesure complète de 0.1.98.</p>
           <p>Deux promesses résument le projet : <b>le calcul est exact</b> (entiers arbitraires, rationnels sans
           arrondi), et <b>le moteur ne se tait jamais</b> (toute erreur nomme la variable et l'endroit).</p>
           <div class="badge-note" data-min="10">Historique du projet : moteurs de référence et tests de parité. La version 0.1.98 livrée est un binaire Linux arm64 auto-hébergé ; ses limites actuelles sont indiquées dans l'état du chantier.</div>
@@ -1042,8 +1042,8 @@ Bonjour, monde !</pre>
       <div class="reveal">
         <p>Le moteur (v0.1.98) déroule chaque programme en trois étapes : l'analyseur construit l'arbre,
         la vérification typographie les erreurs, l'émetteur produit la <b>représentation intermédiaire
-        (RIR)</b>. Depuis la RIR, plusieurs départs : l'interprète exact, le JIT Cranelift (compilation à chaud),
-        l'AOT LLVM (<code class="inline">rose llvm</code>), ou la transpilation C++ compilée par g++ — tous rendent
+        (RIR)</b>. Depuis la RIR, l'interprète exact du moteur C0 exécute les instructions ; les anciens
+        moteurs de référence proposaient aussi une compilation à chaud et une compilation AOT. Tous rendent
         la même sortie, caractère par caractère. Le moteur C++ (GMP) reste la référence historique.</p>
         <p>L'auto-hébergement consiste à réécrire chaque maillon <b>dans Rose</b>, puis à le sceller par une
         <b>porte triple</b> : la sortie de la version Rose doit être identique à l'oracle sur tout un corpus —
@@ -1076,10 +1076,9 @@ Bonjour, monde !</pre>
       <div class="carte reveal">
         <div class="ico"><span class="ico-txt">⚙</span></div>
         <h3>Moteur Rose (v0.1.98)</h3>
-        <p>Le moteur est écrit en Rose et compilé par Rose/C0 (sans outillage externe) : interprète exact, JIT Cranelift (compilation à chaud), AOT LLVM
-        (<code class="inline">rose llvm</code>), FFI dlopen, bundle AOT (<code class="inline">comp</code>).
-        Parité parfaite avec le moteur C++ (54/54), 46/46 dorés, bench global 0,09 s (vs 0,19 s C++).
-        Arithmétique exacte native num-bigint, sans dépendance GMP.</p>
+        <p>Le moteur est écrit en Rose et compilé par Rose/C0, sans outillage externe : il interprète la
+        RIR. Les chiffres de parité 54/54 et de banc 0,09 s datent d'un moteur antérieur et ne décrivent pas
+        0.1.98. Arithmétique exacte illimitée, sans dépendance GMP.</p>
       </div>
       <div class="carte reveal">
         <div class="ico"><span class="ico-txt">≡</span></div>
@@ -1238,8 +1237,8 @@ Bonjour, monde !</pre>
         </div>
         <h4 class="event-title">Le moteur de référence multi-plateforme est intégré</h4>
         <ul>
-          <li>Moteur de référence (<code class="inline">rose</code>) : interprète exact, JIT, AOT (<code class="inline">rose llvm</code>), FFI, bundle AOT (<code class="inline">comp</code>), début du chantier d'auto-hébergement.</li>
-          <li>Parité parfaite avec le moteur C++ de référence : 54/54 comparaisons, 46/46 tests dorés, 0 divergence.</li>
+          <li>Moteur de référence (<code class="inline">rose</code>) : interprète exact de la RIR ; les anciens moteurs offraient aussi JIT et AOT. Chantier d'auto-hébergement en cours.</li>
+          <li>Chiffres de parité (54/54, 46/46 dorés) datés d'un moteur antérieur ; non re-mesurés sur 0.1.98.</li>
           <li>Arithmétique exacte illimitée, sans dépendance GMP dans le moteur de référence.</li>
           <li>JIT taggé : entiers i64 avec promotion BigInt au débordement pour <code class="inline">*</code>, <code class="inline">+</code>, <code class="inline">-</code> ; bench global 0,109 s (vs 0,19 s C++).</li>
           <li>À cette étape historique, les installateurs et tests couvraient seulement les moteurs natifs alors maintenus ; d'autres prototypes ont été retirés.</li>
