@@ -1,0 +1,41 @@
+--- compilateur/moteur_complet.rose	2026-12-01 06:13:21.354571176 +0100
++++ /tmp/opencode/rose-0198-fix/moteur_complet.rose	2026-12-03 10:21:39.504142031 +0100
+@@ -258,10 +258,22 @@
+     si ($f - $d == 1) { retour $p[$d] }
+     retour ""
+   }
+-  $m = ($d + $f) div 2
++  $m = $d + (($f - $d) - (($f - $d) % 2)) div 2
+   retour lsrc_rnat_join($p, $d, $m) + lsrc_rnat_join($p, $m, $f)
+ }
+ 
++# Jointure équilibrée AVEC séparateur : $outl contient des morceaux sans
++# "\n" initial (voir em_fonction_rir), la boucle d'assemblage ajoutait le
++# séparateur. Cette version garde exactement n-1 séparateurs en O(n log n).
++fn lsrc_rnat_join_nl($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
++  si ($f - $d <= 1) {
++    si ($f - $d == 1) { retour $p[$d] }
++    retour ""
++  }
++  $m = $d + (($f - $d) - (($f - $d) % 2)) div 2
++  retour lsrc_rnat_join_nl($p, $d, $m) + "\n" + lsrc_rnat_join_nl($p, $m, $f)
++}
++
+ # emetteur.rose — jalon M4.3 : l'émetteur RIR auto-hébergé ROSE.
+ #
+ # Lit le programme passé en argument et rejoue TOUTE la chaîne du moteur :
+@@ -4755,13 +4767,7 @@
+               $foi, $fot, $fof, $connus, $outl)
+ }
+ si (longueur($err) > 1) { retour "ERR|" + $err[1] }
+-$ls_rir = $outl[1]
+-$ls_u = 2
+-tant_que ($ls_u < longueur($outl)) {
+-  $ls_rir = $ls_rir + "\n" + $outl[$ls_u]
+-  $ls_u = $ls_u + 1
+-}
+-retour "OK|" + $ls_rir
++retour "OK|" + lsrc_rnat_join_nl($outl, 1, longueur($outl))
+ 
+ }
+ 
