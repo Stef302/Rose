@@ -242,3 +242,20 @@ L'essai 4 Gio du §8 a abouti (rc=0, `Exit status: 0`) :
 Conséquence : les 5 artefacts Windows peuvent être assemblés à partir de ce PE
 (`rose.exe`, shell, tray, setup avec RCDATA 3 = payload) et la release v0.1.98
 n'est plus bloquée par le RIR/PE, sous réserve des contrôles d'assemblage.
+
+## 11. Essai PE « moteur » 8 Gio (03/12, 06:06)
+
+Objectif : produire un PE32+ Windows dont le **moteur** (RIR → code machine) est
+le RIR de `moteur_complet-host.rir` (1 292 fonctions, 8 475 `(app `) — pas un
+petit programme de test.
+
+- Commande : `emetteur_pe_x64.elf moteur_complet-host.rir`
+- Cgroup : `MemoryMax=8G`, `MemoryHigh=7G`, `MemorySwapMax=0`, `CPUQuota=100%`,
+  `CPUWeight=1`, `IOWeight=1` ; timeout 10 800 s (3 h).
+- Sortie : `/home/clausake/.local/share/opencode/rose-release-0198-build/pe-moteur/rose_complet.exe`
+- État au démarrage (T+4 min 42) : RSS du scope 11 558 912 o (11 Mio),
+  CPU cumulé 282 s, pas de sortie encore.
+- Machine : 121 Gio total, 4,7 Gio libres, swap 1,4 Gio utilisé (autres
+  processus non liés à ce chantier).
+
+Résultat consigné en fin d'essai ; aucun autre essai PE concurrent lancé.
