@@ -52,6 +52,14 @@ tokens, chaque lecture est un balayage. `lset` (`GOULOT_LSET_0198.md`) et la
 boucle d'assemblage RIR ne sont que des manifestations de ce choix de
 représentation.
 
+Le moteur le dit lui-même (commentaire ligne ~19290 du même fichier) :
+« sous le backend G5, `s[$i]` et `sous_chaine(s, i, j)` REBALAYENT la chaîne
+depuis son début (les index sont des points de code, le descripteur stocke
+des octets UTF-8) ». Un encodage à offsets de taille fixe ne suffirait donc
+pas : l'extraction à un offset élevé resterait linéaire. **Aucune optimisation
+de la seule source Rose ne peut rendre l'indexation O(1)** ; il faut changer
+la représentation dans le runtime lui-même.
+
 ## 2. Mesure directe (protocole A/B, même machine, 100 000 itérations)
 
 Deux programmes identiques sauf l'accès à la liste :
