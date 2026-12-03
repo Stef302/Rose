@@ -94,6 +94,19 @@ retour "OK|" + lsrc_rnat_join_nl($outl, 1, longueur($outl))
 - Le vrai coût du front-end est ailleurs : nombre de fonctions 100 → 800
   donne 0,05 → 3,77 s et RSS 13 564 → 610 300 Ko, soit ×4 par doublement
   (`GOULOT_LSET_0198.md` et `AUDIT_QUADRATIQUE_0198.md`).
+- **Mesure A/B du patch sur le front-end complet** (03/12, `rir` de sources
+  générées, mêmes fichiers des deux côtés) :
+
+  | fonctions | moteur publié | moteur corrigé | RSS publié | RSS corrigé |
+  |---:|---:|---:|---:|---:|
+  | 400 | 0,75 s | 0,69 s | 159 868 Ko | **22 720 Ko** |
+  | 800 | 3,56 s | 3,28 s | 609 788 Ko | **60 000 Ko** |
+  | 1 600 | 20,12 s | 18,05 s | 2 404 668 Ko | **191 840 Ko** |
+
+  Le correctif divise la mémoire du front-end par **7 à 12,5** et gagne
+  ~10 % de temps. Il ne supprime pas la superlinéarité : le tri et les scans
+  sur `$fnoms` restent à traiter. C'est un résultat de mémoire, pas une
+  accélération « vitesse de la lumière ».
 - La compilation C0 de la copie corrigée a été lancée sous
   `MemoryMax=4G CPUQuota=100% timeout 3600` ; résultat à consigner quand elle
   se termine. **Aucun ELF n'est publié à partir de ce patch.**
