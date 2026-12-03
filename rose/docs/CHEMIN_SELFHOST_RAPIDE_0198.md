@@ -13,10 +13,23 @@
 | `rose aot moteur_complet.rose` | refus attendu par `mc_aot_soutenable` (RIR contient `lire_texte`) | > 180 s |
 | Commande `aot-rir` ajoutée hors dépôt (RIR précalculé → ELF, sans front-end ni C0) | **`rose aot-rir : emission impossible`**, aucun fichier | **704 s** |
 | C0 alimenté directement avec `moteur_complet-host.rir` | aucun octet, `rc=124` | > 900 s |
+| `aot-rir` avec diagnostic (commande ajoutée hors dépôt) | `op non couverte : bloc (1 instrs)` | 704 s |
+| `aot-rir` sur RIR où la ligne `bloc` est remplacée par `expr (n 0)` (numérotation préservée) | ELF 3 763 305 o émis, **mais `SIGILL` dès `0x4000ac`** | 692 s, RSS 2 883 140 Ko |
 
 Le gain de la source compactée est réel et reproductible par
 `scripts/compact-source-0198.sh` : il ne change **aucun octet** de l'ELF produit.
 Il ne règle pas le problème de fond : ~29 min restent nécessaires.
+
+**Diagnostic de l'émetteur (03/12, mesuré)** : le seul refus explicite de
+`ea_rir_vers_elf` sur le RIR précalculé est `bloc (1 instrs)`. Ce marqueur
+n'a aucun handler dans `exec_fn` (vérifié lignes 7375-8100) ; un correctif
+no-op a été préparé hors dépôt. Mais substituer la ligne par un `expr` inoffensif
+en gardant la numérotation des sauts permet bien d'émettre un ELF (692 s,
+2,9 Go) **qui plante en `SIGILL` à l'adresse 0x4000ac** — donc l'émetteur a
+aussi un défaut de génération sur un RIR de cette taille, indépendamment du
+marqueur `bloc`. Le RIR précalculé date du 02/12 et peut être dans un format
+plus ancien que le front-end actuel : une régénération fraîche est en cours
+pour trancher. Aucun ELF issu de cette voie n'est utilisable à ce stade.
 
 ## 2. Pourquoi le front-end du moteur reste lent
 
