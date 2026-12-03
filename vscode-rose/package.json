@@ -2,7 +2,7 @@
   "name": "rose-langage",
   "displayName": "Rose — langage de programmation",
   "description": "Langage en français : syntaxe française, types exacts (BigInt, rationnels), calcul formel multi-variables, compilation JIT/AOT, auto-hébergement, GUI native, WASM, outils VS Code (coloration, diagnostics, exécution, LaTeX).",
-  "version": "0.1.97",
+  "version": "0.1.98",
   "publisher": "stef302",
   "author": "Stef_302",
   "license": "MIT",

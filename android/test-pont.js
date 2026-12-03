@@ -85,7 +85,7 @@ const attendre = () => new Promise(r => setTimeout(r, 15));
   console.log('VERSION WASM -> ' + sandbox.Rose.version());
   if (!pont.pret()) throw new Error('moteur non initialisé');
   if (!/prêt/.test(String(lire('statut')))) throw new Error('statut bloqué : ' + lire('statut'));
-  if (!String(lire('versions')).includes('CLI Rose 0.1.97')) {
+  if (!String(lire('versions')).includes('CLI Rose 0.1.98')) {
     throw new Error('version CLI absente de l’écran À propos');
   }
 
@@ -100,5 +100,5 @@ const attendre = () => new Promise(r => setTimeout(r, 15));
     console.log(id + ' ' + (conforme ? 'OK' : 'ECHEC') + ' -> ' + JSON.stringify(rendu));
   }
   console.log('PONT COMPLET VALIDE : ' + ok + '/' + cas.length + ' cas, reprise après erreur incluse.');
-  process.exitCode = (ok === cas.length && sandbox.Rose.version() === '0.1.97') ? 0 : 1;
+  process.exitCode = (ok === cas.length && sandbox.Rose.version() === '0.1.98') ? 0 : 1;
 })().catch(e => { console.error(e); process.exitCode = 2; });

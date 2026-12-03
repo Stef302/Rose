@@ -6,7 +6,7 @@
 # Le JS généré tourne dans la WebView Android. Le shell Java ne contient
 # AUCUNE logique d'écran.
 #
-# ⚠ Contraintes du transpileur Rose 0.1.97 (vérifiées, voir le doc) :
+# ⚠ Contraintes du transpileur Rose 0.1.98 (vérifiées, voir le doc) :
 #   • il émet `let` pour toute variable affectée dans une fonction : un état
 #     global mutable serait donc MASQUÉ. L'état est un TABLE passé par
 #     référence et muté avec `inserer` — jamais réaffecté ;

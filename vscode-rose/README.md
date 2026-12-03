@@ -29,7 +29,7 @@ LaTeX automatique, l'auto-hébergement, une interface graphique native
   et **calcul formel multi-variables** (`Ctrl+Alt+F`).
 - **Calcul formel** : coloration et snippets pour `>>~`, `>>~ VAR` et `>>~*`.
 
-## Calcul formel (0.1.97)
+## Calcul formel (0.1.98)
 
 ```rose
 >>~ 3x + 2y - x        # 2x + 2y : chaque lettre garde son identité
