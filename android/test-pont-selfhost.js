@@ -1,5 +1,5 @@
 // Test du pont JS réel (assets/rose/rose-wasm.js) avec le module WASM
-// RÉELLEMENT embarqué dans l'APK (assets/rose/rose.wasm, 0.1.97).
+// RÉELLEMENT embarqué dans l'APK (assets/rose/rose.wasm, 0.1.98).
 // Usage : cd android && node test-pont-selfhost.js
 // Le glue est chargé tel quel (pas de moteur factice) et les 7 cas canoniques
 // sont joués via l'API publique documentée, y compris la reprise après erreur.
@@ -39,8 +39,8 @@ const cas = [
   const n = new DataView(mem, ptr, 4).getUint32(0, true);
   const version = new TextDecoder().decode(new Uint8Array(mem, ptr + 4, n));
   console.log('VERSION -> ' + version);
-  if (version !== '0.1.97') {
-    console.error('VERSION INATTENDUE : attendu 0.1.97');
+  if (version !== '0.1.98') {
+    console.error('VERSION INATTENDUE : attendu 0.1.98');
     process.exitCode = 1;
   }
   let ok = 0;
@@ -53,5 +53,5 @@ const cas = [
     console.log(id + ' ' + (conforme ? 'OK' : 'ECHEC') + ' -> ' + JSON.stringify(rendu));
   }
   console.log('RESULTAT ' + ok + '/' + cas.length + ' cas conformes');
-  process.exitCode = (ok === cas.length && version === '0.1.97') ? 0 : 1;
+  process.exitCode = (ok === cas.length && version === '0.1.98') ? 0 : 1;
 })().catch(e => { console.error(e); process.exitCode = 2; });

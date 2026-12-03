@@ -1,6 +1,6 @@
 ---
 name: Rose
-description: Écrire, corriger et faire tourner des programmes dans le langage Rose 0.1.97 (français, arithmétique exacte, calcul formel multi-variables >>~, JIT, AOT, WASM, Android, extension VS Code, compilation Rose/C0 auto-hébergée). Utiliser ce skill dès qu'il s'agit de coder en Rose (.rose), d'utiliser la CLI rose, de travailler sur l'app Android, l'extension VS Code ou le dépôt ROSE.
+description: Écrire, corriger et faire tourner des programmes dans le langage Rose 0.1.98 (français, arithmétique exacte, calcul formel multi-variables >>~, JIT, AOT, WASM, Android, extension VS Code, compilation Rose/C0 auto-hébergée). Utiliser ce skill dès qu'il s'agit de coder en Rose (.rose), d'utiliser la CLI rose, de travailler sur l'app Android, l'extension VS Code ou le dépôt ROSE.
 metadata:
   opencode/autoinvoke: true
 ---
@@ -20,10 +20,10 @@ Avant d'écrire du Rose, lis la référence complète :
 
 L'exemple vivant de toute la syntaxe : `rose/exemples/tour.rose`.
 
-## État courant — 0.1.97 (constat daté du 30/11/2026)
+## État courant — 0.1.98 (constat du 01/12/2026)
 
 - **Version unique** : sources, WASM, APK Android, extension VS Code et exes
-  Windows sont en **0.1.97**. Aucune mention de 0.1.73 ne doit subsister
+  Windows sont en **0.1.98**. Aucune mention de 0.1.73 ne doit subsister
   dans un produit livré.
 - **Calcul formel multi-variables** (Rose et WASM) :
   - `>>~ 3x + 2y - x` → `2x + 2y` : chaque lettre garde son identité ;

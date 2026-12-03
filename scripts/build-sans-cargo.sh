@@ -25,8 +25,9 @@
 #
 # Options :
 #   --c0 ELF          compilateur natif auto-hébergé. Défaut : $ROSE_C0, puis
-#                     /tmp/opencode/C0_h.elf, C0_f.elf, C0_b.elf (le premier
-#                     ELF aarch64 exécutable trouvé).
+#                     /tmp/opencode/v25cmd1_build/C0_new.elf (seul C0 qui
+#                     compile moteur_complet.rose), puis C0_f.elf, C0_b.elf,
+#                     C0_h.elf (cassé, gardé en dernier repli).
 #   --source FICHIER  source composé (défaut compilateur/moteur_complet.rose).
 #   --sortie DOSSIER  artefacts (défaut /tmp/opencode/release-sans-cargo).
 #   --reference BIN   OPTIONNEL, HORS chemin autosuffisant : compare la sortie
@@ -47,6 +48,12 @@
 #                        (comportement d'avant le 30/11) au lieu du parallèle.
 #   ROSE_PRECOMP_ONLY=1  avec --windows : s'arrête après ces 4 compilations.
 #                        Sert à mesurer A/B sans les 24 min de RIR ni le PE.
+#   ROSE_NO_PRECOMP_CACHE=1  désactive le cache incrémental des 4 petits ELF
+#                        (empreinte source + empreinte C0 dans `<elf>.md5`).
+#                        Sert à mesurer A/B ; défaut = cache actif.
+#   ROSE_NO_PE_CACHE=1   désactive la réutilisation du PE complet quand le RIR
+#                        et l'émetteur C0 ont la même empreinte que la dernière
+#                        émission réussie (`rose_complet.exe.md5`).
 #
 # COUVERTURE (vérifiée sur l'ELF, pas déduite de la doc)
 #   COUVERT   : exécution directe, run/jit/interprete/methode, verif, rir,
@@ -109,8 +116,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 # ── Choix de C0 (jamais reconstruit ici) ────────────────────────────────
+# Ordre mesuré (décembre 2026) : C0_h.elf est CASSÉ (rc=1 ou timeout sur
+# moteur_complet.rose) et ne doit plus être proposé en premier. C0_new.elf a
+# produit un moteur 0.1.98 valide en ~35 min ; les anciens C0_f/C0_b restent
+# des replis.
 if [[ -z "$C0" ]]; then
-  for cand in /tmp/opencode/C0_h.elf /tmp/opencode/C0_f.elf /tmp/opencode/C0_b.elf "$ROOT/../C0.elf"; do
+  for cand in /tmp/opencode/v25cmd1_build/C0_new.elf /tmp/opencode/C0_f.elf \
+              /tmp/opencode/C0_b.elf /tmp/opencode/C0_h.elf "$ROOT/../C0.elf"; do
     [[ -x "$cand" ]] && { C0="$cand"; break; }
   done
 fi
@@ -275,7 +287,9 @@ if [[ $WINDOWS -eq 1 ]]; then
   EMIT="$WIN/emetteur_pe_x64.elf"
   GEN="$WIN/pe_stub_ressources.elf"
   TENT="$WIN/WINDOWS_TENTATIVES.txt"
+  WINDOWS_CACHE="$WIN/WINDOWS_CACHE.txt"
   : > "$TENT"
+  : > "$WINDOWS_CACHE"
 
   comp_c0_windows() {
     local src="$1" dst="$2" nom="$3" rc=0
@@ -285,6 +299,22 @@ if [[ $WINDOWS -eq 1 ]]; then
     # reconstitué ensuite DANS L'ORDRE FIXE, donc déterministe.
     : > "$log"
     echo "COMPILATION C0 $nom : $(basename "$src") -> $(basename "$dst")" >> "$log"
+    # Cache incrémental : la sortie de C0 ne dépend QUE de la source et du C0.
+    # Un rebuild qui ne touche ni l'un ni l'autre évite ~30 s de compilation.
+    # Le journal reste OCTET POUR OCTET identique avec/sans cache ; les hits
+    # sont comptés à part dans WINDOWS_CACHE.txt.
+    local src_md5 c0_md5 cache_key
+    src_md5="$(md5sum "$src" | cut -d' ' -f1)"
+    c0_md5="$MD5_C0"
+    cache_key="$src_md5|$c0_md5"
+    if [[ "${ROSE_NO_PRECOMP_CACHE:-0}" != "1" && -x "$dst" && -s "$dst.md5" ]] &&
+       [[ "$(cat "$dst.md5")" == "$cache_key" ]]; then
+      printf '%s\tCACHE HIT\n' "$nom" >> "$WINDOWS_CACHE"
+      printf '%s\t%s octets\tmd5=%s\n' "$nom" "$(stat -c%s "$dst")" \
+        "$(md5sum "$dst" | cut -d' ' -f1)" >> "$log"
+      return 0
+    fi
+    printf '%s\tCACHE MISS\n' "$nom" >> "$WINDOWS_CACHE"
     : > "$dst.tmp"; : > "$dst.err"
     ( cd "$WIN" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
         timeout "$TLIMIT" "$C0" "$src" > "$dst.tmp" 2> "$dst.err" ) || rc=$?
@@ -293,6 +323,7 @@ if [[ $WINDOWS -eq 1 ]]; then
       rm -f "$dst.tmp"; return 1
     fi
     mv "$dst.tmp" "$dst"; chmod 755 "$dst"
+    printf '%s\n' "$cache_key" > "$dst.md5"
     printf '%s\t%s octets\tmd5=%s\n' "$nom" "$(stat -c%s "$dst")" \
       "$(md5sum "$dst" | cut -d' ' -f1)" >> "$log"
   }
@@ -359,8 +390,24 @@ if [[ $WINDOWS -eq 1 ]]; then
   fi
   printf 'RIR COMPLET obtenu : %s octets\n' "$(stat -c%s "$WIN/moteur_complet.rir")" >> "$TENT"
   rc_pe=0
-  timeout "$PE_TIMEOUT" "$EMIT" "$WIN/moteur_complet.rir" > "$WIN/rose_complet.exe" \
-      2> "$WIN/rose_complet.exe.err" || rc_pe=$?
+  # Cache du PE complet : l'émetteur C0 est déterministe ; un RIR identique
+  # produit un PE identique. La clé contient AUSSI l'empreinte de l'émetteur,
+  # donc un changement de compilateur invalide le cache. Le validateur binaire
+  # ci-dessous s'applique de toute façon, y compris après réutilisation.
+  PE_MD5="$WIN/rose_complet.exe.md5"
+  PE_KEY="$(md5sum "$WIN/moteur_complet.rir" | cut -d' ' -f1)|$(md5sum "$EMIT" | cut -d' ' -f1)"
+  pe_reutilise=0
+  if [[ "${ROSE_NO_PE_CACHE:-0}" != "1" && -s "$WIN/rose_complet.exe" && -s "$PE_MD5" ]] &&
+     [[ "$(cat "$PE_MD5")" == "$PE_KEY" ]]; then
+    pe_reutilise=1
+    echo "RÉUTILISATION PE : $(stat -c%s "$WIN/rose_complet.exe") octets" >> "$TENT"
+  else
+    timeout "$PE_TIMEOUT" "$EMIT" "$WIN/moteur_complet.rir" > "$WIN/rose_complet.exe" \
+        2> "$WIN/rose_complet.exe.err" || rc_pe=$?
+    if [[ $rc_pe -eq 0 && -s "$WIN/rose_complet.exe" ]]; then
+      printf '%s\n' "$PE_KEY" > "$PE_MD5"
+    fi
+  fi
   if [[ $rc_pe -ne 0 || ! -s "$WIN/rose_complet.exe" ]]; then
     printf 'PE COMPLET refusé (rc=%s) : %s — BLOQUÉ, aucun repli\n' "$rc_pe" \
       "$(head -n1 "$WIN/rose_complet.exe.err")" >> "$TENT"

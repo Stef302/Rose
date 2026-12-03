@@ -1,7 +1,81 @@
 {
   "source": "site",
-  "genere": "2026-11-29",
+  "genere": "2026-12-03",
   "versions": [
+    {
+      "version": "0.1.98",
+      "tag": "v0.1.98",
+      "titre": "Rose v0.1.98 — calcul formel multi-variables, réversibilité, WASM, Android",
+      "date": "2026-12-01",
+      "changelog": [
+        "Calcul formel multi-variables : >>~ EXPR multi-var, >>~ VAR EXPR, >>~* sans repli automatique",
+        "Compilation multi-fichiers et auto-mise a jour du WASM verifiee par empreinte",
+        "WASM Rose regenere 0.1.98 (8 347 o) embarque dans l'APK (versionName 0.1.98, versionCode 98)",
+        "Extension VS Code 0.1.98 (coloration >>~/>>~*, rose.formel Ctrl+Alt+F, snippets)",
+        "IA : bancs 91/91 mots + 57/57 mini ; attention testee puis rejetee avec chiffres",
+        "Self-host partiel : moteur ELF/PE par C0 sans cargo ; WASM RIR/emetteur encore par le binaire de reference (honnete)"
+      ],
+      "assets": [
+        {
+          "nom": "Rose-win-Setup.exe",
+          "sha256": "6513e8648f5449af0863b61b8928ee9a3ba5963cb83488514e7c5b7fae7f0a95",
+          "taille": 3396096,
+          "description": "Installateur Windows x64 (RCDATA 3 = moteur)",
+          "url": "https://stef302.github.io/Rose/telechargements/Rose-win-Setup.exe"
+        },
+        {
+          "nom": "rose-aarch64-linux",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-aarch64-linux",
+          "sha256": "080893f4e20ce70ddc111a4e7d336b3cac9f90fcd72358fe4d9e3ecddb06700a",
+          "taille": 3763500
+        },
+        {
+          "nom": "rose-android-0.1.98.apk",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-android-0.1.98.apk",
+          "sha256": "53a7a7033435694847fc78c78a1277749a5f6cc65a49106f86069766f3017318",
+          "taille": 115767
+        },
+        {
+          "nom": "rose-langage-0.1.98.vsix",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-langage-0.1.98.vsix",
+          "sha256": "4e76c3e2fdfc457a85942e6d8b22026e70d9ce725fbbd49fdb5928ef579773e5",
+          "taille": 74726
+        },
+        {
+          "nom": "rose-shell.exe",
+          "sha256": "00415df044f2043e7edf15a5544ad020d3c8b32f86382257705c29879aa05641",
+          "taille": 124416,
+          "description": "Lanceur console Windows x64 écrit en Rose",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-shell.exe"
+        },
+        {
+          "nom": "rose-skill.zip",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-skill.zip",
+          "sha256": "3480d3585dfefad5e7a29a4b623113a18b7e47c1f02e00ce0e5dec2bc54a4d5e",
+          "taille": 37376
+        },
+        {
+          "nom": "rose-tray.exe",
+          "sha256": "688a46c79dbe997d4be3c6bd0cd9c275dd568395e6baa74e49e88690d2168687",
+          "taille": 125952,
+          "description": "Lanceur tray Windows x64 écrit en Rose",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-tray.exe"
+        },
+        {
+          "nom": "rose-wasm.wasm",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-wasm.wasm",
+          "sha256": "c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe",
+          "taille": 8347
+        },
+        {
+          "nom": "rose.exe",
+          "sha256": "303a5dda99c09c62ec0e9aebd7d74c0bea1863c0c59cdf7e2774c071f6385f07",
+          "taille": 2663936,
+          "description": "Moteur Windows x64 (PE32+), compilé en Rose par C0",
+          "url": "https://stef302.github.io/Rose/telechargements/rose.exe"
+        }
+      ]
+    },
     {
       "version": "0.1.96",
       "tag": "v0.1.96",
@@ -27,14 +101,7 @@
       "changelog": [
         "CAUSE FINALE: rose-setup.res (23/11) embarquait rose.exe 0.1.73 (7 occurrences). Regénéré: 0 occurrence de 0.1.73, 7 de 0.1.93. Setup recompile avec les bonnes ressources. Moteur self-hoste C0: 0.1.93. Parite 141/141, JIT 141/141."
       ],
-      "assets": [
-        {
-          "nom": "Rose-0.1.95-full.nupkg",
-          "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.95-full.nupkg",
-          "sha256": "babaf7bf0dffea74f2663413039f9f469ccf791af2322b0d1dd871a906a24639",
-          "taille": 11449205
-        }
-      ]
+      "assets": []
     },
     {
       "version": "0.1.94",
@@ -360,26 +427,14 @@
         {
           "nom": "releases.win.json",
           "url": "https://stef302.github.io/Rose/telechargements/releases.win.json",
-          "sha256": "436844f11c1482532cb25344ff8bc62b2b525de1dc322fa9600538c662c49ad1",
-          "taille": 11289
-        },
-        {
-          "nom": "rose-aarch64-linux",
-          "url": "https://stef302.github.io/Rose/telechargements/rose-aarch64-linux",
-          "sha256": "53f93447bfee64207c425e74dd30d11a5dd70330e4def2e18dda8d60e9722d7c",
-          "taille": 5456976
+          "sha256": "43d346d4141dc99cb502a27e363f61b991f3fee02f5fb4f2a67e82dfd03158ad",
+          "taille": 10885
         },
         {
           "nom": "rose-tray-aarch64-linux",
           "url": "https://stef302.github.io/Rose/telechargements/rose-tray-aarch64-linux",
           "sha256": "16ed18f716a6b989f4cf3fa9cab894c6ae657700e8f5da69fcca45100c681a03",
           "taille": 933816
-        },
-        {
-          "nom": "rose-wasm.wasm",
-          "url": "https://stef302.github.io/Rose/telechargements/rose-wasm.wasm",
-          "sha256": "140566e461398b6f7ca00aa1df84cfc84e9e4837eba3a587095326860ee0aafe",
-          "taille": 967750
         }
       ]
     },
@@ -867,8 +922,8 @@
         {
           "nom": "Rose-win-Setup.exe",
           "url": "https://stef302.github.io/Rose/telechargements/Rose-win-Setup.exe",
-          "sha256": "fc623cc27b5df1f599d9f87010991e059470e8d42b9f723f3b703dc26fd8dd9e",
-          "taille": 8846336
+          "sha256": "6513e8648f5449af0863b61b8928ee9a3ba5963cb83488514e7c5b7fae7f0a95",
+          "taille": 3396096
         },
         {
           "nom": "rose-language-0.1.5.vsix",

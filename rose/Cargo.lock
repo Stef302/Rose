@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "rose"
-version = "0.1.73"
+version = "0.1.98"
 dependencies = [
  "cc",
  "cranelift",

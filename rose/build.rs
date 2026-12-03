@@ -82,7 +82,7 @@ fn main() {
         println!("cargo:rustc-link-arg-bin=rose-setup=/ENTRY:mainCRTStartup");
         // ⚠ RÉFÉRENCE UNIQUEMENT (release v0.1.96) : `exports.def` exportait
         // les helpers du JIT du binaire Rust `rose`, désormais déplacé dans
-        // `reference/rust-oracle/`. Émettre `cargo:rustc-link-arg-bin=rose=…`
+        // `reference/rust-oracle (retiré du dépôt 01/12/2026)/`. Émettre `cargo:rustc-link-arg-bin=rose=…`
         // fait échouer TOUT build Cargo avec « does not have a bin target
         // with the name rose ». Plus aucun arg ciblé sur `rose` ici.
         // let def = std::path::Path::new("exports.def");
@@ -192,7 +192,7 @@ fn main() {
     // cible ici. On garde le drapeau pour les cibles NON statiques (où il
     // reste utile) ; voir docs/OPT_WALL_FINAL.md.
     // ⚠ Le seul binaire concerné (`rose`) est désormais une référence
-    // (`reference/rust-oracle/main.rs`) : l'instruction ciblée ferait échouer
+    // (`reference/rust-oracle (retiré du dépôt 01/12/2026)/main.rs`) : l'instruction ciblée ferait échouer
     // `cargo check --bin rose-setup`. Les 3 lanceurs livrés et le moteur sont
     // produits par C0 (scripts/build-sans-cargo.sh), sans Rust.
     // println!("cargo:rustc-link-arg-bin=rose=-rdynamic");

@@ -9,7 +9,7 @@
 ## 1. Décision
 
 Les anciennes sources du **moteur** et des **outils** Rust ont été déplacées de
-`rose/src/` vers `reference/rust-oracle/` à la racine du dépôt. Elles restent
+`rose/src/` vers `reference/rust-oracle (retiré du dépôt 01/12/2026)/` à la racine du dépôt. Elles restent
 lisibles pour comparaison/inspiration (oracle historique), **elles ne sont plus
 compilées et ne produisent plus aucun artefact livré**.
 
@@ -32,13 +32,13 @@ Preuve d'identité du payload dans la chaîne :
 
 ## 2. Tableau des fichiers
 
-Légende : **ORACLE** = déplacé dans `reference/rust-oracle/`, référence seule,
+Légende : **ORACLE** = déplacé dans `reference/rust-oracle (retiré du dépôt 01/12/2026)/`, référence seule,
 jamais compilé ; **SETUP** = conservé dans `rose/src/`, encore utilisé par la
 crate Rust résiduelle (setup / mise à jour).
 
 ### 2.1 Déplacés — référence oracle (30 fichiers `.rs`)
 
-| Fichier (`reference/rust-oracle/`) | Rôle historique — référence uniquement |
+| Fichier (`reference/rust-oracle (retiré du dépôt 01/12/2026)/`) | Rôle historique — référence uniquement |
 |---|---|
 | `main.rs` | point d'entrée CLI Rust (toutes les sous-commandes) |
 | `front.rs` | lexeur, parseur, vérificateur de l'AST Rose |
@@ -181,11 +181,11 @@ $ cargo check --release --bin rose-shell --bin rose-tray
 ```
 
 Le binaire `rose` (moteur Rust) n'est plus une cible Cargo : c'est attendu,
-sa source est désormais `reference/rust-oracle/main.rs`.
+sa source est désormais `reference/rust-oracle (retiré du dépôt 01/12/2026)/main.rs`.
 
 ## 5. État final
 
-- 30 fichiers `.rs` déplacés vers `reference/rust-oracle/` ; 12 conservés dans
+- 30 fichiers `.rs` déplacés vers `reference/rust-oracle (retiré du dépôt 01/12/2026)/` ; 12 conservés dans
   `rose/src/` (`lib.rs` + `assets_installeur.rs` + 10 modules déclarés par
   `lib.rs`).
 - Les 3 scripts demandés ne référencent aucun fichier déplacé : aucun

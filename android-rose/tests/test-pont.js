@@ -149,7 +149,7 @@ const attendre = () => new Promise(r => setTimeout(r, 0));
   pont.agir('nav:4', '');
   ok('15 version du moteur affichée',
     String(get('versions')).includes('Rose 0.1.7 (test WASM)') &&
-    String(get('versions')).includes('CLI Rose 0.1.97') &&
+    String(get('versions')).includes('CLI Rose 0.1.98') &&
     textes().some(t => String(t).includes('Rose 0.1.7 (test WASM)')));
 
   console.log('RESULTAT : ' + passes + '/16 cas validés.');

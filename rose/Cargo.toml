@@ -1,6 +1,6 @@
 [package]
 name = "rose"
-version = "0.1.97"
+version = "0.1.98"
 edition = "2024"
 # ⚠ Les binaires sont déclarés explicitement ci-dessous. `autobins = false`
 # empêche Cargo d'auto-découvrir `src/bin/rose_nostd.rs` (démo M5.3 no_std,
@@ -17,7 +17,7 @@ crate-type = ["cdylib", "rlib"]
 path = "src/lib.rs"
 
 # ⚠ RÉFÉRENCE UNIQUEMENT (release v0.1.96) : le moteur Rust `src/main.rs` a
-# été déplacé dans `reference/rust-oracle/main.rs`. Les 5 artefacts livrés
+# été déplacé dans `reference/rust-oracle (retiré du dépôt 01/12/2026)/main.rs`. Les 5 artefacts livrés
 # (rose.exe, payload/rose.exe, Rose-win-Setup.exe, rose-shell.exe,
 # rose-tray.exe) sont produits par C0 via `scripts/build-sans-cargo.sh
 # --windows`. Ce binaire reste COMMENTÉ pour que `cargo check --bin

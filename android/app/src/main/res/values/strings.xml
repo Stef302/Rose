@@ -33,7 +33,7 @@
     <string name="apropos_titre">À propos / réglages</string>
     <string name="version_application">Application : Rose Android 0.1.0 — interface native, moteur WASM local.</string>
     <string name="methode">Méthode : le moteur embarqué est une compilation Rust/WebAssembly de Rose, avec interpréteur et accélération JIT Cranelift selon la version du module. Tout tourne hors ligne dans la WebView : aucun serveur, aucun réseau, aucun moteur factice.</string>
-    <string name="apropos_details">Le module WASM embarqué est plus ancien que la CLI Rose 0.1.93 : sa version exacte est affichée ci-dessus et mesurée au démarrage. La compilation en ELF aarch64 (Termux) n\'est pas incluse dans cette application.</string>
+    <string name="apropos_details">Le module WASM embarqué est plus ancien que la CLI Rose 0.1.98 : sa version exacte est affichée ci-dessus et mesurée au démarrage. La compilation en ELF aarch64 (Termux) n\'est pas incluse dans cette application.</string>
     <string name="tester_moteur">Tester le moteur (>> 2 ^ 100)</string>
     <string name="theme_titre">Thème</string>
     <string name="theme_clair">Clair</string>
@@ -45,10 +45,10 @@
          Java au démarrage via le pont. Le téléchargement n'a PAS pu être testé
          sur cette machine (pas de réseau vers le site depuis le banc). -->
     <string name="url_wasm">https://stef302.github.io/Rose/telechargements/rose-wasm.wasm</string>
-    <string name="url_checksums">https://raw.githubusercontent.com/Stef302/Rose/main/docs/telechargements/SHA256SUMS</string>
+    <string name="url_checksums">https://raw.githubusercontent.com/Stef302/Rose/v0.1.98/docs/telechargements/SHA256SUMS</string>
     <!-- Empreinte du module embarqué, utilisée tant qu'aucun checksum du site
          n'est disponible. -->
-    <string name="sha_wasm_attendu">96c16e29a89d83104d923fa2f49e9f6fafca1bb75021e0366244584b328d7cf9</string>
+    <string name="sha_wasm_attendu">c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe</string>
     <string name="maj_auto">true</string>
     <string name="delai_saisie_ms">30000</string>
     <bool name="masquer_barre_onglets">false</bool>

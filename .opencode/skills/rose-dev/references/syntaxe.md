@@ -21,7 +21,7 @@ premier coup. Un exemple vivant de tout cela : `rose exemples/tour.rose`.
 | `tampon` | — | tampon d'octets `tampon(64)` |
 | `vide` | — | absence de valeur |
 
-### Calcul formel (0.1.97)
+### Calcul formel (0.1.98)
 
 ```rose
 >>~ 3x + 2y - x        # 2x + 2y   : multivarié, x et y restent distincts
