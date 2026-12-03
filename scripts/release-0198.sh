@@ -42,7 +42,11 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --expected)   [ "$#" -ge 2 ] || die "--expected exige un chemin"; EXPECTED="$2"; shift 2 ;;
     --checklist)  [ "$#" -ge 2 ] || die "--checklist exige un chemin"; CHECKLIST="$2"; shift 2 ;;
-    --assets-dir) [ "$#" -ge 2 ] || die "--assets-dir exige un dossier"; ASSETS_DIRS+=("$2"); shift 2 ;;
+    --assets-dir) [ "$#" -ge 2 ] || die "--assets-dir exige un dossier"
+                  # Les dossiers EXPLICITES passent EN TÊTE : ils sont une
+                  # source fraîche (ex. PE Windows 0.1.98) et ne doivent pas
+                  # être masqués par une copie périmée du site.
+                  ASSETS_DIRS=("$2" "${ASSETS_DIRS[@]}"); shift 2 ;;
     -h|--help)    usage; exit 0 ;;
     *)            printf 'Option inconnue : %s\n\n' "$1" >&2; usage >&2; exit 1 ;;
   esac
@@ -125,20 +129,28 @@ noms_attendus() {
 }
 
 trouver_asset() {
+  # Priorité par dossier : le PREMIER dossier fourni (ex. --assets-dir) est
+  # balayé en entier pour tous ses motifs avant de passer au suivant, afin
+  # qu'un asset neuf hors dépôt ne soit jamais masqué par une ancienne copie
+  # du site (mesuré le 03/12 : Rose-win-Setup.exe 0.1.97 dans docs/).
   local cle="$1" motif d f
-  while IFS= read -r motif; do
-    [ -z "$motif" ] && continue
-    for d in "${ASSETS_DIRS[@]}"; do
+  for d in "${ASSETS_DIRS[@]}"; do
+    while IFS= read -r motif; do
+      [ -z "$motif" ] && continue
       for f in "$d"/$motif; do
         if [ -f "$f" ]; then printf '%s\n' "$f"; return 0; fi
       done
-    done
-  done < <(noms_attendus "$cle")
+    done < <(noms_attendus "$cle")
+  done
   return 1
 }
 
 verifier_asset() {
   local cle="$1" obligatoire="$2" chemin nom sha taille attendu site etat
+  # Un dossier explicite (--assets-dir) est une source FRAÎCHE : il doit
+  # gagner sur une copie périmée du même nom dans le site. L'ordre de
+  # ASSETS_DIRS est conservé ; les motifs multiples (apk, vsix) restent
+  # essayés dans l'ordre par nom.
   if chemin="$(trouver_asset "$cle")"; then
     nom="$(basename -- "$chemin")"
     sha="$(sha256sum -- "$chemin" | awk '{print $1}')"

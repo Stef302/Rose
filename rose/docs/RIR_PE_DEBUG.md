@@ -259,3 +259,28 @@ petit programme de test.
   processus non liés à ce chantier).
 
 Résultat consigné en fin d'essai ; aucun autre essai PE concurrent lancé.
+
+## 12. Les 5 artefacts Windows 0.1.98 assemblés (03/12)
+
+Le PE du moteur (`pe-moteur/rose_complet.exe`, 2 663 936 o, sha256 `303a5dda…`)
+a servi d'entrée à l'assemblage prévu par `scripts/build-sans-cargo.sh` §5, exécuté
+à la main (le script complet recompile le RIR selfhost, bloqué) :
+
+| Artefact | Octets | SHA-256 (préfixe) | Contrôles |
+|---|---:|---|---|
+| `rose.exe` (= `payload/rose.exe`) | 2 663 936 | `303a5dda99c09c62` | MZ, PE\0\0, 0x8664, 0x20B, subsystem 3 |
+| `rose-shell.exe` | 124 416 | `00415df044f2043e` | MZ, PE\0\0, 0x8664, 0x20B |
+| `rose-tray.exe` | 125 952 | `688a46c79dbe997d` | MZ, PE\0\0, 0x8664, 0x20B |
+| `rose-setup.exe` = `Rose-win-Setup.exe` | 3 396 096 | `6513e8648f5449af` | MZ, PE\0\0, 0x8664, 0x20B, 17 ressources |
+| `payload/rose.exe` | 2 663 936 | `303a5dda99c09c62` | identique à `rose.exe` |
+
+- Shell/tray : générés par les ELF C0 `rose_shell_win.elf` / `rose_tray_win.elf`,
+  rc=0, 8 ressources icône.
+- Setup : généré par `pe_stub_ressources.elf` (mode `setup`, 17 ressources
+  RCDATA/FONT/MANIFEST/ICON/GROUP), rc=0 ; **RCDATA 3 contient bien le payload**
+  (trouvé à l'offset 72 984).
+- Gate `scripts/release-0198.sh --expected … --assets-dir win-assets` :
+  **PRÉPUBLICATION OK (rc=0)** après mise à jour du site (SHA256SUMS, releases.json
+  9 assets pour 0.1.98, `url` renseignée) et correction du gate qui prenait une
+  copie périmée `docs/telechargements/Rose-win-Setup.exe` (0.1.97, conservée en
+  `.bak-0.1.97`) à la place du dossier explicite `--assets-dir`.
