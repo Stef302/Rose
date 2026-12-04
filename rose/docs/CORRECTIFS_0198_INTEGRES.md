@@ -71,6 +71,34 @@ est **algorithmique** (recherche lineaire de symboles), pas le backend.
 Cause identifiee : listes serialisees + `lst_get` lineaire. Un travail
 d'indexation est en cours.
 
+### Correction du tri O(N³) — 04/12, mesuree
+
+Le vrai goulot n'etait pas `lst_get` mais le **tri des fonctions par nom**
+(`lsrc_lire_programme_reg`, l. 4577-4599) : pour chacun des N tours de
+selection, on rescannait les N indices et, pour chacun, on rescanait `$ordre`
+(longueur croissante) pour savoir si l'index etait deja pris → ~N³/2 tests.
+Les autres boucles ne sont que O(N²) : les neutraliser ne change que 0,3 s
+a N=1600, alors que supprimer ce tri fait passer 226 s a 10 s.
+
+Patch : remplacer le scan de `$ordre` par une table `cle_existe($pris_ordre,
+chaine($j))` + `inserer($pris_ordre, chaine($best), 1)`.
+
+Mesures (front-end extrait, 154 fonctions, moteur 0.1.98) :
+
+| N | AVANT | APRES | Gain |
+|---|---|---|---|
+| 800 | 30,82 s / 28 Mo | 4,88 s / 28 Mo | **6,3x** |
+| 1 600 | 226,52 s / 39 Mo | 19,04 s / 39 Mo | **11,9x** |
+
+Identite du RIR prouvee (md5 avant/apres) : N=800 `6d0302c2…`,
+N=1600 `939b863b…`, programme reel `exemple_fonctions.rose` `dbe1a0ed…`.
+
+Reste O(N²) : le tri par selection lui-meme (N²/2 comparaisons), les passes
+sur les tableaux de noeuds et la recopie des listes passees en parametre.
+Une variante « sans tri » donne 2,73 s / 10,28 s (encore ~3,8x par
+doublement). Un tri fusion O(N log N) et des indexations globales restent
+a faire.
+
 ## Rectificatif (04/12, 13 h 50) — deux diagnostics corriges
 
 Deux « defauts » annonces plus tot dans la journee etaient des **erreurs de
