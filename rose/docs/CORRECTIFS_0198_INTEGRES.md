@@ -39,6 +39,22 @@ avant toute republication.
 
 `self6.elf` compile et execute correctement `g4.rose` (`l=0`, rc=0).
 
+### Preuve finale : auto-recompilation bit-identique
+
+`self6.elf` a recompile **sa propre source** (`moteur-fix6-compact.rose`) en
+`self7.elf`, sans Rust ni C0 dans la chaine :
+
+| Etape | Temps | RSS max | Resultat |
+|---|---|---|---|
+| `self6.elf rir moteur-fix6-compact.rose` | 18 min 07 | 1 114 Mo | 1 584 735 octets de RIR |
+| `self6.elf aot-rir self7.rir -o self7.elf` | 11 min 38 | 2 940 Mo | `self7.elf` |
+| `md5sum self6.elf self7.elf` | — | — | **`7b925e59d4d03cc483f77910e1e82f19` pour les deux** |
+| `blcheck.py self7.elf` | — | — | BL=58 060, broken=0 |
+| `self7.elf --version` | — | — | OK |
+
+Le moteur auto-emis est donc **identique au bit pres** a son pere : le
+self-hosting est complet et reproductible.
+
 ## Goulot restant : front-end quadratique
 
 Mesures du 04/12 (N fonctions triviales, `rir` vers `/dev/null`) :
@@ -54,3 +70,23 @@ Croissance ≈ O(N²) sur les deux moteurs (C0 et Rust, ecart 2-6 %) : le goulot
 est **algorithmique** (recherche lineaire de symboles), pas le backend.
 Cause identifiee : listes serialisees + `lst_get` lineaire. Un travail
 d'indexation est en cours.
+
+## Rectificatif (04/12, 13 h 50) — deux diagnostics corriges
+
+Deux « defauts » annonces plus tot dans la journee etaient des **erreurs de
+mesure**, pas des defauts du moteur :
+
+1. **`aot` sur la source complete rc=0 sans message** : le pipeline
+   `./m6.elf aot ... 2>&1 | head -3` rendait le code de `head`, pas celui de
+   `m6.elf`. Le chemin `cli_err` + `quitter(1)` fonctionne correctement
+   (prouve : `>> 1.5` -> rc=1 avec le message exact). La vraie raison de
+   l'absence de sortie est que le front-end met **> 25 min** sur la source de
+   771 Ko. Aucun patch necessaire.
+2. **`rvm` silencieux** : la VM elle-meme fonctionne (un bytecode ecrit a la
+   main avec le tag 9 + appel `ecrire_bytes` affiche bien `hello`). Le defaut
+   est dans le **serialiseur** `rose bc` : `sb_instrs`/`sb_compte` ignoraient
+   l'op RIR `expr` et `sb_expr` ignoraient les littéraux `(s "...")` — le
+   snapshot de 22 octets etait donc valide mais **vide**. Patch prepare
+   (`patch-defaut1.diff`, 4 hunks), valide en mode interprete : le BC passe a
+   87 octets et `rvm` affiche `hello`. EN ATTENTE de validation dans un ELF
+   reconstruit avant integration.
