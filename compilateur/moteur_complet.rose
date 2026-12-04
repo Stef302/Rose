@@ -13964,23 +13964,23 @@ fn sb_expr($t: liste<chaine>, $p: entier, $ll: liste<chaine>, $ligne: entier, $t
       $q = $q + 1
       $r1 = sb_expr($t, $q, $ll, $ligne, $ty, $neg); $q = entier(sous_chaine($r1, 0, 6)); $b = $b + sous_chaine($r1, 6, longueur($r1))
       $r2 = sb_expr($t, $q, $ll, $ligne, $ty, $neg); $q = entier(sous_chaine($r2, 0, 6)); $b = $b + sous_chaine($r2, 6, longueur($r2))
-      $b = sb_octet(7) + sb_chaine($op) + $b + sb_u32le($ligne)
+      $b = sb_octet(7) + sb_u32le(longueur($op)) + $op + $b + sb_u32le($ligne)
     }
     si ($head == "n") {
       $v = $t[$q]
       $q = $q + 1
-      $b = sb_octet(1) + sb_chaine($v) + sb_octet(0) + sb_octet(0) + sb_octet($neg)
+      $b = sb_octet(1) + sb_u32le(longueur($v)) + $v + sb_octet(0) + sb_octet(0) + sb_octet($neg)
          + sb_octet($ty) + sb_u32le($ligne)
     }
     si ($head == "s") {
       $v = sb_lit_chaine($t[$q])
       $q = $q + 1
-      $b = sb_octet(3) + sb_chaine($v) + sb_u32le($ligne)
+      $b = sb_octet(3) + sb_u32le(longueur($v)) + $v + sb_u32le($ligne)
     }
     si ($head == "v") {
       $v = $t[$q]
       $q = $q + 1
-      $b = sb_octet(5) + sb_chaine($v) + sb_u32le($ligne)
+      $b = sb_octet(5) + sb_u32le(longueur($v)) + $v + sb_u32le($ligne)
     }
     si ($head == "app") {
       $fn = $t[$q]
@@ -13993,7 +13993,7 @@ fn sb_expr($t: liste<chaine>, $p: entier, $ll: liste<chaine>, $ligne: entier, $t
         $args = $args + sous_chaine($r, 6, longueur($r))
         $nargs = $nargs + 1
       }
-      $b = sb_octet(6) + sb_chaine($fn) + sb_chaine("") + sb_u32le($nargs)
+      $b = sb_octet(6) + sb_u32le(longueur($fn)) + $fn + sb_u32le(0) + sb_u32le($nargs)
          + $args + sb_u32le($ligne)
     }
     si ($q < longueur($t)) {
@@ -14003,13 +14003,14 @@ fn sb_expr($t: liste<chaine>, $p: entier, $ll: liste<chaine>, $ligne: entier, $t
     si ($tok == "entier" ou $tok == "f" ou $tok == "n") {
       $v = $t[$q]
       $q = $q + 1
-      $b = sb_octet(1) + sb_chaine($v) + sb_octet(0) + sb_octet(0) + sb_octet($neg)
+      $b = sb_octet(1) + sb_u32le(longueur($v)) + $v + sb_octet(0) + sb_octet(0) + sb_octet($neg)
          + sb_octet($ty) + sb_u32le($ligne)
     }
     si ($tok == "slot") {
       $s = entier($t[$q])
       $q = $q + 1
-      $b = sb_octet(5) + sb_chaine(sb_nom_slot($ll, $s)) + sb_u32le($ligne)
+      $nm = sb_nom_slot($ll, $s)
+      $b = sb_octet(5) + sb_u32le(longueur($nm)) + $nm + sb_u32le($ligne)
     }
     si ($tok == "vrai" ou $tok == "booleen") {
       $b = sb_octet(4) + sb_octet(1) + sb_u32le($ligne)
@@ -14038,7 +14039,99 @@ fn sb_prend_desc($d: chaine, $ligne: entier, $ty: entier) -> chaine {
 }
 
 # Sérialise une liste de lignes d'instructions (corps de fonction / principal).
-fn sb_instrs($ll: liste<chaine>, $debut: entier, $fin: entier, $noms: liste<chaine>, $desc: liste<chaine>, $base: entier) -> chaine {
+# ── Sérialisation structurée des instructions ───────────────────────────────
+# Le RIR encode `tant_que` par un `saut_si_faux` vers la sortie, puis un corps,
+# puis un `saut` de retour au test. Les cibles sont des NUMÉROS d'instruction.
+# On regroupe chaque bloc en UNE instruction de la VM (tag 6) ; un `si` sans
+# sinon devient tag 5. Les boucles imbriquées sont traitées récursivement en
+# sautant les corps internes (sinon le `saut` interne est pris pour le retour
+# de la boucle externe — défaut mesuré : tags 3,0,1,0 et segfault).
+
+# Traduit un numéro d'instruction en index de ligne (borne $fin si absent).
+fn sb_ligne_de_instr($ll: liste<chaine>, $debut: entier, $fin: entier, $num: entier) -> entier {
+  $j = $debut
+  $c = 0
+  tant_que ($j < $fin) {
+    $tt = sb_tokens($ll[$j])
+    $kk = ""
+    si (longueur($tt) > 2) { $kk = $tt[2] }
+    si (sb_est_op($kk)) {
+      si ($c == $num) { retour $j }
+      $c = $c + 1
+    }
+    $j = $j + 1
+  }
+  retour $fin
+}
+
+fn sb_est_op($k: chaine) -> booleen {
+  si ($k == "affect" ou $k == "expr" ou $k == "afficher" ou $k == "afficher_abstrait"
+      ou $k == "retour" ou $k == "retour_abstrait" ou $k == "saut"
+      ou $k == "saut_si_faux" ou $k == "saut_si_faux_abstrait") { retour vrai }
+  retour faux
+}
+
+# Numéro d'instruction porté par la ligne $j.
+fn sb_num_instr($ll: liste<chaine>, $j: entier) -> entier {
+  $tt = sb_tokens($ll[$j])
+  si (longueur($tt) > 1 et sb_est_lit($tt[1])) { retour entier($tt[1]) }
+  retour -1
+}
+
+# Cherche, à partir de $deb, le `saut` dont la cible remonte à la ligne $cible_l,
+# en SAUTANT les corps de blocs imbriqués. Rend -1 si absent.
+# $ops0 = PREMIÈRE ligne d'opérations : les numéros d'instruction se comptent
+# depuis elle, jamais depuis $deb (défaut mesuré : cible mal résolue, tag 5 au
+# lieu de 6 et un octet 0 parasite).
+fn sb_cherche_retour($ll: liste<chaine>, $ops0: entier, $deb: entier, $fin: entier, $cible_l: entier) -> entier {
+  $j = $deb
+  tant_que ($j < $fin) {
+    $tt = sb_tokens($ll[$j])
+    $kk = ""
+    si (longueur($tt) > 2) { $kk = $tt[2] }
+    si ($kk == "saut_si_faux" ou $kk == "saut_si_faux_abstrait") {
+      # Bloc imbriqué : son corps va jusqu'à sa sortie (cible du saut conditionnel).
+      $sortie = sb_ligne_de_instr($ll, $ops0, $fin, entier($tt[3]))
+      si ($sortie > $j) { $j = $sortie }
+    }
+    si ($kk == "saut") {
+      $targ = sb_ligne_de_instr($ll, $ops0, $fin, entier($tt[3]))
+      si ($targ == $cible_l) { retour $j }
+    }
+    $j = $j + 1
+  }
+  retour -1
+}
+
+# Nombre d'instructions VM produites par la plage [debut, fin).
+fn sb_compte($ll: liste<chaine>, $ops0: entier, $debut: entier, $fin: entier) -> entier {
+  $n = 0
+  $j = $debut
+  tant_que ($j < $fin) {
+    $tt = sb_tokens($ll[$j])
+    $kk = ""
+    si (longueur($tt) > 2) { $kk = $tt[2] }
+    si ($kk == "afficher" ou $kk == "afficher_abstrait" ou $kk == "retour"
+        ou $kk == "retour_abstrait" ou $kk == "affect" ou $kk == "expr") {
+      $n = $n + 1
+    }
+    si ($kk == "saut_si_faux" ou $kk == "saut_si_faux_abstrait") {
+      $ret = sb_cherche_retour($ll, $ops0, $j + 1, $fin, $j)
+      si ($ret >= 0) {
+        $n = $n + 1
+        $j = $ret
+      } sinon {
+        $sortie = sb_ligne_de_instr($ll, $ops0, $fin, entier($tt[3]))
+        $n = $n + 1
+        si ($sortie > $j + 1) { $j = $sortie - 1 }
+      }
+    }
+    $j = $j + 1
+  }
+  retour $n
+}
+
+fn sb_instrs($ll: liste<chaine>, $ops0: entier, $debut: entier, $fin: entier, $noms: liste<chaine>, $desc: liste<chaine>, $base: entier) -> chaine {
   $out = ""
   $j = $debut
   $cnt = 0
@@ -14084,17 +14177,41 @@ fn sb_instrs($ll: liste<chaine>, $debut: entier, $fin: entier, $noms: liste<chai
       $slot = entier($tt[4])
       $nom = sb_nom_slot($noms, $slot)
       $r = sb_expr($tt, 6, $noms, $ligne, $ty, $neg)
-      $out = $out + sb_octet(3) + sb_chaine($nom)
+      $out = $out + sb_octet(3) + sb_u32le(longueur($nom)) + $nom
            + sous_chaine($r, 6, longueur($r)) + sb_u32le($ligne)
       $cnt = $cnt + 1
     }
-    # Instruction « expression » (appel à effet de bord) : tag 9 de la VM,
-    # qui évalue l'expression et jette la valeur. Sans ce cas, `rose bc`
-    # écrivait un snapshot vide et `rose rvm` sortait rc=0 sans rien faire.
     si ($kind == "expr") {
       $r = sb_expr($tt, 3, $noms, $ligne, $ty, $neg)
       $out = $out + sb_octet(9) + sous_chaine($r, 6, longueur($r))
       $cnt = $cnt + 1
+    }
+    si ($kind == "saut_si_faux" ou $kind == "saut_si_faux_abstrait") {
+      $ret = sb_cherche_retour($ll, $ops0, $j + 1, $fin, $j)
+      si ($ret >= 0) {
+        # tant_que : tag 6 | test | u32 n | corps | u32 ligne
+        # tt = [num, opcode, cible, "(", ...] : le test commence en 4.
+        $r = sb_expr($tt, 4, $noms, $ligne, $ty, $neg)
+        $nb = sb_compte($ll, $ops0, $j + 1, $ret)
+        $out = $out + sb_octet(6) + sous_chaine($r, 6, longueur($r))
+             + sb_u32le($nb)
+             + sb_instrs($ll, $ops0, $j + 1, $ret, $noms, $desc, $base + $cnt)
+             + sb_u32le($ligne)
+        $cnt = $cnt + 1
+        $j = $ret
+      } sinon {
+        # si sans sinon : tag 5 | test | u32 n | corps | bool 0 | u32 ligne
+        $sortie = sb_ligne_de_instr($ll, $ops0, $fin, entier($tt[3]))
+        $r = sb_expr($tt, 4, $noms, $ligne, $ty, $neg)
+        $nb = sb_compte($ll, $ops0, $j + 1, $sortie)
+        # Ordre VM du tag 5 : test | u32 n_then | corps | bool has_else | u32 ligne
+        $out = $out + sb_octet(5) + sous_chaine($r, 6, longueur($r))
+             + sb_u32le($nb)
+             + sb_instrs($ll, $ops0, $j + 1, $sortie, $noms, $desc, $base + $cnt)
+             + sb_octet(0) + sb_u32le($ligne)
+        $cnt = $cnt + 1
+        $j = $sortie - 1
+      }
     }
     $j = $j + 1
   }
@@ -14115,18 +14232,7 @@ fn sb_tok($l: chaine, $i: entier) -> chaine {
 }
 
 # Nombre d'instructions émissibles entre deux lignes.
-fn sb_compte($ll: liste<chaine>, $debut: entier, $fin: entier) -> entier {
-  $n = 0
-  $j = $debut
-  tant_que ($j < $fin) {
-    $tt = sb_tokens($ll[$j])
-    $kind = ""
-    si (longueur($tt) > 2) { $kind = $tt[2] }
-    si ($kind == "afficher_abstrait" ou $kind == "afficher" ou $kind == "retour_abstrait" ou $kind == "retour" ou $kind == "affect" ou $kind == "expr") { $n = $n + 1 }
-    $j = $j + 1
-  }
-  retour $n
-}
+
 
 # Assemble le snapshot complet depuis un dump RIR et (si fournie) la source.
 fn sb_module_avec($rir: chaine, $src: chaine) -> chaine {
@@ -14171,7 +14277,7 @@ fn sb_module_avec($rir: chaine, $src: chaine) -> chaine {
     }
     $j = $j + 1
   }
-  $principal = sb_instrs($ll, $opo, longueur($ll), $noms, $desc, 0)
+  $principal = sb_instrs($ll, $opo, $opo, longueur($ll), $noms, $desc, 0)
 
   # Accumulation par petits pas (une chaîne de + longue avec appels
   # déclenche un bug du JIT Rust : des préfixes de longueur disparaissent).
@@ -14180,7 +14286,7 @@ fn sb_module_avec($rir: chaine, $src: chaine) -> chaine {
   $out = $out + sb_u32le(0)
   $out = $out + sb_u32le($nsig)
   $out = $out + $sigs
-  $out = $out + sb_u32le(sb_compte($ll, $opo, longueur($ll)))
+  $out = $out + sb_u32le(sb_compte($ll, $opo, $opo, longueur($ll)))
   $out = $out + $principal
   retour $out
 }
