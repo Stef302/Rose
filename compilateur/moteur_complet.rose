@@ -4575,24 +4575,19 @@ $topb = lsrc_rnat_flat($topb)
 # —— tri des fonctions par nom (ordre std::map) ——
 $ordre = [0]
 $nn = longueur($fnoms)
+$pris_ordre = table()
 $w = 1
 tant_que ($w < $nn) {
   $best = -1
   $j = 1
   tant_que ($j < $nn) {
-    $pris = 0
-    $u = 1
-    $no2 = longueur($ordre)
-    tant_que ($u < $no2) {
-      si ($ordre[$u] == $j) { $pris = 1 }
-      $u = $u + 1
-    }
-    si ($pris == 0) {
+    si (cle_existe($pris_ordre, chaine($j)) == faux) {
       si ($best < 0) { $best = $j }
       sinon si (lsrc_cmp_str($fnoms[$j], $fnoms[$best]) < 0) { $best = $j }
     }
     $j = $j + 1
   }
+  inserer($pris_ordre, chaine($best), 1)
   joindre($ordre, $best)
   $w = $w + 1
 }
