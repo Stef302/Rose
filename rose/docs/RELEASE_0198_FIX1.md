@@ -36,10 +36,24 @@
 - **Première tentative de reconstruction tuée** (rc=143, `final.elf` vide) sous
   `systemd-run --user --scope -p MemoryMax=4G` après 29 min (RSS 3,34 Go).
   Relance **sans scope** réussie : c'est cette méthode qui a produit l'asset publié.
-- Les quatre artefacts PE Windows sont repris de v0.1.98 : la chaîne selfhost
-  Windows existe (`build-windows-rebuild.sh --selfhost`) mais n'a pas été
-  relancée ici ; le moteur Windows complet n'est de toute façon pas émissible
-  (sous-ensemble RIR entiers). Non testés sur matériel réel.
+- Les quatre artefacts PE Windows sont repris de v0.1.98. Vérification faite
+  le 04/12 : `build-windows-rebuild.sh --selfhost` ne produit **que des stubs**
+  (structure PE32+ valide, imports KERNEL32.DLL, vraie table .rsrc) — pas un
+  moteur Windows fonctionnel. Le moteur Windows complet n'est pas émissible
+  (émetteur G5 x64 limité aux entiers ; le RIR complet est refusé). Reconstruire
+  ces PE n'apporterait donc aucun gain fonctionnel. Non testés sur matériel réel.
+
+### Preuve de publication (04/12, 17 h 24)
+
+L'asset a été **téléchargé depuis la release publique** puis exécuté :
+
+```
+gh release download v0.1.98-fix1 --pattern rose-aarch64-linux
+md5sum  -> 8282ed3a95ffb9b181ffdacc777f3b5c  (identique à final.elf)
+./rose-aarch64-linux --version  -> Rose 0.1.98
+./rose-aarch64-linux aot g4.rose -o g4_release.elf
+./g4_release.elf  -> l=0   (rc=0)
+```
 - APK/VSIX/WASM/skill repris tels quels : leur source n'a pas changé.
 - Le tri O(N³) corrigé laisse un tri O(N²) et des passes superlinéaires ;
   voir `CORRECTIFS_0198_INTEGRES.md`.
