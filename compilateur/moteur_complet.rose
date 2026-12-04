@@ -13893,6 +13893,32 @@ fn sb_est_lit($e: chaine) -> booleen {
   retour vrai
 }
 
+# Littéral chaîne du dump RIR : `(s "texte\n")`. sb_tokens garde les guillemets,
+# on les retire et on décodent les échappements que la VM doit recevoir en brut.
+fn sb_lit_chaine($tok: chaine) -> chaine {
+  $n = longueur($tok)
+  $d = 0
+  $f = $n
+  $q = octet_brut(34)
+  si ($n >= 2 et sous_chaine($tok, 0, 1) == $q) { $d = 1; $f = $n - 1 }
+  $out = ""
+  $i = $d
+  tant_que ($i < $f) {
+    $c = sous_chaine($tok, $i, $i + 1)
+    $suiv = ""
+    si ($i + 1 < $f) { $suiv = sous_chaine($tok, $i + 1, $i + 2) }
+    si ($c == octet_brut(92) et longueur($suiv) == 1) {
+      si ($suiv == "n") { $out = $out + octet_brut(10); $i = $i + 2 }
+      sinon si ($suiv == "t") { $out = $out + octet_brut(9); $i = $i + 2 }
+      sinon si ($suiv == "r") { $out = $out + octet_brut(13); $i = $i + 2 }
+      sinon si ($suiv == octet_brut(92)) { $out = $out + octet_brut(92); $i = $i + 2 }
+      sinon si ($suiv == $q) { $out = $out + $q; $i = $i + 2 }
+      sinon { $out = $out + $c; $i = $i + 1 }
+    } sinon { $out = $out + $c; $i = $i + 1 }
+  }
+  retour $out
+}
+
 # Descripteurs des instructions de la source, dans leur ordre d'apparition :
 # une entrée "ligne|tykind" par ligne contenant `>>` (afficher).
 fn sb_desc($src: chaine) -> liste<chaine> {
@@ -13950,6 +13976,11 @@ fn sb_expr($t: liste<chaine>, $p: entier, $ll: liste<chaine>, $ligne: entier, $t
       $q = $q + 1
       $b = sb_octet(1) + sb_chaine($v) + sb_octet(0) + sb_octet(0) + sb_octet($neg)
          + sb_octet($ty) + sb_u32le($ligne)
+    }
+    si ($head == "s") {
+      $v = sb_lit_chaine($t[$q])
+      $q = $q + 1
+      $b = sb_octet(3) + sb_chaine($v) + sb_u32le($ligne)
     }
     si ($head == "v") {
       $v = $t[$q]
@@ -14062,6 +14093,14 @@ fn sb_instrs($ll: liste<chaine>, $debut: entier, $fin: entier, $noms: liste<chai
            + sous_chaine($r, 6, longueur($r)) + sb_u32le($ligne)
       $cnt = $cnt + 1
     }
+    # Instruction « expression » (appel à effet de bord) : tag 9 de la VM,
+    # qui évalue l'expression et jette la valeur. Sans ce cas, `rose bc`
+    # écrivait un snapshot vide et `rose rvm` sortait rc=0 sans rien faire.
+    si ($kind == "expr") {
+      $r = sb_expr($tt, 3, $noms, $ligne, $ty, $neg)
+      $out = $out + sb_octet(9) + sous_chaine($r, 6, longueur($r))
+      $cnt = $cnt + 1
+    }
     $j = $j + 1
   }
   retour $out
@@ -14088,7 +14127,7 @@ fn sb_compte($ll: liste<chaine>, $debut: entier, $fin: entier) -> entier {
     $tt = sb_tokens($ll[$j])
     $kind = ""
     si (longueur($tt) > 2) { $kind = $tt[2] }
-    si ($kind == "afficher_abstrait" ou $kind == "afficher" ou $kind == "retour_abstrait" ou $kind == "retour" ou $kind == "affect") { $n = $n + 1 }
+    si ($kind == "afficher_abstrait" ou $kind == "afficher" ou $kind == "retour_abstrait" ou $kind == "retour" ou $kind == "affect" ou $kind == "expr") { $n = $n + 1 }
     $j = $j + 1
   }
   retour $n
