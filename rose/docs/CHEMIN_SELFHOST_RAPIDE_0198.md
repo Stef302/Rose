@@ -78,3 +78,83 @@ propre au chemin interprété/généré, pas au processeur ni à l'ELF.
 3. **Ne pas confondre les deux chemins** : le ELF publié est produit par C0
    (self-host au sens où C0 est issu de Rose) ; le moteur seul ne sait pas
    encore produire un ELF équivalent à partir de sa propre source.
+
+## 4. Chaîne de correctifs de l'émetteur et des flottants (03/12, mesuré)
+
+Trois défauts distincts ont été isolés par comparaison mot-à-mot avec l'ELF
+sain produit par C0 (`moteur-compact.elf`, sha `253a16d5…`) :
+
+| # | Défaut | Preuve mesurée | Correctif (hors dépôt) |
+|---|---|---|---|
+| SH15 | marqueur `bloc` non géré | `aot-rir` → « op non couverte : bloc » | `bloc` = no-op (déjà préparé) |
+| SH16 | `g5_mark` rend `$p - 1` (mot **déjà** émis) alors que `g5_emit` rend `longueur-1` (mot **qui vient** d'être émis) | ELF émis : 47 983 mots différents, tous `b`/`bl`, tous vers `0x4000ac` (= base − 4) ; l'ELF sain a 1 104 cibles dont **1 103 précédées d'un `RET`** ; recalcul en convention `$p` → **0 écart** | `g5_mark` rend `$p` |
+| SH17 | pli de constante flottante via arithmétique **native** | `>> 0.1 + 0.2`, `0.5+0.5`, `2.0^0.5` → **SIGSEGV à 0x795468** (`ldr x1,[x9,#8]`, `x9=0`) dans `bnorm` ; `$a=0.1; $b=0.2; >> $a+$b` et `>> 1/10 + 2/10` rendent **0.3** | `lsrc_replier_expr` retourne `"0"` (pas de pli) pour tout binaire à flottant |
+
+**SH17 en détail** : CORR12 signalait déjà que « toute arithmétique flottante
+native est tronquée (et `-0.5` segfault) » sous l'ELF C0. Le pli de
+`lsrc_replier_expr` faisait `$fa = lsrc_val_d($va)` puis `$fa + $fbv` en
+flottant **natif** — ce qui corrompt la pile avant l'appel à `bnorm()`
+(`ldr x1,[x9,#8]` avec `x9=0`). En **supprimant le pli** (retour `"0"`), le
+littéral décimal garde son texte exact et l'interpréteur RIR replie en
+rationnel EXACT à l'exécution : `0.1 + 0.2` → `0.3` (et non
+`0.30000000000000004`, puisque Rose modélise les flottants comme des
+rationnels exacts — CORR3). Aucune arithmétique flottante native n'est alors
+exécutée par le moteur C0.
+
+La source corrigée `moteur-fix3.rose` réunit SH15 + SH16 + SH17. Elle est
+compilée par C0 sous `MemoryMax=4G` ; la validation (ELF, `--version`,
+142/142, puis `rir` + `aot-rir` auto-émis) est consignée à la suite dès que
+la compilation est terminée. Tant que ces trois correctifs ne sont pas dans
+`compilateur/moteur_complet.rose` et dans une release reconstruite, le
+moteur publié garde les trois défauts : `bloc` (via `aot-rir`), branches
+décalées de 4 o (ELF auto-émis), et `SIGSEGV` sur toute somme de flottants
+décimaux.
+
+## 5. SH18 — le compteur d'étiquettes ne persiste pas (04/12, mesuré)
+
+Une fois SH15/SH16/SH17 corrigés, `fix3c.elf` (C0, 142/142) restait
+incapable d'émettre un ELF auto-exécutable : `aot` sur un programme trivial
+produisait un ELF dont les `BL` (appels) visaient tous `0x4000ac` (= base − 4).
+
+**Cause racine, prouvée :**
+
+```rose
+fn g5_next() -> entier { joindre($g5_ctr, 0); retour longueur($g5_ctr) - 1 }
+```
+
+Rose 0.1.98 **ne persiste pas la mutation d'une globale faite depuis une
+fonction** : le descripteur de liste est copié localement, `joindre` agit sur
+la copie, `longueur($g5_ctr)` reste à 1. Donc `g5_next()` rend **1 à chaque
+appel**. Mesures reproductibles sur les trois moteurs (fix3c C0, oracle Rust,
+moteur de référence) :
+
+| Test | Résultat |
+|---|---|
+| `$ctr=[0]; fn nx()->entier { joindre($ctr,0); retour longueur($ctr)-1 }` ; 3 appels | `a=1 b=1 c=1`, `longueur($ctr)=1` |
+| idem, scalaire `$n=0; fn nx(){ $n=$n+1; retour $n }` | `a=0 b=0 c=0` |
+| `joindre` sur globale **au niveau supérieur** | persiste (`len=3`) |
+| liste passée en paramètre et mutée dans la fonction | **ne persiste pas** (`l1=l2=l3=1`, `len=1`) |
+| scalaire passé en paramètre + retour explicite `$x = f($x)` | **fonctionne** |
+
+Conséquence en chaîne : les ~263 étiquettes de `ea_rir_vers_elf` valent
+toutes 1 ; chaque `g5_mark(1)` écrase le précédent ; seul le dernier
+(`g5_mark($exitl)`, l'épilogue `movz x0,#0; movz x8,#93; svc`) survit. Les
+étiquettes `$lbl + k` ne sont jamais marquées, `g5_labelidx` rend −1,
+`g5_patch` calcule `$off = −1 − $i`, et le `BL` vise `0x4000ac`.
+
+Preuves : sur `g4.elf`, les 17 `BL` cassées satisfont toutes
+`$i + imm = −1` ; la seule `BL` correcte vise `0x402a58`, l'épilogue.
+**L'oracle Rust de référence produit les mêmes 17 `BL` cassées** → défaut
+de la source Rose, indépendant de SH15/16/17 et de l'auto-hébergement. Tout
+ELF AOT est donc cassé en v0.1.98, même un programme sans appel utilisateur.
+
+**Correctif** : `g5_next` doit réellement incrémenter un compteur
+persistant. Les options mesurées comme viables : compteur scalaire passé en
+paramètre et retourné (`$c = g5_next($c)`), ou étiquettes déterministes
+`$lbl + k` pour les helpers d'émission (convention déjà suivie par
+`g5_emit_car`, qui n'appelle pas `g5_next` et fonctionne). La réservation de
+plage `tant_que ($k < N) { g5_next(); … }` ne peut pas fonctionner tant que
+le compteur rend 1.
+
+Vérification attendue : `./m4.elf aot g4.rose -o g4.elf` puis
+`python3 blcheck.py g4.elf` → `broken=0`, et `./g4.elf` → `l=0`.
