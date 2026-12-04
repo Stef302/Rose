@@ -87,6 +87,12 @@ mesure**, pas des defauts du moteur :
    est dans le **serialiseur** `rose bc` : `sb_instrs`/`sb_compte` ignoraient
    l'op RIR `expr` et `sb_expr` ignoraient les littéraux `(s "...")` — le
    snapshot de 22 octets etait donc valide mais **vide**. Patch prepare
-   (`patch-defaut1.diff`, 4 hunks), valide en mode interprete : le BC passe a
-   87 octets et `rvm` affiche `hello`. EN ATTENTE de validation dans un ELF
-   reconstruit avant integration.
+   (`patch-defaut1.diff`, 4 hunks). Valide de bout en bout avec un ELF
+   reconstruit par C0 (`test2.elf`, 3 789 372 o) : `bc` ecrit **87 octets**
+   (`nins=1`) et `rvm` affiche **`hello`**, rc=0. Non-regression : un BC
+   existant (`z3-new.rosebc`) rend toujours `5`. **INTEGRE** dans
+   `compilateur/moteur_complet.rose` (commit suivant).
+
+Le patch ajoute `fn sb_lit_chaine` (decodage des echappements), le cas
+`$head == "s"` dans `sb_expr`, le cas `$kind == "expr"` dans `sb_instrs`
+(tag VM 9), et compte `expr` dans `sb_compte`.
