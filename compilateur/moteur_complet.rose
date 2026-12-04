@@ -258,8 +258,20 @@ fn lsrc_rnat_join($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
     si ($f - $d == 1) { retour $p[$d] }
     retour ""
   }
-  $m = ($d + $f) div 2
+  $m = $d + (($f - $d) - (($f - $d) % 2)) div 2
   retour lsrc_rnat_join($p, $d, $m) + lsrc_rnat_join($p, $m, $f)
+}
+
+# Jointure équilibrée AVEC séparateur : $outl contient des morceaux sans
+# "\n" initial (voir em_fonction_rir), la boucle d'assemblage ajoutait le
+# séparateur. Cette version garde exactement n-1 séparateurs en O(n log n).
+fn lsrc_rnat_join_nl($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
+  si ($f - $d <= 1) {
+    si ($f - $d == 1) { retour $p[$d] }
+    retour ""
+  }
+  $m = $d + (($f - $d) - (($f - $d) % 2)) div 2
+  retour lsrc_rnat_join_nl($p, $d, $m) + "\n" + lsrc_rnat_join_nl($p, $m, $f)
 }
 
 # emetteur.rose — jalon M4.3 : l'émetteur RIR auto-hébergé ROSE.
@@ -1794,33 +1806,16 @@ fn lsrc_replier_expr($i: entier,
   si ($kd == "bin" et $va != "0" et $vb != "0") {
     $op = $tx[$i]
     si (lsrc_vue_flag($va) == "1" ou lsrc_vue_flag($vb) == "1") {
-      si ($op == "+" ou $op == "-" ou $op == "*" ou $op == "/" ou $op == "^") {
-        $fa = lsrc_val_d($va)
-        $fbv = lsrc_val_d($vb)
-        $plie = 1
-        $rf = 0.0
-        $zn = faux
-        si ($op == "+") { $rf = $fa + $fbv }
-        sinon si ($op == "-") { $rf = $fa - $fbv }
-        sinon si ($op == "*") {
-          $rf = $fa * $fbv
-          si ($rf == 0.0 et lsrc_texte_neg(lsrc_vue_texte($va)) != lsrc_texte_neg(lsrc_vue_texte($vb))) { $zn = vrai }
-        }
-        sinon si ($op == "/") {
-          si ($fbv == 0.0) { $plie = 0 }
-          sinon { $rf = $fa / $fbv }
-        }
-        sinon { $rf = $fa ^ $fbv }
-        si ($plie == 1) {
-          $rs = lsrc_flot_txt($rf, $zn)
-          si (lsrc_contient($rs, "inf") ou lsrc_contient($rs, "nan")) { $plie = 0 }
-          si ($plie == 1) {
-            lsrc_stocker($i, $rs, "1", $foi, $fot, $fof)
-            retour "1|" + $rs + "|1"
-          }
-        }
-        retour "0"
-      }
+      # SH17 — SOUS L'ELF C0, on NE PLIE JAMAIS une constante flottante.
+      # CORR12 le dit déjà pour `-0.5` : « toute arithmétique flottante
+      # native est tronquée (et segfault) ». Mesuré sur le moteur C0 :
+      # `>> 0.1 + 0.2` (et `0.5+0.5`, `2.0^0.5`) faisaient SIGSEGV à
+      # 0x795468 (`ldr x1,[x9,#8]`, x9=0) : c'était `lsrc_val_d()` suivi
+      # de `$fa + $fbv` NATIF qui corrompait la pile avant `bnorm()`.
+      # On retourne donc "0" (nœud NON replié) : le littéral décimal garde
+      # son texte exact, et l'interpréteur RIR replie en rationnel EXACT à
+      # l'exécution (mesuré : `$a=0.1; $b=0.2; >> $a+$b` = 0.3,
+      # `>> 1/10 + 2/10` = 0.3). Zéro arithmétique flottante native ici.
       retour "0"
     }
     si ($op == "≈" ou $op == "?=" ou $op == "=~" ou $op == "==" ou $op == "!=" ou $op == "%") {
@@ -4755,13 +4750,7 @@ si (longueur($err) == 1) {
               $foi, $fot, $fof, $connus, $outl)
 }
 si (longueur($err) > 1) { retour "ERR|" + $err[1] }
-$ls_rir = $outl[1]
-$ls_u = 2
-tant_que ($ls_u < longueur($outl)) {
-  $ls_rir = $ls_rir + "\n" + $outl[$ls_u]
-  $ls_u = $ls_u + 1
-}
-retour "OK|" + $ls_rir
+retour "OK|" + lsrc_rnat_join_nl($outl, 1, longueur($outl))
 
 }
 
@@ -12081,7 +12070,7 @@ fn fx_type_ok(v: liste<entier>, code: chaine) -> entier {
 # ── 4. Shim du syscall manquant : horloge ──────────────────────────────────
 # `temps()` n'est PAS émis par l'émetteur G5 (recherche confirmée : aucune
 # occurrence de "temps" dans compilateur/emetteur_elf.rose) : l'appel tombe
-# sur $g5_stub0l, qui rend 0. Le shim lit donc l'horloge noyau via un vrai
+# sur $g5_RL[14], qui rend 0. Le shim lit donc l'horloge noyau via un vrai
 # syscall déjà émis (openat/read/close de lire_texte) sur
 # /sys/class/rtc/rtc0/since_epoch, puis normalise en SECONDES.
 #   • sous Rust : temps() > 0 -> on utilise l'horloge native ;
@@ -12269,7 +12258,7 @@ fn ffi_eval_expr(expr: chaine) -> liste<entier> {
 #   mmap=222, mprotect=226, fchmodat=53, execve=221   (J4)
 #   getrandom via rng_tirer pour hasard/graine        (g5_emit_rng_step)
 # Primitive native listée dans interp.rs mais ABSENTE de l'émetteur :
-#   temps()  -> aucun $g5_tempsl ; l'appel aboutit sur $g5_stub0l (movz x0,0).
+#   temps()  -> aucun $g5_tempsl ; l'appel aboutit sur $g5_RL[14] (movz x0,0).
 #
 # Le shim d'horloge ci-dessous n'ajoute AUCUN code machine : il compose les
 # syscalls DÉJÀ émis (openat/read/close derrière lire_texte) avec une lecture
@@ -14294,6 +14283,7 @@ $g5_fparam = [0 : entier]
 # affiche parfois 1/0 — bug de l'interpréteur, hors de ce fichier).
 $g5_fret = [0 : chaine]
 $g5_ops = [0 : chaine]
+$g5_RL = [0, 15, 16, 17, 24, 28, 39, 47, 50, 58, 64, 72, 77, 86, 90, 91, 92, 93, 102, 107, 114, 127, 140, 149, 150, 151, 154, 157, 158, 159, 164, 165, 166, 168, 170, 172, 177, 180, 183, 184, 191, 227, 231, 244, 252, 254, 255, 256, 257]
 $g5_oplbl = [0 : entier]
 $g5_endlbl = [0 : entier]
 $g5_err = [0 : chaine]
@@ -15030,8 +15020,8 @@ fn g5_emit_bigcmp($lbl: entier) -> entier {
   # g5_alloc_inline clobbre x1), donc on pose LR sur la PILE, pas en registre.
   g5_emit(subi(31, 31, 16)); g5_emit(stroff(30, 31, 0))
   g5_emit(orrr(4, 31, 1)); g5_emit(orrr(5, 31, 0))
-  g5_emit(orrr(0, 31, 5)); g5_branch(1, $g5_bigprol); g5_emit(orrr(5, 31, 0))
-  g5_emit(orrr(0, 31, 4)); g5_branch(1, $g5_bigprol); g5_emit(orrr(4, 31, 0))
+  g5_emit(orrr(0, 31, 5)); g5_branch(1, $g5_RL[39]); g5_emit(orrr(5, 31, 0))
+  g5_emit(orrr(0, 31, 4)); g5_branch(1, $g5_RL[39]); g5_emit(orrr(4, 31, 0))
   g5_emit(g5_masktag(6, 4)); g5_emit(g5_masktag(7, 5))
   g5_emit(ldroff(8, 6, 8)); g5_emit(ldroff(9, 7, 8))       # signes
   g5_emit(ldroff(10, 6, 16)); g5_emit(ldroff(11, 7, 16))   # effectifs
@@ -15204,14 +15194,14 @@ fn g5_emit_car($lbl: entier) -> entier {
 
 fn g5_emit_cat($lbl: entier) -> entier {
   g5_mark($lbl)
-  $lna = g5_next()
-  $lga = g5_next()
-  $lnb = g5_next()
-  $lgb = g5_next()
-  $lla = g5_next()
-  $laa = g5_next()
-  $llb = g5_next()
-  $ldn = g5_next()
+  $lna = g5_next(1)
+  $lga = g5_next(2)
+  $lnb = g5_next(3)
+  $lgb = g5_next(4)
+  $lla = g5_next(5)
+  $laa = g5_next(6)
+  $llb = g5_next(7)
+  $ldn = g5_next(8)
   g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 1))
   g5_branch(101, $lna)
   g5_emit(g5_masktag(6, 0)); g5_emit(ldroff(8, 6, 8))
@@ -15261,7 +15251,7 @@ fn g5_emit_cat($lbl: entier) -> entier {
 
 fn g5_emit_ch($lbl: entier) -> entier {
   g5_mark($lbl)
-  $lconv = g5_next()
+  $lconv = g5_next(1)
   # ABI unique : le tag (bits bas) décide du comportement.
   g5_emit(g5_tagbits(2, 0))
   g5_emit(cmpi(2, 1))
@@ -15269,16 +15259,16 @@ fn g5_emit_ch($lbl: entier) -> entier {
   g5_emit(RET_I())                # chaîne : identité
 
   g5_mark($lconv)
-  $lneg    = g5_next()
-  $lpos    = g5_next()
-  $lcd0    = g5_next()
-  $lcd1    = g5_next()
-  $lzero   = g5_next()
-  $lgd0    = g5_next()
-  $lgd1    = g5_next()
-  $lnosign = g5_next()
-  $lcp0    = g5_next()
-  $lcp1    = g5_next()
+  $lneg    = g5_next(2)
+  $lpos    = g5_next(3)
+  $lcd0    = g5_next(4)
+  $lcd1    = g5_next(5)
+  $lzero   = g5_next(6)
+  $lgd0    = g5_next(7)
+  $lgd1    = g5_next(8)
+  $lnosign = g5_next(9)
+  $lcp0    = g5_next(10)
+  $lcp1    = g5_next(11)
 
   # x3 = n signé, x4 = drapeau de signe
   g5_emit(g5_asr3(3, 0))
@@ -15424,7 +15414,7 @@ fn g5_emit_clex($lbl: entier) -> entier {
   g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 1))
   g5_branch(101, $lbl + 8)        # cle stockee non-chaine -> element suivant
   g5_emit(orrr(1, 31, 13))        # x1 = cle
-  g5_branch(1, $g5_streql)        # streq(element, cle)
+  g5_branch(1, $g5_RL[13])        # streq(element, cle)
   g5_emit(cmpi(0, 8))
   g5_branch(100, $lbl + 3)
   g5_mark($lbl + 8)
@@ -15467,7 +15457,7 @@ fn g5_emit_cmp_value($c: entier) -> entier {
   g5_emit(g5_tagbits(2, 0))
   g5_emit(cmpi(2, 1))
   g5_branch_off(101, 5)            # droite non-chaîne -> +11
-  g5_branch(1, $g5_strcmpl)        # x0 = -1/0/1 brut
+  g5_branch(1, $g5_RL[43])        # x0 = -1/0/1 brut
   g5_emit(cmpi(0, 0))
   g5_emit(cset(0, $c))
   g5_branch_off(0, 13)             # -> +23 (lsl3 final)
@@ -15479,7 +15469,7 @@ fn g5_emit_cmp_value($c: entier) -> entier {
   g5_branch_off(100, 4)            # -> +20
   g5_emit(cmpr(1, 0)); g5_emit(cset(0, $c))
   g5_branch_off(0, 4)              # -> +23
-  g5_branch(1, $g5_bigcmpl)
+  g5_branch(1, $g5_RL[42])
   g5_emit(cmpi(0, 0)); g5_emit(cset(0, $c))
   g5_emit(g5_lsl3(0, 0))
   retour 0
@@ -15745,15 +15735,15 @@ fn g5_emit_hasard($lbl: entier) -> entier {
 }
 
 fn g5_emit_idx($lbl: entier) -> entier {
-  $lscan = g5_next()              # boucle de balayage des points de code
-  $lfound = g5_next()             # point de code visé atteint
-  $loob = g5_next()               # hors bornes -> chaîne vide
-  $ld1 = g5_next()                # décodage : 1 octet
-  $ld2 = g5_next()                # décodage : 2 octets
-  $ld3 = g5_next()                # décodage : 3 octets (4 octets = fall-through)
-  $ldone = g5_next()              # fin du décodage (k dans x18)
-  $lcopy = g5_next()              # copie des k octets
-  $lcopyd = g5_next()             # fin de copie
+  $lscan = g5_next(1)              # boucle de balayage des points de code
+  $lfound = g5_next(2)             # point de code visé atteint
+  $loob = g5_next(3)               # hors bornes -> chaîne vide
+  $ld1 = g5_next(4)                # décodage : 1 octet
+  $ld2 = g5_next(5)                # décodage : 2 octets
+  $ld3 = g5_next(6)                # décodage : 3 octets (4 octets = fall-through)
+  $ldone = g5_next(7)              # fin du décodage (k dans x18)
+  $lcopy = g5_next(8)              # copie des k octets
+  $lcopyd = g5_next(9)             # fin de copie
   g5_mark($lbl)
   g5_emit(g5_masktag(6, 0))
   g5_emit(ldroff(2, 6, 0))
@@ -15853,7 +15843,7 @@ fn g5_emit_idx($lbl: entier) -> entier {
   g5_emit(g5_tagbits(2, 16)); g5_emit(cmpi(2, 1))
   g5_branch(101, $lbl + 6)        # cle[i] non-chaine
   g5_emit(orrr(0, 31, 16)); g5_emit(orrr(1, 31, 13))
-  g5_branch(1, $g5_streql)
+  g5_branch(1, $g5_RL[13])
   g5_emit(cmpi(0, 0)); g5_branch(101, $lbl + 5)  # contenu egal -> trouve
   g5_mark($lbl + 6)
   g5_emit(addr(16, 14, 8)); g5_emit(ldroff(0, 16, 0))
@@ -16344,24 +16334,24 @@ fn g5_emit_par($lbl: entier) -> entier {
 
 fn g5_emit_plist($lbl: entier) -> entier {
   g5_mark($lbl)
-  $lloop = g5_next()
-  $lnd = g5_next()
-  $lcomma = g5_next()
-  $lnocomma = g5_next()
-  $lelem = g5_next()
-  $lbool = g5_next()
-  $lfaux = g5_next()
-  $lstrw = g5_next()
-  $lscpy = g5_next()
-  $lint = g5_next()
-  $lpos = g5_next()
-  $ldig = g5_next()
-  $ldloop = g5_next()
-  $lrev = g5_next()
-  $lrevloop = g5_next()
-  $llwrt = g5_next()
-  $lnext = g5_next()
-  $ldone = g5_next()
+  $lloop = g5_next(1)
+  $lnd = g5_next(2)
+  $lcomma = g5_next(3)
+  $lnocomma = g5_next(4)
+  $lelem = g5_next(5)
+  $lbool = g5_next(6)
+  $lfaux = g5_next(7)
+  $lstrw = g5_next(8)
+  $lscpy = g5_next(9)
+  $lint = g5_next(10)
+  $lpos = g5_next(11)
+  $ldig = g5_next(12)
+  $ldloop = g5_next(13)
+  $lrev = g5_next(14)
+  $lrevloop = g5_next(15)
+  $llwrt = g5_next(16)
+  $lnext = g5_next(17)
+  $ldone = g5_next(18)
   g5_emit(orrr(11, 31, 30))        # sauvegarde de LR (appelé par BL)
   g5_emit(g5_masktag(23, 0))       # descripteur brut
   g5_emit(ldroff(24, 23, 8))       # len
@@ -16485,29 +16475,29 @@ fn g5_emit_print($lbl: entier) -> entier {
   # Les buffers de conversion VIVENT DANS LE CADRE (sp+64 / sp+128) :
   # la version historique écrivait aux adresses ABSOLUES 16 et 64 (SIGSEGV
   # dès qu'une chaîne était affichée) — constat rejoué sur le binaire HEAD.
-  $lstr = g5_next()
-  $lcpy = g5_next()
-  $lwrtstr = g5_next()
-  $lpos = g5_next()
-  $ldig = g5_next()
-  $ldloop = g5_next()
-  $lrev = g5_next()
-  $lrevloop = g5_next()
-  $lwrtint = g5_next()
-  $lfin = g5_next()
+  $lstr = g5_next(1)
+  $lcpy = g5_next(2)
+  $lwrtstr = g5_next(3)
+  $lpos = g5_next(4)
+  $ldig = g5_next(5)
+  $ldloop = g5_next(6)
+  $lrev = g5_next(7)
+  $lrevloop = g5_next(8)
+  $lwrtint = g5_next(9)
+  $lfin = g5_next(10)
   # G5-BIG : labels de l'imprimeur décimal multi-limbes (tag 3).
-  $lbigp = g5_next()
-  $lbpcopy = g5_next()
-  $lbpcopyend = g5_next()
-  $lbpdigits = g5_next()
-  $lbpfirstloop = g5_next()
-  $lbpfirstdone = g5_next()
-  $lbppadloop = g5_next()
-  $lbppadbody = g5_next()
-  $lbpsign = g5_next()
-  $lbpzero = g5_next()
-  $lbpsign2 = g5_next()
-  $lbpwrite = g5_next()
+  $lbigp = g5_next(11)
+  $lbpcopy = g5_next(12)
+  $lbpcopyend = g5_next(13)
+  $lbpdigits = g5_next(14)
+  $lbpfirstloop = g5_next(15)
+  $lbpfirstdone = g5_next(16)
+  $lbppadloop = g5_next(17)
+  $lbppadbody = g5_next(18)
+  $lbpsign = g5_next(19)
+  $lbpzero = g5_next(20)
+  $lbpsign2 = g5_next(21)
+  $lbpwrite = g5_next(22)
   g5_emit(stroff(0, 31, 8))
   g5_emit(g5_tagbits(2, 0))
   g5_emit(cmpi(2, 3))
@@ -16685,8 +16675,8 @@ fn g5_emit_rng_step() -> entier {
 }
 
 fn g5_emit_sous($lbl: entier) -> entier {
-  $lneg = g5_next()
-  $lok = g5_next()
+  $lneg = g5_next(1)
+  $lok = g5_next(2)
   g5_mark($lbl)
   g5_emit(g5_asr3(1, 1))
   g5_emit(g5_asr3(2, 2))
@@ -16803,9 +16793,9 @@ fn g5_emit_strcmp($lbl: entier) -> entier {
 
 fn g5_emit_streq($lbl: entier) -> entier {
   g5_mark($lbl)
-  $lf = g5_next()
-  $lt = g5_next()
-  $ll = g5_next()
+  $lf = g5_next(1)
+  $lt = g5_next(2)
+  $ll = g5_next(3)
   g5_emit(g5_masktag(6, 0)); g5_emit(g5_masktag(7, 1))
   g5_emit(ldroff(2, 6, 8)); g5_emit(ldroff(3, 7, 8))
   g5_emit(cmpr(2, 3)); g5_branch(101, $lf)
@@ -16869,7 +16859,7 @@ fn g5_emit_suppr($lbl: entier) -> entier {
   g5_branch(101, $lbl + 3)         # cle cherchee non-chaine -> valeur
   g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 1))
   g5_branch(101, $lbl + 3)         # cle[i] non-chaine -> valeur
-  g5_emit(orrr(1, 31, 13)); g5_branch(1, $g5_streql)
+  g5_emit(orrr(1, 31, 13)); g5_branch(1, $g5_RL[13])
   g5_emit(cmpi(0, 0)); g5_branch(101, $lbl + 2)  # trouve
   g5_branch(0, $lbl + 3)
   g5_mark($lbl + 3)                # comparaison de valeurs
@@ -17046,7 +17036,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       si ($p < 0) { retour -1 }
       g5_emit(orrr(1, 31, 0))
       g5_emit(ldroff(0, 31, g5_tmpoff($d)))
-      g5_branch(1, $g5_idxl)
+      g5_branch(1, $g5_RL[6])
       retour $p + 1
     }
     si ($head == "bin") {
@@ -17092,14 +17082,6 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
             $kj = $kj + 1
           }
           $nb = longueur($boct)
-          $lfaux = g5_next()
-          $lfin = g5_next()
-          $lscan = g5_next()
-          $lfound = g5_next()
-          $ld1 = g5_next()
-          $ld2 = g5_next()
-          $ld3 = g5_next()
-          $ldone = g5_next()
           $p = g5_eval($t, $a0, $d + 1, $f)
           si ($p < 0) { retour -1 }
           g5_emit(stroff(0, 31, g5_tmpoff($d)))
@@ -17109,6 +17091,14 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
           $p = g5_eval($t, $a2, $d + 1, $f)
           si ($p < 0) { retour -1 }
           g5_emit(orrr(2, 31, 0))
+          $lfaux = g5_next(1)
+          $lfin = g5_next(2)
+          $lscan = g5_next(3)
+          $lfound = g5_next(4)
+          $ld1 = g5_next(5)
+          $ld2 = g5_next(6)
+          $ld3 = g5_next(7)
+          $ldone = g5_next(8)
           g5_emit(ldroff(0, 31, g5_tmpoff($d)))
           g5_emit(g5_asr3(1, 1))
           g5_emit(g5_asr3(2, 2))
@@ -17183,7 +17173,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_emit(cmpi(2, 1)); g5_branch_off(101, 8 + $npost)
         g5_emit(cmpi(3, 1)); g5_branch_off(101, 6 + $npost)
         g5_emit(orrr(2, 31, 0)); g5_emit(orrr(0, 31, 1)); g5_emit(orrr(1, 31, 2))
-        g5_branch(1, $g5_streql)
+        g5_branch(1, $g5_RL[13])
         si ($op == "!=") { g5_load(2, 8); g5_emit(eorr(0, 0, 2)) }
         # Le bloc g5_emit_cmp_value fait 24 instructions (test de tag,
         # chemin chaîne UTF-8 et chemin big) : le saut de retour de
@@ -17194,7 +17184,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         # G5-BIG : si l'un des opérandes porte le tag 3, on promeut l'autre
         # et on dispatch vers l'addition multi-limbes. Les deux opérandes
         # vivent dans x1 (gauche) et x0 (droite) à l'entrée de cette branche.
-        # Sauts à déplacement CONSTANT (pas de g5_next() par `+`) : 1244 `+`
+        # Sauts à déplacement CONSTANT (pas de g5_next(9) par `+`) : 1244 `+`
         # dans le RIR auto-hébergé, soit 2488 labels de plus, rendaient
         # g5_patch (recherche linéaire) prohibitif à l'émission.
         g5_emit(g5_tagbits(2, 1))
@@ -17209,14 +17199,14 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_emit(cmpi(2, 0)); g5_branch_off(101, 3)
         g5_emit(addr(0, 1, 0)); g5_branch_off(0, 17)
         g5_emit(orrr(2, 31, 0)); g5_emit(orrr(0, 31, 1)); g5_emit(orrr(1, 31, 2))
-        g5_branch(1, $g5_catl)
+        g5_branch(1, $g5_RL[12])
         g5_branch_off(0, 12)           # retour de concat : sauter le bloc big
         # x4 = gauche, x5 = droite (hors d'atteinte des routines émises).
         g5_emit(orrr(4, 31, 1)); g5_emit(orrr(5, 31, 0))
-        g5_emit(orrr(0, 31, 5)); g5_branch(1, $g5_bigprol); g5_emit(orrr(5, 31, 0))
-        g5_emit(orrr(0, 31, 4)); g5_branch(1, $g5_bigprol); g5_emit(orrr(4, 31, 0))
+        g5_emit(orrr(0, 31, 5)); g5_branch(1, $g5_RL[39]); g5_emit(orrr(5, 31, 0))
+        g5_emit(orrr(0, 31, 4)); g5_branch(1, $g5_RL[39]); g5_emit(orrr(4, 31, 0))
         g5_emit(orrr(1, 31, 4)); g5_emit(orrr(0, 31, 5))
-        g5_branch(1, $g5_bigaddl)
+        g5_branch(1, $g5_RL[40])
       } sinon si ($c >= 0) {
         g5_emit_cmp_value($c)
       } sinon si ($op == "-") {
@@ -17230,11 +17220,11 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_emit(g5_tagbits(2, 0))
         g5_emit(cmpi(2, 3)); g5_branch_off(101, 16)  # droite pas tag3 -> 64 bits (idx21)
         g5_emit(orrr(12, 31, 1)); g5_emit(orrr(13, 31, 0))
-        g5_emit(orrr(0, 31, 13)); g5_branch(1, $g5_bigprol); g5_emit(orrr(13, 31, 0))
-        g5_emit(orrr(0, 31, 12)); g5_branch(1, $g5_bigprol); g5_emit(orrr(12, 31, 0))
-        g5_emit(orrr(0, 31, 13)); g5_branch(1, $g5_bignegl); g5_emit(orrr(13, 31, 0))
+        g5_emit(orrr(0, 31, 13)); g5_branch(1, $g5_RL[39]); g5_emit(orrr(13, 31, 0))
+        g5_emit(orrr(0, 31, 12)); g5_branch(1, $g5_RL[39]); g5_emit(orrr(12, 31, 0))
+        g5_emit(orrr(0, 31, 13)); g5_branch(1, $g5_RL[41]); g5_emit(orrr(13, 31, 0))
         g5_emit(orrr(1, 31, 12)); g5_emit(orrr(0, 31, 13))
-        g5_branch(1, $g5_bigaddl)
+        g5_branch(1, $g5_RL[40])
         g5_branch_off(0, 2)                         # retour bigadd : enjamber la voie 64 bits
         g5_emit(subr(0, 1, 0))                      # voie 64 bits (petits entiers)
       # CORRECTIF G5-NEG : les entiers sont tagués n<<3. Le produit de deux
@@ -17249,7 +17239,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         # SH12 : Rose utilise le MODULO PLANCHER (mesure : -7 % 3 = 2),
         # pas le reste C (-1). SDIV+MSUB donne le reste ; on ajoute le
         # diviseur quand le signe du reste diffère du sien (r!=0).
-        $lmodok = g5_next()
+        $lmodok = g5_next(10)
         g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
         g5_emit(sdivr(2, 1, 0))
         g5_emit(msubr(3, 2, 0, 1))
@@ -17275,8 +17265,8 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
           }
         }
         # x1 = base taguée, x0 = exposant tagué ; repli entier (pas de flottants).
-        $l1 = g5_next()
-        $l2 = g5_next()
+        $l1 = g5_next(11)
+        $l2 = g5_next(12)
         g5_emit(g5_asr3(2, 1))
         g5_emit(g5_asr3(3, 0))
         g5_emit(movz(0, 1))
@@ -17343,59 +17333,59 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       $i = 0
       tant_que ($i < $k et $i < 30) { g5_emit(ldroff($i, 31, g5_argoff($i, $d))); $i = $i + 1 }
       $lbl = -1
-      si ($nom == "longueur") { $lbl = $g5_lenl }
-      si ($nom == "ordre") { $lbl = $g5_ordl }
-      si ($nom == "sous_chaine") { $lbl = $g5_sousl }
-      si ($nom == "chaine") { $lbl = $g5_chl }
-      si ($nom == "joindre") { $lbl = $g5_joindrel }
-      si ($nom == "inserer") { $lbl = $g5_inserrel }
-      si ($nom == "entier") { $lbl = $g5_entierl }
+      si ($nom == "longueur") { $lbl = $g5_RL[3] }
+      si ($nom == "ordre") { $lbl = $g5_RL[4] }
+      si ($nom == "sous_chaine") { $lbl = $g5_RL[5] }
+      si ($nom == "chaine") { $lbl = $g5_RL[7] }
+      si ($nom == "joindre") { $lbl = $g5_RL[8] }
+      si ($nom == "inserer") { $lbl = $g5_RL[9] }
+      si ($nom == "entier") { $lbl = $g5_RL[11] }
       # G5-IO : ces primitives sont de vraies routines émises (syscalls), plus des stubs.
-      si ($nom == "nb_arguments") { $lbl = $g5_nbargs_l }
-      si ($nom == "argument") { $lbl = $g5_argument_l }
-      si ($nom == "lire_texte") { $lbl = $g5_lire_l }
+      si ($nom == "nb_arguments") { $lbl = $g5_RL[18] }
+      si ($nom == "argument") { $lbl = $g5_RL[19] }
+      si ($nom == "lire_texte") { $lbl = $g5_RL[20] }
       # lire_octets : liste<entier> brute (aucun décodage UTF-8).
-      si ($nom == "lire_octets") { $lbl = $g5_lireoct_l }
-      si ($nom == "ecrire_bytes" ou $nom == "ecrire_texte") { $lbl = $g5_ecrire_l }
+      si ($nom == "lire_octets") { $lbl = $g5_RL[21] }
+      si ($nom == "ecrire_bytes" ou $nom == "ecrire_texte") { $lbl = $g5_RL[22] }
       # J4 : syscalls mmap / mprotect / chmod / execve. Ces tests PRÉCÈDENT
       # la recherche de fonction utilisateur : un `fn mmap` factice dans la
       # source sert uniquement à faire accepter l'appel par le front-end,
       # l'appel G5 atterrit bien sur la routine syscall.
-      si ($nom == "mmap") { $lbl = $g5_mmap_l }
-      si ($nom == "mprotect") { $lbl = $g5_mprotect_l }
-      si ($nom == "chmod") { $lbl = $g5_chmod_l }
-      si ($nom == "execve") { $lbl = $g5_execve_l }
+      si ($nom == "mmap") { $lbl = $g5_RL[23] }
+      si ($nom == "mprotect") { $lbl = $g5_RL[24] }
+      si ($nom == "chmod") { $lbl = $g5_RL[25] }
+      si ($nom == "execve") { $lbl = $g5_RL[26] }
       # CORR8 : GC branché sur le tas montant. Comme `mmap`, l'interception
       # précède la recherche de fonction utilisateur : les stubs Rose servent
       # uniquement à faire accepter l'appel par le front-end.
-      si ($nom == "gc_allouer") { $lbl = $g5_gcalloue_l }
-      si ($nom == "gc_liberer") { $lbl = $g5_gcliber_l }
-      si ($nom == "gc_sauvegarde") { $lbl = $g5_gcsave_l }
-      si ($nom == "gc_restauration") { $lbl = $g5_gcrest_l }
-      si ($nom == "gc_compteur") { $lbl = $g5_gcstats_l }
+      si ($nom == "gc_allouer") { $lbl = $g5_RL[44] }
+      si ($nom == "gc_liberer") { $lbl = $g5_RL[45] }
+      si ($nom == "gc_sauvegarde") { $lbl = $g5_RL[46] }
+      si ($nom == "gc_restauration") { $lbl = $g5_RL[47] }
+      si ($nom == "gc_compteur") { $lbl = $g5_RL[48] }
       # G5 n'a pas de flottants. flottant(s) sert surtout a vers_flottant()
       # qui reserialize les litteraux : le parser decimal suffit (les
       # flottants du dump de emetteur.rose sont a valeur entiere).
-      si ($nom == "flottant") { $lbl = $g5_entierl }
-      si ($nom == "cle_existe") { $lbl = $g5_clexl }
+      si ($nom == "flottant") { $lbl = $g5_RL[11] }
+      si ($nom == "cle_existe") { $lbl = $g5_RL[17] }
       # SH7 (C0.1/C0.2/C0.3) : primitives réellement émises, plus des stubs.
-      si ($nom == "quitter") { $lbl = $g5_quitl }
-      si ($nom == "caractere") { $lbl = $g5_carl }
+      si ($nom == "quitter") { $lbl = $g5_RL[28] }
+      si ($nom == "caractere") { $lbl = $g5_RL[29] }
       # OCTET_BRUT : intercepté AVANT la recherche de fonction utilisateur :
       # `octet_brut` existe bien comme fn Rose (voie Rust), mais sous G5 un
-      # appel doit aboutir à la routine à 1 octet, pas à $g5_carl (UTF-8).
-      si ($nom == "octet_brut") { $lbl = $g5_octetll }
-      si ($nom == "partie_entiere") { $lbl = $g5_parl }
-      si ($nom == "abs") { $lbl = $g5_absl }
-      si ($nom == "min") { $lbl = $g5_minl }
-      si ($nom == "max") { $lbl = $g5_maxl }
-      si ($nom == "type") { $lbl = $g5_typel }
-      si ($nom == "hasard" ou $nom == "prng") { $lbl = $g5_hasardl }
-      si ($nom == "graine") { $lbl = $g5_grainel }
+      # appel doit aboutir à la routine à 1 octet, pas à $g5_RL[29] (UTF-8).
+      si ($nom == "octet_brut") { $lbl = $g5_RL[30] }
+      si ($nom == "partie_entiere") { $lbl = $g5_RL[31] }
+      si ($nom == "abs") { $lbl = $g5_RL[32] }
+      si ($nom == "min") { $lbl = $g5_RL[33] }
+      si ($nom == "max") { $lbl = $g5_RL[34] }
+      si ($nom == "type") { $lbl = $g5_RL[35] }
+      si ($nom == "hasard" ou $nom == "prng") { $lbl = $g5_RL[37] }
+      si ($nom == "graine") { $lbl = $g5_RL[38] }
       # SH12 : inserer et supprimer sont de vraies routines de table
       # (cles ET valeurs) ; plus de repli sur joindre pour inserer.
-      si ($nom == "table") { $lbl = $g5_tablel }
-      si ($nom == "supprimer") { $lbl = $g5_supprl }
+      si ($nom == "table") { $lbl = $g5_RL[16] }
+      si ($nom == "supprimer") { $lbl = $g5_RL[10] }
       si ($lbl < 0) {
         $trouve = 0
         $fi = 0
@@ -17403,7 +17393,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
           si ($g5_fn[$fi] == $nom) { $trouve = 1; $lbl = $g5_flbl[$fi] }
           $fi = $fi + 1
         }
-        si ($trouve == 0) { $lbl = $g5_stub0l }
+        si ($trouve == 0) { $lbl = $g5_RL[14] }
       }
       g5_branch(1, $lbl)
       # SH2 : Rose fait `joindre($liste, v)` SANS reaffecter : joindre mute
@@ -17422,7 +17412,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       si ($p < 0) { retour -1 }
       # G5-BIG : 0-x pour un petit entier, copie à signe inversé pour un
       # descripteur tag 3 (nécessaire pour -$a où $a est un grand entier).
-      g5_branch(1, $g5_bignegl)
+      g5_branch(1, $g5_RL[41])
       retour $p + 1
     }
     si ($head == "b") {
@@ -17448,7 +17438,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       $p = g5_eval($t, $pos + 3, $d + 1, $f)
       si ($p < 0) { retour -1 }
       si ($t[$pos + 2] == "non") { g5_emit(cmpi(0, 0)); g5_emit(cset(0, 0)); g5_emit(g5_lsl3(0, 0))
-      } sinon si ($t[$pos + 2] == "neg" ou $t[$pos + 2] == "-") { g5_branch(1, $g5_bignegl)
+      } sinon si ($t[$pos + 2] == "neg" ou $t[$pos + 2] == "-") { g5_branch(1, $g5_RL[41])
       } sinon { retour g5_fail("unaire non couvert : " + $t[$pos + 2]) }
       retour $p + 1
     }
@@ -17755,8 +17745,8 @@ fn g5_make_str($s: chaine) -> entier {
     $h = ($h * 131 + $cps[$hi]) % 4294967296
     $hi = $hi + 1
   }
-  $lbl_miss = g5_next()
-  $lbl_done = g5_next()
+  $lbl_miss = g5_next(1)
+  $lbl_done = g5_next(2)
   g5_load(12, 1610613504 + 16 * ($h % 512))
   g5_emit(ldroff(13, 12, 0))
   g5_load(14, $h)
@@ -17787,14 +17777,21 @@ fn g5_make_str($s: chaine) -> entier {
 }
 
 fn g5_mark($l: entier) -> entier {
+  # SH16 — CONVENTION : un label désigne l'indice du PROCHAIN mot à émettre,
+  # c'est-à-dire exactement ce que `g5_emit` renvoie pour le mot qu'il vient
+  # d'ajouter (`longueur($g5_code) - 1`). L'ancien `$p - 1` désignait le mot
+  # DÉJÀ émis : tout saut calculé par `g5_patch` ($off = $t - $i) visait alors
+  # un mot trop tôt. Mesuré sur l'ELF auto-émis du moteur : 47 983 branches
+  # vers une fonction utilisateur atterrissaient sur 0x4000ac (= base - 4)
+  # au lieu de 0x4000b0, et le binaire plantait en SIGILL dès le premier bl.
   $p = longueur($g5_code)
   si ($l >= 0) { inserer($g5_lbtabs[$l % 256], $l, $p) }
-  retour $p - 1
+  retour $p
 }
 
 fn g5_masktag($rd: entier, $rn: entier) -> entier { retour 2457726976 + $rn * 32 + $rd }
 
-fn g5_next() -> entier { joindre($g5_ctr, 0); retour longueur($g5_ctr) - 1 }
+fn g5_next($k: entier) -> entier { retour (longueur($g5_code) + 16) * 64 + $k }
 
 fn g5_noms($s: chaine) -> chaine {
   $n = longueur($s)
@@ -17829,6 +17826,9 @@ fn g5_nu_op($ligne: chaine) -> chaine {
 }
 
 fn g5_op($op: chaine, $f: entier, $principal: entier, $printl: entier, $exitl: entier) -> entier {
+  # SH15 — marqueur `bloc (N instrs)` : le corps est déjà émis comme lignes
+  # RIR indépendantes (aucun handler dans exec_fn). L'émetteur doit l'ignorer.
+  si (g5_sub($op, 0, 5) == "bloc ") { retour 0 }
   # G5-R : le préfixe doit être AU DÉBUT de l'op. g4_operand cherchait n'importe
   # où et capturait à tort les littéraux (s "affect slot ") du propre RIR G5.
   $a = ""
@@ -17948,8 +17948,8 @@ fn g5_op($op: chaine, $f: entier, $principal: entier, $printl: entier, $exitl: e
       si ($t[5] == "slot") { $csl = g4_entier_ou_zero($t[6])
       } sinon { $csl = g5_slot_of($f, $t[6]) }
       si ($csl >= 0 et cle_existe($g5_sbool, chaine($f) + "|" + chaine($csl))) {
-        $lvrai = g5_next()
-        $lfaux2 = g5_next()
+        $lvrai = g5_next(1)
+        $lfaux2 = g5_next(2)
         g5_emit(ldroff(0, 31, g5_slotoff($csl)))
         g5_emit(cmpi(0, 0))
         g5_branch(100, $lfaux2)
@@ -18015,8 +18015,8 @@ fn g5_op($op: chaine, $f: entier, $principal: entier, $printl: entier, $exitl: e
       # n'a pas de JIT et doit suivre la sémantique, pas le bug.
       # On convertit ici x0 en chaîne "vrai"/"faux" avant d'entrer dans
       # g5_emit_print, qui reconnaît le tag 1 et écrit les octets.
-      $lfaux = g5_next()
-      $lfin = g5_next()
+      $lfaux = g5_next(3)
+      $lfin = g5_next(4)
       g5_emit(cmpi(0, 0))
       g5_branch(100, $lfaux)
       g5_make_str("vrai")
@@ -18034,6 +18034,11 @@ fn g5_op($op: chaine, $f: entier, $principal: entier, $printl: entier, $exitl: e
 fn g5_parse($src: chaine) -> entier {
   $ll = g4_lignes($src)
   $i = 1
+  # Compteur d'étiquettes LOCAL (les mutations locales persistent dans une
+  # fonction ; les mutations de globales depuis une fonction ne persistent pas
+  # sous Rose 0.1.98). Base haute : aucun chevauchement avec les étiquettes de
+  # runtime (longueur($g5_code)*64+k, toujours < ~20 M).
+  $lc = 50000000
   tant_que ($i < longueur($ll)) {
     $t = g4_trim($ll[$i])
     si (g5_sub($t, 0, 9) == "fonction ") {
@@ -18076,12 +18081,12 @@ fn g5_parse($src: chaine) -> entier {
       joindre($g5_fnam, g5_noms($noms))
       joindre($g5_fop, longueur($g5_ops))
       joindre($g5_fnop, longueur($ops))
-      joindre($g5_flbl, g5_next())
-      joindre($g5_endlbl, g5_next())
+      joindre($g5_flbl, $lc); $lc = $lc + 1
+      joindre($g5_endlbl, $lc); $lc = $lc + 1
       joindre($g5_fparam, $nparam)
       joindre($g5_fret, $ret)
       $j = 0
-      tant_que ($j < longueur($ops)) { joindre($g5_ops, $ops[$j]); joindre($g5_oplbl, g5_next()); $j = $j + 1 }
+      tant_que ($j < longueur($ops)) { joindre($g5_ops, $ops[$j]); joindre($g5_oplbl, $lc); $lc = $lc + 1; $j = $j + 1 }
     } sinon { $i = $i + 1 }
   }
   retour longueur($g5_fn)
@@ -18446,6 +18451,7 @@ fn umulh($rd: entier, $rn: entier, $rm: entier) -> entier { retour 2613083136 + 
 # ── Pont AOT : RIR (texte) -> ELF64 aarch64 ──────────────────────────
 # Contrat : "OK|<octets ELF>" en réussite, "ERR|<message>" sinon.
 fn ea_rir_vers_elf($rir: chaine) -> chaine {
+$g5_lctr = 0
 $nfn = g5_parse($rir)
 $principal = 0
 $i = 0
@@ -18453,133 +18459,133 @@ tant_que ($i < $nfn) {
   si ($g5_fn[$i] == "$principal") { $principal = $i }
   $i = $i + 1
 }
-$printl = g5_next()
+$printl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 14) { g5_next(); $k = $k + 1 }
-$g5_plist_l = g5_next()
-$g5_allocl = g5_next()
-$g5_lenl = g5_next()
+tant_que ($k < 14) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_plist_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_allocl = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_lenl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
 # G5-UTF8 : comptage des points de code (+1..+6).
-tant_que ($k < 6) { g5_next(); $k = $k + 1 }
-$g5_ordl = g5_next()
+tant_que ($k < 6) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_ordl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
 # G5-UTF8 : décodage UTF-8 de 1..4 octets (+1..+3).
-tant_que ($k < 3) { g5_next(); $k = $k + 1 }
-$g5_sousl = g5_next()
+tant_que ($k < 3) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_sousl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
 # G5-UTF8 : conversion des indices de points de code en octets (+1..+10).
-tant_que ($k < 10) { g5_next(); $k = $k + 1 }
-$g5_idxl = g5_next()
+tant_que ($k < 10) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_idxl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
 # G5-TYPE : g5_emit_idx utilise $lbl, +1 (liste) et, depuis SH12,
 # +3..+7 (recherche par cle dans une table). +2 (ex-"fin chaîne") est
 # libre depuis le passage au scan UTF-8 ; les labels du scan sont pris
-# par g5_next() en tête de fonction. Réserver trop
+# par g5_next(1) en tête de fonction. Réserver trop
 # peu de labels faisait de $g5_chl un DOUBLON d'un label interne de idx :
 # chaque appel à `chaine()` atterrissait sur la queue de idx (`orr #1`),
 # taguant un entier comme chaîne avant concaténation. Sept labels requis.
-tant_que ($k < 7) { g5_next(); $k = $k + 1 }
-$g5_chl = g5_next()
+tant_que ($k < 7) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_chl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 2) { g5_next(); $k = $k + 1 }
-$g5_joindrel = g5_next()
+tant_que ($k < 2) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_joindrel = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 7) { g5_next(); $k = $k + 1 }   # SH3 : 5 labels internes + marge
-$g5_inserrel = g5_next()
+tant_que ($k < 7) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }   # SH3 : 5 labels internes + marge
+$g5_inserrel = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 5) { g5_next(); $k = $k + 1 }   # SH12 : inserer utilise +1..+4
-$g5_supprl = g5_next()
+tant_que ($k < 5) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }   # SH12 : inserer utilise +1..+4
+$g5_supprl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 7) { g5_next(); $k = $k + 1 }   # SH12 : supprimer utilise +1..+6
-$g5_entierl = g5_next()
+tant_que ($k < 7) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }   # SH12 : supprimer utilise +1..+6
+$g5_entierl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 4) { g5_next(); $k = $k + 1 }
-$g5_catl = g5_next()
+tant_que ($k < 4) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_catl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 8) { g5_next(); $k = $k + 1 }
-$g5_streql = g5_next()
+tant_que ($k < 8) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_streql = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 3) { g5_next(); $k = $k + 1 }
-$g5_stub0l = g5_next()
-$g5_stubsl = g5_next()
+tant_que ($k < 3) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_stub0l = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_stubsl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 # SH3 : table() / cle_existe() — vraies routines (plus des stubs).
 # SH4 : cle_existe utilise desormais les labels +4 et +5 (cles entieres).
-$g5_tablel = g5_next()
-$g5_clexl = g5_next()
+$g5_tablel = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_clexl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 8) { g5_next(); $k = $k + 1 }   # SH12 : +8 (cle stockee non-chaine)
+tant_que ($k < 8) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }   # SH12 : +8 (cle stockee non-chaine)
 # G5-IO : réservation des labels des routines syscalls (4 internes chacune).
-$g5_nbargs_l = g5_next()
+$g5_nbargs_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 4) { g5_next(); $k = $k + 1 }
-$g5_argument_l = g5_next()
+tant_que ($k < 4) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_argument_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 6) { g5_next(); $k = $k + 1 }
-$g5_lire_l = g5_next()
+tant_que ($k < 6) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_lire_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 12) { g5_next(); $k = $k + 1 }
-$g5_lireoct_l = g5_next()
+tant_que ($k < 12) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_lireoct_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 12) { g5_next(); $k = $k + 1 }
-$g5_ecrire_l = g5_next()
+tant_que ($k < 12) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_ecrire_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 8) { g5_next(); $k = $k + 1 }
+tant_que ($k < 8) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
 # J4 : mmap (1 label), mprotect (1), chmod (3 : +1/+2), execve (3 : +1/+2).
-$g5_mmap_l = g5_next()
-$g5_mprotect_l = g5_next()
-$g5_chmod_l = g5_next()
+$g5_mmap_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_mprotect_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_chmod_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 2) { g5_next(); $k = $k + 1 }
-$g5_execve_l = g5_next()
+tant_que ($k < 2) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_execve_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
-tant_que ($k < 2) { g5_next(); $k = $k + 1 }
-$exitl = g5_next()
+tant_que ($k < 2) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$exitl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 # SH7 : une étiquette par routine C0 ; aucune n'utilise de label interne
 # ($lbl+N), donc aucune réservation supplémentaire n'est nécessaire.
-$g5_quitl = g5_next()
-$g5_carl = g5_next()
+$g5_quitl = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_carl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
 # G5-UTF8 : encodage UTF-8 de 1..4 octets (+1..+4).
-tant_que ($k < 4) { g5_next(); $k = $k + 1 }
+tant_que ($k < 4) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
 # OCTET_BRUT : une seule étiquette (aucun label interne).
-$g5_octetll = g5_next()
-$g5_parl = g5_next()
-$g5_absl = g5_next()
-$k = 0; tant_que ($k < 1) { g5_next(); $k = $k + 1 }
-$g5_minl = g5_next()
-$k = 0; tant_que ($k < 1) { g5_next(); $k = $k + 1 }
-$g5_maxl = g5_next()
-$k = 0; tant_que ($k < 1) { g5_next(); $k = $k + 1 }
-$g5_typel = g5_next()
-$k = 0; tant_que ($k < 4) { g5_next(); $k = $k + 1 }
-$g5_chbooll = g5_next()
-$k = 0; tant_que ($k < 2) { g5_next(); $k = $k + 1 }
-$g5_hasardl = g5_next()
-$k = 0; tant_que ($k < 2) { g5_next(); $k = $k + 1 }
-$g5_grainel = g5_next()
+$g5_octetll = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_parl = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_absl = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 1) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_minl = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 1) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_maxl = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 1) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_typel = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 4) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_chbooll = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 2) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_hasardl = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 2) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_grainel = $g5_lctr; $g5_lctr = $g5_lctr + 1
 # G5-BIG : 6 labels internes pour la promotion, 33 pour l'addition signée,
 # 3 pour la négation, 12 pour la comparaison.
-$g5_bigprol = g5_next()
-$k = 0; tant_que ($k < 6) { g5_next(); $k = $k + 1 }
-$g5_bigaddl = g5_next()
-$k = 0; tant_que ($k < 35) { g5_next(); $k = $k + 1 }
-$g5_bignegl = g5_next()
-$k = 0; tant_que ($k < 3) { g5_next(); $k = $k + 1 }
-$g5_bigcmpl = g5_next()
-$k = 0; tant_que ($k < 12) { g5_next(); $k = $k + 1 }
+$g5_bigprol = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 6) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_bigaddl = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 35) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_bignegl = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 3) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_bigcmpl = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 12) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
 # G5-UTF8 : routine de comparaison lexicographique des chaînes (+1..+7).
-$g5_strcmpl = g5_next()
-$k = 0; tant_que ($k < 7) { g5_next(); $k = $k + 1 }
+$g5_strcmpl = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 7) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
 # CORR8 : une étiquette interne pour gc_allouer (branchement file vide -> bump),
 # cinq pour le dispatch des compteurs ; les trois autres n'en utilisent aucune.
-$g5_gcalloue_l = g5_next()
-$k = 0; tant_que ($k < 1) { g5_next(); $k = $k + 1 }
-$g5_gcliber_l = g5_next()
-$g5_gcsave_l = g5_next()
-$g5_gcrest_l = g5_next()
-$g5_gcstats_l = g5_next()
-$k = 0; tant_que ($k < 5) { g5_next(); $k = $k + 1 }
+$g5_gcalloue_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 1) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+$g5_gcliber_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_gcsave_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_gcrest_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$g5_gcstats_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0; tant_que ($k < 5) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
 g5_compile_fonction($principal, $principal, $printl, $exitl)
 $i = 0
 tant_que ($i < $nfn) {
@@ -26280,6 +26286,30 @@ si ($mc_cmd == "llvm") {
   $mc_txt = tx_emettre(sous_chaine($mc_res, 3, longueur($mc_res)), "c")
   ecrire_bytes($mc_out, $mc_txt)
   ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (code C99, emetteur Rose pur)\n")
+  quitter(0)
+}
+
+# ── aot-rir : RIR deja produit -> ELF machine, SANS relire le front-end ────
+si ($mc_cmd == "aot-rir") {
+  si ($mc_n < 2) { cli_err("rose aot-rir : quel fichier RIR ?"); quitter(1) }
+  $ar_rir = lire_texte(argument(1))
+  $ar_out = mc_sans_ext(argument(1))
+  $ar_j = 2
+  tant_que ($ar_j + 1 < $mc_n) {
+    si (argument($ar_j) == "-o") { $ar_out = argument($ar_j + 1) }
+    $ar_j = $ar_j + 1
+  }
+  si (longueur($ar_rir) == 0) { cli_err("rose aot-rir : fichier introuvable"); quitter(1) }
+  $ar_elf = ea_rir_vers_elf($ar_rir)
+  si (longueur($ar_elf) < 4 ou sous_chaine($ar_elf, 0, 3) != "OK|") {
+    $ar_detail = ""
+    si (longueur($ar_elf) > 4) { $ar_detail = sous_chaine($ar_elf, 4, longueur($ar_elf)) }
+    ecrire_bytes("/dev/stdout", "AOT_RIR_ERR|" + $ar_detail + "\n")
+    cli_err("rose aot-rir : emission impossible")
+    quitter(1)
+  }
+  ecrire_bytes($ar_out, sous_chaine($ar_elf, 3, longueur($ar_elf)))
+  ecrire_bytes("/dev/stdout", "rose: " + $ar_out + " produit\n")
   quitter(0)
 }
 
