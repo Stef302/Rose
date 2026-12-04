@@ -4530,7 +4530,11 @@ $tnt = [""]
 $tri = [0]
 $trt = [""]
 
-$topb = ""
+# $topb_p : morceaux du niveau supérieur, joints en O(n log n) par
+# lsrc_rnat_join. Un `$topb = $topb + morceau` par instruction est O(n^2)
+# (le `+` du runtime COPIE les deux chaînes) : mesuré 346 ms à 1 100
+# instructions, 28 929 ms à 8 800 ms (facteur ~4 par doublement).
+$topb_p = [""]
 $p = 1
 $dll = ""
 $son = ""
@@ -4566,11 +4570,13 @@ tant_que (lsrc_T0($gen, $p) != "eof") {
     $r = lsrc_instruction($gen, $x, $gl, $p, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                       $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg)
     $p = lsrc_SEPR($r)
-    si ($topb != "") { $topb = $topb + "," }
-    $topb = $topb + lsrc_NOD($r)
+    si (longueur($topb_p) > 1) { joindre($topb_p, ",") }
+    joindre($topb_p, lsrc_NOD($r))
   }
 }
 
+$topb = lsrc_rnat_join($topb_p, 1, longueur($topb_p))
+si (longueur($topb_p) <= 1) { $topb = "" }
 $topb = lsrc_rnat_flat($topb)
 # —— tri des fonctions par nom (ordre std::map) ——
 $ordre = [0]
