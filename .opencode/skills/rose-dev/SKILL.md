@@ -51,21 +51,25 @@ L'exemple vivant de toute la syntaxe : `rose/exemples/tour.rose`.
 
 ## Règle d'or : vérifier avec le moteur
 
-Le binaire de test est `rose/rose` (et sa copie `rose-20`, un fichier à la racine).
+Le binaire de test est `rose/target/release/rose` (lanceur → `moteur.elf`, produit par Rose/C0).
 **Toujours tester chaque programme écrit** avant de le conclure :
 
 ```bash
-cd rose && ./rose programme.rose          # exécute (JIT + formules LaTeX)
-./rose latex programme.rose               # rendu LaTeX du programme entier
-./rose info                               # état du moteur
+cd rose && ./target/release/rose programme.rose   # exécute
+./target/release/rose latex programme.rose        # rendu LaTeX du programme entier
+./target/release/rose info                        # état du moteur
 ```
+
+Le nom canonique du binaire est `rose` (plus de `rose-20` : c'était l'ancien nom
+du moteur Rust, obsolète). Pour tester, utilise ce binaire ou l'oracle de référence
+`~/Stefan/ROSE/rose/target/release/rose` (Rust, hors de ce dépôt).
 
 Après une modification du moteur Rust (`rose/src/`) :
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
 cd rose && cargo build --release
-cp target/release/rose ../rose/rose && cp target/release/rose ../rose-20
+cp target/release/rose ../rose/target/release/rose
 cargo test --release                      # tests attendus verts
 bash ../bench/suite/run_parite_jit.sh     # parité JIT ↔ interprète
 ```

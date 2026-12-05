@@ -238,7 +238,7 @@
         "rose.binaryPath": {
           "type": "string",
           "default": "rose",
-          "description": "Chemin vers le binaire Rose (rose ou rose-20)."
+          "description": "Chemin vers le binaire Rose (rose)."
         },
         "rose.ligatures": {
           "type": "boolean",

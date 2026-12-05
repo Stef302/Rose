@@ -35,8 +35,8 @@
 #       compilateur/backend_universel.rose >> /tmp/opencode/noyau_cat.rose
 #   cat briques/quantique/qubit.rose briques/appareil/contrat.rose \
 #       briques/appareil/chargeur.rose noyau.rose >> /tmp/opencode/noyau_cat.rose
-#   rose-20 interprete /tmp/opencode/noyau_cat.rose
-#   rose-20 comp /tmp/opencode/noyau_cat.rose -o /tmp/opencode/noyau_bin
+#   rose interprete /tmp/opencode/noyau_cat.rose
+#   rose comp /tmp/opencode/noyau_cat.rose -o /tmp/opencode/noyau_bin
 #   /tmp/opencode/noyau_bin            # exécutable autonome (moteur + source)
 #
 # ORDRE IMPOSÉ par les dépendances : `lecteur_bud` d'abord (les .bud sont lus
