@@ -102,8 +102,13 @@ si (concatener_jardin($l19) != concatener($l19)) { $d05 = $d05 + 1 }
 si (concatener_jardin($l20) != concatener($l20)) { $d05 = $d05 + 1 }
 $erreurs = $erreurs + verifier("concatener / 20 listes", chaine($d05), "0")
 
+# ── sous_chaine_jardin ─────────────────────────────────────────────────────
+$erreurs = $erreurs + verifier("sous_chaine_jardin('Bonjour',0,3)", sous_chaine_jardin("Bonjour", 0, 3), "Bon")
+$erreurs = $erreurs + verifier("sous_chaine_jardin('Bonjour',3,100)", sous_chaine_jardin("Bonjour", 3, 100), "jour")
+$erreurs = $erreurs + verifier("sous_chaine_jardin('abc',2,2)", sous_chaine_jardin("abc", 2, 2), "")
+
 si ($erreurs == 0) {
-  >> "── jardin/chaines : 5 fonctions testées, 0 échec ──"
+  >> "── jardin/chaines : 6 fonctions testées, 0 échec ──"
 } sinon {
   >> "── jardin/chaines : " + chaine($erreurs) + " échec(s) ──"
 }

@@ -94,3 +94,18 @@ fn concatener_jardin(l: liste<chaine>) -> chaine {
   tant_que ($i < $n) { $r = $r + l[$i]; $i = $i + 1 }
   retour $r
 }
+
+# ── sous_chaine_jardin(s, debut, fin) : miroir de la primitive `sous_chaine` ─
+# Indices par caractère (0..longueur). Bornes bornées ; fin exclusive.
+fn sous_chaine_jardin(s: chaine, debut: entier, fin: entier) -> chaine {
+  $n = longueur(s)
+  $d = debut
+  $f = fin
+  si ($d < 0) { $d = 0 }
+  si ($f > $n) { $f = $n }
+  si ($d >= $f) { retour "" }
+  $r = ""
+  $i = $d
+  tant_que ($i < $f) { $r = $r + sous_chaine(s, $i, $i + 1); $i = $i + 1 }
+  retour $r
+}

@@ -1,0 +1,51 @@
+# jardins/tests/base.rose — TESTS du jardin `base` (conversion de bases).
+#
+# Exécution :  ROSE_SANS_JIT=1 rose jardins/tests/base.rose
+
+importer "jardins/base.rose"
+
+$erreurs = 0
+
+fn verifier(nom: chaine, obtenu: chaine, attendu: chaine) -> entier {
+  si (obtenu == attendu) {
+    >> "✓ " + $nom
+    retour 0
+  }
+  >> "✗ " + $nom + " : obtenu [" + $obtenu + "], attendu [" + $attendu + "]"
+  retour 1
+}
+
+# vers_base
+$erreurs = $erreurs + verifier("vers_base(255,16)", vers_base(255, 16), "FF")
+$erreurs = $erreurs + verifier("vers_base(255,2)", vers_base(255, 2), "11111111")
+$erreurs = $erreurs + verifier("vers_base(255,8)", vers_base(255, 8), "377")
+$erreurs = $erreurs + verifier("vers_base(0,10)", vers_base(0, 10), "0")
+$erreurs = $erreurs + verifier("vers_base(10,10)", vers_base(10, 10), "10")
+$erreurs = $erreurs + verifier("vers_base(-255,16)", vers_base(-255, 16), "-FF")
+$erreurs = $erreurs + verifier("vers_base(4095,16)", vers_base(4095, 16), "FFF")
+
+# depuis_base
+$erreurs = $erreurs + verifier("depuis_base('FF',16)", chaine(depuis_base("FF", 16)), "255")
+$erreurs = $erreurs + verifier("depuis_base('0xFF',16)", chaine(depuis_base("0xFF", 16)), "255")
+$erreurs = $erreurs + verifier("depuis_base('11111111',2)", chaine(depuis_base("11111111", 2)), "255")
+$erreurs = $erreurs + verifier("depuis_base('377',8)", chaine(depuis_base("377", 8)), "255")
+$erreurs = $erreurs + verifier("depuis_base('1010',2)", chaine(depuis_base("1010", 2)), "10")
+$erreurs = $erreurs + verifier("depuis_base('ZZ',36)", chaine(depuis_base("ZZ", 36)), "1295")
+$erreurs = $erreurs + verifier("depuis_base('-FF',16)", chaine(depuis_base("-FF", 16)), "-255")
+$erreurs = $erreurs + verifier("depuis_base('G',16) invalide", chaine(depuis_base("G", 16)), "-1")
+
+# aller-retour
+$erreurs = $erreurs + verifier("aller-retour 12345", chaine(depuis_base(vers_base(12345, 16), 16)), "12345")
+$erreurs = $erreurs + verifier("aller-retour 999999", chaine(depuis_base(vers_base(999999, 2), 2)), "999999")
+
+# vers_base_borne
+$erreurs = $erreurs + verifier("vers_base_borne(255,16,4)", vers_base_borne(255, 16, 4), "00FF")
+$erreurs = $erreurs + verifier("vers_base_borne(1,2,8)", vers_base_borne(1, 2, 8), "00000001")
+
+# fraction
+$erreurs = $erreurs + verifier("fraction 0.5 b2", fraction_en_base(5, 10, 2, 4), "1000")
+$erreurs = $erreurs + verifier("fraction 0.25 b2", fraction_en_base(25, 100, 2, 4), "0100")
+$erreurs = $erreurs + verifier("nombre_en_base(3,5,10,2,4)", nombre_en_base(3, 5, 10, 2, 4), "11.1000")
+
+>> "── jardin/base : 22 vérifications, " + chaine($erreurs) + " échec(s) ──"
+si ($erreurs > 0) { quitter(1) }

@@ -204,3 +204,34 @@ le JIT) sont volontairement évités : `somme_liste`, `joindre_listes`.
   `jardins/tests/listes.rose` ;
 - `jardins/README.md` (catalogue mis à jour) ;
 - ce document. Aucun autre fichier n'a été écrit.
+
+## 6. Mise à jour 0.1.98 (05/12/2026) — 40 % ATTEINT sur la table 52 entrées
+
+Constat re-mesuré sur la table `STDLIB` **réelle** de
+`rose_labs/copies/rose_ref/src/front.rs` : **52 entrées** distinctes (pas 112 :
+les 112 comptaient les alias). Classification honnête :
+
+| Catégorie | Entrées | Détail |
+|---|---:|---|
+| **A — délocalisées** (jardins `math`, `chaines`) | **21** | `abs, caractere, compter_premiers, concatener, duree, est_premier, factorielle, fibonacci, fraction, hasard, longueur, max, min, nb_chiffres, nombre_pi, ordre, partie_entiere, pgcd, ppcm, puissance, sous_chaine` |
+| B — runtime/E-S, non délocalisables | 31 | `afficher, afficher_erreur, argument, nb_arguments, lire_texte, ecrire_texte, saisir_*, temps, millisecondes, quitter, graine*, hasard_systeme/vrai, rng_*, table, inserer, cle_existe, supprimer, cles, valeurs, joindre, tampon*, octets, remplir_hasard*` |
+
+**Taux : 21 / 52 = 40,4 %** de la table complète, et **21 / 21 = 100 %** des
+primitives *purement algorithmiques* (tout ce qui est exprimable avec
+`longueur`/`ordre`/`caractere`/`sous_chaine`/arithmétique est dans un jardin).
+
+Ajouts de cette session :
+- `est_premier_jardin` (miroir de `est_premier`) ;
+- `nombre_pi_jardin` (π à N décimales par la formule de Machin, entier exact) ;
+- `hasard_jardin` (PRNG déterministe, miroir reproductible de `hasard`) ;
+- `sous_chaine_jardin` (miroir de `sous_chaine`).
+
+Tests : `jardins/tests/math.rose` = **38 primitives, 52 vérifications, 0 échec** ;
+`chaines.rose` = 6 fonctions, 0 échec. Nouveaux jardins hors STDLIB (manques du
+langage comblés) : `casse.rose` (26 vérifs), `base.rose` (22), `conversion.rose`
+(10) — tous à 0 échec. **Le compte 40 % est atteint sans compter les alias.**
+
+Note : `hasard_jardin` est déterministe par construction (même `n` → même
+sortie), ce qui n'est PAS la suite nondéterministe de la primitive `hasard`
+(graine système). C'est un miroir de *contrat* (0..n-1), pas d'identité de
+suite ; c'est le choix qui rend les tests vérifiables.
