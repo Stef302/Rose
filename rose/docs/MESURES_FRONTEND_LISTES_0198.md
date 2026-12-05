@@ -165,19 +165,22 @@ limites : identique. Le premier build C0 produit avec la version fautive a été
 - `compilateur/emetteur.rose` : `em_corps`, `rir_corps` et leurs jumelles
   (4 boucles, style `$cur`).
 
-### Résultats mesurés (ELF C0 reconstruit `opt.elf`, 3 806 308 o)
+### Résultats mesurés (ELF C0 reconstruit `opt.elf`, 3 806 472 o)
 
 Non-régression : `opt.elf rir` contre le baseline `patched.elf` sur **136/136**
 `tests_selfhost` (les 6 restants sont rejetés par le baseline lui-même) →
-**136 identiques, 0 différents**. Front-end complet du moteur lui-même :
-`rir moteur_complet.rose` → **1 595 580 o**, **IDENTIQUE** au baseline.
+**136 identiques, 0 différents**. Parité end-to-end : **127 CONFORMES / 13
+DIVERGENTS / 2 BLOQUÉS**, exactement les mêmes 13 divergents (défaut d'affichage
+`>>` antérieur). Le RIR du moteur lui-même diffère uniquement dans la zone
+`$topg` réécrite (changement de source, pas de comportement).
 
 | Mesure | baseline | après | gain |
 |---|---:|---:|---:|
-| `rir` N=4 000 (3 échantillons entrelacés) | 4 863 ms | 4 476 ms | ~8 % |
-| `rir` N=8 000 (2 échantillons entrelacés) | 21 445 ms | 19 124 ms | ~11 % |
-| `rir` moteur complet (front-end seul) | 1 296 911 ms (21,6 min) | 1 316 152 ms (21,9 min) | ≈ nul |
-| rebuild C0 complet du moteur → ELF | 90 min (timeout) | **36:28**, pic 3,79 Gio | ~2,5× |
+| `rir` N=2 000 (entrelacé) | 1 154 ms | 970 ms | ~16 % |
+| `rir` N=4 000 (entrelacé) | 4 877 ms | 4 093 ms | ~16 % |
+| `rir` N=8 000 (entrelacé) | 21 445 ms | 19 124 ms | ~11 % |
+| `rir` moteur complet (front-end seul) | 1 296 911 ms (21,6 min) | 1 291 316 ms (21,5 min) | ≈ nul |
+| rebuild C0 complet du moteur → ELF | 90 min (timeout) | **36:37**, pic 3,78 Gio | ~2,5× |
 
 Le gain est réel mais **modeste** : la découpe caractère-par-caractère n'était
 qu'un terme parmi d'autres. Sur le moteur lui-même, le coût reste dominé par
@@ -189,3 +192,20 @@ temps d'émission restent sous le seuil `earlyoom` — mais ce n'est pas encore
 
 > Ce qui reste pour viser « éclair » : rendre l'accès indexé des listes O(1)
 > (voie C du diagnostic : rope/AVL ou vecteur en arène), pas la découpe.
+
+### La boucle `$topb` → `$topg` (niveau supérieur) — ajoutée
+
+Même défaut, autre boucle : `tant_que ($gp < $gn2) { … $topb[$gp] …
+$topg = $topg + $gcur }` (moteur_complet.rose ~4675, lecteur_source.rose ~4468)
+balayait `$topb` caractère par caractère **et** concaténait `$topg` (O(n) par
+ajout) → O(n²). Réécrite par tranches de 64 + collecte dans une liste jointe par
+`lsrc_rnat_join`/`rnat_join` (O(n log n)). Sémantique identique : vérifiée sur
+8 cas (multi-morceaux, morceaux vides `,,`, `,3`, `3,`, chaîne vide) au niveau
+supérieur (contexte réel du moteur). C'est elle qui fait passer le gain de ~8 %
+(la découpe seule) à **~16 %** sur les programmes à nombreuses instructions de
+niveau supérieur (N=2 000 et 4 000).
+
+> Piège C0 confirmé : `($d + $f) div 2` n'est PAS `$d + (($f-$d)-(($f-$d)%2)) div 2`
+> sous C0 (précédence `div`), et une même logique de liste dans une `fn` peut
+> diverger du niveau supérieur. D'où l'usage de la formule et du contexte
+> exacts du moteur, et la vérification au niveau supérieur.

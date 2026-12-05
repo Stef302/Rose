@@ -4465,31 +4465,45 @@ si (longueur($err) == 1) {
 # enregistreraient leur compteur comme globale, ce que le moteur ne fait pas.
 $gln = [""]
 $glt = [""]
-$topg = ""
+# SH-OPT (05/12) : l'ancienne boucle `tant_que ($gp < $gn2) { … $topb[$gp] …
+# $topg = $topg + $gcur }` était O(n²) (accès indexé O(gp) + concat O(len)).
+# On lit $topb par tranches de 64 (sous_chaine O(64)) et on collecte les
+# morceaux gardés dans une liste, joints en O(n log n) par rnat_join.
+# Sémantique identique : même découpe sur ',', même filtre affi/lire.
+$topg_p = [""]
 $gp = 0
 $gn2 = longueur($topb)
 $gcur = ""
 tant_que ($gp < $gn2) {
-  $gc = ordre($topb[$gp])
-  si ($gc == 44) {
-    si ($gcur != "") {
-      $gix = entier($gcur)
-      si ($ik[$gix] == "affi" ou $ik[$gix] == "lire") {
-        si ($topg != "") { $topg = $topg + "," }
-        $topg = $topg + $gcur
+  $gchb = $gp + 64
+  si ($gchb > $gn2) { $gchb = $gn2 }
+  $gw = sous_chaine($topb, $gp, $gchb)
+  $gwl = longueur($gw)
+  $gq = 0
+  tant_que ($gq < $gwl) {
+    si (ordre($gw[$gq]) == 44) {
+      si ($gcur != "") {
+        $gix = entier($gcur)
+        si ($ik[$gix] == "affi" ou $ik[$gix] == "lire") {
+          si (longueur($topg_p) > 1) { joindre($topg_p, ",") }
+          joindre($topg_p, $gcur)
+        }
+        $gcur = ""
       }
-      $gcur = ""
-    }
-  } sinon { $gcur = $gcur + $topb[$gp] }
-  $gp = $gp + 1
+    } sinon { $gcur = $gcur + $gw[$gq] }
+    $gq = $gq + 1
+  }
+  $gp = $gchb
 }
 si ($gcur != "") {
   $gix = entier($gcur)
   si ($ik[$gix] == "affi" ou $ik[$gix] == "lire") {
-    si ($topg != "") { $topg = $topg + "," }
-    $topg = $topg + $gcur
+    si (longueur($topg_p) > 1) { joindre($topg_p, ",") }
+    joindre($topg_p, $gcur)
   }
 }
+$topg = rnat_join($topg_p, 1, longueur($topg_p))
+si (longueur($topg_p) <= 1) { $topg = "" }
 $topg = rnat_flat($topg)
 $err2 = [""]
 $tni2 = [0]
