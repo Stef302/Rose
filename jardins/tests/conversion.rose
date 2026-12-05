@@ -1,0 +1,30 @@
+# jardins/tests/conversion.rose — TESTS du convertisseur générique.
+#
+# Exécution :  ROSE_SANS_JIT=1 rose jardins/tests/conversion.rose
+
+importer "jardins/conversion.rose"
+
+$erreurs = 0
+
+fn verifier(nom: chaine, obtenu: chaine, attendu: chaine) -> entier {
+  si (obtenu == $attendu) {
+    >> "✓ " + $nom
+    retour 0
+  }
+  >> "✗ " + $nom + " : obtenu [" + $obtenu + "], attendu [" + $attendu + "]"
+  retour 1
+}
+
+$erreurs = $erreurs + verifier("255 10->16", convertir("255", 10, 16), "FF")
+$erreurs = $erreurs + verifier("FF 16->10", convertir("FF", 16, 10), "255")
+$erreurs = $erreurs + verifier("255 10->2", convertir("255", 10, 2), "11111111")
+$erreurs = $erreurs + verifier("11111111 2->10", convertir("11111111", 2, 10), "255")
+$erreurs = $erreurs + verifier("377 8->16", convertir("377", 8, 16), "FF")
+$erreurs = $erreurs + verifier("ZZ 36->10", convertir("ZZ", 36, 10), "1295")
+$erreurs = $erreurs + verifier("1295 10->36", convertir("1295", 10, 36), "ZZ")
+$erreurs = $erreurs + verifier("invalide", convertir("G", 16, 10), "erreur: chiffre invalide dans 'G'")
+$erreurs = $erreurs + verifier("base hors 2..36", convertir("10", 1, 10), "erreur: base source hors 2..36")
+$erreurs = $erreurs + verifier("trace", convertir_avec_trace("255", 10, 16), "255 (base 10) -> 255 (base 10) -> FF (base 16)")
+
+>> "── jardin/conversion : 10 vérifications, " + chaine($erreurs) + " échec(s) ──"
+si ($erreurs > 0) { quitter(1) }

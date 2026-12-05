@@ -425,3 +425,75 @@ fn duree_jardin(ns: entier) -> chaine {
   }
   retour chaine($part) + "." + $fs + $unites[$u]
 }
+
+# ── est_premier_jardin(n) : miroir exact de la primitive `est_premier` ─────
+# Délocalisation du nom natif `est_premier` (réutilise la roue modulo 6).
+fn est_premier_jardin(n: entier) -> booleen {
+  retour est_premier_basique(n)
+}
+
+# ── nombre_pi_jardin(chiffres) : π à `chiffres` décimales, en Rose pur ─────
+# Algorithme de Machin : π = 16·atan(1/5) − 4·atan(1/239), série entière
+# exacte sur des entiers mis à l'échelle 10^(chiffres+guard). Rend "3.14159…".
+fn nombre_pi_jardin(chiffres: entier) -> chaine {
+  si ($chiffres < 0) { retour "3" }
+  $guard = $chiffres + 10
+  $un = 1
+  $k = 0
+  tant_que ($k < $guard) { $un = $un * 10; $k = $k + 1 }
+  # arctan(1/x) mis à l'échelle : somme des (-1)^k / ((2k+1) x^(2k+1))
+  $x = 5
+  $terme = $un div $x
+  $somme = $terme
+  $den = 1
+  $signe = -1
+  tant_que ($terme != 0) {
+    $terme = $terme div ($x * $x)
+    $den = $den + 2
+    $somme = $somme + $signe * ($terme div $den)
+    $signe = -$signe
+  }
+  $a = $somme
+  $x = 239
+  $terme = $un div $x
+  $somme = $terme
+  $den = 1
+  $signe = -1
+  tant_que ($terme != 0) {
+    $terme = $terme div ($x * $x)
+    $den = $den + 2
+    $somme = $somme + $signe * ($terme div $den)
+    $signe = -$signe
+  }
+  $b = $somme
+  $pi = 16 * $a - 4 * $b
+  # $pi est mis à l'échelle 10^guard ; on rend "3.<chiffres>".
+  $ip = $pi div $un
+  $reste = $pi % $un
+  si ($chiffres == 0) { retour chaine($ip) }
+  $s = chaine($ip) + "."
+  $k = 0
+  $frac = ""
+  tant_que ($k < $chiffres) {
+    $reste = $reste * 10
+    $d = $reste div $un
+    $reste = $reste % $un
+    $frac = $frac + chaine($d)
+    $k = $k + 1
+  }
+  retour $s + $frac
+}
+
+# ── hasard_jardin(n) : mélange déterministe stateless, borné à n ──────────
+# La primitive natif `hasard` est nondéterministe (graine système). Ce jardin
+# propose un MIROIR reproductible : le même n rend toujours le même résultat
+# (mélange entier multiplicatif, sans opérateur `^` qui est la PUISSANCE en
+# Rose). Ce n'est PAS la suite native, mais un générateur déterministe de même
+# contrat (0..n-1), vérifiable en test.
+fn hasard_jardin(n: entier) -> entier {
+  si ($n <= 0) { retour 0 }
+  $x = ($n * 2654435761 + 40503) % 2147483647
+  $x = ($x * 1103515245 + 12345) % 2147483647
+  si ($x < 0) { $x = -$x }
+  retour $x % $n
+}

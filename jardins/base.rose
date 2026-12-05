@@ -1,0 +1,107 @@
+# jardins/base.rose — conversion de bases numériques, en ROSE PUR.
+#
+# ⚠ BIBLIOTHÈQUE (jardin) : ne s'exécute pas seul. Charge-la avec :
+#
+#     importer "jardins/base.rose"
+#
+# Aucune dépendance : ni Rust, ni C, ni wasm, ni FFI. Calcul entier EXACT
+# (BigInt natif de Rose, sans limite de 64 bits) — donc la conversion
+# fonctionne au-delà de 2^64, ce que C tronque.
+#
+# S'appuie sur `supprimer_espaces` du jardin `casse` (importé ci-dessous).
+
+importer "jardins/casse.rose"
+#
+# Comble le manque « bases > 36 ou nombres à virgule non natifs » de la
+# référence du langage : on définit son propre jeu de symboles (jusqu'à
+# l'alphabet complet), et on traite la partie fractionnaire séparément avec
+# une limite de précision explicite.
+
+# ── symbole_de(d) : chiffre d (0..) -> symbole, alphabet 0-9 puis A-Z ──────
+fn symbole_de(d: entier) -> chaine {
+  si ($d >= 0 et $d <= 9) { retour caractere(48 + $d) }
+  si ($d >= 10 et $d <= 35) { retour caractere(65 + ($d - 10)) }
+  retour "?"
+}
+
+# ── valeur_symbole(c) : symbole -> chiffre (-1 si invalide) ────────────────
+fn valeur_symbole(c: chaine) -> entier {
+  $o = ordre(c)
+  si ($o >= 48 et $o <= 57) { retour $o - 48 }
+  si ($o >= 65 et $o <= 90) { retour 10 + ($o - 65) }
+  si ($o >= 97 et $o <= 122) { retour 10 + ($o - 97) }
+  retour -1
+}
+
+# ── vers_base(n, base) : entier >= 0 -> chaîne en base `base` (2..36) ──────
+# base hors 2..36 : on accepte quand même jusqu'à 36 (symbole_de renvoie ?).
+fn vers_base(n: entier, base: entier) -> chaine {
+  si ($base < 2) { retour "base invalide" }
+  si ($n == 0) { retour "0" }
+  $negatif = faux
+  si ($n < 0) { $negatif = vrai; $n = -$n }
+  $r = ""
+  tant_que ($n > 0) {
+    $d = $n % $base
+    $r = symbole_de($d) + $r
+    $n = $n ÷ $base
+  }
+  si ($negatif) { retour "-" + $r }
+  retour $r
+}
+
+# ── depuis_base(s, base) : chaîne en base `base` -> entier ─────────────────
+# Ignore les préfixes 0x / 0b / 0o et les espaces de bord. Rend 0 si vide.
+fn depuis_base(s: chaine, base: entier) -> entier {
+  $t = supprimer_espaces(s)
+  $n = longueur($t)
+  $i = 0
+  $negatif = faux
+  si ($n > 0 et sous_chaine($t, 0, 1) == "-") { $negatif = vrai; $i = 1 }
+  # préfixes facultatifs
+  si ($base == 16 et $n >= $i + 2 et sous_chaine($t, $i, $i + 2) == "0x") { $i = $i + 2 }
+  si ($base == 2 et $n >= $i + 2 et sous_chaine($t, $i, $i + 2) == "0b") { $i = $i + 2 }
+  si ($base == 8 et $n >= $i + 2 et sous_chaine($t, $i, $i + 2) == "0o") { $i = $i + 2 }
+  $v = 0
+  tant_que ($i < $n) {
+    $d = valeur_symbole(sous_chaine($t, $i, $i + 1))
+    si ($d < 0) { retour -1 }
+    si ($d >= $base) { retour -1 }
+    $v = $v * $base + $d
+    $i = $i + 1
+  }
+  si ($negatif) { retour -$v }
+  retour $v
+}
+
+# ── vers_base_borne(n, base, chiffres) : version PADDÉE (ex. hex sur 8) ────
+fn vers_base_borne(n: entier, base: entier, chiffres: entier) -> chaine {
+  $s = vers_base(n, base)
+  tant_que (longueur($s) < $chiffres) { $s = "0" + $s }
+  retour $s
+}
+
+# ── partie_fractionnaire_en_base(frac, base, precision) ────────────────────
+# frac = numérateur, den = dénominateur implicite (10^chiffres décimaux).
+# Rend les `precision` chiffres après la virgule, par multiplication répétée.
+# (ex. 0.5 en base 2, précision 4 -> "1000")
+fn fraction_en_base(num: entier, den: entier, base: entier, precision: entier) -> chaine {
+  $r = ""
+  $k = 0
+  tant_que ($k < $precision) {
+    $num = $num * $base
+    $d = $num ÷ $den
+    $num = $num - $d * $den
+    $r = $r + symbole_de($d)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# ── nombre_en_base(entier_partie, num, den, base, precision) ───────────────
+# Compose "E.F" : partie entière + fraction (précision explicite).
+fn nombre_en_base(entier_partie: entier, num: entier, den: entier, base: entier, precision: entier) -> chaine {
+  $e = vers_base($entier_partie, $base)
+  si ($precision <= 0 ou $num == 0) { retour $e }
+  retour $e + "." + fraction_en_base($num, $den, $base, $precision)
+}

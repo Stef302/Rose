@@ -1,0 +1,59 @@
+# jardins/tests/casse.rose — TESTS du jardin `casse` (casse + espaces).
+#
+# Exécution :  ROSE_SANS_JIT=1 rose jardins/tests/casse.rose
+# (avec le binaire de référence ou le moteur self-hosté récent).
+
+importer "jardins/casse.rose"
+
+$erreurs = 0
+
+fn verifier(nom: chaine, obtenu: chaine, attendu: chaine) -> entier {
+  si (obtenu == attendu) {
+    >> "✓ " + $nom
+    retour 0
+  }
+  >> "✗ " + $nom + " : obtenu [" + $obtenu + "], attendu [" + $attendu + "]"
+  retour 1
+}
+
+# majuscule
+$erreurs = $erreurs + verifier("majuscule(abc)", majuscule("abc"), "ABC")
+$erreurs = $erreurs + verifier("majuscule(aBc1)", majuscule("aBc1"), "ABC1")
+$erreurs = $erreurs + verifier("majuscule(vide)", majuscule(""), "")
+$erreurs = $erreurs + verifier("majuscule(chiffres)", majuscule("123"), "123")
+$erreurs = $erreurs + verifier("majuscule(espaces)", majuscule("a b"), "A B")
+
+# minuscule
+$erreurs = $erreurs + verifier("minuscule(ABC)", minuscule("ABC"), "abc")
+$erreurs = $erreurs + verifier("minuscule(Hello)", minuscule("Hello"), "hello")
+$erreurs = $erreurs + verifier("minuscule(vide)", minuscule(""), "")
+$erreurs = $erreurs + verifier("minuscule(symboles)", minuscule("A-B"), "a-b")
+
+# supprimer_espaces
+$erreurs = $erreurs + verifier("trim('  x  ')", supprimer_espaces("  x  "), "x")
+$erreurs = $erreurs + verifier("trim('x')", supprimer_espaces("x"), "x")
+$erreurs = $erreurs + verifier("trim('   ')", supprimer_espaces("   "), "")
+$erreurs = $erreurs + verifier("trim(' a b ')", supprimer_espaces(" a b "), "a b")
+$erreurs = $erreurs + verifier("trim('')", supprimer_espaces(""), "")
+$erreurs = $erreurs + verifier("trim_gauche('  x')", supprimer_espaces_gauche("  x"), "x")
+$erreurs = $erreurs + verifier("trim_droite('x  ')", supprimer_espaces_droite("x  "), "x")
+
+# capitaliser
+$erreurs = $erreurs + verifier("capitaliser('bonjour')", capitaliser("bonjour"), "Bonjour")
+$erreurs = $erreurs + verifier("capitaliser('HELLO')", capitaliser("HELLO"), "Hello")
+$erreurs = $erreurs + verifier("capitaliser('')", capitaliser(""), "")
+
+# commence_par / finit_par
+$erreurs = $erreurs + verifier("commence_par('bonjour','bon')", chaine(commence_par("bonjour", "bon")), "vrai")
+$erreurs = $erreurs + verifier("commence_par('bonjour','jour')", chaine(commence_par("bonjour", "jour")), "faux")
+$erreurs = $erreurs + verifier("finit_par('bonjour','jour')", chaine(finit_par("bonjour", "jour")), "vrai")
+$erreurs = $erreurs + verifier("finit_par('bonjour','bon')", chaine(finit_par("bonjour", "bon")), "faux")
+
+# remplacer
+$erreurs = $erreurs + verifier("remplacer('aXbXc','X','-')", remplacer("aXbXc", "X", "-"), "a-b-c")
+$erreurs = $erreurs + verifier("remplacer('abc','x','-')", remplacer("abc", "x", "-"), "abc")
+$erreurs = $erreurs + verifier("remplacer('aa','aa','')", remplacer("aa", "aa", ""), "")
+$erreurs = $erreurs + verifier("remplacer vide ancien", remplacer("abc", "", "Z"), "abc")
+
+>> "── jardin/casse : 26 vérifications, " + chaine($erreurs) + " échec(s) ──"
+si ($erreurs > 0) { quitter(1) }

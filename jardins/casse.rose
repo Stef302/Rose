@@ -1,0 +1,142 @@
+# jardins/casse.rose — casse et espaces sur les chaînes, en ROSE PUR.
+#
+# ⚠ BIBLIOTHÈQUE (jardin) : ne s'exécute pas seul. Charge-la avec :
+#
+#     importer "jardins/casse.rose"
+#
+# Aucune dépendance : ni Rust, ni C, ni wasm, ni FFI, ni runtime externe.
+# Ces fonctions ne sont PAS des primitives STDLIB : elles comblent le manque
+# `majuscule` / `minuscule` / `supprimer_espaces` signalé dans la référence
+# du langage (0.1.97). Elles sont exprimables avec les briques élémentaires
+# `longueur`, `ordre`, `caractere`, `sous_chaine` — donc elles vivent ici,
+# pas dans le noyau. Domaine : ASCII imprimable (32..126) ; les octets hors
+# ASCII sont recopiés tels quels (pas de césure UTF-8).
+
+# ── est_minuscule_ascii(c) : vrai si c est 'a'..'z' ────────────────────────
+fn est_minuscule_ascii(c: chaine) -> booleen {
+  $o = ordre(c)
+  retour ($o >= 97 et $o <= 122)
+}
+
+# ── est_majuscule_ascii(c) : vrai si c est 'A'..'Z' ────────────────────────
+fn est_majuscule_ascii(c: chaine) -> booleen {
+  $o = ordre(c)
+  retour ($o >= 65 et $o <= 90)
+}
+
+# ── est_espace_ascii(c) : vrai pour ' ', '\t', '\n', '\r', '\f', '\v' ──────
+fn est_espace_ascii(c: chaine) -> booleen {
+  $o = ordre(c)
+  retour ($o == 32 ou $o == 9 ou $o == 10 ou $o == 13 ou $o == 12 ou $o == 11)
+}
+
+# ── majuscule(s) : chaque 'a'..'z' devient 'A'..'Z' ────────────────────────
+fn majuscule(s: chaine) -> chaine {
+  $n = longueur(s)
+  $i = 0
+  $r = ""
+  tant_que ($i < $n) {
+    $c = sous_chaine(s, $i, $i + 1)
+    si (est_minuscule_ascii($c)) {
+      $r = $r + caractere(ordre($c) - 32)
+    } sinon {
+      $r = $r + $c
+    }
+    $i = $i + 1
+  }
+  retour $r
+}
+
+# ── minuscule(s) : chaque 'A'..'Z' devient 'a'..'z' ────────────────────────
+fn minuscule(s: chaine) -> chaine {
+  $n = longueur(s)
+  $i = 0
+  $r = ""
+  tant_que ($i < $n) {
+    $c = sous_chaine(s, $i, $i + 1)
+    si (est_majuscule_ascii($c)) {
+      $r = $r + caractere(ordre($c) + 32)
+    } sinon {
+      $r = $r + $c
+    }
+    $i = $i + 1
+  }
+  retour $r
+}
+
+# ── supprimer_espaces(s) : retire les espaces des DEUX bords ───────────────
+# (équivalent d'un trim ; les espaces internes sont conservés)
+fn supprimer_espaces(s: chaine) -> chaine {
+  $n = longueur(s)
+  $d = 0
+  tant_que ($d < $n et est_espace_ascii(sous_chaine(s, $d, $d + 1))) {
+    $d = $d + 1
+  }
+  $f = $n
+  tant_que ($f > $d et est_espace_ascii(sous_chaine(s, $f - 1, $f))) {
+    $f = $f - 1
+  }
+  retour sous_chaine(s, $d, $f)
+}
+
+# ── supprimer_espaces_gauche / droite : variantes d'un seul bord ───────────
+fn supprimer_espaces_gauche(s: chaine) -> chaine {
+  $n = longueur(s)
+  $d = 0
+  tant_que ($d < $n et est_espace_ascii(sous_chaine(s, $d, $d + 1))) {
+    $d = $d + 1
+  }
+  retour sous_chaine(s, $d, $n)
+}
+
+fn supprimer_espaces_droite(s: chaine) -> chaine {
+  $n = longueur(s)
+  $f = $n
+  tant_que ($f > 0 et est_espace_ascii(sous_chaine(s, $f - 1, $f))) {
+    $f = $f - 1
+  }
+  retour sous_chaine(s, 0, $f)
+}
+
+# ── capitaliser(s) : première lettre en majuscule, reste en minuscule ──────
+fn capitaliser(s: chaine) -> chaine {
+  $t = minuscule(s)
+  $n = longueur($t)
+  si ($n == 0) { retour $t }
+  retour majuscule(sous_chaine($t, 0, 1)) + sous_chaine($t, 1, $n)
+}
+
+# ── commence_par(s, prefixe) / finit_par(s, suffixe) ───────────────────────
+fn commence_par(s: chaine, prefixe: chaine) -> booleen {
+  $ls = longueur(s)
+  $lp = longueur(prefixe)
+  si ($lp > $ls) { retour faux }
+  retour sous_chaine(s, 0, $lp) == prefixe
+}
+
+fn finit_par(s: chaine, suffixe: chaine) -> booleen {
+  $ls = longueur(s)
+  $lf = longueur(suffixe)
+  si ($lf > $ls) { retour faux }
+  retour sous_chaine(s, $ls - $lf, $ls) == suffixe
+}
+
+# ── remplacer(s, ancien, nouveau) : toutes les occurrences ─────────────────
+# `ancien` non vide ; si vide, rend s inchangé (garde-fou anti-boucle).
+fn remplacer(s: chaine, ancien: chaine, nouveau: chaine) -> chaine {
+  $la = longueur(ancien)
+  si ($la == 0) { retour s }
+  $n = longueur(s)
+  $i = 0
+  $r = ""
+  tant_que ($i < $n) {
+    si ($i + $la <= $n et sous_chaine(s, $i, $i + $la) == ancien) {
+      $r = $r + $nouveau
+      $i = $i + $la
+    } sinon {
+      $r = $r + sous_chaine(s, $i, $i + 1)
+      $i = $i + 1
+    }
+  }
+  retour $r
+}

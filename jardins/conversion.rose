@@ -1,0 +1,45 @@
+# jardins/conversion.rose — convertisseur générique de bases, en ROSE PUR.
+#
+# ⚠ BIBLIOTHÈQUE (jardin) : ne s'exécute pas seul. Charge-la avec :
+#
+#     importer "jardins/conversion.rose"
+#
+# Démontre qu'un convertisseur GÉNÉRIQUE (base source -> base cible) est
+# possible en Rose pur, malgré les manques de la référence 0.1.97 :
+#   - pas de saisie clavier de chaîne : l'entrée passe par `argument(i)` ou
+#     une constante ; la fonction `convertir` ne dépend que de chaînes ;
+#   - pas de liste vide typée : on utilise `[0 : entier]` ;
+#   - pas de majuscule/minuscule natif : on importe le jardin `casse` ;
+#   - pas d'exceptions : `convertir` rend un message d'erreur en cas de
+#     chiffre invalide au lieu de lever (contrat documenté).
+#
+# S'appuie sur `jardins/base.rose` (vers_base / depuis_base / symbole_de).
+
+importer "jardins/base.rose"
+
+# ── convertir(nombre, base_src, base_dst) -> chaîne ────────────────────────
+# Rend la représentation de `nombre` (chaîne, dans base_src) en base_dst.
+# Si un chiffre est invalide, rend "erreur: ..." (pas d'exception).
+fn convertir(nombre: chaine, base_src: entier, base_dst: entier) -> chaine {
+  si ($base_src < 2 ou $base_src > 36) { retour "erreur: base source hors 2..36" }
+  si ($base_dst < 2 ou $base_dst > 36) { retour "erreur: base cible hors 2..36" }
+  $v = depuis_base($nombre, $base_src)
+  si ($v == -1) { retour "erreur: chiffre invalide dans '" + $nombre + "'" }
+  retour vers_base($v, $base_dst)
+}
+
+# ── convertir_avec_trace(nombre, base_src, base_dst) ───────────────────────
+# Même chose, mais rend une ligne pédagogique : "src -> base10 -> dst".
+fn convertir_avec_trace(nombre: chaine, base_src: entier, base_dst: entier) -> chaine {
+  $v = depuis_base($nombre, $base_src)
+  si ($v == -1) { retour "erreur: chiffre invalide dans '" + $nombre + "'" }
+  retour $nombre + " (base " + chaine($base_src) + ") -> " + chaine($v) + " (base 10) -> " + vers_base($v, $base_dst) + " (base " + chaine($base_dst) + ")"
+}
+
+# ── lire_nombre_argument(position, defaut) ─────────────────────────────────
+# Lit un nombre depuis les arguments CLI ; faute de saisie clavier de chaîne,
+# c'est la voie portable recommandée (voir docs MANQUES_LANGAGE_0198.md).
+fn lire_nombre_argument(position: entier, defaut: chaine) -> chaine {
+  si (nb_arguments() > $position) { retour argument($position) }
+  retour $defaut
+}

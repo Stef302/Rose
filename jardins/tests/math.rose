@@ -203,8 +203,17 @@ $erreurs = $erreurs + verifier("abs (rationnels) / 20 cas", chaine($k01), "0")
 $erreurs = $erreurs + verifier("min (rationnels) / 20 cas", chaine($k02), "0")
 $erreurs = $erreurs + verifier("partie_entiere (rationnels) / 20 cas", chaine($k03), "0")
 
+# ── délocalisations 0.1.98 ajoutées : est_premier, nombre_pi, hasard ────────
+$erreurs = $erreurs + verifier("est_premier_jardin(97)", chaine(est_premier_jardin(97)), "vrai")
+$erreurs = $erreurs + verifier("est_premier_jardin(100)", chaine(est_premier_jardin(100)), "faux")
+$erreurs = $erreurs + verifier("est_premier_jardin(2)", chaine(est_premier_jardin(2)), "vrai")
+$erreurs = $erreurs + verifier("nombre_pi_jardin(10)", nombre_pi_jardin(10), "3.1415926535")
+$erreurs = $erreurs + verifier("nombre_pi_jardin(0)", nombre_pi_jardin(0), "3")
+$erreurs = $erreurs + verifier("hasard_jardin borné", chaine(hasard_jardin(100) < 100), "vrai")
+$erreurs = $erreurs + verifier("hasard_jardin déterministe", chaine(hasard_jardin(7) == hasard_jardin(7)), "vrai")
+
 si ($erreurs == 0) {
-  >> "── jardin/math : 35 primitives, 45 vérifications, 0 échec ──"
+  >> "── jardin/math : 38 primitives, 52 vérifications, 0 échec ──"
 } sinon {
   >> "── jardin/math : " + chaine($erreurs) + " échec(s) ──"
 }
