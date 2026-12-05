@@ -1878,19 +1878,33 @@ fn lsrc_replier_chaine($cs: chaine,
   $j = 0
   $n = longueur($cs)
   $cur = ""
+  # SH-OPT (05/12) : sous C0 `$cs[$j]` est O(j) (chaîne recopiée depuis le
+  # début) : un balayage caractère-par-caractère de la chaîne entière est donc
+  # O(n²). On lit par TRANCHES de 64 caractères via `sous_chaine($cs,$j,$b)`
+  # (coût O(b-$j), linéaire) puis on parcourt chaque tranche (≤64 caractères,
+  # coût borné) : le total devient O(n) au lieu de O(n²). Sémantique identique :
+  # mêmes morceaux séparés par « , », même appel lsrc_replier_instr.
   tant_que ($j < $n) {
     si (longueur($err) > 1) { $j = $n }
     sinon {
-      $c = ordre($cs[$j])
-      si ($c == 44) {
-        si ($cur != "") {
-          lsrc_replier_instr(entier($cur), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
-                        $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $err)
-          $cur = ""
+      $chb = $j + 64
+      si ($chb > $n) { $chb = $n }
+      $w = sous_chaine($cs, $j, $chb)
+      $wl = longueur($w)
+      $p = 0
+      tant_que ($p < $wl et longueur($err) == 1) {
+        $c = ordre($w[$p])
+        si ($c == 44) {
+          si ($cur != "") {
+            lsrc_replier_instr(entier($cur), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                          $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $err)
+            $cur = ""
+          }
         }
+        sinon { $cur = $cur + $w[$p] }
+        $p = $p + 1
       }
-      sinon { $cur = $cur + $cs[$j] }
-      $j = $j + 1
+      $j = $chb
     }
   }
   si (longueur($err) == 1 et $cur != "") {
@@ -2835,21 +2849,31 @@ fn lsrc_parcourir($cs: chaine,
   $j = 0
   $n = longueur($cs)
   $cur = ""
+  # SH-OPT (05/12) : tranches de 64 caractères (sous_chaine O(64)) au lieu de
+  # $cs[$j] (O(j)) -> O(n) au lieu de O(n²). Sémantique identique.
   tant_que ($j < $n) {
     si (longueur($err) > 1) { $j = $n }
     sinon {
-      $c = ordre($cs[$j])
-      si ($c == 44) {
-        si ($cur != "") {
-          lsrc_check_instr(entier($cur), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
-                      $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg,
-                      $vn, $vt, $gn, $gt, $ln, $lt, $fnoms, $fparams, $fret,
-                      $foi, $fot, $fof, $ass, $ra, $err, $tni, $tnt, $tri, $trt)
-          $cur = ""
+      $chb = $j + 64
+      si ($chb > $n) { $chb = $n }
+      $w = sous_chaine($cs, $j, $chb)
+      $wl = longueur($w)
+      $p = 0
+      tant_que ($p < $wl et longueur($err) == 1) {
+        $c = ordre($w[$p])
+        si ($c == 44) {
+          si ($cur != "") {
+            lsrc_check_instr(entier($cur), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                        $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg,
+                        $vn, $vt, $gn, $gt, $ln, $lt, $fnoms, $fparams, $fret,
+                        $foi, $fot, $fof, $ass, $ra, $err, $tni, $tnt, $tri, $trt)
+            $cur = ""
+          }
         }
+        sinon { $cur = $cur + $w[$p] }
+        $p = $p + 1
       }
-      sinon { $cur = $cur + $cs[$j] }
-      $j = $j + 1
+      $j = $chb
     }
   }
   si (longueur($err) == 1 et $cur != "") {
@@ -3790,16 +3814,30 @@ fn lsrc_em_corps($cs: chaine,
   $j = 0
   $n = longueur($cs)
   $debut = 0
-  tant_que ($j <= $n) {
-    $c = 10
-    si ($j < $n) { $c = ordre($cs[$j]) }
-    si ($j == $n ou $c == 44) {
-      si ($j > $debut) {
-        lsrc_em_instr(entier(sous_chaine($cs, $debut, $j)), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $tni, $tnt, $tri, $trt, $tc, $bc, $fb, $fl, $flb, $fp, $cc)
-        $debut = $j + 1
+  # SH-OPT (05/12) : tranches de 64 caractères (sous_chaine O(64)) au lieu de
+  # $cs[$j] (O(j)) -> O(n) au lieu de O(n²). Sémantique identique : `$debut`
+  # n'avance QUE quand un morceau non vide est émis, donc un morceau vide
+  # fusionne avec le suivant (comme l'original `si ($j > $debut)`).
+  tant_que ($j < $n) {
+    $chb = $j + 64
+    si ($chb > $n) { $chb = $n }
+    $w = sous_chaine($cs, $j, $chb)
+    $wl = longueur($w)
+    $p = 0
+    tant_que ($p < $wl) {
+      si (ordre($w[$p]) == 44) {
+        $jj = $j + $p
+        si ($jj > $debut) {
+          lsrc_em_instr(entier(sous_chaine($cs, $debut, $jj)), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $tni, $tnt, $tri, $trt, $tc, $bc, $fb, $fl, $flb, $fp, $cc)
+          $debut = $jj + 1
+        }
       }
+      $p = $p + 1
     }
-    $j = $j + 1
+    $j = $chb
+  }
+  si ($debut < $n) {
+    lsrc_em_instr(entier(sous_chaine($cs, $debut, $n)), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $tni, $tnt, $tri, $trt, $tc, $bc, $fb, $fl, $flb, $fp, $cc)
   }
 }
 
@@ -3959,16 +3997,30 @@ fn lsrc_rir_corps($cs: chaine, $ipc: entier,
   $j = 0
   $n = longueur($cs)
   $debut = 0
-  tant_que ($j <= $n) {
-    $c = 10
-    si ($j < $n) { $c = ordre($cs[$j]) }
-    si ($j == $n ou $c == 44) {
-      si ($j > $debut) {
-        $pc = lsrc_rir_instr(entier(sous_chaine($cs, $debut, $j)), $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
-        $debut = $j + 1
+  # SH-OPT (05/12) : tranches de 64 caractères (sous_chaine O(64)) au lieu de
+  # $cs[$j] (O(j)) -> O(n) au lieu de O(n²). Sémantique identique : `$debut`
+  # n'avance QUE quand un morceau non vide est émis, donc un morceau vide
+  # fusionne avec le suivant (comme l'original `si ($j > $debut)`).
+  tant_que ($j < $n) {
+    $chb = $j + 64
+    si ($chb > $n) { $chb = $n }
+    $w = sous_chaine($cs, $j, $chb)
+    $wl = longueur($w)
+    $p = 0
+    tant_que ($p < $wl) {
+      si (ordre($w[$p]) == 44) {
+        $jj = $j + $p
+        si ($jj > $debut) {
+          $pc = lsrc_rir_instr(entier(sous_chaine($cs, $debut, $jj)), $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
+          $debut = $jj + 1
+        }
       }
+      $p = $p + 1
     }
-    $j = $j + 1
+    $j = $chb
+  }
+  si ($debut < $n) {
+    $pc = lsrc_rir_instr(entier(sous_chaine($cs, $debut, $n)), $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
   }
   retour $pc
 }

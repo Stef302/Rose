@@ -1391,19 +1391,29 @@ fn replier_chaine($cs: chaine,
   $j = 0
   $n = longueur($cs)
   $cur = ""
+  # SH-OPT (05/12) : lecture par tranches de 64 caractères (sous_chaine, O(64))
+  # au lieu de $cs[$j] (O(j)) -> O(n) au lieu de O(n²). Sémantique identique.
   tant_que ($j < $n) {
     si (longueur($err) > 1) { $j = $n }
     sinon {
-      $c = ordre($cs[$j])
-      si ($c == 44) {
-        si ($cur != "") {
-          replier_instr(entier($cur), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
-                        $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $err)
-          $cur = ""
+      $chb = $j + 64
+      si ($chb > $n) { $chb = $n }
+      $w = sous_chaine($cs, $j, $chb)
+      $wl = longueur($w)
+      $p = 0
+      tant_que ($p < $wl et longueur($err) == 1) {
+        $c = ordre($w[$p])
+        si ($c == 44) {
+          si ($cur != "") {
+            replier_instr(entier($cur), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                          $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $err)
+            $cur = ""
+          }
         }
+        sinon { $cur = $cur + $w[$p] }
+        $p = $p + 1
       }
-      sinon { $cur = $cur + $cs[$j] }
-      $j = $j + 1
+      $j = $chb
     }
   }
   si (longueur($err) == 1 et $cur != "") {
@@ -2227,21 +2237,31 @@ fn parcourir($cs: chaine,
   $j = 0
   $n = longueur($cs)
   $cur = ""
+  # SH-OPT (05/12) : tranches de 64 caractères (sous_chaine O(64)) au lieu de
+  # $cs[$j] (O(j)) -> O(n) au lieu de O(n²). Sémantique identique.
   tant_que ($j < $n) {
     si (longueur($err) > 1) { $j = $n }
     sinon {
-      $c = ordre($cs[$j])
-      si ($c == 44) {
-        si ($cur != "") {
-          check_instr(entier($cur), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
-                      $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg,
-                      $vn, $vt, $gn, $gt, $ln, $lt, $fnoms, $fparams, $fret,
-                      $foi, $fot, $fof, $ass, $ra, $err, $tni, $tnt, $tri, $trt)
-          $cur = ""
+      $chb = $j + 64
+      si ($chb > $n) { $chb = $n }
+      $w = sous_chaine($cs, $j, $chb)
+      $wl = longueur($w)
+      $p = 0
+      tant_que ($p < $wl et longueur($err) == 1) {
+        $c = ordre($w[$p])
+        si ($c == 44) {
+          si ($cur != "") {
+            check_instr(entier($cur), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                        $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg,
+                        $vn, $vt, $gn, $gt, $ln, $lt, $fnoms, $fparams, $fret,
+                        $foi, $fot, $fof, $ass, $ra, $err, $tni, $tnt, $tri, $trt)
+            $cur = ""
+          }
         }
+        sinon { $cur = $cur + $w[$p] }
+        $p = $p + 1
       }
-      sinon { $cur = $cur + $cs[$j] }
-      $j = $j + 1
+      $j = $chb
     }
   }
   si (longueur($err) == 1 et $cur != "") {
@@ -3080,16 +3100,26 @@ fn em_corps($cs: chaine,
   $j = 0
   $n = longueur($cs)
   $cur = ""
+  # SH-OPT (05/12) : tranches de 64 caractères (sous_chaine O(64)) au lieu de
+  # $cs[$j] (O(j)) -> O(n) au lieu de O(n²). Sémantique identique.
   tant_que ($j < $n) {
-    $c = ordre($cs[$j])
-    si ($c == 44) {
-      si ($cur != "") {
-        em_instr(entier($cur), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $tni, $tnt, $tri, $trt, $tc, $bc, $fb, $fl, $flb, $fp, $cc)
-        $cur = ""
+    $chb = $j + 64
+    si ($chb > $n) { $chb = $n }
+    $w = sous_chaine($cs, $j, $chb)
+    $wl = longueur($w)
+    $p = 0
+    tant_que ($p < $wl) {
+      $c = ordre($w[$p])
+      si ($c == 44) {
+        si ($cur != "") {
+          em_instr(entier($cur), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $tni, $tnt, $tri, $trt, $tc, $bc, $fb, $fl, $flb, $fp, $cc)
+          $cur = ""
+        }
       }
+      sinon { $cur = $cur + $w[$p] }
+      $p = $p + 1
     }
-    sinon { $cur = $cur + $cs[$j] }
-    $j = $j + 1
+    $j = $chb
   }
   si ($cur != "") {
     em_instr(entier($cur), $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $tni, $tnt, $tri, $trt, $tc, $bc, $fb, $fl, $flb, $fp, $cc)
@@ -3252,15 +3282,25 @@ fn rir_corps($cs: chaine, $ipc: entier,
   $j = 0
   $n = longueur($cs)
   $cur = ""
+  # SH-OPT (05/12) : tranches de 64 caractères (sous_chaine O(64)) au lieu de
+  # $cs[$j] (O(j)) -> O(n) au lieu de O(n²). Sémantique identique.
   tant_que ($j < $n) {
-    $c = ordre($cs[$j])
-    si ($c == 44) {
-      si ($cur != "") {
-        $pc = rir_instr(entier($cur), $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
-        $cur = ""
-      }
-    } sinon { $cur = $cur + $cs[$j] }
-    $j = $j + 1
+    $chb = $j + 64
+    si ($chb > $n) { $chb = $n }
+    $w = sous_chaine($cs, $j, $chb)
+    $wl = longueur($w)
+    $p = 0
+    tant_que ($p < $wl) {
+      $c = ordre($w[$p])
+      si ($c == 44) {
+        si ($cur != "") {
+          $pc = rir_instr(entier($cur), $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
+          $cur = ""
+        }
+      } sinon { $cur = $cur + $w[$p] }
+      $p = $p + 1
+    }
+    $j = $chb
   }
   si ($cur != "") {
     $pc = rir_instr(entier($cur), $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
