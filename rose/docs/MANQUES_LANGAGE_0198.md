@@ -10,8 +10,8 @@ jardins Rose purs**, et ce qui reste **côté moteur** (non implémenté ici).
 
 | Manque (référence 0.1.97) | Reproductible ? | Statut 0.1.98 |
 |---|---|---|
-| `<<` n'accepte que entier/flottant (pas de saisie de chaîne) | Oui : `<< $s` → *conversion chaine → entier impossible* | **Toujours ouvert côté moteur.** Contournement jardin : `argument(i)` (CLI) ou `lire_texte("fichier")`. |
-| Pas de liste vide typée `[]` | Oui : `$l = []` → *Liste vide : le type d'élément est introuvable* | **Toujours ouvert.** Contournement : `$l = [0 : entier]` (le `0` donne le type, n'est pas un élément). |
+| `<<` n'accepte que entier/flottant (pas de saisie de chaîne) | Oui : `<< $s` → *conversion chaine → entier impossible* | **COMBLÉ 06/12/2026** : `<<` accepte maintenant `chaine` en plus de `entier/flottant/rationnel` (vérificateur + op `lire` du runtime `exec_fn`). Le type est résolu à la déclaration : `n <- 0` (entier), `f <- 0.0` (flottant), `r <- 1/2` (rationnel), `c <- ""` (chaine). |
+| Pas de liste vide typée `[]` | Oui : `$l = []` → *Liste vide : le type d'élément est introuvable* | **COMBLÉ 06/12/2026** : le nœud `lst` (liste vide) rend maintenant `liste|vide` au lieu d'une erreur ; le type d'élément se résout à la première `joindre()`. |
 | Pas de `majuscule` / `minuscule` / `supprimer_espaces` natifs | — | **Comblé en jardin** : `jardins/casse.rose` (`majuscule`, `minuscule`, `supprimer_espaces`, `capitaliser`, `remplacer`, `commence_par`, `finit_par`). 26 vérifs, 0 échec. |
 | Pas d'exceptions / try-catch | — | **Toujours ouvert.** Contrat jardin : rend une valeur de repli ou un message `"erreur: …"` (voir `conversion.rose`), jamais d'exception. |
 | Bases > 36 / nombres à virgule non natifs | — | **Comblé en jardin** : `jardins/base.rose` (`vers_base`, `depuis_base`, `fraction_en_base`, `nombre_en_base`) et `jardins/conversion.rose` (convertisseur générique source→cible). 22 + 10 vérifs, 0 échec. |
@@ -26,25 +26,25 @@ jardins Rose purs**, et ce qui reste **côté moteur** (non implémenté ici).
 - **Base quelconque (2..36) + fraction** : `importer "jardins/base.rose"`.
 - **Erreurs sans exceptions** : convention `"erreur: …"` en retour, testée.
 
-## 3. Ce qui reste à faire côté moteur (non fait ici)
+## 3. Ce qui reste à faire côté moteur
 
-Ces trois points exigent de toucher le vérificateur de types et le runtime
-du moteur (`compilateur/moteur_complet.rose`) et imposent une recompilation
-C0 complète (~36 min) + revalidation de parité. Ils sont **identifiés mais
-non implémentés** dans cette session pour ne pas risquer la parité :
+1. **Exceptions rattrapables** (`essayer` / `rattraper`) : nouvel opcode RIR
+   + gestion de pile dans tous les backends (ELF/PE/WASM/C99/JS/Py).
+   Impact large ; non fait dans cette session. Contournement : convention
+   `"erreur: …"` en retour (déjà testée dans `conversion.rose`).
 
-1. **`saisir_chaine()` / `<<` sur une chaîne** : ajouter une primitive de
-   saisie texte (lire une ligne stdin en chaîne). Impact : table STDLIB
-   (`front.rs`), runtime (`interp.rs`), et la table de types du moteur.
-2. **Littéral `[]` typé par inférence** : quand le type d'élément peut être
-   inféré du contexte (paramètre typé, affectation ultérieure), accepter
-   `[]` au lieu d'exiger `[0 : entier]`. Impact : `lsrc_check_expr` cas
-   `lstvide`.
-3. **Exceptions rattrapables** (`essayer` / `rattraper`) : nouvel opcode RIR
-   + gestion de pile. Impact : émetteurs ELF/PE/WASM + runtime.
+Fait dans cette session (06/12/2026, même commit) :
 
-Aucune de ces trois modifications n'est revendiquée faite : elles restent
-des chantiers moteur à mener avec revalidation complète.
+- **`<<` sur chaîne** : `chaine` ajouté à la liste des types acceptés par le
+  vérificateur (`lsrc_check_expr`, cas `lire`) ; l'op `lire` de `exec_fn`
+  lit une ligne de stdin et la stocke taggée selon le code de type
+  (`4` → `vs()`, sinon `vi()`). 1 ligne de moins : 4 lignes d'op.
+- **`[]` typé par inférence** : le nœud `lst` (liste vide, 0 élément) rend
+  `liste|vide` au lieu de l'erreur « Liste vide : le type d'élément est
+  introuvable » ; le type d'élément se résout à la première `joindre()`.
+- Parité self-host inchangée : **142 tests = 127 conformes / 13 divergents /
+  2 bloqués** (exactement le même bilan que fix4). Les 13 divergents et 2
+  bloqués sont les cas historiques (surcharges, listes/table complexes).
 
 ## 4. Le convertisseur générique (preuve de faisabilité)
 
