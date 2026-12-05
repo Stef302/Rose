@@ -208,7 +208,9 @@ le JIT) sont volontairement évités : `somme_liste`, `joindre_listes`.
 ## 6. Mise à jour 0.1.98 (05/12/2026) — 40 % ATTEINT sur la table 52 entrées
 
 Constat re-mesuré sur la table `STDLIB` **réelle** de
-`rose_labs/copies/rose_ref/src/front.rs` : **52 entrées** distinctes (pas 112 :
+`rose_labs/copies/rose_ref/src/front.rs` (ce fichier Rust est désormais
+**archivé chiffré** dans `archive/rose-reference-rust-0.1.98.7z`, voir
+`archive/README-CODE-RUST-CHIFFRE.md`) : **52 entrées** distinctes (pas 112 :
 les 112 comptaient les alias). Classification honnête :
 
 | Catégorie | Entrées | Détail |

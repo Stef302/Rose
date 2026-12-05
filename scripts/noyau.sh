@@ -24,4 +24,4 @@ OUT=${1:-/tmp/opencode/noyau_cat.rose}
   cat briques/quantique/qubit.rose briques/appareil/contrat.rose \
       briques/appareil/chargeur.rose noyau.rose
 } > "$OUT"
-./rose-20 interprete "$OUT"
+./rose interprete "$OUT"

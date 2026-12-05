@@ -16,11 +16,11 @@ les correctifs ciblés.
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
 cd rose && cargo build --release
-cp target/release/rose ../rose/rose && cp target/release/rose ../rose-20
+cp target/release/rose ../rose/rose && cp target/release/rose ../rose
 cargo test --release
 ```
 
-- Le binaire de test est `rose/rose` (et `rose-20`). Sans le `cp`, on teste un
+- Le binaire de test est `rose/rose` (et `rose`). Sans le `cp`, on teste un
   binaire périmé.
 - Suite de conformité : `python3 rose/tests/porte_unique.py` (attendu : 48/53,
   les 5 écarts connus sont documentés dans le fichier).

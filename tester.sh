@@ -58,7 +58,7 @@ else
 fi
 
 tester_moteur bin/rose            "C++  " "$RECON_CPP" && cp -f rose-cpp/rose bin/rose 2>/dev/null
-tester_moteur rose/target/release/rose-20  "Rust " "$RECON_RS" && cp -f rose/target/release/rose-20 bin/rose-rs 2>/dev/null
+tester_moteur rose/target/release/rose  "Rust " "$RECON_RS" && cp -f rose/target/release/rose bin/rose-rs 2>/dev/null
 
 echo
 echo "${gras}── Moteurs autonomes ──────────────────────────────────────${reset}"

@@ -11,7 +11,7 @@ set -e
 RACINE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$RACINE"
 OUT=${1:-/tmp/os-rose.elf}
-./rose-20 interprete os-rose.rose >/dev/null
+./rose interprete os-rose.rose >/dev/null
 # os-rose.rose écrit toujours /tmp/os-rose.elf ; on le copie si demandé
 if [ "$OUT" != "/tmp/os-rose.elf" ]; then cp /tmp/os-rose.elf "$OUT"; fi
 echo "noyau : $OUT ($(wc -c < "$OUT") octets)"
