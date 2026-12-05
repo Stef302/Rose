@@ -72,7 +72,10 @@
     {
       "name": "Nombres et constantes Rose",
       "scope": [
-        "constant.numeric",
+        "constant.numeric.rose",
+        "constant.numeric.integer.rose",
+        "constant.numeric.float.rose",
+        "constant.numeric.imaginary.rose",
         "constant.language.rose"
       ],
       "settings": {

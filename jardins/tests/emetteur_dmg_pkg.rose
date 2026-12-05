@@ -1,0 +1,94 @@
+# jardins/tests/emetteur_dmg_pkg.rose — vérifications de l'émetteur macOS.
+#
+# Ce test ne dépend d'aucun outil externe : il vérifie les invariants
+# STRUCTURELS des deux formats produits (DMG UDIF et PKG xar) en relisant
+# les octets écrits, comme le fait la référence `docs/dmg_emitter_ref.py`.
+# La validation croisée avec 7-Zip / gzip / cpio / tar est faite à part
+# (voir `rose/docs/MACOS_DMG_PKG.md`, section « Preuves »).
+
+importer "compilateur/emetteur_dmg_pkg.rose"
+
+$compte = table()
+inserer($compte, "ok", 0)
+inserer($compte, "ko", 0)
+fn verifier($nom: chaine, $cond: booleen) {
+  si ($cond) {
+    ecrire_bytes("/dev/stdout", "✓ " + $nom + "\n")
+    inserer($compte, "ok", $compte["ok"] + 1)
+  } sinon {
+    ecrire_bytes("/dev/stderr", "✗ " + $nom + "\n")
+    inserer($compte, "ko", $compte["ko"] + 1)
+  }
+}
+
+# Lit un fichier en octets bruts (lire_texte décode l'UTF-8 et abîme les
+# octets > 127 ; lire_octets rend une liste d'entiers qu'on reconstitue).
+fn lire_brut($chemin: chaine) -> chaine {
+  $r = lire_octets($chemin)
+  $b = ""
+  $i = 0
+  tant_que ($i < longueur($r)) { $b = $b + caractere($r[$i]); $i = $i + 1 }
+  retour $b
+}
+
+# ── 1. primitives octets ──────────────────────────────────────────────────
+verifier("u32be(1) = 00 00 00 01",
+  (ordre(sous_chaine(u32be(1), 0, 1)) == 0 et ordre(sous_chaine(u32be(1), 3, 4)) == 1))
+verifier("u64le(1) = 01 00 00 00 00 00 00 00",
+  (ordre(sous_chaine(u64le(1), 0, 1)) == 1 et ordre(sous_chaine(u64le(1), 7, 8)) == 0))
+verifier("base64(\"abc\") = YWJj", (base64("abc") == "YWJj"))
+verifier("base64(\"ab\") = YWI=", (base64("ab") == "YWI="))
+
+# ── 2. CRC32 et SHA-1 (vecteurs connus) ───────────────────────────────────
+verifier("crc32(\"abc\") = 891568578", (crc32("abc") == 891568578))
+verifier("sha1(\"abc\")", (sha1("abc") == "a9993e364706816aba3e25717850c26c9cd0d89d"))
+verifier("sha1(\"\")", (sha1("") == "da39a3ee5e6b4b0d3255bfef95601890afd80709"))
+verifier("sha1(\"The quick brown fox jumps over the lazy dog\")",
+  (sha1("The quick brown fox jumps over the lazy dog") == "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12"))
+
+# ── 3. gzip stocké : relit par notre propre gunzip ? On vérifie l'en-tête,
+#       la longueur ISIZE et le CRC, sans dépendance externe. ─────────────
+$g = gzip_stocke("Hello, Rose!")
+verifier("gzip magic 1f 8b", (ordre(sous_chaine($g, 0, 1)) == 31 et ordre(sous_chaine($g, 1, 2)) == 139))
+verifier("gzip CM = 8 (deflate)", (ordre(sous_chaine($g, 2, 3)) == 8))
+$isl = ordre(sous_chaine($g, longueur($g) - 4, longueur($g) - 3)) + ordre(sous_chaine($g, longueur($g) - 3, longueur($g) - 2)) * 256 + ordre(sous_chaine($g, longueur($g) - 2, longueur($g) - 1)) * 65536 + ordre(sous_chaine($g, longueur($g) - 1, longueur($g))) * 16777216
+verifier("gzip ISIZE = 12", ($isl == 12))
+
+# ── 4. zlib stocké : CMF/FLG valides (78 01), multiple de 31 ─────────────
+$z = zlib_stocke("Rose")
+$cmf = ordre(sous_chaine($z, 0, 1))
+$flg = ordre(sous_chaine($z, 1, 2))
+verifier("zlib CMF = 0x78", ($cmf == 120))
+verifier("zlib (CMF*256+FLG) % 31 == 0", ((($cmf * 256 + $flg) % 31) == 0))
+
+# ── 5. émission réelle des deux fichiers dans /tmp/opencode ───────────────
+$f = ["Rose.app/Contents/MacOS/rose|100755|" + "#!/bin/sh\necho Rose\n",
+      "Rose.app/Contents/Info.plist|100644|" + "<plist><dict/></plist>\n"]
+$msg_dmg = emettre_dmg("/tmp/opencode/rose_test.dmg", $f, "Rose")
+$msg_pkg = emettre_pkg("/tmp/opencode/rose_test.pkg", $f, "org.rose.installer", "0.1.98")
+verifier("DMG émis", (longueur($msg_dmg) > 0))
+verifier("PKG émis", (longueur($msg_pkg) > 0))
+
+# ── 6. relecture du DMG : trailer koly + mish + terminator ────────────────
+$dmg = lire_brut("/tmp/opencode/rose_test.dmg")
+$n = longueur($dmg)
+verifier("DMG > 512 o", ($n > 512))
+$koly = sous_chaine($dmg, $n - 512, $n)
+verifier("koly magic", (sous_chaine($koly, 0, 4) == "koly"))
+$ver = ordre(sous_chaine($koly, 4, 5)) * 16777216 + ordre(sous_chaine($koly, 5, 6)) * 65536 + ordre(sous_chaine($koly, 6, 7)) * 256 + ordre(sous_chaine($koly, 7, 8))
+verifier("koly version = 4", ($ver == 4))
+$nsec = ordre(sous_chaine($koly, 496, 497)) * 16777216 + ordre(sous_chaine($koly, 497, 498)) * 65536 + ordre(sous_chaine($koly, 498, 499)) * 256 + ordre(sous_chaine($koly, 499, 500))
+verifier("koly num_sectors >= 1", ($nsec >= 1))
+
+# ── 7. relecture du PKG : en-tête xar + digest du TOC ─────────────────────
+$pkg = lire_brut("/tmp/opencode/rose_test.pkg")
+verifier("PKG magic xar!", (sous_chaine($pkg, 0, 4) == "xar!"))
+$tcz = ordre(sous_chaine($pkg, 12, 13)) * 16777216 + ordre(sous_chaine($pkg, 13, 14)) * 65536 + ordre(sous_chaine($pkg, 14, 15)) * 256 + ordre(sous_chaine($pkg, 15, 16))
+verifier("PKG toc_length > 0", ($tcz > 0))
+$toc = sous_chaine($pkg, 28, 28 + $tcz)
+$digest = sous_chaine($pkg, 28 + $tcz, 28 + $tcz + 20)
+$calc = hex_vers_octets(sha1($toc))
+verifier("digest du TOC = sha1(toc) stocké", ($digest == $calc))
+
+ecrire_bytes("/dev/stdout", "\n── jardin/emetteur_dmg_pkg : " + chaine($compte["ok"]) + " vérifications, " + chaine($compte["ko"]) + " échec(s) ──\n")
+si ($compte["ko"] > 0) { quitter(1) }

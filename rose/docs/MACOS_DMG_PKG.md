@@ -1,0 +1,153 @@
+# Émetteur macOS DMG + PKG — écrit en Rose pur
+
+**Constat daté : 05/12/2026.** Fichier : `compilateur/emetteur_dmg_pkg.rose`.
+Aucune dépendance : ni Rust, ni C, ni zlib externe, ni `hdiutil`, ni `xar`,
+ni `pkgbuild`. Tout est produit par des primitives Rose (`ecrire_bytes`,
+`caractere`, `ordre`, `sous_chaine`, arithmétique entière exacte).
+
+## 1. Ce qui est produit
+
+| Fonction | Artefact | Format |
+|---|---|---|
+| `emettre_dmg(chemin, fichiers, volume)` | `.dmg` | image UDIF (Apple Disk Image) |
+| `emettre_pkg(chemin, fichiers, id, version)` | `.pkg` | paquet plat `xar` (installeur macOS) |
+
+Entrée commune : `fichiers` = liste de triplets `"chemin|mode|contenu"`,
+`mode` en octal (ex. `"100755"` pour un exécutable, `"100644"` pour un
+fichier de données), `contenu` = chaîne d'octets (1 caractère = 1 octet
+0..255, comme `ecrire_bytes`).
+
+## 2. DMG — UDIF non compressé
+
+Structure d'un fichier `.dmg` émis :
+
+```
+[ data fork ]           = archive TAR (ustar) de $fichiers, paddée à 512 o
+[ XML plist ]           = resource-fork > blkx > mish (base64)
+[ trailer koly 512 o ]  = métadonnées (offsets, taille, secteurs, CRC)
+```
+
+- **Data fork** : un TAR ustar, une entrée par fichier (en-tête 512 o +
+  contenu paddé à 512 o), deux blocs de zéros en fin.
+- **Bloc `mish`** (dans le plist, base64, enveloppé à 52 colonnes) :
+  - en-tête 200 o : `"mish"`, version=1, firstSector, sectorCount,
+    dataStart=0, buffer=0x208 (520), blocksDescriptor=0, 6 réservés,
+    checksum `type=2 (CRC32) size=32 data[32]` ;
+  - run **RAW** : `type=0x00000001`, sectorStart=0, sectorCount=n,
+    compOffset=0, compLength=taille du TAR ;
+  - run **terminateur** : `type=0xFFFFFFFF`, `sectorStart = n`
+    (= firstSector + sectorCount), le reste à 0.
+- **`koly`** (512 o) : `"koly"`, version=4, headerSize=512, flags=1,
+  dataForkOffset/Length, xmlOffset=216/xmlLength=224, master checksum
+  CRC32 du `mish` à 352, image variant=1 à 488, numSectors (be64) à 492.
+
+**⚠ Le run terminateur DOIT porter `sectorStart = firstSector + sectorCount`.**
+Écrire 0 fait rejeter le fichier (mesuré : 7-Zip refuse).
+
+## 3. PKG — xar plat
+
+Structure d'un fichier `.pkg` émis :
+
+```
+[ en-tête xar 28 o ]    = "xar!" + headerSize(28) + version(1)
+                          + toc_len_compressed(be64) + toc_len_uncompressed(be64)
+                          + cksum_alg(be32, 1=SHA1)
+[ TOC XML ]             = encadré en zlib-stored (78 01), adler32 en fin
+[ heap ]                = [digest SHA1 du TOC (20 o)][Payload.gz][PackageInfo]
+```
+
+- **Payload** : archive CPIO **odc** (`070707`, champs octaux à largeur
+  fixe), enveloppée en **gzip-stored** (level 0 : blocs deflate `00`,
+  aucun algorithme de compression, CRC32 + ISIZE corrects).
+- **TOC** : `<checksum style="sha1"><offset>0</offset><size>20</size>` ;
+  pour chaque fichier, `<size>` = taille **décompressée**, `<length>` =
+  taille **stockée** (piège corrigé : mettre la taille gzip dans les deux
+  fait échouer la vérification), `<extracted-checksum>` = SHA1 du contenu
+  décompressé, `<archived-checksum>` = SHA1 des octets stockés.
+- **Digest du TOC** : SHA1 des octets du TOC **encadré zlib**, écrit dans
+  `heap[0:20]`.
+- **Pas de BOM** : `pkgutil(1)` accepte « no BOM, one BOM, or several » —
+  un `.pkg` sans BOM est valide.
+
+## 4. Algorithmes implémentés en Rose
+
+| Fonction | Rôle |
+|---|---|
+| `u8/u16le/u32le/u64le/u16be/u32be/u64be` | entiers ↔ octets |
+| `base64` / `base64_lignes` | bloc `mish` du plist |
+| `crc32` | checksum gzip + `mish` |
+| `adler32` | checksum zlib |
+| `sha1` | digest du TOC xar |
+| `and32/or32/xor32/not32/bit32/rol32` | opérations 32 bits (Rose n'a pas de `& \| ^ <<`) |
+| `deflate_stocke/gzip_stocke/zlib_stocke` | framing sans compression |
+| `octal` / `odc_entete` / `emettre_cpio` | payload CPIO odc |
+| `tar_entete` / `emettre_tar` | partition TAR ustar |
+| `mish` / `koly` / `emettre_dmg` | image UDIF |
+| `emettre_pkg` | paquet xar |
+
+Vecteurs de test SHA1 vérifiés : `abc`, `""`, `The quick brown fox…` =
+identiques à `hashlib`. CRC32(`abc`) = 891568578, identique à `zlib.crc32`.
+
+## 5. Preuves (mesurées le 05/12/2026)
+
+Test interne (`jardins/tests/emetteur_dmg_pkg.rose`) : **22 vérifications,
+0 échec** (primitives octets, base64, CRC32, SHA1 ×3, gzip/zlib framing,
+émission des deux fichiers, relecture `koly`, relecture xar + digest).
+
+Validation croisée avec de VRAIS outils, sur `/tmp/opencode/Rose-final.*`
+(2 fichiers : un script 27 o en mode 100755, un Info.plist 99 o en 100644) :
+
+| Outil | Artefact | Résultat |
+|---|---|---|
+| `7z l` | `Rose-final.dmg` | liste les 2 fichiers (27, 99 o) |
+| `tar -tvf` (data fork) | `Rose-final.dmg` | `-rwxr-xr-x` 27 o, `-rw-r--r--` 99 o |
+| `7z l` | `Rose-final.pkg` | Payload 423/446, PackageInfo 210, TOC 1154 |
+| `gzip -t` | payload extrait | OK |
+| `cpio -itv` | payload extrait | 2 fichiers, permissions exactes (`-rwxr-xr-x`, `-rw-r--r--`) |
+
+La référence indépendante `docs/dmg_emitter_ref.py` / `docs/pkg_emitter_ref.py`
+(écrite par un agent de recherche, round-trip octet-exact) produit des
+fichiers de même structure ; mon émetteur Rose la reproduit à l'octet près
+sur ces cas (mêmes offsets, mêmes runs, mêmes digests).
+
+## 6. Limites honnêtes
+
+1. **Pas de volume HFS+** : le DMG contient une partition brute (TAR), pas
+   un système de fichiers HFS+ montable. `hdiutil attach` peut ouvrir
+   l'image comme image brute, mais macOS ne la montera PAS comme un disque
+   classique (il faudrait un HFS+ complet : arbre B, catalogue, allocation
+   — hors périmètre d'un jardin pur). **Pour un vrai installeur, utiliser
+   le `.pkg`** (voie recommandée).
+2. **Pas de BOM** dans le `.pkg` : accepté par `pkgutil`, mais certains
+   outils tiers peuvent le réclamer. Ajout possible dans un second temps.
+3. **Non testé sur macOS réel** : aucun Mac disponible ici. La conformité
+   est prouvée contre 7-Zip, `tar`, `cpio`, `gzip` et la référence Python ;
+   `hdiutil attach` et `installer` n'ont pas été exécutés. À re-vérifier
+   sur un Mac avant de livrer un installeur macOS signé.
+4. **Non signé / non notarié** : un `.pkg`/`.dmg` distribué à des tiers
+   exige une signature Developer ID + notarisation Apple — étape hors de
+   ce dépôt.
+
+## 7. Utilisation
+
+```rose
+importer "compilateur/emetteur_dmg_pkg.rose"
+
+$f = ["Rose.app/Contents/MacOS/rose|100755|" + <binaire>,
+      "Rose.app/Contents/Info.plist|100644|" + <plist>]
+emettre_dmg("/tmp/Rose.dmg", $f, "Rose")
+emettre_pkg("/tmp/Rose.pkg", $f, "org.rose.installer", "0.1.98")
+```
+
+Sur un Mac, l'installeur se pose avec :
+
+```sh
+installer -pkg Rose.pkg -target /
+```
+
+et l'image s'ouvre avec :
+
+```sh
+hdiutil attach Rose.dmg        # image brute : voir limite 1
+tar -xf /Volumes/Rose/…        # si la partition est exposée
+```
