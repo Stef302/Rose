@@ -209,3 +209,24 @@ niveau supérieur (N=2 000 et 4 000).
 > sous C0 (précédence `div`), et une même logique de liste dans une `fn` peut
 > diverger du niveau supérieur. D'où l'usage de la formule et du contexte
 > exacts du moteur, et la vérification au niveau supérieur.
+
+### Preuve d'auto-hébergement complète (05/12/2026)
+
+Le moteur `opt.elf` (build3) a compilé **son propre source**
+(`compilateur/moteur_complet.rose`) en un exécutable autonome
+`self_opt.elf` (5 788 902 o) via `comp`, en ~36 min. Ce `self_opt.elf`,
+lui-même produit par le moteur, compile ensuite `hello.rose` en un ELF qui
+tourne (`bonjour / 0 / 1 / 2`) et rend un RIR correct : **la boucle
+d'auto-hébergement est fermée**. Release : `v0.1.98-fix3`, asset
+`rose-aarch64-linux-fix3` (3 806 472 o, md5 `f1e321d4c5b8e7344dd88624689730ca`).
+
+### Limite dure, chiffrée
+
+Le coût restant (~21 min de front-end) vient de `lsrc_replier_instr($i, …)`
+et `lsrc_parcourir` qui lisent `$ik[$i]`, `$ie[$i]`… pour **chaque**
+instruction `$i` d'un pool global de ~26 000 nœuds : `$ik[$i]` est O(i), donc
+la passe est O(26 000²) ≈ 6,8·10⁸ copies de chaîne, par passe. Aucune astuce
+Rose ne le contourne (les indices sont globaux et creux) : il faut des
+primitives d'accès O(1) dans le runtime. C'est le seul chemin vers « éclair »,
+et il touche la représentation (rope/AVL ou vecteur en arène) — hors du périmètre
+d'une session, à mener et mesurer pas à pas.
