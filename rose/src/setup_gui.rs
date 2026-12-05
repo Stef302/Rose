@@ -527,6 +527,8 @@ enum Action {
     InstallerVersion,
     /// Bascule sur une version déjà présente (aucun réseau).
     UtiliserVersion,
+    /// Supprime du disque toutes les versions téléchargées sauf la courante.
+    NettoyerVersions,
 }
 
 struct Etat {
@@ -1275,9 +1277,12 @@ fn boutons(vue: Vue, existant: bool) -> (Option<(Action, &'static str)>, Option<
         // et « Fermer ». C'est là que l'utilisateur règle l'écriture du PATH
         // quand l'installation automatique a échoué.
         Vue::Path => (Some((Action::FermerOutil, "Fermer")), Some((Action::ReparerPath, "Réparer"))),
-        // Sélecteur : « Retour » ramène à l'écran d'origine ; « Rafraîchir »
-        // rappelle launcher_catalogue() (accès réseau, message affiché).
-        Vue::Versions => (Some((Action::RetourVersions, "Retour")), Some((Action::RafraichirVersions, "Rafraîchir"))),
+        // Sélecteur : « Retour » ramène à l'écran d'origine ; « Supprimer
+        // anciennes » retire du disque toutes les versions téléchargées sauf
+        // la courante. Le catalogue est rechargé (cache + fond) à chaque
+        // ré-entrée dans l'écran, donc « Rafraîchir » reste disponible en
+        // revenant sur le sélecteur.
+        Vue::Versions => (Some((Action::RetourVersions, "Retour")), Some((Action::NettoyerVersions, "Supprimer anciennes"))),
     }
 }
 
@@ -3747,6 +3752,13 @@ fn action(h: HWND, bouton: usize) {
         Action::OuvrirVersions => { ouvrir_versions(h); }
         Action::RetourVersions => { retour_versions(h); }
         Action::RafraichirVersions => { charger_catalogue_versions(h, true); }
+        Action::NettoyerVersions => {
+            let statut = crate::setup_core::launcher_nettoyer_anciennes_versions();
+            STATUT.lock().unwrap().replace(statut.message);
+            // Recharge le catalogue pour refléter les versions retirées.
+            charger_catalogue_versions(h, false);
+            unsafe { rafraichir(h); }
+        }
         Action::InstallerVersion => { action_version_installer(h); }
         Action::UtiliserVersion => { action_version_utiliser(h); }
         Action::Desinstaller => {

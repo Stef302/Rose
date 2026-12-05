@@ -2328,6 +2328,31 @@ pub fn launcher_selectionner_version(tag: &str) -> crate::velopack::StatutVersio
     }
 }
 
+/// Supprime du disque une version TÉLÉCHARGÉE (`app-<version>\`). Refuse la
+/// version courante. Aucun appel réseau.
+pub fn launcher_supprimer_version(tag: &str) -> crate::velopack::StatutVersion {
+    use crate::velopack::StatutVersion;
+    let version = crate::velopack::version_depuis_tag(tag);
+    match crate::velopack::supprimer_version_telechargee(tag) {
+        Ok(chemin) => StatutVersion::reussi(version.clone(), format!("Version {version} supprimée du disque ({chemin}).")),
+        Err(e) => StatutVersion::echec(version, e),
+    }
+}
+
+/// Supprime toutes les versions téléchargées sauf la courante. Rend un statut
+/// avec la liste des versions retirées. Aucun appel réseau.
+pub fn launcher_nettoyer_anciennes_versions() -> crate::velopack::StatutVersion {
+    use crate::velopack::StatutVersion;
+    let retires = crate::velopack::supprimer_anciennes_versions();
+    if retires.is_empty() {
+        return StatutVersion::reussi("", "Aucune ancienne version à retirer.");
+    }
+    StatutVersion::reussi(
+        "",
+        format!("Anciennes versions retirées : {}.", retires.join(", ")),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
