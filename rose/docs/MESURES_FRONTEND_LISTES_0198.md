@@ -165,5 +165,27 @@ limites : identique. Le premier build C0 produit avec la version fautive a été
 - `compilateur/emetteur.rose` : `em_corps`, `rir_corps` et leurs jumelles
   (4 boucles, style `$cur`).
 
-> Les résultats avant/après du rebuild C0 sont à mesurer une fois l'ELF produit ;
-> aucun chiffre n'est extrapolé ici.
+### Résultats mesurés (ELF C0 reconstruit `opt.elf`, 3 806 308 o)
+
+Non-régression : `opt.elf rir` contre le baseline `patched.elf` sur **136/136**
+`tests_selfhost` (les 6 restants sont rejetés par le baseline lui-même) →
+**136 identiques, 0 différents**. Front-end complet du moteur lui-même :
+`rir moteur_complet.rose` → **1 595 580 o**, **IDENTIQUE** au baseline.
+
+| Mesure | baseline | après | gain |
+|---|---:|---:|---:|
+| `rir` N=4 000 (3 échantillons entrelacés) | 4 863 ms | 4 476 ms | ~8 % |
+| `rir` N=8 000 (2 échantillons entrelacés) | 21 445 ms | 19 124 ms | ~11 % |
+| `rir` moteur complet (front-end seul) | 1 296 911 ms (21,6 min) | 1 316 152 ms (21,9 min) | ≈ nul |
+| rebuild C0 complet du moteur → ELF | 90 min (timeout) | **36:28**, pic 3,79 Gio | ~2,5× |
+
+Le gain est réel mais **modeste** : la découpe caractère-par-caractère n'était
+qu'un terme parmi d'autres. Sur le moteur lui-même, le coût reste dominé par
+l'**accès indexé O(i)** des listes parallèles (`$k[$i]`, `$tx[$i]`…, ~26 000
+nœuds) : chaque passe est O(n²) et la découpe linéaire ne change presque rien.
+Le rebuild complet passe de >90 min à 36 min surtout parce que la mémoire et le
+temps d'émission restent sous le seuil `earlyoom` — mais ce n'est pas encore
+« éclair ».
+
+> Ce qui reste pour viser « éclair » : rendre l'accès indexé des listes O(1)
+> (voie C du diagnostic : rope/AVL ou vecteur en arène), pas la découpe.
