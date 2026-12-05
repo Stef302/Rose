@@ -5291,8 +5291,11 @@ fn rat_dec($v: chaine) -> chaine {
 fn item_enc($v: chaine) -> chaine { retour chaine(longueur($v)) + ":" + $v + "|" }
 fn lst_empty() -> chaine { retour "l:0|" }
 fn body_off($p: chaine) -> entier {
+  # $p est le PAYLOAD, déjà sans l'étiquette « l: »/« t: » (voir vpay) : le
+  # préfixe est « <n>| » — les chiffres du compte puis le « | » séparateur.
   $i = 0
-  tant_que ($i < longueur($p) et sous_chaine($p, $i, $i + 1) != "|") { $i = $i + 1 }
+  $n = longueur($p)
+  tant_que ($i < $n et ordre($p[$i]) >= 48 et ordre($p[$i]) <= 57) { $i = $i + 1 }
   retour $i
 }
 fn lst_len($l: chaine) -> entier {
@@ -5311,12 +5314,13 @@ fn lst_append($l: chaine, $v: chaine) -> chaine {
   retour "l:" + chaine(entier(sous_chaine($p, 0, $i)) + 1) + "|" + sous_chaine($p, $i + 1, longueur($p)) + item_enc($v)
 }
 fn lst_get($l: chaine, $ix: entier) -> chaine {
-  $b = lst_body($l)
-  $p = 0
+  $b = vpay($l)
+  $p = body_off($b) + 1
+  $N = longueur($b)
   $k = 0
-  tant_que ($p < longueur($b) et $k <= $ix) {
+  tant_que ($p < $N et $k <= $ix) {
     $j = $p
-    tant_que ($j < longueur($b) et sous_chaine($b, $j, $j + 1) != ":") { $j = $j + 1 }
+    tant_que ($j < $N et ordre($b[$j]) != 58) { $j = $j + 1 }
     $ln = entier(sous_chaine($b, $p, $j))
     $val = sous_chaine($b, $j + 1, $j + 1 + $ln)
     si ($k == $ix) { retour $val }
@@ -5329,16 +5333,17 @@ fn tab_empty() -> chaine { retour "t:0|" }
 fn tab_len($t: chaine) -> entier { retour lst_len($t) }
 fn tab_body($t: chaine) -> chaine { retour lst_body($t) }
 fn tab_get($t: chaine, $k: chaine) -> chaine {
-  $b = tab_body($t)
-  $p = 0
-  tant_que ($p < longueur($b)) {
+  $b = vpay($t)
+  $p = body_off($b) + 1
+  $N = longueur($b)
+  tant_que ($p < $N) {
     $j = $p
-    tant_que ($j < longueur($b) et sous_chaine($b, $j, $j + 1) != ":") { $j = $j + 1 }
+    tant_que ($j < $N et ordre($b[$j]) != 58) { $j = $j + 1 }
     $ln = entier(sous_chaine($b, $p, $j))
     $key = sous_chaine($b, $j + 1, $j + 1 + $ln)
     $q = $j + 2 + $ln
     $j2 = $q
-    tant_que ($j2 < longueur($b) et sous_chaine($b, $j2, $j2 + 1) != ":") { $j2 = $j2 + 1 }
+    tant_que ($j2 < $N et ordre($b[$j2]) != 58) { $j2 = $j2 + 1 }
     $lv = entier(sous_chaine($b, $q, $j2))
     $val = sous_chaine($b, $j2 + 1, $j2 + 1 + $lv)
     si ($key == $k) { retour $val }
@@ -5347,19 +5352,20 @@ fn tab_get($t: chaine, $k: chaine) -> chaine {
   retour "v:"
 }
 fn tab_has($t: chaine, $k: chaine) -> booleen {
-  $b = tab_body($t)
-  $p = 0
-  tant_que ($p < longueur($b)) {
+  $b = vpay($t)
+  $p = body_off($b) + 1
+  $N = longueur($b)
+  tant_que ($p < $N) {
     $j = $p
-    tant_que ($j < longueur($b) et sous_chaine($b, $j, $j + 1) != ":") { $j = $j + 1 }
+    tant_que ($j < $N et ordre($b[$j]) != 58) { $j = $j + 1 }
     $ln = entier(sous_chaine($b, $p, $j))
     $key = sous_chaine($b, $j + 1, $j + 1 + $ln)
     si ($key == $k) { retour vrai }
     $q = $j + 2 + $ln
     $j2 = $q
-    tant_que ($j2 < longueur($b) et sous_chaine($b, $j2, $j2 + 1) != ":") { $j2 = $j2 + 1 }
+    tant_que ($j2 < $N et ordre($b[$j2]) != 58) { $j2 = $j2 + 1 }
     $lv = entier(sous_chaine($b, $q, $j2))
-    $p = $j2 + 2 + $lv
+    $p = $j2 + 1 + $lv + 1
   }
   retour faux
 }
