@@ -105,3 +105,65 @@ L'oracle Rust rend `6765` sans planter. Le plantage vient de la passe
 `lsrc_instruction`/`lsrc_bloc`/`lsrc_def_fn` (pools parallèles `$k/$tx/$a/$b/$lg`)
 qui se désynchronise quand une affectation précède un corps multiligne ; il est
 antérieur aux 3 correctifs des aides sérialisées (mêmes md5 que le baseline).
+
+## Optimisation des découpes caractère-par-caractère (05/12/2026)
+
+### Le défaut mesuré
+
+Sous C0, `$s[$j]` et `sous_chaine($s, $j, $j+1)` sont **O(j)** (la chaîne est
+recopiée depuis le début). Toute boucle `tant_que (… longueur($s) …) { … $s[$j] … }`
+est donc **O(n²)**. Le front-end et l'émetteur découpaient les corps d'instructions
+(une longue chaîne d'indices séparés par `,`) caractère par caractère, **et**
+accumulaient `$cur = $cur + $s[$j]` (copie O(n)) : double terme quadratique.
+
+Mesures (C0, `patched.elf`) :
+
+| Test | n | Temps |
+|---|---:|---:|
+| `rir` sur N instructions | 500 | 83 ms |
+| | 1 000 | 268 ms |
+| | 2 000 | 1 181 ms |
+| | 4 000 | 4 945 ms |
+| boucle d'indexation `$s[$j]` | 10 000 | 398 ms |
+| | 20 000 | 1 321–1 464 ms |
+| découpe par `$s[$j]` d'une chaîne `,`-séparée | 2 000 | 404 ms |
+
+Chaque doublement ×≈4 → **O(n²)** confirmé.
+
+### La technique : lecture par tranches de 64 caractères
+
+`sous_chaine($s, $a, $b)` coûte **O(b−a)** (linéaire en la tranche, PAS en la
+position). Mesuré : 2 000 tranches de 10 caractères (n=20 000) = **155 ms**
+(linéaire), alors que 20 000 accès `$s[$j]` = 1 321 ms (quadratique).
+
+On lit donc la chaîne par **tranches de 64 caractères** (`sous_chaine($cs,$j,$chb)`,
+coût O(64)), puis on parcourt chaque tranche (≤64 caractères, coût borné) pour y
+trouver les `,`. Total **O(n)** au lieu de O(n²). Sémantique **identique** :
+vérifié octet pour octet contre la version caractère-par-caractère sur des cas
+limites (morceaux multi-caractères, morceaux vides `,,`, chaîne vide, frontière
+de tranche franchie à 64+ caractères).
+
+### Le piège corrigé : morceau vide qui fusionne
+
+Une première version avançait `$debut = $j + 1` **en dehors** du test
+`si ($j > $debut)`, et utilisait la même variable comme position de balayage :
+elle produisait `[1]` au lieu de `[,1]` sur `",1"`, et surtout **perdait le
+dernier morceau** (boucle infinie ou op manquante). L'original n'avance `$debut`
+**que** quand un morceau non vide est émis, donc un morceau vide (`,` de tête,
+`,,`) **fusionne avec le suivant** et le `,` reste dans le tampon. La version
+correcte sépare la position de balayage (`$j`, toujours avancée de la tranche)
+du début de morceau (`$debut`, avancé **dans** le `si`). Re-vérifié sur 12 cas
+limites : identique. Le premier build C0 produit avec la version fautive a été
+**jeté** (RIR non conforme) ; un rebuild propre a été lancé.
+
+### Boucles corrigées
+
+- `compilateur/moteur_complet.rose` : `lsrc_replier_chaine`, `lsrc_parcourir`,
+  `lsrc_em_corps`, `lsrc_rir_corps` (4 boucles).
+- `compilateur/lecteur_source.rose` : les mêmes 4 fonctions (module source du
+  moteur composé).
+- `compilateur/emetteur.rose` : `em_corps`, `rir_corps` et leurs jumelles
+  (4 boucles, style `$cur`).
+
+> Les résultats avant/après du rebuild C0 sont à mesurer une fois l'ELF produit ;
+> aucun chiffre n'est extrapolé ici.
