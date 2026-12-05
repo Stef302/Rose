@@ -1,0 +1,644 @@
+# emetteur_dmg_pkg.rose — émetteur macOS (DMG UDIF + PKG xar) en ROSE PUR.
+#
+# Rose pur, sans dépendance : ni Rust, ni C, ni zlib externe, ni outil système.
+# Algorithme PORTÉ depuis la référence vérifiée `docs/dmg_emitter_ref.py` et
+# `docs/pkg_emitter_ref.py` (round-trip octet-exact contre 7-Zip, cpio, gzip,
+# zlib et un lecteur UDIF indépendant — voir `docs/DMG_PKG_PURE_ROSE.md`).
+#
+# Produit :
+#   .dmg : image UDIF — data fork RAW (chunk 0x00000001) + XML plist contenant
+#          le bloc `mish` en base64 + trailer `koly` 512 o. Non compressé.
+#   .pkg : paquet plat `xar` — TOC XML encadré en zlib-stored (`78 01`),
+#          digest SHA-1 du TOC dans heap[0:20], payload = cpio **odc**
+#          enveloppé en gzip-stored (level 0).
+#
+# ⚠ Limites (voir la doc) :
+#   - le DMG ne contient PAS un volume HFS+ : c'est une enveloppe dont la
+#     « partition » est brute (tar/cpio). `hdiutil attach` peut l'ouvrir
+#     comme image brute, mais macOS ne le montera PAS comme un disque
+#     classique (il faudrait un HFS+ complet, hors périmètre ici).
+#   - le PKG n'a PAS de BOM : `pkgutil(1)` accepte « no BOM, one BOM, or
+#     several ». Le `.pkg` reste un installeur valide pour `installer`.
+#
+# Entrée : liste de triplets "nom|mode|contenu" (mode en octal, ex. "100644").
+# Les octets sont écrits via `ecrire_bytes` (1 caractère = 1 octet 0..255).
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 1. Outils octets (entiers <-> caractères 0..255)
+# ═══════════════════════════════════════════════════════════════════════════
+fn u8($v: entier) -> chaine {
+  $x = $v % 256
+  si ($x < 0) { $x = $x + 256 }
+  retour caractere($x)
+}
+
+fn u16le($v: entier) -> chaine { retour u8($v % 256) + u8(($v div 256) % 256) }
+
+fn u32le($v: entier) -> chaine {
+  retour u8($v % 256) + u8(($v div 256) % 256) + u8(($v div 65536) % 256) + u8(($v div 16777216) % 256)
+}
+
+fn u64le($v: entier) -> chaine {
+  retour u32le($v % 4294967296) + u32le($v div 4294967296)
+}
+
+fn u16be($v: entier) -> chaine { retour u8(($v div 256) % 256) + u8($v % 256) }
+
+fn u32be($v: entier) -> chaine {
+  retour u8(($v div 16777216) % 256) + u8(($v div 65536) % 256) + u8(($v div 256) % 256) + u8($v % 256)
+}
+
+fn u64be($v: entier) -> chaine {
+  retour u32be($v div 4294967296) + u32be($v % 4294967296)
+}
+
+fn octets_nul($n: entier) -> chaine {
+  $r = ""
+  $i = 0
+  tant_que ($i < $n) { $r = $r + caractere(0); $i = $i + 1 }
+  retour $r
+}
+
+fn octets_chaine($s: chaine, $n: entier) -> chaine {
+  # `s` tronqué/paddé à exactement `n` octets (NUL à droite).
+  $r = ""
+  $i = 0
+  $ls = longueur($s)
+  tant_que ($i < $n) {
+    si ($i < $ls) { $r = $r + sous_chaine($s, $i, $i + 1) }
+    sinon { $r = $r + caractere(0) }
+    $i = $i + 1
+  }
+  retour $r
+}
+
+# ── base64 (pour le bloc `mish` du plist) ─────────────────────────────────
+fn b64_6bits($v: entier) -> chaine {
+  si ($v < 26) { retour caractere(65 + $v) }          # A-Z
+  si ($v < 52) { retour caractere(97 + ($v - 26)) }   # a-z
+  si ($v < 62) { retour caractere(48 + ($v - 52)) }   # 0-9
+  si ($v == 62) { retour "+" }
+  retour "/"
+}
+
+fn base64($s: chaine) -> chaine {
+  $n = longueur($s)
+  $i = 0
+  $r = ""
+  tant_que ($i + 2 < $n) {
+    $a = ordre(sous_chaine($s, $i, $i + 1))
+    $b = ordre(sous_chaine($s, $i + 1, $i + 2))
+    $c = ordre(sous_chaine($s, $i + 2, $i + 3))
+    $r = $r + b64_6bits(($a div 4) % 64)
+    $r = $r + b64_6bits((($a % 4) * 16 + ($b div 16)) % 64)
+    $r = $r + b64_6bits((($b % 16) * 4 + ($c div 64)) % 64)
+    $r = $r + b64_6bits($c % 64)
+    $i = $i + 3
+  }
+  $reste = $n - $i
+  si ($reste == 1) {
+    $a = ordre(sous_chaine($s, $i, $i + 1))
+    $r = $r + b64_6bits(($a div 4) % 64)
+    $r = $r + b64_6bits((($a % 4) * 16) % 64)
+    $r = $r + "=="
+  } sinon si ($reste == 2) {
+    $a = ordre(sous_chaine($s, $i, $i + 1))
+    $b = ordre(sous_chaine($s, $i + 1, $i + 2))
+    $r = $r + b64_6bits(($a div 4) % 64)
+    $r = $r + b64_6bits((($a % 4) * 16 + ($b div 16)) % 64)
+    $r = $r + b64_6bits((($b % 16) * 4) % 64)
+    $r = $r + "="
+  }
+  retour $r
+}
+
+# base64 enveloppé à 52 caractères par ligne, indenté par 5 tabulations
+# (format attendu par le plist UDIF).
+fn base64_lignes($s: chaine) -> chaine {
+  $b = base64($s)
+  $n = longueur($b)
+  $i = 0
+  $r = ""
+  tant_que ($i < $n) {
+    $fin = $i + 52
+    si ($fin > $n) { $fin = $n }
+    $r = $r + "\t\t\t\t\t" + sous_chaine($b, $i, $fin)
+    si ($fin < $n) { $r = $r + "\n" }
+    $i = $fin
+  }
+  retour $r
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 2. CRC32 et ADLER32 (pour gzip et zlib « stored »)
+# ═══════════════════════════════════════════════════════════════════════════
+fn crc32($s: chaine) -> entier {
+  $m = 4294967296
+  $c = 4294967295
+  $i = 0
+  $n = longueur($s)
+  tant_que ($i < $n) {
+    $c = xor32($c, ordre(sous_chaine($s, $i, $i + 1)))
+    $k = 0
+    tant_que ($k < 8) {
+      si (($c % 2) == 1) { $c = xor32($c div 2, 3988292384) } sinon { $c = $c div 2 }
+      $c = $c % $m
+      $k = $k + 1
+    }
+    $i = $i + 1
+  }
+  retour xor32($c, 4294967295)
+}
+
+fn adler32($s: chaine) -> entier {
+  $a = 1
+  $b = 0
+  $i = 0
+  $n = longueur($s)
+  tant_que ($i < $n) {
+    $a = ($a + ordre(sous_chaine($s, $i, $i + 1))) % 65521
+    $b = ($b + $a) % 65521
+    $i = $i + 1
+  }
+  retour $b * 65536 + $a
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 3. SHA-1 (digest du TOC xar)
+# ═══════════════════════════════════════════════════════════════════════════
+fn rol32($v: entier, $n: entier) -> entier {
+  $m = 4294967296
+  $v = $v % $m
+  $n = $n % 32
+  si ($n == 0) { retour $v }
+  # rotation gauche de n : (v << n) | (v >> (32-n)), en 32 bits
+  $gauche = ($v * (2^$n)) % $m
+  $droite = $v div (2^(32 - $n))
+  retour ($gauche + $droite) % $m
+}
+
+fn sha1($s: chaine) -> chaine {
+  $m = 4294967296
+  $h0 = 1732584193
+  $h1 = 4023233417
+  $h2 = 2562383102
+  $h3 = 271733878
+  $h4 = 3285377520
+  $n = longueur($s)
+  # message paddé : '1' bit, puis zéros, puis longueur 64 bits (big-endian)
+  $msg = $s + caractere(128)
+  tant_que (longueur($msg) % 64 != 56) { $msg = $msg + caractere(0) }
+  $bits = $n * 8
+  $msg = $msg + u64be($bits)
+  $nm = longueur($msg)
+  $bloc = 0
+  tant_que ($bloc < $nm) {
+    $w = [0 : entier]
+    $t = 0
+    tant_que ($t < 16) {
+      $o = $bloc + $t * 4
+      $v = ordre(sous_chaine($msg, $o, $o + 1)) * 16777216 + ordre(sous_chaine($msg, $o + 1, $o + 2)) * 65536 + ordre(sous_chaine($msg, $o + 2, $o + 3)) * 256 + ordre(sous_chaine($msg, $o + 3, $o + 4))
+      joindre($w, $v)
+      $t = $t + 1
+    }
+    tant_que ($t < 80) {
+      # W[t] = rol1(W[t-3] XOR W[t-8] XOR W[t-14] XOR W[t-16])
+      $xor = xor32(xor32($w[$t - 3], $w[$t - 8]), xor32($w[$t - 14], $w[$t - 16]))
+      joindre($w, rol32($xor, 1))
+      $t = $t + 1
+    }
+    $a = $h0
+    $b = $h1
+    $c = $h2
+    $d = $h3
+    $e = $h4
+    $t = 0
+    tant_que ($t < 80) {
+      si ($t < 20) {
+        $f = or32(and32($b, $c), and32(not32($b), $d))
+        $kk = 1518500249
+      } sinon si ($t < 40) {
+        $f = xor32(xor32($b, $c), $d)
+        $kk = 1859775393
+      } sinon si ($t < 60) {
+        $f = or32(or32(and32($b, $c), and32($b, $d)), and32($c, $d))
+        $kk = 2400959708
+      } sinon {
+        $f = xor32(xor32($b, $c), $d)
+        $kk = 3395469782
+      }
+      $temp = (rol32($a, 5) + $f + $e + $kk + $w[$t]) % $m
+      $e = $d
+      $d = $c
+      $c = rol32($b, 30)
+      $b = $a
+      $a = $temp
+      $t = $t + 1
+    }
+    $h0 = ($h0 + $a) % $m
+    $h1 = ($h1 + $b) % $m
+    $h2 = ($h2 + $c) % $m
+    $h3 = ($h3 + $d) % $m
+    $h4 = ($h4 + $e) % $m
+    $bloc = $bloc + 64
+  }
+  retour hex8($h0) + hex8($h1) + hex8($h2) + hex8($h3) + hex8($h4)
+}
+
+# ── opérations bit à bit 32 bits (Rose n'a pas de ^ & | natifs) ───────────
+fn bit32($v: entier, $pos: entier) -> entier {
+  # bit à la position $pos (0 = poids fort ? non : 0 = poids faible)
+  $x = $v % 4294967296
+  $d = 1
+  $k = 0
+  tant_que ($k < $pos) { $d = $d * 2; $k = $k + 1 }
+  retour ($x div $d) % 2
+}
+
+fn and32($a: entier, $b: entier) -> entier {
+  $r = 0
+  $p = 1
+  $k = 0
+  tant_que ($k < 32) {
+    si (bit32($a, $k) == 1 et bit32($b, $k) == 1) { $r = $r + $p }
+    $p = $p * 2
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn or32($a: entier, $b: entier) -> entier {
+  $r = 0
+  $p = 1
+  $k = 0
+  tant_que ($k < 32) {
+    si (bit32($a, $k) == 1 ou bit32($b, $k) == 1) { $r = $r + $p }
+    $p = $p * 2
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn xor32($a: entier, $b: entier) -> entier {
+  $r = 0
+  $p = 1
+  $k = 0
+  tant_que ($k < 32) {
+    si (bit32($a, $k) != bit32($b, $k)) { $r = $r + $p }
+    $p = $p * 2
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn not32($a: entier) -> entier {
+  $r = 0
+  $p = 1
+  $k = 0
+  tant_que ($k < 32) {
+    si (bit32($a, $k) == 0) { $r = $r + $p }
+    $p = $p * 2
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn hex4($v: entier) -> chaine {
+  $x = $v % 16
+  si ($x < 10) { retour caractere(48 + $x) }
+  retour caractere(87 + $x)
+}
+
+fn hex8($v: entier) -> chaine {
+  $r = ""
+  $d = 7
+  $p = 268435456   # 16^7
+  tant_que ($d >= 0) {
+    $x = ($v div $p) % 16
+    si ($x < 10) { $r = $r + caractere(48 + $x) } sinon { $r = $r + caractere(87 + $x) }
+    $p = $p div 16
+    $d = $d - 1
+  }
+  retour $r
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 4. GZIP stocké (level 0) et ZLIB stocké (78 01) — aucune compression
+# ═══════════════════════════════════════════════════════════════════════════
+fn deflate_stocke($s: chaine) -> chaine {
+  # blocs deflate type 00 (stored) : BFINAL, BTYPE=00, LEN, NLEN, données
+  $out = ""
+  $n = longueur($s)
+  $i = 0
+  si ($n == 0) {
+    retour caractere(1) + u16le(0) + u16le(65535)
+  }
+  tant_que (vrai) {
+    $taille = 65535
+    $reste = $n - $i
+    si ($reste < $taille) { $taille = $reste }
+    $i = $i + $taille
+    $final = 0
+    si ($i >= $n) { $final = 1 }
+    $out = $out + caractere($final) + u16le($taille) + u16le((65535 - $taille) % 65536)
+    $out = $out + sous_chaine($s, $i - $taille, $i)
+    si ($final == 1) { $i = $n + 1 }
+    si ($i > $n) { retour $out }
+  }
+  retour $out
+}
+
+fn gzip_stocke($s: chaine) -> chaine {
+  $g = caractere(31) + caractere(139) + caractere(8) + caractere(0) + u32le(0) + caractere(0) + caractere(3)
+  $g = $g + deflate_stocke($s)
+  $g = $g + u32le(crc32($s)) + u32le(longueur($s) % 4294967296)
+  retour $g
+}
+
+fn zlib_stocke($s: chaine) -> chaine {
+  $z = caractere(120) + caractere(1)    # 78 01
+  $z = $z + deflate_stocke($s)
+  $z = $z + u32be(adler32($s))
+  retour $z
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 5. CPIO ODC (magic 070707) — payload du PKG
+# ═══════════════════════════════════════════════════════════════════════════
+fn octal($v: entier, $chiffres: entier) -> chaine {
+  # $v en octal sur $chiffres chiffres (zéros à gauche)
+  $r = ""
+  $t = $v
+  $d = $chiffres - 1
+  tant_que ($d >= 0) {
+    $r = u8(48 + ($t % 8)) + $r
+    $t = $t div 8
+    $d = $d - 1
+  }
+  retour $r
+}
+
+fn odc_entete($nom: chaine, $taille: entier, $mode: chaine, $ino: entier) -> chaine {
+  $nm = $nom + caractere(0)
+  $h = "070707"
+  $h = $h + octal(0, 6)              # dev
+  $h = $h + octal($ino, 6)           # ino
+  $h = $h + octets_chaine($mode, 6)  # mode : déjà en octal (ex. "100644")
+  $h = $h + octal(0, 6)              # uid
+  $h = $h + octal(0, 6)              # gid
+  $h = $h + octal(1, 6)              # nlink
+  $h = $h + octal(0, 6)              # rdev
+  $h = $h + octal(0, 11)             # mtime
+  $h = $h + octal(longueur($nm), 6)  # namesize
+  $h = $h + octal($taille, 11)       # filesize
+  retour $h + $nm
+}
+
+# $fichiers : liste de triplets "nom|mode|contenu" (mode octal, ex. "100644")
+fn emettre_cpio($fichiers: liste<chaine>) -> chaine {
+  $out = ""
+  $i = 0
+  $nf = longueur($fichiers)
+  tant_que ($i < $nf) {
+    $triplet = $fichiers[$i]
+    # découpe : nom|mode|contenu (premier '|' puis second '|')
+    $p1 = 0
+    $p2 = 0
+    $k = 0
+    $lp = longueur($triplet)
+    tant_que ($k < $lp) {
+      si (ordre(sous_chaine($triplet, $k, $k + 1)) == 124) {
+        si ($p1 == 0) { $p1 = $k } sinon { $p2 = $k; $k = $lp }
+      }
+      $k = $k + 1
+    }
+    $nom = sous_chaine($triplet, 0, $p1)
+    $mode = sous_chaine($triplet, $p1 + 1, $p2)
+    $contenu = sous_chaine($triplet, $p2 + 1, $lp)
+    $out = $out + odc_entete($nom, longueur($contenu), $mode, $i)
+    $out = $out + $contenu
+    $i = $i + 1
+  }
+  $out = $out + odc_entete("TRAILER!!!", 0, "0", 0)
+  retour $out
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 6. PKG XAR
+# ═══════════════════════════════════════════════════════════════════════════
+fn emettre_pkg($chemin: chaine, $fichiers: liste<chaine>, $identifiant: chaine, $version: chaine) -> chaine {
+  $cpio = emettre_cpio($fichiers)
+  $payload_gz = gzip_stocke($cpio)
+  $pkg_info = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+    "<pkg-info format-version=\"2\" identifier=\"" + $identifiant + "\" version=\"" + $version + "\" install-location=\"/\" auth=\"root\">\n" +
+    "<payload numberOfFiles=\"" + chaine(longueur($fichiers)) + "\" installKBytes=\"1\"/>\n" +
+    "</pkg-info>\n"
+  $sha_payload = sha1($cpio)
+  $sha_pinfo = sha1($pkg_info)
+  # Heap : [digest 20 o][Payload gz][PackageInfo]. Offset 0 = digest.
+  $hlen = 20
+  $off_payload = $hlen
+  $off_pinfo = $hlen + longueur($payload_gz)
+  $toc = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xar>\n <toc>\n" +
+    "  <checksum style=\"sha1\">\n   <offset>0</offset>\n   <size>20</size>\n  </checksum>\n" +
+    "  <file id=\"1\">\n   <name>Payload</name>\n   <type>file</type>\n   <mode>0100644</mode>\n" +
+    "   <uid>0</uid>\n   <gid>0</gid>\n   <user>root</user>\n   <group>wheel</group>\n" +
+    "   <size>" + chaine(longueur($cpio)) + "</size>\n   <data>\n" +
+    "    <offset>" + chaine($off_payload) + "</offset>\n" +
+    "    <size>" + chaine(longueur($cpio)) + "</size>\n" +
+    "    <length>" + chaine(longueur($payload_gz)) + "</length>\n" +
+    "    <extracted-checksum style=\"sha1\">" + $sha_payload + "</extracted-checksum>\n" +
+    "    <archived-checksum style=\"sha1\">" + sha1($payload_gz) + "</archived-checksum>\n" +
+    "    <encoding style=\"application/x-gzip\"/>\n   </data>\n  </file>\n" +
+    "  <file id=\"2\">\n   <name>PackageInfo</name>\n   <type>file</type>\n   <mode>0100644</mode>\n" +
+    "   <uid>0</uid>\n   <gid>0</gid>\n   <user>root</user>\n   <group>wheel</group>\n" +
+    "   <size>" + chaine(longueur($pkg_info)) + "</size>\n   <data>\n" +
+    "    <offset>" + chaine($off_pinfo) + "</offset>\n" +
+    "    <size>" + chaine(longueur($pkg_info)) + "</size>\n" +
+    "    <length>" + chaine(longueur($pkg_info)) + "</length>\n" +
+    "    <extracted-checksum style=\"sha1\">" + $sha_pinfo + "</extracted-checksum>\n" +
+    "    <archived-checksum style=\"sha1\">" + $sha_pinfo + "</archived-checksum>\n" +
+    "   </data>\n  </file>\n" +
+    " </toc>\n</xar>\n"
+  $toc_z = zlib_stocke($toc)
+  $digest = sha1($toc_z)
+  # digest binaire (20 octets) depuis l'hex
+  $digest_bin = hex_vers_octets($digest)
+  $heap = $digest_bin + $payload_gz + $pkg_info
+  $entete = ""
+  $entete = $entete + "xar!"
+  $entete = $entete + u16be(28)
+  $entete = $entete + u16be(1)
+  $entete = $entete + u64be(longueur($toc_z))    # toc_length_compressed
+  $entete = $entete + u64be(longueur($toc))      # toc_length_uncompressed
+  $entete = $entete + u32be(1)                    # cksum_alg = 1 (sha1)
+  $pkg = $entete + $toc_z + $heap
+  ecrire_bytes($chemin, $pkg)
+  retour "PKG " + $chemin + " : " + chaine(longueur($pkg)) + " octets (payload " + chaine(longueur($cpio)) + " o cpio)"
+}
+
+fn hex_vers_octets($h: chaine) -> chaine {
+  $n = longueur($h)
+  $i = 0
+  $r = ""
+  tant_que ($i + 1 < $n) {
+    $r = $r + caractere(hex_valeur(sous_chaine($h, $i, $i + 1)) * 16 + hex_valeur(sous_chaine($h, $i + 1, $i + 2)))
+    $i = $i + 2
+  }
+  retour $r
+}
+
+fn hex_valeur($c: chaine) -> entier {
+  $o = ordre($c)
+  si ($o >= 48 et $o <= 57) { retour $o - 48 }
+  si ($o >= 97 et $o <= 102) { retour $o - 87 }
+  si ($o >= 65 et $o <= 70) { retour $o - 55 }
+  retour 0
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 7. DMG UDIF (data fork RAW + plist mish base64 + koly)
+# ═══════════════════════════════════════════════════════════════════════════
+fn pad_secteur($s: chaine) -> chaine {
+  $r = longueur($s) % 512
+  si ($r == 0) { retour $s }
+  retour $s + octets_nul(512 - $r)
+}
+
+# bloc `mish` : en-tête 0xCC o + runs. 1 run RAW couvrant tout, puis
+# terminateur 0xFFFFFFFF avec sectorStart = firstSector + sectorCount.
+fn mish($first_sector: entier, $sector_count: entier, $raw_len: entier, $crc_mish: entier) -> chaine {
+  $m = ""
+  $m = $m + "mish"
+  $m = $m + u32be(1)                       # version
+  $m = $m + u64be($first_sector)           # first sector
+  $m = $m + u64be($sector_count)           # sector count
+  $m = $m + u64be(0)                       # dataStart
+  $m = $m + u32be(520)                   # buffer requested
+  $m = $m + u32be(0)                       # blocksDescriptor
+  $m = $m + octets_nul(6 * 4)              # 6 reserved u32
+  # checksum : type=2 (CRC32), size(bits)=32, data[32]
+  $m = $m + u32be(2) + u32be(32) + u32be($crc_mish) + octets_nul(31 * 4)
+  $m = $m + u32be(2)                       # block run count (RAW + terminator)
+  # run RAW
+  $m = $m + u32be(1) + u32be(0)   # type RAW, comment
+  $m = $m + u64be(0)                       # sectorStart
+  $m = $m + u64be($sector_count)           # sectorCount
+  $m = $m + u64be(0)                       # compOffset
+  $m = $m + u64be($raw_len)                # compLength
+  # run terminateur
+  $m = $m + u32be(4294967295) + u32be(0)
+  $m = $m + u64be($first_sector + $sector_count)   # ⚠ = fin du run RAW
+  $m = $m + u64be(0)
+  $m = $m + u64be(0)
+  $m = $m + u64be(0)
+  retour $m
+}
+
+fn koly($data_fork_len: entier, $xml_off: entier, $xml_len: entier, $num_sectors: entier, $master_crc: entier) -> chaine {
+  $k = octets_nul(512)
+  $k = octets_chaine("koly", 4) + u32be(4) + u32be(512) + u32be(1)   # magic, version, headersize, flags
+  $k = $k + u64be(0) + u64be(0) + u64be($data_fork_len)              # running, dataOffset, dataLen
+  $k = $k + u64be(0) + u64be(0)                                      # rsrc offset, len
+  $k = $k + u32be(0) + u32be(0)                                      # segment number, count
+  $k = $k + octets_nul(16)                                           # uuid
+  $k = $k + u32be(0) + u32be(0)                                      # data fork checksum type/size
+  $k = $k + octets_nul(128)                                          # data checksum (128 o)
+  $k = $k + u64be($xml_off) + u64be($xml_len)                        # 216 xml offset, 224 xml len
+  $k = $k + octets_nul(352 - 232)                                    # réservé jusqu'à 352
+  $k = $k + u32be(2) + u32be(32) + u32be($master_crc) + octets_nul(31 * 4)  # master checksum
+  $k = $k + octets_nul(488 - (360 + 128))                            # réservé jusqu'à 488
+  $k = $k + u32be(1)                                                 # 488 image variant
+  $k = $k + u64be($num_sectors)                                      # 492 num sectors
+  $k = $k + octets_nul(512 - 500)
+  retour sous_chaine($k, 0, 512)
+}
+
+fn emettre_dmg($chemin: chaine, $fichiers: liste<chaine>, $volume: chaine) -> chaine {
+  $tar = emettre_tar($fichiers)
+  $disk = pad_secteur($tar)
+  $nsec = longueur($disk) div 512
+  $m = mish(0, $nsec, longueur($disk), 0)
+  $mb64 = base64_lignes($m)
+  $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n" +
+    "<plist version=\"1.0\">\n<dict>\n" +
+    "\t<key>resource-fork</key>\n\t<dict>\n" +
+    "\t\t<key>blkx</key>\n\t\t<array>\n\t\t\t<dict>\n" +
+    "\t\t\t\t<key>Attributes</key>\n\t\t\t\t<string>0x0050</string>\n" +
+    "\t\t\t\t<key>CFName</key>\n\t\t\t\t<string>" + $volume + " (Apple_HFS : 1)</string>\n" +
+    "\t\t\t\t<key>Data</key>\n\t\t\t\t<data>\n" + $mb64 + "\n\t\t\t\t</data>\n" +
+    "\t\t\t\t<key>ID</key>\n\t\t\t\t<string>1</string>\n" +
+    "\t\t\t\t<key>Name</key>\n\t\t\t\t<string>" + $volume + " (Apple_HFS : 1)</string>\n" +
+    "\t\t\t</dict>\n\t\t</array>\n\t</dict>\n</dict>\n</plist>\n"
+  $kk = koly(longueur($disk), longueur($disk), longueur($xml), $nsec, crc32($m))
+  $img = $disk + $xml + $kk
+  ecrire_bytes($chemin, $img)
+  retour "DMG " + $chemin + " : " + chaine(longueur($img)) + " octets (" + chaine($nsec) + " secteurs)"
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 8. TAR ustar (partition du DMG)
+# ═══════════════════════════════════════════════════════════════════════════
+fn tar_entete($nom: chaine, $taille: entier, $mode_oct: chaine, $type: chaine) -> chaine {
+  # $mode_oct : permissions en octal (ex. "755") ; TAR stocke 7 chiffres + NUL.
+  $h = octets_chaine($nom, 100)
+  $h = $h + octets_chaine(octets_chaine("0000000", 7 - longueur($mode_oct)) + $mode_oct, 8)
+  $h = $h + octets_chaine("0000000", 8)
+  $h = $h + octets_chaine("0000000", 8)
+  $h = $h + octets_chaine(octal($taille, 11), 12)
+  $h = $h + octets_chaine(octal(0, 11), 12)
+  $h = $h + octets_chaine("        ", 8)
+  $h = $h + octets_chaine($type, 1)
+  $h = $h + octets_chaine("", 100)
+  $h = $h + octets_chaine("ustar", 6)
+  $h = $h + octets_chaine("00", 2)
+  $h = $h + octets_chaine("", 32)
+  $h = $h + octets_chaine("", 32)
+  $h = $h + octets_chaine("", 8)
+  $h = $h + octets_chaine("", 8)
+  $h = $h + octets_chaine("", 155)
+  $h = octets_chaine($h, 512)
+  $somme = 0
+  $i = 0
+  tant_que ($i < 512) { $somme = $somme + ordre(sous_chaine($h, $i, $i + 1)); $i = $i + 1 }
+  $chk = octets_chaine(octal($somme, 6) + caractere(0) + caractere(32), 8)
+  retour sous_chaine($h, 0, 148) + $chk + sous_chaine($h, 156, 512)
+}
+
+fn tar_pad($n: entier) -> entier {
+  $r = $n % 512
+  si ($r == 0) { retour 0 }
+  retour 512 - $r
+}
+
+fn emettre_tar($fichiers: liste<chaine>) -> chaine {
+  $out = ""
+  $i = 0
+  $nf = longueur($fichiers)
+  tant_que ($i < $nf) {
+    $triplet = $fichiers[$i]
+    $p1 = 0
+    $p2 = 0
+    $k = 0
+    $lp = longueur($triplet)
+    tant_que ($k < $lp) {
+      si (ordre(sous_chaine($triplet, $k, $k + 1)) == 124) {
+        si ($p1 == 0) { $p1 = $k } sinon { $p2 = $k; $k = $lp }
+      }
+      $k = $k + 1
+    }
+    $nom = sous_chaine($triplet, 0, $p1)
+    $mode = sous_chaine($triplet, $p1 + 1, $p2)
+    $contenu = sous_chaine($triplet, $p2 + 1, $lp)
+    $taille = longueur($contenu)
+    # permissions = 3 derniers chiffres du mode (ex. "100755" -> "755")
+    $perm = sous_chaine($mode, longueur($mode) - 3, longueur($mode))
+    $out = $out + tar_entete($nom, $taille, $perm, "0")
+    $out = $out + $contenu
+    $out = $out + octets_nul(tar_pad($taille))
+    $i = $i + 1
+  }
+  $out = $out + octets_nul(1024)
+  retour $out
+}
