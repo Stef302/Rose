@@ -70,3 +70,38 @@ Le front-end et l'accès aux listes restent bornés par la primitive `$list[i]` 
 de C0 (non modifiable sans reconstruire C0). Les correctifs retirant les copies
 redondantes des valeurs `l:`/`t:` donnent un facteur constant, pas la disparition
 du terme quadratique — c'est le résultat attendu et mesuré.
+
+## Parité avec l'oracle (harnais `verifier_parite_selfhost.sh`)
+
+Salve `parite_selfhost_20261204T235235Z`, 142 tests, moteur `patched.elf` vs
+oracle Rust : **127 CONFORMES, 13 DIVERGENTS, 2 BLOQUÉS** (rc=0 au verdict). Les
+13 divergents sont des écarts de **représentation** préexistants (rendu `>>` des
+littéraux de liste et des tables : `[1, 2, 3]`/`[a => 1]` côté Rust vs
+`[, , ]`/`table` côté source Rose) — le binaire C0 **non patché**
+(`moteur-0198-c0-corrige.elf`) rend exactement les mêmes octets que
+`patched.elf` (md5 identiques sur les 13), donc les 3 correctifs sont non
+régressifs. Les 2 bloqués (`t55_liste_imbriquee`, `t107_hof_var`) sont refusés des
+deux côtés, comme les consignes du harnais.
+
+## Segfault préexistant du front-end C0 (reproduit, non régressif)
+
+Le C0 self-host (baseline **et** patched, rc=139 identique) plante sur un motif
+minimal précis :
+
+```rose
+$n = 7
+fn fib(n: entier) -> entier {
+    si (n < 2) { retour n }
+    retour fib(n - 1) + fib(n - 2)
+}
+>> fib(20)
+```
+
+- 1 seule affectation `$n = 7` puis un `fn` à **corps multiligne** → SIGSEGV ;
+- `fn` à corps sur **une ligne** → OK ;
+- préfixe en `>>` seuls (pas d'`affect`) puis `fn` multiligne → OK.
+
+L'oracle Rust rend `6765` sans planter. Le plantage vient de la passe
+`lsrc_instruction`/`lsrc_bloc`/`lsrc_def_fn` (pools parallèles `$k/$tx/$a/$b/$lg`)
+qui se désynchronise quand une affectation précède un corps multiligne ; il est
+antérieur aux 3 correctifs des aides sérialisées (mêmes md5 que le baseline).
