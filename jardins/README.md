@@ -32,6 +32,11 @@ symboles et le calcul entier exact de Rose.
 | [`conversion.rose`](conversion.rose) | convertisseur générique source→cible, démontrant un vrai programme malgré les manques du langage | 5 `fn` | `importer "jardins/conversion.rose"` |
 | [`listes.rose`](listes.rose) | utilitaires de listes (tri, filtres, replis, aplatissement) — **hors STDLIB**, ne comptent PAS dans la délocalisation | 11 `fn` | `importer "jardins/listes.rose"` |
 
+> **Hors `jardins/` mais en Rose pur** : `compilateur/emetteur_dmg_pkg.rose`
+> produit des artefacts macOS `.dmg` (UDIF) et `.pkg` (xar) sans aucune
+> dépendance — voir `rose/docs/MACOS_DMG_PKG.md` et son test
+> `jardins/tests/emetteur_dmg_pkg.rose` (22 vérifications, 0 échec).
+
 Les tests vivent dans `jardins/tests/` et importent le jardin au lieu d'en
 copier le corps : `jardins/tests/premiers.rose` est passé de 121 à 72 lignes
 quand `importer` a été introduit. Le catalogue est générable à tout moment :
@@ -46,15 +51,24 @@ Sortie réelle au 19/11/2026 : **7 jardins, 95 fonctions exportées**. Le jardin
 délocalisation de la stdlib dans
 [`rose/docs/DELOCALISATION_40.md`](../rose/docs/DELOCALISATION_40.md).
 
-Les tests d'équivalence des nouveaux jardins se lancent ainsi (tous passent,
-constat du 19/11/2026) :
+Les tests d'équivalence des jardins se lancent ainsi (tous passent, re-mesuré
+le 05/12/2026, constat ci-dessous) :
 
 ```sh
-taskset -c 10 ./rose/rose jardins/tests/math.rose      # 35 primitives, 45 vérifications, 0 échec
-taskset -c 10 ./rose/rose jardins/tests/chaines.rose   # 5 fonctions, 0 échec
-taskset -c 10 ./rose/rose jardins/tests/listes.rose    # 19 tests hors STDLIB, 0 échec
-taskset -c 10 ./rose/rose jardins/tests/premiers.rose  # 20 tests existants, 0 échec
+taskset -c 10 ./rose/target/release/rose jardins/tests/math.rose        # 38 primitives, 52 vérifications, 0 échec
+taskset -c 10 ./rose/target/release/rose jardins/tests/chaines.rose     # 6 fonctions, 0 échec
+taskset -c 10 ./rose/target/release/rose jardins/tests/casse.rose       # 26 vérifications, 0 échec
+taskset -c 10 ./rose/target/release/rose jardins/tests/base.rose        # 22 vérifications, 0 échec
+taskset -c 10 ./rose/target/release/rose jardins/tests/conversion.rose  # 10 vérifications, 0 échec
+taskset -c 10 ./rose/target/release/rose jardins/tests/emetteur_dmg_pkg.rose  # 22 vérifications, 0 échec
+taskset -c 10 ./rose/target/release/rose jardins/tests/listes.rose      # 19 tests hors STDLIB, 0 échec
+taskset -c 10 ./rose/target/release/rose jardins/tests/premiers.rose    # 20 tests existants, 0 échec
 ```
+
+⚠ Le binaire de test canonique est `rose/target/release/rose` (lanceur →
+`moteur.elf`, produit par Rose/C0) ; `rose/rose` n'existe plus (ancien nom
+`rose-20` retiré). L'oracle de référence externe est
+`~/Stefan/ROSE/rose/target/release/rose` (Rust, hors dépôt).
 
 Performance (constat daté du 19/11/2026) : deux jardins ont été accélérés
 sans changer leur API ni leur sortie — `compter_premiers_jardin` (× 2,024)
