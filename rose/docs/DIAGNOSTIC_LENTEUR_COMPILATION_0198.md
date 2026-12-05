@@ -128,10 +128,18 @@ de O(n²). Non-régression prouvée : 136/136 `tests_selfhost` rendent un RIR
 **identique** au baseline, et la parité reste 127 CONFORMES / 13 DIVERGENTS /
 2 BLOQUÉS (les 13 sont le défaut d'affichage `>>` antérieur, pas une régression).
 
-Gains mesurés (échantillons entrelacés) : `rir` N=4 000 4 863→4 476 ms (~8 %),
-N=8 000 21 445→19 124 ms (~11 %), front-end du moteur complet ≈ inchangé
-(21,6 vs 21,9 min, RIR identique), rebuild C0 complet 90 min (timeout) → **36:28**,
-pic 3,79 Gio.
+Gains mesurés (échantillons entrelacés) : `rir` N=2 000 1 154→970 ms (~16 %),
+N=4 000 4 877→4 093 ms (~16 %), N=8 000 21 445→19 124 ms (~11 %), front-end du
+moteur complet ≈ inchangé (21,6 vs 21,5 min), rebuild C0 complet 90 min
+(timeout) → **36:37**, pic 3,78 Gio.
+
+Deux familles de boucles ont été corrigées : (1) les 4 découpes de corps
+d'instructions (`lsrc_replier_chaine`, `lsrc_parcourir`, `lsrc_em_corps`,
+`lsrc_rir_corps`) ; (2) la boucle `$topb`→`$topg` du niveau supérieur (accès
+`$topb[$gp]` + concat `$topg = $topg + $gcur`, O(n²)), réécrite par tranches +
+`lsrc_rnat_join`. C'est la (2) qui fait passer le gain de ~8 % à ~16 % sur les
+programmes à beaucoup d'instructions de niveau supérieur. Non-régression :
+136/136 RIR identiques + parité 127/13/2 identique.
 
 **Le terme quadratique restant n'est pas la découpe** : c'est l'accès indexé
 O(i) des listes parallèles (`$k[$i]`, `$tx[$i]`…, ~26 000 nœuds). La découpe
