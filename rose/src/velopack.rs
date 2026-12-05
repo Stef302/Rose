@@ -2415,7 +2415,71 @@ pub fn selectionner_version(tag: &str) -> Result<String, String> {
     Ok(version)
 }
 
-/// Télécharge UNIQUEMENT la version demandée, vérifie son SHA-256, l'extrait
+/// Liste les versions téléchargées (dossiers `app-<version>\`) présentes sur
+/// disque, triées de la plus ancienne à la plus récente, avec la version
+/// `current` marquée. Aucun appel réseau.
+pub fn versions_telechargees() -> Vec<(String, bool)> {
+    let Some(racine) = dossier_racine() else { return Vec::new() };
+    let courante = version_installee();
+    let mut liste: Vec<(String, bool)> = fs::read_dir(&racine)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let nom = e.file_name().to_string_lossy().into_owned();
+            let v = nom.strip_prefix("app-")?.to_string();
+            if !e.path().is_dir() { return None; }
+            Some((v, false))
+        })
+        .collect();
+    for (v, marque) in liste.iter_mut() {
+        *marque = courante.as_deref() == Some(v.as_str());
+    }
+    liste.sort_by(|a, b| comparer_versions(&a.0, &b.0));
+    liste
+}
+
+/// Supprime UNE version téléchargée (`app-<version>\`) du disque.
+///
+/// Refuse la version `current` : c'est elle qui tourne. Pour la retirer,
+/// installez/sélectionnez d'abord une autre version (ou désinstallez Rose).
+/// Refuse aussi un tag vide. Rend le chemin retiré, ou une erreur explicite.
+pub fn supprimer_version_telechargee(tag: &str) -> Result<String, String> {
+    let version = version_depuis_tag(tag);
+    if version.trim().is_empty() {
+        return Err("tag vide — suppression refusée".to_string());
+    }
+    let racine = dossier_racine().ok_or("LOCALAPPDATA indisponible")?;
+    if version_installee().as_deref() == Some(version.as_str()) {
+        return Err(format!(
+            "version {version} est la version courante (current) — \
+             sélectionnez d'abord une autre version, puis supprimez celle-ci"
+        ));
+    }
+    let dossier = racine.join(format!("app-{version}"));
+    if !dossier.is_dir() {
+        return Err(format!("version {version} absente de {}", racine.display()));
+    }
+    fs::remove_dir_all(&dossier)
+        .map_err(|e| format!("suppression de {} : {e}", dossier.display()))?;
+    Ok(dossier.display().to_string())
+}
+
+/// Supprime TOUTES les versions téléchargées SAUF la courante. Rend la liste
+/// des versions retirées. Sert au bouton « nettoyer les anciennes versions ».
+pub fn supprimer_anciennes_versions() -> Vec<String> {
+    let courante = version_installee();
+    let mut retires = Vec::new();
+    for (v, _) in versions_telechargees() {
+        if Some(v.as_str()) == courante.as_deref() {
+            continue;
+        }
+        if supprimer_version_telechargee(&v).is_ok() {
+            retires.push(v);
+        }
+    }
+    retires
+}
 /// dans `app-<version>\` et fait pointer `current\`. Le manifeste est gardé
 /// en cache local (`releases.win.json`). Aucun moteur n'est embarqué dans le
 /// launcher : c'est le seul téléchargement nécessaire.
@@ -3678,5 +3742,49 @@ mod tests {
         assert!(!d.nupkg.is_empty(), "la dernière release publie un .nupkg");
         println!("ROSE UPDATE VOIT : 0.1.76 → {} (release {}, source {})",
                  d.version, d.tag, source.libelle());
+    }
+
+    /// Suppression d'une version TÉLÉCHARGÉE : retire `app-<v>`, refuse la
+    /// version courante, et `supprimer_anciennes_versions` ne touche pas
+    /// `current`. Racine jetable via `ROSE_VELOPACK_ROOT`, aucun réseau.
+    #[test]
+    fn suppression_version_telechargee_refuse_courante() {
+        use std::os::unix::fs::PermissionsExt;
+        let _garde = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let racine = std::env::temp_dir().join(format!("rose-velo-suppr-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&racine);
+        fs::create_dir_all(&racine).unwrap();
+        for v in ["0.1.70", "0.1.91", "0.1.98"] {
+            let d = racine.join(format!("app-{v}"));
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join("rose"), format!("#!/bin/sh\necho {v}\n")).unwrap();
+            fs::set_permissions(d.join("rose"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        fs::write(racine.join("current"), "app-0.1.98").unwrap();
+        unsafe { std::env::set_var("ROSE_VELOPACK_ROOT", &racine); }
+
+        // Liste : les trois versions, la courante marquée.
+        let liste = versions_telechargees();
+        assert_eq!(liste.len(), 3);
+        assert!(liste.iter().any(|(v, c)| v == "0.1.98" && *c));
+        assert!(liste.iter().any(|(v, c)| v == "0.1.70" && !*c));
+
+        // Refus de supprimer la courante.
+        let err = supprimer_version_telechargee("v0.1.98").unwrap_err();
+        assert!(err.contains("courante"), "message attendu, obtenu {err}");
+        assert!(racine.join("app-0.1.98").is_dir());
+
+        // Suppression d'une ancienne version.
+        assert!(supprimer_version_telechargee("v0.1.70").is_ok());
+        assert!(!racine.join("app-0.1.70").exists());
+
+        // Nettoyage global : retire 0.1.91, garde 0.1.98.
+        let retires = supprimer_anciennes_versions();
+        assert_eq!(retires, vec!["0.1.91".to_string()]);
+        assert!(racine.join("app-0.1.98").is_dir());
+        assert!(!racine.join("app-0.1.91").exists());
+
+        unsafe { std::env::remove_var("ROSE_VELOPACK_ROOT"); }
+        let _ = fs::remove_dir_all(&racine);
     }
 }
