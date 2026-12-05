@@ -46,10 +46,31 @@ livrer un binaire x86_64 trompeur (qui planterait sur un vrai programme).
 
 ## 4. Recommandation
 
-- **Linux ARM64** : le binaire complet est livré et testé (fix3).
+- **Linux ARM64** : le binaire complet est livré et testé (fix4).
 - **Windows** : les émetteurs PE existent (x64 et AArch64) mais sur un
   sous-ensemble RIR ; un programme complet Windows passe par `rose comp`
   sur une machine Windows, ou par la transpilation C99.
-- **Linux x86_64** : pas de moteur complet. Ne pas promettre un binaire
-  x86_64 tant que le backend complet n'existe pas. Une voie pragmatique
-  future : transpiler en C99 puis compiler avec `cc` sur la machine cible.
+- **Linux x86_64** : pas de moteur complet natif. **Deux voies pragmatiques**
+  (toutes deux mesurées le 06/12/2026) :
+  1. **Transpilation C99** (`rose transpile PROG.rose --cible c`) : produit
+     un `.c` C99 autonome avec sa mini-runtime (`#include <stdio.h>`, une
+     seule `struct RV`). `gcc -O2 p1.c -o p1` puis `./p1` fonctionne (testé
+     : `>> 42` → `42`).
+  2. **Backend `rose_natif.rose --cible x86_64`** (minimal : print + op
+     `+`/`-` sur deux entiers) pour un ELF natif x86_64 directement.
+- **Aucune des deux n'est un « vrai » moteur complet x86_64** : elles
+  couvrent un sous-ensemble du langage. Pour un programme complet, rester
+  sur le ARM64.
+
+## 5. Mesures (06/12/2026)
+
+- C0 : `moteur_complet.rose` → ELF aarch64, **37 min 33 s**, pic RSS
+  **3 808 132 o** (~3.8 GiB), `file` = `ELF 64-bit LSB executable, ARM
+  aarch64`.
+- Parité self-host : **142 = 127 conformes / 13 divergents / 2 bloqués**
+  (identique à fix4).
+- 3 gaps de langage comblés (`<<` chaîne, `[]`, codes de type `lire`) :
+  voir `MANQUES_LANGAGE_0198.md`.
+- Transpilation C99 : `>> 42` compilé avec `gcc -O2` → exécutable aarch64
+  qui rend `42`. La chaîne est correcte. (Le backend minimal de
+  `rose_natif.rose` rend aussi `42` en ELF x86_64 natif.)
