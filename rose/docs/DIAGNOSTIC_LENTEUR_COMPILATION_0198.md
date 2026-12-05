@@ -119,3 +119,25 @@ les 4-6 boucles identifiées (§7). Les voies A/B seules donnent un facteur
 constant (×2-×5 mesurés sur les aides sérialisées), pas la disparition du terme
 quadratique. Le chiffre avant/après est à re-mesurer après chaque étape, jamais
 à extrapoler.
+
+## 9. Ce qui a été fait et mesuré (05/12/2026)
+
+Les 4 boucles de découpe caractère-par-caractère ont été remplacées par une
+lecture par tranches de 64 caractères (`sous_chaine` O(64)) : **O(n)** au lieu
+de O(n²). Non-régression prouvée : 136/136 `tests_selfhost` rendent un RIR
+**identique** au baseline, et la parité reste 127 CONFORMES / 13 DIVERGENTS /
+2 BLOQUÉS (les 13 sont le défaut d'affichage `>>` antérieur, pas une régression).
+
+Gains mesurés (échantillons entrelacés) : `rir` N=4 000 4 863→4 476 ms (~8 %),
+N=8 000 21 445→19 124 ms (~11 %), front-end du moteur complet ≈ inchangé
+(21,6 vs 21,9 min, RIR identique), rebuild C0 complet 90 min (timeout) → **36:28**,
+pic 3,79 Gio.
+
+**Le terme quadratique restant n'est pas la découpe** : c'est l'accès indexé
+O(i) des listes parallèles (`$k[$i]`, `$tx[$i]`…, ~26 000 nœuds). La découpe
+linéaire ne fait gagner que ~10 %. Pour viser réellement « éclair » il faut
+rendre l'accès indexé O(1) — c'est-à-dire changer la **représentation** du
+runtime émis (rope/AVL, ou vecteur en arène avec cache d'offset), ce qui touche
+le runtime C0 et l'émetteur G5 (`g5_emit_idx`, qui balaie les points de code
+depuis le début à chaque `$s[$i]`). Ce chantier n'a pas été lancé ici : il
+dépasse une session et doit être mesuré pas à pas.
