@@ -2059,8 +2059,10 @@ fn lsrc_ce_raw($i: entier,
     $n = $ac[$i]
     $sa = $as[$i]
     si ($n == 0) {
-      lsrc_signaler($lg0, "Liste vide : le type d'élément est introuvable", $err)
-      retour "vide|vide"
+      # `[]` est une liste vide. Le type d'element n'est pas connu a la
+      # definition ; on le laisse `vide` et on le resout a la premiere
+      # affectation (le meme repli que les parameters non annotes).
+      retour "liste|vide"
     }
     $t_elt = lsrc_check_expr($al[$sa], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                         $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
@@ -2692,8 +2694,8 @@ fn lsrc_check_instr($i: entier,
     }
     sinon {
       $bb = lsrc_BASE($t)
-      si ($bb != "entier" et $bb != "flottant" et $bb != "rationnel") {
-        lsrc_signaler($lg0, "Ne peut pas lire dans une variable " + lsrc_nomty($t) + " (entier/flottant attendus)", $err)
+      si ($bb != "entier" et $bb != "flottant" et $bb != "rationnel" et $bb != "chaine") {
+        lsrc_signaler($lg0, "Ne peut pas lire dans une variable " + lsrc_nomty($t) + " (entier/flottant/chaine attendus)", $err)
       }
       sinon {
         $nu = "1"
@@ -7559,6 +7561,15 @@ fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
       $pc = $pc + 1
     } sinon si ($kw == "saut") {
       $pc = entier($tok[$st + 1])
+    } sinon si ($kw == "lire") {
+      # Op. `lire` : remplit le slot depuis stdin. Le code de type suit le
+      # slot : 1=entier, 2=rationnel, 3=flottant, 4=chaine (0 par defaut).
+      $ls = entier($tok[$st + 2])
+      $lt = 0
+      si ($st + 3 <= $en) { $lt = entier($tok[$st + 3]) }
+      si ($lt == 4) { $m = write_slot($m, $base, $fi, $ls, vs(lire_texte("/dev/stdin"))) }
+      sinon { $m = write_slot($m, $base, $fi, $ls, vi(lire_texte("/dev/stdin"))) }
+      $pc = $pc + 1
     } sinon si ($kw == "saut_si_faux" ou $kw == "saut_si_faux_abstrait") {
       $cible = entier($tok[$st + 1])
       $rv = eval_expr($st + 2, $m, $base, $fi)
