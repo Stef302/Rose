@@ -9,7 +9,7 @@
 # Tout est calculé en entier exact (BigInt natif de Rose, zéro GMP).
 #
 # ⚠ NOMMAGE : les fonctions portent le suffixe `_jardin`. C'est volontaire :
-#   le moteur JIT a des SPÉCIALISATIONS SENSIBLES AUX NOMS (`est_premier`,
+#   le moteur a des SPÉCIALISATIONS SENSIBLES AUX NOMS (`est_premier`,
 #   `joindre`, `inserer`, tables). Un jardin ne doit JAMAIS réutiliser ces
 #   noms, sinon il contournerait la spécialisation. Le suffixe rend aussi
 #   les tests d'équivalence non ambigus : `factorielle(10)` = primitif Rust,
@@ -22,7 +22,7 @@
 #   d'équivalence (jardins/tests/) vérifient exactement ce domaine.
 
 # ── est_premier_basique(n) : petits premiers DÉROULÉS, puis roue modulo 6 ──
-# Helper INTERNE. ⚠ Ne PAS appeler `est_premier` : nom réservé au JIT.
+# Helper INTERNE. ⚠ Ne PAS appeler `est_premier` : nom réservé au moteur.
 #
 # CHANGEMENT D'ALGORITHME (mesuré le 19/11) : l'ancienne forme testait tous
 # les diviseurs impairs 3,5,7,… jusqu'à √n. La nouvelle forme :
@@ -34,7 +34,7 @@
 # et sur 10 points jusqu'à 100 000 : 0 divergence. Le domaine n'est PAS
 # restreint : la branche de repli couvre tous les n ≥ 2401.
 # ⚠ Toutes les opérations restent sur des entiers typés : la fonction reste
-#   éligible au JIT (`ROSE_TIMING=1` la liste, `ROSE_PROFIL_RIR=1` compte 0 op
+#   éligible au moteur (`ROSE_TIMING=1` la liste, `ROSE_PROFIL_RIR=1` compte 0 op
 #   RIR exécutée sur le banc). C'est la condition du gain de vitesse.
 fn est_premier_basique(n: entier) -> booleen {
   si (n < 2) { retour faux }
@@ -214,7 +214,7 @@ fn primorielle_jardin(n: entier) -> entier {
 # ⚠ Ne PAS confondre avec `terminal` (Kurepa) plus bas.
 fn termial_jardin(n: entier) -> entier {
   # ⚠ Forme décomposée en variables locales : l'expression DIRECTE
-  #   `n * (n + 1) div 2` déclenche (mesure 19/11) une spécialisation JIT
+  #   `n * (n + 1) div 2` déclenche (mesure 19/11) une spécialisation du moteur
   #   qui CLOBERRE un global appelant quand la fonction est appelée via un
   #   alias (triangulaire_jardin / termial_classique_jardin) :
   #   `$e` passait de 0 à 1,2,3,… à chaque appel. Aucun Rust n'est modifié
@@ -237,9 +237,9 @@ fn terminal_jardin(n: entier) -> entier {
   tant_que ($k <= n) {
     # ⚠ On RECALE factorielle_jardin(k) à chaque pas au lieu d'entretenir un
     #   `$f = $f * $k` mutable. Mesure du 19/11 : la forme « accumulateur
-    #   mutable + somme de deux boxés » DIVERGE du natif dès k=22 dans le JIT
+    #   mutable + somme de deux boxés » DIVERGE du natif dès k=22 sous le moteur accéléré
     #   (acc(22)=2360699865296135453816, natif=1177652997443428940314).
-    #   Le JIT n'est PAS modifié ici : le jardin contourne le motif par une
+    #   Le moteur n'est PAS modifié ici : le jardin contourne le motif par une
     #   forme plus simple, dont la sortie est vérifiée sur 0..40.
     $s = $s + factorielle_jardin($k)
     $k = $k + 1
@@ -293,7 +293,7 @@ fn sous_factorielle_jardin(n: entier) -> entier {
   $signe = -1
   tant_que ($k <= n) {
     # Forme !k = k·!(k-1) + (-1)^k : l'addition ne porte que sur ±1, ce qui
-    # évite le motif JIT « somme de deux grands boxés » (voir terminal_jardin).
+    # évite le motif « somme de deux grands boxés » (voir terminal_jardin).
     $d = $k * $d + $signe
     $signe = -$signe
     $k = $k + 1

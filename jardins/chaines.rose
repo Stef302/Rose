@@ -10,7 +10,7 @@
 # CARACTÈRES et non en octets.
 #
 # ⚠ NOMMAGE : suffixe `_jardin` pour ne jamais réutiliser un nom sensible au
-#   JIT (`est_premier`, `joindre`, `inserer`, tables) ni masquer une
+#   moteur (`est_premier`, `joindre`, `inserer`, tables) ni masquer une
 #   primitive native dans les tests d'équivalence.
 #
 # ⚠ DOMAINE RESTREINT (honneté) : `ordre_jardin` / `caractere_jardin` couvrent
