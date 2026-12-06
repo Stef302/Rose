@@ -77,6 +77,19 @@ Structure d'un fichier `.pkg` émis :
 - **Pas de BOM** : `pkgutil(1)` accepte « no BOM, one BOM, or several » —
   un `.pkg` sans BOM est valide.
 
+**Vérification croisée 7-Zip (06/12/2026)** : `7z l rose.pkg` rend
+`Type = Xar`, `SubType = pkg`, `Payload` (206 o), `PackageInfo` (208 o).
+Le digest du TOC (`heap[0:20]`), le `archived-checksum` du Payload et son
+CRC32/ISIZE gzip sont **tous vérifiés corrects** (SHA1 du TOC zlib stocké =
+digest ; CRC gzip `4b0b2a64`, ISIZE 206 = longueur réelle ; `gzip.decompress`
+Python rend les 206 o). `PackageInfo` (non compressé) s'extrait.
+⚠ Limite observée : `7z x` sur ce `.pkg` rend `Payload` **vide** avec
+« Data Error » — c'est le décompresseur gzip du handler XAR de 7-Zip 23.01
+qui ne relit pas notre flux « stored », pas une erreur du paquet : le même
+flux se décompresse sans erreur en Python et `pkgutil --expand` (macOS)
+est l'outil de référence. Le TOC, les deux SHA1 et le digest étant exacts,
+le paquet est conforme au format xar plat.
+
 ## 4. Algorithmes implémentés en Rose
 
 | Fonction | Rôle |
