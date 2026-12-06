@@ -1,0 +1,81 @@
+# jardins/tests/emetteur_hfs.rose — vérifications du volume HFS+ émis en Rose.
+#
+# Aucun outil externe requis : on relit les octets produits par l'émetteur
+# (`compilateur/emetteur_dmg_pkg.rose`, section 9). La validation croisée
+# avec `fsck.hfsplus -n` et `7z l` est documentée dans
+# `rose/docs/MACOS_DMG_PKG.md`, section 6.
+#
+# Usage : rose jardins/tests/emetteur_hfs.rose [dossier_de_sortie]
+
+importer "compilateur/emetteur_dmg_pkg.rose"
+
+$compte = table()
+inserer($compte, "ok", 0)
+inserer($compte, "ko", 0)
+fn verifier($nom: chaine, $cond: booleen) {
+  si ($cond) {
+    ecrire_bytes("/dev/stdout", "✓ " + $nom + "\n")
+    inserer($compte, "ok", $compte["ok"] + 1)
+  } sinon {
+    ecrire_bytes("/dev/stderr", "✗ " + $nom + "\n")
+    inserer($compte, "ko", $compte["ko"] + 1)
+  }
+}
+
+fn be32($s: chaine, $i: entier) -> entier {
+  retour ordre(sous_chaine($s, $i, $i + 1)) * 16777216 +
+    ordre(sous_chaine($s, $i + 1, $i + 2)) * 65536 +
+    ordre(sous_chaine($s, $i + 2, $i + 3)) * 256 +
+    ordre(sous_chaine($s, $i + 3, $i + 4))
+}
+
+fn lire_brut($chemin: chaine) -> chaine {
+  $r = lire_octets($chemin)
+  $b = ""
+  $i = 0
+  tant_que ($i < longueur($r)) { $b = $b + caractere($r[$i]); $i = $i + 1 }
+  retour $b
+}
+
+# ── 1. décodage hexadécimal ───────────────────────────────────────────────
+verifier("hx('A') = 10", (hx("A") == 10))
+verifier("hx('f') = 15", (hx("f") == 15))
+verifier("hx('7') = 7", (hx("7") == 7))
+verifier("hx_octets('412f42') = A/B", (hx_octets("412f42") == "A/B"))
+verifier("hx_octets('00ff') = 2 octets", (longueur(hx_octets("00ff")) == 2))
+verifier("hx_octets('ffffffc0')[3] = 192", (ordre(sous_chaine(hx_octets("ffffffc0"), 3, 4)) == 192))
+verifier("zéros2(0) vide", (longueur(zéros2(0)) == 0))
+verifier("zéros2(1024) = 1024", (longueur(zéros2(1024)) == 1024))
+
+# ── 2. image HFS+ en mémoire ──────────────────────────────────────────────
+$img = image_hfs()
+verifier("image = 524288 octets", (longueur($img) == 524288))
+verifier("signature H+ à 1024", (sous_chaine($img, 1024, 1026) == "H+"))
+verifier("version HFS+ = 4", (be32($img, 1026) div 65536 == 4))
+verifier("blockSize = 4096", (be32($img, 1064) == 4096))
+verifier("totalBlocks = 128", (be32($img, 1068) == 128))
+verifier("signature H+ de secours à 523264", (sous_chaine($img, 523264, 523266) == "H+"))
+verifier("bitmap à 4096 = ff ff ff ff c0",
+  (ordre(sous_chaine($img, 4096, 4097)) == 255 et ordre(sous_chaine($img, 4100, 4101)) == 192))
+verifier("nom « Rose » dans le catalogue",
+  (ordre(sous_chaine($img, 110615, 110616)) == 82 et ordre(sous_chaine($img, 110617, 110618)) == 111 et
+   ordre(sous_chaine($img, 110619, 110620)) == 115 et ordre(sous_chaine($img, 110621, 110622)) == 101))
+
+# ── 3. écriture et relecture ──────────────────────────────────────────────
+$dossier = "/tmp/opencode"
+si (longueur(argument(0)) > 0) { $dossier = argument(0) }
+$chemin = $dossier + "/rose_hfs_test.hfs"
+$dmg = $dossier + "/rose_hfs_test.dmg"
+emettre_hfs($chemin)
+emettre_dmg_hfs($dmg, "Rose")
+
+$lu = lire_brut($chemin)
+verifier("fichier HFS+ = 524288 octets", (longueur($lu) == 524288))
+verifier("fichier HFS+ = image en mémoire", ($lu == $img))
+$dd = lire_brut($dmg)
+verifier("DMG > image HFS+", (longueur($dd) > longueur($img)))
+verifier("data fork = image HFS+", (sous_chaine($dd, 0, longueur($img)) == $img))
+verifier("trailer koly", (sous_chaine($dd, longueur($dd) - 512, longueur($dd) - 508) == "koly"))
+
+ecrire_bytes("/dev/stdout", "\n── jardin/emetteur_hfs : " + chaine($compte["ok"]) + " vérifications, " + chaine($compte["ko"]) + " échec(s) ──\n")
+si ($compte["ko"] > 0) { quitter(1) }
