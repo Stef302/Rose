@@ -14,7 +14,8 @@
         "Pilote durable : le point d'entrée vit dans compilateur/sources/point_entree_complet.txt (version corrigée de slot_gidx) ; le script le préfère à /tmp/opencode volatile, qui réintroduisait le bug de collision.",
         "Parité self-host mesurée sur fix6 : 143 tests = 141 conformes / 0 divergents / 2 bloqués (t107_hof_var, t55_liste_imbriquee, refusés par les deux moteurs).",
         "Moteur arm64 recompilé par Rose/C0 sans cargo, JIT ni LLVM : 3 815 836 o, md5 d653fbc700148baa78078da6021341ea, sha256 fa457fbf3e0eaa8c4019e10c556ea2243d5c0d95cca07e1aed0739f92846270d (build 36 min 56,96 s, pic RSS 3 862 952 Kio, garde MemoryMax=3800M).",
-        "Version interne inchangée : 0.1.98 (seul le suffixe de release change)"
+        "Version interne inchangée : 0.1.98 (seul le suffixe de release change)",
+        "IPA iOS fix6 : Rose-0.1.98.ipa (817 588 o, sha256 c96a1caf…) publié comme asset de la release ; app SwiftUI avec moteur WASM hors-ligne, bundle fr.stef302.rose, non signé (caveat documenté)"
       ],
       "assets": [
         {
@@ -32,6 +33,14 @@
           "md5": "adec6b10e20b12b00c94adc534d26c31",
           "taille": 74839,
           "description": "VSIX fix6 : thèmes partiels (aucune couleur d’interface), coloration des autres langages intacte"
+        },
+        {
+          "nom": "Rose-0.1.98.ipa",
+          "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.98.ipa",
+          "sha256": "c96a1caf89b0523f2242caff002553476cc4c9165b793463c6b5b142d1b1c491",
+          "md5": "3aa45e11679488eabdc9025490800403",
+          "taille": 817588,
+          "description": "Application iOS « Rose » (SwiftUI, bundle fr.stef302.rose) — IPA non signé, structure vérifiée ; à re-signer / reconstruire via editors/ios/ pour un appareil réel"
         }
       ]
     },
