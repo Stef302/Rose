@@ -2501,6 +2501,31 @@ pub fn versions_a_retirer(
     }
 }
 
+/// Variante DISQUE de [`versions_a_retirer`] : liste les versions présentes
+/// dans `racine` (`app-<version>/`), en marquant celle nommée par `current`.
+/// Racine EXPLICITE (aucune variable d'environnement) : les tests unitaires
+/// peuvent ainsi vérifier la sélection sans toucher `ROSE_VELOPACK_ROOT`, qui
+/// est global au processus et donc partagé par les tests parallèles.
+pub fn versions_a_retirer_dans(racine: &Path, demande: Option<&str>) -> Result<Vec<String>, String> {
+    let courante = version_depuis_racine(racine);
+    let mut liste: Vec<(String, bool)> = fs::read_dir(racine)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let nom = e.file_name().to_string_lossy().into_owned();
+            let v = nom.strip_prefix("app-")?.to_string();
+            if !e.path().is_dir() { return None; }
+            Some((v, false))
+        })
+        .collect();
+    for (v, marque) in liste.iter_mut() {
+        *marque = courante.as_deref() == Some(v.as_str());
+    }
+    liste.sort_by(|a, b| comparer_versions(&a.0, &b.0));
+    versions_a_retirer(&liste, courante.as_deref(), demande)
+}
+
 /// Supprime TOUTES les versions téléchargées SAUF la courante. Rend la liste
 /// des versions retirées. Sert au bouton « nettoyer les anciennes versions ».
 pub fn supprimer_anciennes_versions() -> Vec<String> {
@@ -3886,6 +3911,41 @@ mod tests {
         assert!(racine.join("app-0.1.98").is_dir());
 
         unsafe { std::env::remove_var("ROSE_VELOPACK_ROOT"); }
+        let _ = fs::remove_dir_all(&racine);
+    }
+
+    /// Sélection DISQUE (racine explicite, sans variable d'environnement) :
+    /// la même règle que la CLI, mais testée sans muter l'environnement du
+    /// processus — les tests Rust tournent en parallèle, et `ENV_LOCK` ne
+    /// protège que ceux qui le prennent.
+    #[test]
+    fn versions_a_retirer_dans_racine_explicite() {
+        let racine = std::env::temp_dir().join(format!("rose-velo-sel-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&racine);
+        fs::create_dir_all(&racine).unwrap();
+        for v in ["0.1.70", "0.1.91", "0.1.98"] {
+            fs::create_dir_all(racine.join(format!("app-{v}"))).unwrap();
+        }
+        // Un fichier qui ressemble à une version n'est PAS une version.
+        fs::write(racine.join("app-9.9.9"), "pas un dossier").unwrap();
+        fs::write(racine.join("current"), "app-0.1.98").unwrap();
+
+        // Version précise : uniquement celle-là, courante refusée.
+        assert_eq!(versions_a_retirer_dans(&racine, Some("v0.1.91")).unwrap(),
+                   vec!["0.1.91".to_string()]);
+        assert!(versions_a_retirer_dans(&racine, Some("v0.1.98")).unwrap_err().contains("courante"));
+        assert!(versions_a_retirer_dans(&racine, Some("v0.1.5")).unwrap_err().contains("pas téléchargée"));
+        // Le faux dossier `app-9.9.9` (fichier) n'est ni listé ni sélectionnable.
+        assert!(versions_a_retirer_dans(&racine, Some("v9.9.9")).unwrap_err().contains("pas téléchargée"));
+
+        // Toutes sauf la courante.
+        assert_eq!(versions_a_retirer_dans(&racine, None).unwrap(),
+                   vec!["0.1.70".to_string(), "0.1.91".to_string()]);
+
+        // Sans `current`, aucune version n'est « courante » : tout est retirable.
+        let _ = fs::remove_file(racine.join("current"));
+        assert_eq!(versions_a_retirer_dans(&racine, None).unwrap().len(), 3);
+
         let _ = fs::remove_dir_all(&racine);
     }
 }
