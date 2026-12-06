@@ -1245,7 +1245,7 @@ Bonjour, monde !</pre>
           <li>Moteur de référence (<code class="inline">rose</code>) : interprète exact de la RIR ; les anciens moteurs offraient aussi une compilation à la volée. Chantier d'auto-hébergement en cours.</li>
           <li>Chiffres de parité (54/54, 46/46 dorés) datés d'un moteur antérieur ; non re-mesurés sur 0.1.98.</li>
           <li>Arithmétique exacte illimitée, sans dépendance GMP dans le moteur de référence.</li>
-          <li>JIT taggé : entiers i64 avec promotion BigInt au débordement pour <code class="inline">*</code>, <code class="inline">+</code>, <code class="inline">-</code> ; bench global 0,109 s (vs 0,19 s C++).</li>
+          <li>Entiers i64 avec promotion BigInt au débordement pour <code class="inline">*</code>, <code class="inline">+</code>, <code class="inline">-</code> ; bench global 0,109 s (vs 0,19 s C++) — mesure d'un moteur antérieur, non re-mesurée sur 0.1.98.</li>
           <li>À cette étape historique, les installateurs et tests couvraient seulement les moteurs natifs alors maintenus ; d'autres prototypes ont été retirés.</li>
         </ul>
       </div>
@@ -1286,7 +1286,7 @@ Bonjour, monde !</pre>
         </div>
         <h4 class="event-title">Le testeur génératif tient ses promesses</h4>
         <ul>
-          <li>380 programmes aléatoires engendrés, comparés à l'octet près sur trois voies — interprète, JIT, compilé AOT ; chaque bogue trouvé est corrigé, chaque écart est nommé</li>
+          <li>380 programmes aléatoires engendrés, comparés à l'octet près sur les voies du moteur d'alors ; chaque bogue trouvé est corrigé, chaque écart est nommé</li>
           <li>Lire une variable jamais affectée n'affiche plus le vide ni ne fait tomber le moteur : toutes les voies rendent la même erreur, avec le nom de la variable</li>
           <li>Le rationnel affronte l'entier en AOT : arithmétique mixte, valeur absolue, min/max, division euclidienne — justes au caractère près dans le binaire compilé</li>
           <li>La division flottante par zéro est refusée en AOT comme à l'interprète — jamais d'infini fantôme</li>
