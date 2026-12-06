@@ -1145,6 +1145,22 @@ Bonjour, monde !</pre>
 
       <div class="event">
         <div class="event-head">
+          <span class="event-ver">V0.1.98-FIX6</span>
+          <span class="event-date">6 DÉCEMBRE 2026</span>
+          <span class="event-date" style="color:var(--vert)">ACTUELLE</span>
+        </div>
+        <h4 class="event-title">Rose v0.1.98-fix6 — collision global/paramètre (segfault) et comp des sources accentuées</h4>
+        <ul>
+          <li><b>CORR6 — collision global/paramètre</b> : un nom n'était plus traité comme global que dans <code class="inline">$principal</code> (accès par nom, op <code class="inline">(v n)</code>). Un programme déclarant <code class="inline">$n = 5</code> puis <code class="inline">fn fib($n: entier)</code> provoquait un <b>segfault (signal 11)</b> sur le moteur auto-hébergé ; il rend désormais <code class="inline">fib=610</code>, <code class="inline">carre=25</code>, <code class="inline">somme=3</code>, identique à l'oracle de référence.</li>
+          <li><b>CORR11 — comp des sources accentuées</b> : <code class="inline">comp</code> encodait la longueur de la source en <b>points de code</b> au lieu d'<b>octets</b>, tronquant les sources contenant <code class="inline">é</code> ou <code class="inline">—</code> (<code class="inline">Caractère inattendu '.'</code>). Corrigé via <code class="inline">longueur(lire_octets)</code> ; <code class="inline">comp</code> de <code class="inline">>> "café — test"</code> rend désormais <code class="inline">café — test</code>.</li>
+          <li><b>Pilote durable</b> : le point d'entrée vit dans <code class="inline">compilateur/sources/point_entree_complet.txt</code> (version corrigée de <code class="inline">slot_gidx</code>) ; le script le préfère à <code class="inline">/tmp/opencode</code> volatile, qui réintroduisait le bug de collision lors d'une régénération.</li>
+          <li><b>Parité self-host</b> mesurée sur fix6 : <b>143 tests = 141 conformes / 0 divergents / 2 bloqués</b> (les 2 bloqués <code class="inline">t107_hof_var</code> et <code class="inline">t55_liste_imbriquee</code> sont refusés par les deux moteurs).</li>
+          <li><b>Release <code class="inline">v0.1.98-fix6</code></b> : moteur arm64 recompilé par Rose/C0 (3 815 836 o, md5 <code class="inline">d653fbc700148baa78078da6021341ea</code>, build 36 min 57 s, pic RSS 3 862 952 Kio sous garde <code class="inline">MemoryMax=3800M</code>). Version interne inchangée : <b>0.1.98</b>.</li>
+        </ul>
+      </div>
+
+      <div class="event">
+        <div class="event-head">
           <span class="event-ver">V0.1.98</span>
           <span class="event-date">1 DÉCEMBRE 2026</span>
           <span class="event-date" style="color:var(--vert)">ACTUELLE</span>
@@ -1365,6 +1381,7 @@ Bonjour, monde !</pre>
           <a class="btn btn-fantome" href="telechargements/rose-shell.exe" download title="SHA-256 00415df044f2043e7edf15a5544ad020d3c8b32f86382257705c29879aa05641">ROSE-SHELL.EXE · 124 Ko</a>
           <a class="btn btn-fantome" href="telechargements/rose-aarch64-linux" download title="SHA-256 7605c64fa95a412d928e6450abdd07b193b58e2dd1c18352922079af17f3366e">ROSE-AARCH64-LINUX (fix4) · 3,8 Mo</a>
           <a class="btn btn-fantome" href="telechargements/rose-aarch64-linux-fix5" download title="SHA-256 76b6d724038ea32dfdfddd3ac9e17464329049edbcaa19ec6fbdc0c9be98d054">ROSE-AARCH64-LINUX-FIX5 · 3,8 Mo</a>
+          <a class="btn btn-fantome" href="telechargements/rose-aarch64-linux-fix6" download title="SHA-256 fa457fbf3e0eaa8c4019e10c556ea2243d5c0d95cca07e1aed0739f92846270d">ROSE-AARCH64-LINUX-FIX6 · 3,8 Mo</a>
           <a class="btn btn-fantome" href="telechargements/rose-0.1.98-fix5.vsix" download title="SHA-256 f713d9789b559cd3aeca2e462b85d279b4c08ee9b08cd1f37713b3d7c3854f4c">ROSE-0.1.98-FIX5.VSIX · 73 Ko</a>
           <a class="btn btn-fantome" href="telechargements/rose-wasm.wasm" download title="SHA-256 c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe">ROSE-WASM.WASM · 8 Ko</a>
           <a class="btn btn-fantome" href="telechargements/Rose-0.1.98.ipa" download title="SHA-256 c96a1caf89b0523f2242caff002553476cc4c9165b793463c6b5b142d1b1c491">ROSE-0.1.98.IPA · iOS / iPhone-iPad</a>

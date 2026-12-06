@@ -4,6 +4,38 @@
   "versions": [
     {
       "version": "0.1.98",
+      "tag": "v0.1.98-fix6",
+      "titre": "Rose v0.1.98-fix6 — collision global/paramètre (segfault) et comp des sources accentuées",
+      "date": "2026-12-06",
+      "changelog": [
+        "CORR6 : un nom n'était plus traité comme global que dans $principal (accès par nom). $n = 5 + fn fib($n: entier) provoquait un segfault (139) ; désormais fib=610, carre=25, somme=3, identique à l'oracle.",
+        "CORR11 : comp encodait la longueur de la source en points de code au lieu d'octets ; une source accentuée était tronquée (Caractère inattendu '.'). Corrigé via longueur(lire_octets) sur les 15 branches comp ; comp de >> \"café — test\" rend désormais café — test.",
+        "Pilote durable : le point d'entrée vit dans compilateur/sources/point_entree_complet.txt (version corrigée de slot_gidx) ; le script le préfère à /tmp/opencode volatile, qui réintroduisait le bug de collision.",
+        "Parité self-host mesurée sur fix6 : 143 tests = 141 conformes / 0 divergents / 2 bloqués (t107_hof_var, t55_liste_imbriquee, refusés par les deux moteurs).",
+        "Moteur arm64 recompilé par Rose/C0 sans cargo, JIT ni LLVM : 3 815 836 o, md5 d653fbc700148baa78078da6021341ea, sha256 fa457fbf3e0eaa8c4019e10c556ea2243d5c0d95cca07e1aed0739f92846270d (build 36 min 56,96 s, pic RSS 3 862 952 Kio, garde MemoryMax=3800M).",
+        "Version interne inchangée : 0.1.98 (seul le suffixe de release change)"
+      ],
+      "assets": [
+        {
+          "nom": "rose-aarch64-linux-fix6",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-aarch64-linux-fix6",
+          "sha256": "fa457fbf3e0eaa8c4019e10c556ea2243d5c0d95cca07e1aed0739f92846270d",
+          "md5": "d653fbc700148baa78078da6021341ea",
+          "taille": 3815836,
+          "description": "Moteur Linux arm64 auto-hébergé (fix6), produit par Rose/C0"
+        },
+        {
+          "nom": "rose-0.1.98-fix5.vsix",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-0.1.98-fix5.vsix",
+          "sha256": "f713d9789b559cd3aeca2e462b85d279b4c08ee9b08cd1f37713b3d7c3854f4c",
+          "md5": "927481a4122b77c0647820fa9f482451",
+          "taille": null,
+          "description": "VSIX inchangé (0.1.98), identique à fix5"
+        }
+      ]
+    },
+    {
+      "version": "0.1.98",
       "tag": "v0.1.98-fix5",
       "titre": "Rose v0.1.98-fix5 — correctif D2, émetteurs complétés, vrai volume HFS+",
       "date": "2026-12-06",
