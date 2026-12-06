@@ -349,7 +349,7 @@ en désassemblant l'ELF produit. Ce tableau est la référence du jardin :
 | `"" + $x` (accumulateur vide, `$x` commence par NUL) | **perd le NUL de tête** |
 | `caractere(k) + ""` | conserve **tout** octet, NUL et `0x6c` compris |
 | `caractere(k) + caractere(k2) + …` sans `""` entre eux | peut **inverser** les octets |
-| `f(g(x), g(y))` — deux appels dans une expression | **panique le runtime** (JIT) |
+| `f(g(x), g(y))` — deux appels dans une expression | **panique le runtime** |
 | `retour f(g(x), g(y), …)` — deux appels dans un `retour` | **panique le runtime** |
 | `$out + $code` sur un accumulateur de 120 octets | ne garde que les **3 derniers mots** |
 | `$out + "mnop"` puis `$out + $code` | code **intégral** |
