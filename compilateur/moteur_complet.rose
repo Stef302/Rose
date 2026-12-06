@@ -231,6 +231,16 @@ fn lsrc_ls_charger($chemin: chaine, $inclu: chaine, $noms: liste<chaine>,
         joindre($err, "Rose : erreur — importer : fichier introuvable '" + $nom + "' (depuis '" + $chemin + "')")
         retour ""
       }
+      # DÉFAUT 1 : registre VIDE (`rose run` passe [""],[ ""]) et fichier
+      # absent du disque -> lsrc_ls_lire rend "" et la fusion ne joint RIEN :
+      # les fonctions importées manquent, puis « Fonction 'x' inconnue »
+      # (diagnostic de MENTION, pas d'import). Le moteur Rust (rose/src/front.rs)
+      # rend « Rose : erreur — importer : fichier introuvable '<nom>' (depuis
+      # '<chemin>') » : même diagnostic ici, même libellé que la branche registre.
+      si ($registre <= 1 et longueur(lsrc_ls_lire($cand, $noms, $srcs)) == 0) {
+        joindre($err, "Rose : erreur — importer : fichier introuvable '" + $nom + "' (depuis '" + $chemin + "')")
+        retour ""
+      }
       $enfant = lsrc_ls_charger($cand, $chemin, $noms, $srcs, $visites, $prof + 1, $err)
       si (longueur($err) > 1) { retour "" }
       $blanc = ""
@@ -4894,6 +4904,14 @@ $fn_fib = [0]
 $fn_acc = [0]           # récurrence à accumulateur prouvée (detecter_acc)           # 1 = récurrence fibonaccienne PROUVEE dans le RIR (forme strictement vérifiée)
 $cache_key = [""]       # clés d'appels 1-based
 $cache_val = [""]       # valeurs correspondantes
+# Index de hachage à FENÊTRE BORNÉE de la mémoïsation (remplace la liste
+# linéaire sans éviction qui fuyait : un appel distinct par tour de boucle
+# faisait grandir $cache_key/$cache_val de 2 entrées par itération).
+# $cache_ix = tête de seau (0 = libre) ; $cache_suiv = chaîne suivante.
+$cache_ix = [0]
+$cache_suiv = [0]
+$cache_cap = 4096      # fenêtre FIFO d'appels mémoïsés (borne du RSS)
+$cache_tete = 1        # index du plus ancien appel rangé (à évincer)
 
 fn io_wr_trouver($p: chaine) -> entier {
   $k = longueur($io_wr_cache) - 2
@@ -7827,20 +7845,54 @@ fn cache_key_of($name: chaine, $args: liste<chaine>) -> chaine {
   }
   retour $key
 }
+# ── Mémoïsation : index de hachage à FENÊTRE BORNÉE ─────────────────────
+# Mesuré (DÉFAUT 2, b1.rose) : l'ancienne liste linéaire faisait fuir
+# ~8 Ko par tour de `tant_que` (787 Mo pour 100 000 tours) et chaque
+# recherche coûtait O(n) (4,7 Go et > 600 s sur jardins/tests/math.rose).
+# Ici : $cache_ix = tête de seau (0 = seau libre), $cache_suiv = chaîne
+# suivante. La clé est rangée dans un seau ; les deux listes gardent leur
+# longueur (une réécriture de case, jamais une croissance sans borne).
+# Fenêtre FIFO de $cache_cap entrées : l'entrée la plus ancienne est évincée
+# quand la fenêtre est pleine. Les résultats sont EXACTS : une éviction ne
+# fait que recalculer un appel, jamais rendre une valeur fausse.
+fn cache_seau($key: chaine) -> entier {
+  $n = longueur($key)
+  $h = 5381
+  $i = 0
+  tant_que ($i < $n) {
+    $h = ($h * 33 + ordre($key[$i])) % 1048576
+    si ($h < 0) { $h = 0 - $h }
+    $i = $i + 1
+  }
+  retour $h + 1
+}
+fn cache_inserer($key: chaine, $v: chaine) -> entier {
+  $n = longueur($cache_key)
+  $ix = 0
+  si ($n - 1 >= $cache_cap) { $ix = $cache_tete; $cache_tete = $cache_tete + 1 }
+  sinon {
+    $ix = $n
+    joindre($cache_key, $key)
+    joindre($cache_val, $v)
+    joindre($cache_suiv, 0)
+  }
+  $cache_key = lset($cache_key, $ix, $key)
+  $cache_val = lset($cache_val, $ix, $v)
+  $s = cache_seau($key)
+  $cache_suiv = lset($cache_suiv, $ix, $cache_ix[$s])
+  $cache_ix = iset($cache_ix, $s, $ix)
+  retour 0
+}
 fn cache_get($key: chaine) -> chaine {
-  $k = longueur($cache_key) - 1
-  tant_que ($k >= 1) {
+  $k = $cache_ix[cache_seau($key)]
+  tant_que ($k > 0) {
     si ($cache_key[$k] == $key) { retour $cache_val[$k] }
-    $k = $k - 1
+    $k = $cache_suiv[$k]
   }
   retour ""
 }
 fn cache_put($key: chaine, $v: chaine) -> entier {
-  si (longueur($cache_key) < 200001) {
-    joindre($cache_key, $key)
-    joindre($cache_val, $v)
-  }
-  retour 0
+  retour cache_inserer($key, $v)
 }
 fn call_fn_direct($m: liste<chaine>, $fi: entier, $args: liste<chaine>) -> liste<chaine> {
   $base = longueur($m)
