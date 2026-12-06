@@ -23,8 +23,8 @@ strings <fichier> | grep -Eo '0\.1\.[0-9]+' | sort -u
 | `https://stef302.github.io/Rose/telechargements/SHA256SUMS` | 200 | 3 853 | `edc5a6f7c85741e5fcba58f5bc14ba2a17e19e103b97c2dbb793dc88b6d0100c` | contient `96c16e29…  rose-wasm.wasm` |
 | `https://raw.githubusercontent.com/Stef302/Rose/main/docs/telechargements/SHA256SUMS` | 200 | 3 853 | `edc5a6f7c85741e5fcba58f5bc14ba2a17e19e103b97c2dbb793dc88b6d0100c` | identique au fichier Pages |
 | `https://stef302.github.io/Rose/telechargements/VERSION` | 200 | 6 | `ba57e7c7…` (contenu `0.1.7` au moment de la mesure) | sélecteur **historique** du site |
-| `docs/telechargements/rose-wasm.wasm` (disque) | — | 8 347 | `96c16e29…` | `0.1.97` |
-| `android/app/src/main/assets/rose/rose.wasm` (embarqué APK) | — | 8 347 | `96c16e29…` | `0.1.97` |
+| `docs/telechargements/rose-wasm.wasm` (disque) | — | 8 347 | `c6a6f9e0…` | `0.1.98` (re-mesuré le 06/12/2026) |
+| `android/app/src/main/assets/rose/rose.wasm` (embarqué APK) | — | 8 347 | `c6a6f9e0…` | `0.1.98` (re-mesuré le 06/12/2026) |
 | `android/dist/rose-android-0.1.0.apk` | — | 115 767 | `fee4fb792846f8880c65d4e1150134b299bf7fa192a19657a21a862e756b22bf` | — |
 | `docs/telechargements/releases.json` (manifeste) | — | — | annonce `140566e461398b6f7ca00aa1df84cfc84e9e4837eba3a587095326860ee0aafe` pour `rose-wasm.wasm` | **incohérent** avec les deux fichiers ci-dessus |
 
