@@ -1,7 +1,39 @@
 {
   "source": "site",
-  "genere": "2026-12-03",
+  "genere": "2026-12-06",
   "versions": [
+    {
+      "version": "0.1.98",
+      "tag": "v0.1.98-fix5",
+      "titre": "Rose v0.1.98-fix5 — correctif D2, émetteurs complétés, vrai volume HFS+",
+      "date": "2026-12-06",
+      "changelog": [
+        "Correctif D2 : l'indexation sur table rend un Dyn (?|vide) au lieu d'une simple valeur ; parite self-host mesuree 140 conformes / 0 divergents / 2 bloques sur 142 (les 2 bloques sont refuses par les deux moteurs)",
+        "Emetteurs C99, JavaScript et Python completés : branches afficher emises dans les trois cibles, typo $args corrigee",
+        "Emetteur macOS : le .dmg embarque un vrai volume HFS+ (en-tete + donnees HFS+ reels), le .pkg xar reste valide",
+        "Moteur arm64 recompile par Rose/C0 sans cargo, JIT ni LLVM : 3 811 176 o, md5 7bdbd79340a93dbdeeb3120696333db2, sha256 76b6d724038ea32dfdfddd3ac9e17464329049edbcaa19ec6fbdc0c9be98d054",
+        "VSIX identique octet pour octet a celui de fix4 : sha256 f713d9789b559cd3aeca2e462b85d279b4c08ee9b08cd1f37713b3d7c3854f4c",
+        "Version interne inchangee : 0.1.98 (seul le suffixe de release change)"
+      ],
+      "assets": [
+        {
+          "nom": "rose-aarch64-linux-fix5",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-aarch64-linux-fix5",
+          "sha256": "76b6d724038ea32dfdfddd3ac9e17464329049edbcaa19ec6fbdc0c9be98d054",
+          "md5": "7bdbd79340a93dbdeeb3120696333db2",
+          "taille": 3811176,
+          "description": "Moteur Linux arm64 auto-heberge (fix5), produit par Rose/C0"
+        },
+        {
+          "nom": "rose-0.1.98-fix5.vsix",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-0.1.98-fix5.vsix",
+          "sha256": "f713d9789b559cd3aeca2e462b85d279b4c08ee9b08cd1f37713b3d7c3854f4c",
+          "md5": "927481a4122b77c0647820fa9f482451",
+          "taille": 74759,
+          "description": "Extension VS Code 0.1.98 (contenu identique a fix4)"
+        }
+      ]
+    },
     {
       "version": "0.1.98",
       "tag": "v0.1.98",
