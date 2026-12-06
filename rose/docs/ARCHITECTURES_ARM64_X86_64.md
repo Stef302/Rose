@@ -96,6 +96,16 @@ livrer un binaire x86_64 trompeur (qui planterait sur un vrai programme).
 | Exécution | `qemu-x86_64-static ./p_x64` | `42`, `3`, `25` — identiques à l'interprète |
 | Récursivité | `fib(15)` | `610` en C99 x86_64 comme sous l'oracle |
 
+**Limite honnête du transpileur C99** (mesurée le 06/12/2026) : la chaîne
+C99 ne couvre pas encore `chaine(...)`/concaténation. Un programme contenant
+`>> "fib=" + chaine(fib(15))` produit un `.c` qui **ne compile pas**
+(`v_chaine` non déclarée, `rAdd` attend un `RV`) — et l'oracle 0.1.93 refuse
+explicitement ce cas (`transpile — primitive 'chaine' non couverte`). Un
+programme purement entier (`fn fib` + `>> fib(15)` + `>> 3 + 4`) passe en
+revanche les deux : `610` puis `7`, identiques en x86_64 (zig cc + qemu) et
+en aarch64 (gcc). Donc « transpile C99 → x86_64 » est prouvé **pour le
+sous-ensemble entier** ; les chaînes restent un manque connu.
+
 Pièges mesurés : `clang --target=x86_64-linux-gnu` échoue (pas de headers
 `x86_64-linux-gnu` installés ici) ; `zig cc -target x86_64-linux-gnu` échoue
 aussi (le sysroot musl est le seul complet). La voie fiable sur cette machine
