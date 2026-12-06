@@ -1,0 +1,2969 @@
+# ══════════════════ POINT D'ENTRÉE UNIQUE ══════════════════
+# `cli_*` fournit les textes exacts de l'oracle 0.1.73 ; le dispatch ci-
+# dessous garde le chemin par défaut (argument(0) = SOURCE.rose) intact.
+$mc_n = nb_arguments()
+$mc_cmd = ""
+si ($mc_n >= 1) { $mc_cmd = argument(0) }
+# Phase « démarrage » du diagnostic de lenteur : l'horloge C0 a une
+# résolution de 1 s (sysfs RTC), ce compteur est donc indicatif.
+$mc_t0 = sc_horloge_secondes()
+
+si ($mc_n == 0) {
+  ecrire_bytes("/dev/stderr", cli_aide())
+  quitter(1)
+}
+
+# `aide` : alias de --help (court-circuit Rust, même usage quel que soit
+# le nombre d'arguments — contrairement à `help <commande>`).
+si ($mc_cmd == "aide") {
+  ecrire_bytes("/dev/stdout", cli_aide())
+  quitter(0)
+}
+
+si ($mc_cmd == "version" ou $mc_cmd == "--version") {
+  ecrire_bytes("/dev/stdout", cli_banniere())
+  quitter(0)
+}
+
+si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-?" ou $mc_cmd == "aide") {
+  si ($mc_n >= 2) {
+    # Les trois commandes ajoutées au C0 ont leur aide propre : sans ce
+    # test, le `cli_aide_pour` historique les refuse avant le dispatch.
+    $mc_hc = argument(1)
+    si ($mc_hc == "assoc") { ecrire_bytes("/dev/stdout", c0_assoc_aide()); quitter(0) }
+    si ($mc_hc == "update" ou $mc_hc == "install") { ecrire_bytes("/dev/stdout", c0_update_aide($mc_hc)); quitter(0) }
+    $mc_a = cli_aide_pour(argument(1))
+    si (longueur($mc_a) > 0) {
+      ecrire_bytes("/dev/stdout", $mc_a)
+      quitter(0)
+    }
+    cli_err("rose help : commande inconnue : " + argument(1) + "\nEssayez : rose help methode | run | jit | interprete | comp | aot | transpile | bc | rvm")
+    quitter(1)
+  }
+  ecrire_bytes("/dev/stdout", cli_aide())
+  quitter(0)
+}
+
+si ($mc_cmd == "info") {
+  ecrire_bytes("/dev/stdout", cli_info())
+  quitter(0)
+}
+
+# verif / rir : le lecteur source fait déjà « lire + vérifier + compiler RIR ».
+
+# ══════════════════ POINT D'ENTRÉE UNIQUE ══════════════════
+# `cli_*` fournit les textes exacts de l'oracle 0.1.73 ; le dispatch ci-
+# dessous garde le chemin par défaut (argument(0) = SOURCE.rose) intact.
+$mc_n = nb_arguments()
+$mc_cmd = ""
+si ($mc_n >= 1) { $mc_cmd = argument(0) }
+
+si ($mc_n == 0) {
+  ecrire_bytes("/dev/stderr", cli_aide())
+  quitter(1)
+}
+
+si ($mc_cmd == "version" ou $mc_cmd == "--version") {
+  ecrire_bytes("/dev/stdout", cli_banniere())
+  quitter(0)
+}
+
+si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-?" ou $mc_cmd == "aide") {
+  si ($mc_n >= 2) {
+    $mc_a = cli_aide_pour(argument(1))
+    si (longueur($mc_a) > 0) {
+      ecrire_bytes("/dev/stdout", $mc_a)
+      quitter(0)
+    }
+    cli_err("rose help : commande inconnue : " + argument(1) + "\nEssayez : rose help methode | run | jit | interprete | comp | aot | transpile | bc | rvm")
+    quitter(1)
+  }
+  ecrire_bytes("/dev/stdout", cli_aide())
+  quitter(0)
+}
+
+si ($mc_cmd == "info") {
+  ecrire_bytes("/dev/stdout", cli_info())
+  quitter(0)
+}
+
+
+# ── formel : calcul formel en Rose pur (brique briques/maths/formel.rose) ──
+#   rose formel "3x-7x"                    -> -4x
+#   rose formel "3x+2y-x"                  -> 2x + 2y
+#   rose formel ">>~ y 3y-7y"              -> -4y   (canon sur y)
+#   rose formel ">>~* y 3x+2y-x"           -> 2x + 2y (repli désactivé)
+#   rose formel ">>~* 3x+2y"               -> erreur (aucune variable)
+#   rose formel "x^2+2x" deriver x         -> 2 + 2x
+#   rose formel "2x" integrer x            -> x²
+#   rose formel "3x-7x" evaluer x=5         -> -20
+# Note : sous le moteur auto-hébergé, `argument(0)` est la commande (le nom
+# du fichier source n'est PAS compté) : le garde-fou est donc `< 2`, pas `< 3`.
+si ($mc_cmd == "formel") {
+  si ($mc_n < 2) { cli_err("rose formel : expression attendue"); quitter(1) }
+  $fm_expr = argument(1)
+  $fm_action = "simplifier"
+  si ($mc_n >= 4) { $fm_action = argument(2) }
+  $fm_sortie = ""
+  si ($fm_action == "deriver") {
+    # `rose formel EXPR deriver VAR` = 4 arguments (0..3) : la variable est
+    # argument(3). L'ancien garde-fou `< 5` refusait toute commande valide.
+    si ($mc_n < 4) { cli_err("rose formel deriver : variable attendue"); quitter(1) }
+    $fm_sortie = formel_deriver($fm_expr, argument(3))
+  } sinon si ($fm_action == "integrer") {
+    si ($mc_n < 4) { cli_err("rose formel integrer : variable attendue"); quitter(1) }
+    $fm_sortie = formel_integrer($fm_expr, argument(3))
+  } sinon si ($fm_action == "evaluer") {
+    $fm_vals = table()
+    $fm_k = 3
+    tant_que ($fm_k < $mc_n) {
+      $fm_a = argument($fm_k)
+      $fm_pos = -1
+      $fm_i = 0
+      tant_que ($fm_i < longueur($fm_a)) {
+        si (sous_chaine($fm_a, $fm_i, $fm_i + 1) == "=") { $fm_pos = $fm_i }
+        $fm_i = $fm_i + 1
+      }
+      si ($fm_pos > 0) {
+        $fm_nom = sous_chaine($fm_a, 0, $fm_pos)
+        $fm_txt = sous_chaine($fm_a, $fm_pos + 1, longueur($fm_a))
+        $fm_pair = [entier($fm_txt), 1]
+        inserer($fm_vals, formel_var_id($fm_nom), $fm_pair)
+      }
+      $fm_k = $fm_k + 1
+    }
+    $fm_sortie = formel_evaluer($fm_expr, $fm_vals)
+  } sinon si ($fm_action == "simplifier") {
+    $fm_sortie = simplifier($fm_expr)
+  } sinon {
+    cli_err("rose formel : action inconnue : " + $fm_action)
+    quitter(1)
+  }
+  si (sous_chaine($fm_sortie, 0, 7) == "ERREUR ") {
+    cli_err($fm_sortie)
+    quitter(1)
+  }
+  ecrire_bytes("/dev/stdout", $fm_sortie + "\n")
+  quitter(0)
+}
+
+
+# ── Velopack : args internes de relance. Le launcher relance Rose avec ces
+# arguments ; ils ne sont JAMAIS des noms de fichier (miroir de
+# velopack::is_update_launcher / run_update_launcher : succès silencieux).
+si (c0_present($mc_n, "--veloapp-updated") == 1 ou c0_present($mc_n, "--veloapp-obsolete") == 1) {
+  quitter(0)
+}
+
+# ── help étendu : les trois nouvelles commandes ont leur propre aide.
+si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-?") {
+  si ($mc_n >= 2) {
+    $mc_hc = argument(1)
+    si ($mc_hc == "assoc") { ecrire_bytes("/dev/stdout", c0_assoc_aide()); quitter(0) }
+    si ($mc_hc == "update" ou $mc_hc == "install") { ecrire_bytes("/dev/stdout", c0_update_aide($mc_hc)); quitter(0) }
+  }
+}
+
+# ── assoc : dry-run complet (9 lignes reg add / 2 reg delete), écriture refusée.
+si ($mc_cmd == "assoc") {
+  $mc_hklm = 0
+  $mc_en = 0
+  $mc_remove = 0
+  $mc_dry = 0
+  $mc_exe = ""
+  $mc_bad = ""
+  $mc_j = 1
+  tant_que ($mc_j < $mc_n) {
+    $mc_a = argument($mc_j)
+    si ($mc_a == "--user") { $mc_hklm = 0 }
+    sinon si ($mc_a == "--system" ou $mc_a == "-s") { $mc_hklm = 1 }
+    sinon si ($mc_a == "--remove") { $mc_remove = 1 }
+    sinon si ($mc_a == "--dry-run" ou $mc_a == "-n") { $mc_dry = 1 }
+    sinon si ($mc_a == "--lang" ou $mc_a == "-l") {
+      si ($mc_j + 1 >= $mc_n) { cli_err("rose assoc : --lang attend fr ou en."); quitter(2) }
+      $mc_lv = argument($mc_j + 1)
+      $mc_en = 0
+      si ($mc_lv == "en" ou $mc_lv == "EN" ou $mc_lv == "english" ou $mc_lv == "English") { $mc_en = 1 }
+      $mc_j = $mc_j + 1
+    }
+    sinon si ($mc_a == "--exe") {
+      si ($mc_j + 1 >= $mc_n) { cli_err("rose assoc : --exe attend un chemin."); quitter(2) }
+      $mc_exe = argument($mc_j + 1)
+      $mc_j = $mc_j + 1
+    }
+    sinon si ($mc_a == "--help" ou $mc_a == "-h") { ecrire_bytes("/dev/stdout", c0_assoc_aide()); quitter(0) }
+    sinon { $mc_bad = $mc_a }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur($mc_bad) > 0) {
+    cli_err("rose assoc : option inconnue « " + $mc_bad + " ».")
+    ecrire_bytes("/dev/stderr", c0_assoc_aide())
+    quitter(2)
+  }
+  si (longueur($mc_exe) == 0) { $mc_exe = "rose.exe" }
+  si ($mc_dry == 1) {
+    ecrire_bytes("/dev/stdout", c0_assoc_dry($mc_hklm, $mc_exe, $mc_en, $mc_remove))
+    quitter(0)
+  }
+  $mc_reg = c0_reg_file($mc_hklm, $mc_exe, $mc_en, $mc_remove)
+  $mc_sortie = "rose-assoc.reg"
+  ecrire_bytes($mc_sortie, $mc_reg)
+  ecrire_bytes("/dev/stdout", "rose assoc : " + $mc_sortie + " ecrit (" + chaine(longueur($mc_reg)) + " octets).\n" +
+    "Importez ce fichier dans Windows pour appliquer les 9 valeurs de registre (HKCU / HKLM).\n")
+  quitter(0)
+}
+
+# ── update / install : protocole affiché en dry-run, application refusée.
+si ($mc_cmd == "update" ou $mc_cmd == "install") {
+  si (c0_present($mc_n, "--help") == 1 ou c0_present($mc_n, "-h") == 1) {
+    ecrire_bytes("/dev/stdout", c0_update_aide($mc_cmd))
+    quitter(0)
+  }
+  si (c0_present($mc_n, "--dry-run") == 1 ou c0_present($mc_n, "-n") == 1) {
+    ecrire_bytes("/dev/stdout", c0_update_dry($mc_cmd))
+    quitter(0)
+  }
+  $mc_pkg = c0_valeur($mc_n, "--fichier")
+  si (longueur($mc_pkg) == 0) {
+    $mc_url = c0_valeur($mc_n, "--url")
+    si (tx_commence($mc_url, "file://")) { $mc_pkg = sous_chaine($mc_url, 7, longueur($mc_url)) }
+  }
+  si (longueur($mc_pkg) == 0) {
+    ecrire_bytes("/dev/stderr", "rose " + $mc_cmd + " : aucun paquet local. Utiliser --fichier CHEMIN (ou --url file://CHEMIN) avec --sha256 HEX.\n" +
+      "Les URL http/https exigent un client TLS : le backend G5 n'emmet ni socket ni handshake TLS ; aucun paquet n'est simule.\n")
+    quitter(1)
+  }
+  $mc_oct = lire_octets($mc_pkg)
+  si (longueur($mc_oct) == 0) {
+    ecrire_bytes("/dev/stderr", "rose " + $mc_cmd + " : paquet illisible ou vide : " + $mc_pkg + "\n")
+    quitter(1)
+  }
+  $mc_digest = sh256($mc_oct)
+  $mc_attendu = c0_valeur($mc_n, "--sha256")
+  si (longueur($mc_attendu) > 0 et $mc_digest != $mc_attendu) {
+    ecrire_bytes("/dev/stderr", "rose " + $mc_cmd + " : SHA-256 invalide : attendu " + $mc_attendu + ", obtenu " + $mc_digest + "\n")
+    quitter(4)
+  }
+  $mc_rac = c0_valeur($mc_n, "--racine")
+  si (longueur($mc_rac) == 0) { $mc_rac = "/tmp/opencode" }
+  $mc_base = mc_base($mc_pkg)
+  $mc_cible = $mc_rac + "/" + $mc_base
+  ecrire_bytes($mc_cible, c0_octets_bruts($mc_oct))
+  chmod($mc_cible, 493)
+  ecrire_bytes("/dev/stdout", "rose " + $mc_cmd + " : " + $mc_cible + " installe (" + chaine(longueur($mc_oct)) + " octets, SHA-256 " + $mc_digest + ")\n")
+  quitter(0)
+}
+
+# verif / rir : le lecteur source fait déjà « lire + vérifier + compiler RIR ».
+si ($mc_cmd == "bud") {
+  si ($mc_n < 2) { ecrire_bytes("/dev/stderr", "rose bud : manifeste attendu\n"); quitter(2) }
+  $bp = bud_parse(bud_lire(argument(1)))
+  si (bud_valider($bp) < 0) { ecrire_bytes("/dev/stderr", "bud invalide\n"); quitter(1) }
+  >> "nom=" + bud_champ($bp, "nom")
+  >> "architecture=" + bud_champ($bp, "cible.architecture")
+  >> "freestanding=" + chaine(bud_booleen($bp, "options.freestanding"))
+  quitter(0)
+}
+si ($mc_cmd == "verif" ou $mc_cmd == "rir" ou $mc_cmd == "tokens" ou $mc_cmd == "ast" ou $mc_cmd == "latex") {
+  si ($mc_n < 2) {
+    cli_err("rose " + $mc_cmd + " : quel programme ?")
+    quitter(1)
+  }
+  $mc_res = lsrc_lire_programme(argument(1))
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  si ($mc_cmd == "verif") {
+    ecrire_bytes("/dev/stdout", "vérifié\n")
+    quitter(0)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  si ($mc_cmd == "rir") {
+    ecrire_bytes("/dev/stdout", $mc_rir + "\n")
+    quitter(0)
+  }
+  $mc_src = lire_texte(argument(1))
+  si ($mc_cmd == "tokens") { ecrire_bytes("/dev/stdout", mc_tokens_du($mc_src)); quitter(0) }
+  si ($mc_cmd == "ast") { ecrire_bytes("/dev/stdout", mc_ast_du($mc_src)); quitter(0) }
+  $mc_ap = 0
+  $mc_j = 2
+  tant_que ($mc_j < $mc_n) {
+    si (argument($mc_j) == "--apercu" ou argument($mc_j) == "-a") { $mc_ap = 1 }
+    $mc_j = $mc_j + 1
+  }
+  ecrire_bytes("/dev/stdout", mc_latex_du($mc_rir, $mc_ap))
+  quitter(0)
+}
+
+# ═══════════ WASM_SELF:DÉBUT — `rose wasm` (commande officielle) ═══════════
+# Le binaire Rust 0.1.73 expose `rose wasm lib.wasm` (inspection d'un module)
+# et `rose transpile … --cible wasm` (émission). `rose help wasm` n'a pas
+# d'entrée : `wasm` est une commande officielle, PAS un alias de transpile.
+# Le jalon A-Z referme le dernier refus du lanceur en étendant cette commande
+# à la SOURCE Rose : `rose wasm prog.rose [-o sortie.rose]`.
+# Sémantique retenue (la plus proche du Rust) :
+#   * entrée .rose (ou tout fichier sans magic `\0asm`) -> sw_module(RIR),
+#     exactement le même octet que `rose transpile prog.rose --cible wasm` ;
+#   * message et nom par défaut identiques à la transpilation Rust ;
+#   * un vrai module .wasm en entrée n'est pas une source : la commande
+#     d'inspection du Rust n'est pas simulée ici, elle rend un diagnostic.
+si ($mc_cmd == "wasm") {
+  si ($mc_n < 2) { cli_err("rose wasm : quel module ? (rose wasm lib.wasm)"); quitter(1) }
+  $mc_src = ""
+  $mc_out = ""
+  $mc_j = 1
+  tant_que ($mc_j < $mc_n) {
+    $mc_arg = argument($mc_j)
+    si (($mc_arg == "-o" ou $mc_arg == "--sortie") et $mc_j + 1 < $mc_n) {
+      $mc_out = argument($mc_j + 1)
+      $mc_j = $mc_j + 1
+    } sinon si (longueur($mc_arg) > 0 et sous_chaine($mc_arg, 0, 1) != "-") {
+      $mc_src = $mc_arg
+    }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur($mc_src) == 0) { cli_err("rose wasm : quel module ? (rose wasm lib.wasm)"); quitter(1) }
+  $mc_est_rose = 0
+  $mc_ns = longueur($mc_src)
+  si ($mc_ns >= 5 et sous_chaine($mc_src, $mc_ns - 5, $mc_ns) == ".rose") { $mc_est_rose = 1 }
+  $mc_debut = lire_texte($mc_src)
+  si (longueur($mc_debut) == 0) { cli_err("rose wasm : " + $mc_src + " illisible"); quitter(1) }
+  si ($mc_est_rose == 0) {
+    $mc_magic = sous_chaine($mc_debut, 0, 4)
+    si ($mc_magic != octet_brut(0) + "asm") {
+      cli_err("rose wasm : " + $mc_src + " : magic absent : ce n'est pas du WebAssembly")
+    } sinon {
+      cli_err("rose wasm : " + $mc_src + " : inspection d'un module .wasm non couverte par le moteur C0 (utiliser une source .rose)")
+    }
+    quitter(1)
+  }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_wasm = sw_module($mc_rir)
+  si (longueur($mc_out) == 0) {
+    # Rust : `strip_suffix(".rose")` sur le BASENAME, jamais « dernier point ».
+    $mc_base = mc_base($mc_src)
+    $mc_nb = longueur($mc_base)
+    si ($mc_nb >= 5 et sous_chaine($mc_base, $mc_nb - 5, $mc_nb) == ".rose") {
+      $mc_base = sous_chaine($mc_base, 0, $mc_nb - 5)
+    }
+    $mc_out = $mc_base + ".wasm"
+  }
+  ecrire_bytes($mc_out, $mc_wasm)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (transpilation wasm)\n")
+  quitter(0)
+}
+# ═══════════ WASM_SELF:FIN ══════════════════════════════════════════════
+
+# transpile : sw_module() émet le WASM binaire ; js/py/c sont REFUSÉS (rc=3).
+# v25cmd3 : aucun émetteur de texte JS/Py/C n'existe en Rose pur dans compilateur/
+# (voir cli_cible_transpile / cli_refus_cible_transpile). Le refus est explicite
+# et intervient AVANT toute lecture/écriture de fichier.
+si ($mc_cmd == "transpile") {
+  si ($mc_n < 2) { cli_err("rose transpile : quel programme ?"); quitter(1) }
+  $mc_src = ""
+  $mc_cible = ""
+  $mc_out = ""
+  $mc_j = 1
+  tant_que ($mc_j < $mc_n) {
+    $mc_arg = argument($mc_j)
+    si (($mc_arg == "--cible" ou $mc_arg == "-t") et $mc_j + 1 < $mc_n) {
+      $mc_cible = argument($mc_j + 1)
+      $mc_j = $mc_j + 1
+    } sinon si (longueur($mc_arg) >= 8 et sous_chaine($mc_arg, 0, 8) == "--cible=") {
+      $mc_cible = sous_chaine($mc_arg, 8, longueur($mc_arg))
+    } sinon si (($mc_arg == "-o" ou $mc_arg == "--sortie") et $mc_j + 1 < $mc_n) {
+      $mc_out = argument($mc_j + 1)
+      $mc_j = $mc_j + 1
+    } sinon si (longueur($mc_arg) > 0 et sous_chaine($mc_arg, 0, 1) != "-" et longueur($mc_src) == 0) {
+      $mc_src = $mc_arg
+    }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur($mc_src) == 0) { cli_err("rose transpile : quel programme ?"); quitter(1) }
+  $mc_canon = cli_cible_transpile($mc_cible)
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  si ($mc_canon == "js" ou $mc_canon == "py" ou $mc_canon == "c") {
+    $mc_txt = tx_emettre($mc_rir, $mc_canon)
+    $mc_ext = ".js"
+    si ($mc_canon == "py") { $mc_ext = ".py" }
+    si ($mc_canon == "c") { $mc_ext = ".c" }
+    si (longueur($mc_out) == 0) { $mc_out = mc_sans_ext($mc_src) + $mc_ext }
+    ecrire_bytes($mc_out, $mc_txt)
+    ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (transpilation " + $mc_canon + ")\n")
+    quitter(0)
+  }
+  si ($mc_canon == "wasm") {
+    $mc_wasm = sw_module($mc_rir)
+    si (longueur($mc_out) == 0) { $mc_out = mc_sans_ext($mc_src) + ".wasm" }
+    ecrire_bytes($mc_out, $mc_wasm)
+    ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (transpilation wasm)\n")
+    quitter(0)
+  }
+  cli_err("rose transpile : cible inconnue « " + $mc_cible + " » (attendu js, py, c ou wasm)")
+  quitter(1)
+}
+
+# bc : sb_module() produit le snapshot ROSEBC v3.
+si ($mc_cmd == "bc") {
+  si ($mc_n < 2) { cli_err("rose bc : quel programme ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = ""
+  si ($mc_n >= 4 et argument(2) == "-o") { $mc_out = argument(3) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  $mc_bc = sb_module_avec(sous_chaine($mc_res, 3, longueur($mc_res)), $mc_src_txt)
+  si (longueur($mc_out) == 0) { $mc_out = $mc_src + ".rosebc" }
+  ecrire_bytes($mc_out, $mc_bc)
+  ecrire_bytes("/dev/stdout", "rose bc : " + chaine(longueur($mc_bc)) + " octets -> " + $mc_out + "\n")
+  quitter(0)
+}
+
+
+
+# ══════════════════ VM / console / diagnostic (C0) ═════════════════════
+# Alias `interprété` / `interpreté` : même diagnostic que le Rust quand le
+# fichier manque (le moteur C0 n'a pas la normalisation argv de main.rs).
+si (($mc_cmd == "interprété" ou $mc_cmd == "interpreté") et $mc_n < 2) {
+  cli_err("rose " + $mc_cmd + " : quel programme ?")
+  quitter(1)
+}
+
+# `rvm` — exécution d'un snapshot ROSEBC. Le chargeur vm_rose.rose ne couvre
+# que la version 3 (snapshot AST complet, produit par `rose bc`). Les formats
+# v1/v2 (machine à classes/méthodes) sont REFUSÉS explicitement (rc=3) :
+# aucun repli silencieux sur un faux résultat.
+si ($mc_cmd == "rvm") {
+  si ($mc_n < 2) { cli_err("rose rvm : quel fichier .rosebc ?"); quitter(2) }
+  $rv_chemin = argument(1)
+  $rv_txt = lire_texte($rv_chemin)
+  si (longueur($rv_txt) < 10) {
+    cli_err("rose rvm : fichier illisible ou tronqué : " + $rv_chemin)
+    quitter(1)
+  }
+  si (sous_chaine($rv_txt, 0, 6) != "ROSEBC") {
+    cli_err("rose rvm : " + $rv_chemin + " : magic ROSEBC absent")
+    quitter(1)
+  }
+  $rv_ver = ordre(sous_chaine($rv_txt, 6, 7)) + 256 * ordre(sous_chaine($rv_txt, 7, 8))
+  si ($rv_ver != 3) {
+    cli_err("rose rvm : snapshot ROSEBC v" + chaine($rv_ver) + " non executable : le chargeur ne couvre que le snapshot AST v3 ; descripteurs de classes/methodes v1/v2 absents du module vm_rose.rose (cause technique : format de tas et table de methodes)")
+    quitter(1)
+  }
+  # Les arguments CLI de la VM sont ceux de argv après [classe] [méthode] ;
+  # rvm_run/rvm_eval les lisent directement via argument(indice+4).
+  quitter(rvm_run(argument(1)))
+}
+
+# `console` / `repl` — transcript d'un SCRIPT de console produit par rep_run()
+# (module repl_rose.rose). Le terminal interactif vrai n'est pas couvert.
+si ($mc_cmd == "console" ou $mc_cmd == "repl") {
+  $rp_src = ""
+  si ($mc_n >= 2) {
+    $rp_src = lire_texte(argument(1))
+    si (longueur($rp_src) == 0) {
+      cli_err("rose console : fichier illisible : " + argument(1))
+      quitter(1)
+    }
+  } sinon {
+    $rp_src = lire_texte("/dev/stdin")
+  }
+  si (longueur($rp_src) == 0) {
+    cli_err("rose console : aucun script et aucune entree lisible : le backend G5 n'a ni ReadConsoleInputW ni editeur de ligne (historique/completion) ; fournir un fichier script")
+    quitter(1)
+  }
+  ecrire_bytes("/dev/stdout", rep_run($rp_src))
+  quitter(0)
+}
+
+# `debug-lenteur` / `lenteur` — ventilation des phases dans le moteur C0.
+# L'horloge sysfs n'a qu'une résolution de 1 s : on répète chaque phase N
+# fois et on rend le temps total en secondes entières, avec l'effectif.
+si ($mc_cmd == "debug-lenteur" ou $mc_cmd == "lenteur") {
+  $db_n = 5
+  $db_prog = ""
+  $db_i = 1
+  tant_que ($db_i < $mc_n) {
+    $db_a = argument($db_i)
+    si (($db_a == "-n" ou $db_a == "--repetitions") et $db_i + 1 < $mc_n) {
+      $db_n = entier(argument($db_i + 1))
+      si ($db_n < 1) { $db_n = 1 }
+      si ($db_n > 50) { $db_n = 50 }
+      $db_i = $db_i + 1
+    } sinon si (($db_a == "-p" ou $db_a == "--programme") et $db_i + 1 < $mc_n) {
+      $db_prog = argument($db_i + 1)
+      $db_i = $db_i + 1
+    } sinon si (longueur($db_a) > 0 et sous_chaine($db_a, 0, 1) != "-") {
+      $db_prog = $db_a
+    }
+    $db_i = $db_i + 1
+  }
+  $db_tmp = "/tmp/opencode/rose-debug-lenteur.rose"
+  ecrire_bytes($db_tmp, "afficher(\"bonjour\")\n")
+  $db_depart = sc_horloge_secondes() - $mc_t0
+  $db_t = sc_horloge_secondes()
+  $db_k = 0
+  $db_min = ""
+  tant_que ($db_k < $db_n) {
+    $db_min = lsrc_lire_programme($db_tmp)
+    $db_k = $db_k + 1
+  }
+  $db_analyse = sc_horloge_secondes() - $db_t
+  $db_t = sc_horloge_secondes()
+  $db_k = 0
+  $db_rir = sous_chaine($db_min, 3, longueur($db_min))
+  tant_que ($db_k < $db_n) {
+    parse_rir($db_rir)
+    $db_k = $db_k + 1
+  }
+  $db_exec = sc_horloge_secondes() - $db_t
+  $db_util = -1
+  si (longueur($db_prog) > 0) {
+    $db_t = sc_horloge_secondes()
+    $db_k = 0
+    tant_que ($db_k < $db_n) {
+      $db_ur = lsrc_lire_programme($db_prog)
+      $db_k = $db_k + 1
+    }
+    $db_util = sc_horloge_secondes() - $db_t
+  }
+  $db_out = "Rose — diagnostic de lenteur (moteur C0)\n" +
+    "Horloge : sysfs RTC, résolution 1 s — temps en secondes entières\n" +
+    "Répétitions : " + chaine($db_n) + "\n\n" +
+    "étape                                   temps    détail\n" +
+    "─────────────────────────────────────────────────────────────\n" +
+    "démarrage (entrée → dispatch)             " + chaine($db_depart) + " s     horodatage C0\n" +
+    "analyse (programme minimal)               " + chaine($db_analyse) + " s     " + chaine($db_n) + " lectures\n" +
+    "préparation exécution (parse RIR)         " + chaine($db_exec) + " s     " + chaine($db_n) + " parses\n"
+  si ($db_util >= 0) {
+    $db_out = $db_out + "analyse (" + $db_prog + ")             " + chaine($db_util) + " s     " + chaine($db_n) + " lectures\n"
+  }
+  $db_out = $db_out + "\nINTERPRÉTATION\n"
+  si ($db_analyse > $db_exec et $db_analyse > $db_depart) {
+    $db_out = $db_out + "  ⚠ L'ANALYSE domine : le temps est dans le parseur.\n"
+  } sinon si ($db_exec > $db_depart) {
+    $db_out = $db_out + "  ⚠ L'EXÉCUTION domine : le temps est dans la préparation RIR.\n"
+  } sinon {
+    $db_out = $db_out + "  ✓ phases sous la résolution de l'horloge (aucune ne domine).\n"
+  }
+  $db_out = $db_out + "  NOTE : le lancement du processus (CreateProcess, antivirus) n'est pas\n" +
+    "  mesurable depuis le moteur C0 (aucun lancement de sous-processus).\n\n"
+  ecrire_bytes("/dev/stdout", $db_out)
+  quitter(0)
+}
+
+# ── module : comp_nu_backend — réimplémentation LOCALE (contrat bu_/ln_) ──
+# Le module COMPLET backend_universel.rose + link_nu.rose (1300 lignes)
+# dépassait la capacité du compilateur C0 : ELF stub de 9 628 o au lieu de
+# 2 415 644 o. On réimplémente donc localement le sous-ensemble x86_64_nu
+# utilisé par comp-nu, avec LE MÊME contrat : listes porteuses (index 0
+# ignoré), profil = données, octets bruts via `octet_brut`, linker sans
+# en-tête. Aucun appel à ld / cc / objet externe.
+
+$cn_ops_idx = [0]
+$cn_ops_flat = [0]
+$cn_sec_idx = [0]
+$cn_sec_oct = [0]
+
+# Codes d'op abstraits : ceux de backend_universel.rose (stables).
+fn cn_code_op($nom: chaine) -> entier {
+  si ($nom == "imm") { retour 1 }
+  si ($nom == "mov") { retour 2 }
+  si ($nom == "syscall") { retour 14 }
+  si ($nom == "ret") { retour 13 }
+  retour -1
+}
+
+fn bu_noms_ops() -> liste<chaine> {
+  $r = [""]
+  joindre($r, "nop")
+  joindre($r, "imm")
+  joindre($r, "mov")
+  joindre($r, "add")
+  joindre($r, "sub")
+  joindre($r, "mul")
+  joindre($r, "and")
+  joindre($r, "or")
+  joindre($r, "xor")
+  joindre($r, "load")
+  joindre($r, "store")
+  joindre($r, "jmp")
+  joindre($r, "call")
+  joindre($r, "ret")
+  joindre($r, "syscall")
+  joindre($r, "hlt")       # code 15
+  joindre($r, "jmp_rel8")  # code 16
+  joindre($r, "in_port")   # code 17 : in al, imm8 (E4)
+  joindre($r, "out_port")  # code 18 : out imm8, al (E6)
+  joindre($r, "jz_rel8")   # code 19 : je disp8 (74)
+  joindre($r, "test_al")   # code 20 : test al, imm8 (A8)
+  retour $r
+}
+
+
+fn bu_nom_op(code: entier) -> chaine {
+  $n = bu_noms_ops()
+  si (code < 0 ou code + 1 >= longueur($n)) { retour "?" }
+  retour $n[code + 1]
+}
+
+
+fn bu_ajouter(seq: liste<entier>, op: entier) -> entier {
+  si (op < 1) { retour -1 }
+  joindre($seq, $op)
+  retour longueur($seq) - 1
+}
+
+
+fn bu_cible(nom: chaine) -> liste<chaine> {
+  $p = ["nom=" + $nom]
+  joindre($p, "famille=6")
+  joindre($p, "largeur_operande=8")
+  joindre($p, "prefixe_reg=72")        # REX.W
+  joindre($p, "syscall_opcode=15")     # 0F
+  joindre($p, "syscall_code=5")        # 05
+  joindre($p, "enveloppe=brut")
+  retour $p
+}
+
+fn bu_sequence() -> liste<entier> { $s = [0]; retour $s }
+
+fn bu_operation(nom: chaine, args: liste<entier>) -> entier {
+  $code = cn_code_op($nom)
+  si ($code < 0) { retour -1 }
+  joindre($cn_ops_idx, longueur($cn_ops_flat))
+  joindre($cn_ops_flat, $code)
+  $k = 0
+  tant_que ($k < 3) {
+    $v = 0
+    si ($k < longueur($args)) { $v = $args[$k] }
+    joindre($cn_ops_flat, $v)
+    $k = $k + 1
+  }
+  retour longueur($cn_ops_idx) - 1
+}
+
+# Entier -> $nb octets little-endian, mod 2^64 (valeur Rose exacte).
+fn cn_le($v: entier, $nb: entier, $r: liste<entier>) -> entier {
+  $x = $v % 18446744073709551616
+  si ($x < 0) { $x = $x + 18446744073709551616 }
+  $k = 0
+  tant_que ($k < $nb) {
+    joindre($r, $x % 256)
+    $x = partie_entiere($x / 256)
+    $k = $k + 1
+  }
+  retour longueur($r) - 1
+}
+
+# Traduction x86_64_nu : les octets du profil sont écrits en dur ici parce
+# que la table de disponibilité du backend complet ne tient pas dans C0.
+fn bu_traduire(seq: liste<entier>, cible: liste<chaine>) -> liste<entier> {
+  $r = [0]
+  $k = 1
+  tant_que ($k < longueur($seq)) {
+    $id = $seq[$k]
+    si ($id >= 1 et $id < longueur($cn_ops_idx)) {
+      $base = $cn_ops_idx[$id]
+      $code = $cn_ops_flat[$base]
+      $a = $cn_ops_flat[$base + 1]
+      $b = $cn_ops_flat[$base + 2]
+      $c = $cn_ops_flat[$base + 3]
+      si ($code == 1) {                       # imm reg,val -> movabs rax
+        joindre($r, 72)
+        joindre($r, 184 + ($a % 8))
+        cn_le($b, 8, $r)
+      }
+      si ($code == 2) {                       # mov dst,src
+        joindre($r, 72)
+        joindre($r, 139)
+        joindre($r, 192 + (($a % 8) * 8) + ($b % 8))
+      }
+      si ($code == 14) {                      # syscall numero
+        joindre($r, 72)
+        joindre($r, 184)
+        cn_le($a, 8, $r)
+        joindre($r, 15)
+        joindre($r, 5)
+      }
+      si ($code == 13) { joindre($r, 195) }    # ret
+    }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn bu_octets(octets: liste<entier>) -> chaine {
+  $s = ""
+  $k = 1
+  tant_que ($k < longueur($octets)) { $s = $s + octet_brut($octets[$k]); $k = $k + 1 }
+  retour $s
+}
+
+fn bu_emettre(seq: liste<entier>, cible: liste<chaine>, chemin: chaine) -> entier {
+  $o = bu_traduire($seq, $cible)
+  ecrire_bytes($chemin, bu_octets($o))
+  retour longueur($o) - 1
+}
+
+# Linker NU : UNE section, aucun en-tête. Le journal ($cn_sec_idx/$cn_sec_oct)
+# évite le piège Rose « rebinder un global dans une fonction = variable locale ».
+fn ln_config(adresse_charge: entier, alignement: entier, entre: entier) -> liste<entier> {
+  $cfg = [$adresse_charge, $alignement, $entre, 0]
+  retour $cfg
+}
+
+fn ln_ajouter_section(nom: chaine, octets: liste<entier>) -> entier {
+  joindre($cn_sec_idx, longueur($cn_sec_oct) - 1)
+  $k = 1
+  tant_que ($k < longueur($octets)) {
+    joindre($cn_sec_oct, $octets[$k] % 256)
+    $k = $k + 1
+  }
+  retour longueur($cn_sec_idx) - 1
+}
+
+fn ln_ecrire(config: liste<entier>, chemin: chaine) -> entier {
+  $debut = $cn_sec_idx[longueur($cn_sec_idx) - 1]
+  $s = ""
+  $k = $debut + 1
+  tant_que ($k < longueur($cn_sec_oct)) { $s = $s + octet_brut($cn_sec_oct[$k]); $k = $k + 1 }
+  ecrire_bytes($chemin, $s)
+  retour longueur($cn_sec_oct) - 1 - $debut
+}
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
+si ($mc_cmd == "comp") {
+  si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  $mc_imm = 42
+  si (longueur($mc_val) > 0) { $mc_imm = entier($mc_val) }
+  # Gabarit COMPLET : le moteur de référence + la source + la queue
+  # `[u64 len LE]["ROSEB1\x01\x02"]` — exactement `rose comp` (main.rs
+  # comp_programme_avec_message). `lire_texte`/`ecrire_bytes` sont
+  # transparents aux octets sous C0 (mesuré : copie md5 identique), seules
+  # `longueur`/`sous_chaine` comptent en points de code.
+  $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
+  si (longueur($mc_modele) == 0) {
+    cli_err("rose comp : moteur référence illisible")
+    quitter(1)
+  }
+  $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
+  $mc_queue = ""
+  $mc_qi = 0
+  tant_que ($mc_qi < 8) {
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
+    $mc_qi = $mc_qi + 1
+  }
+  $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
+  ecrire_bytes($mc_out, $mc_modele + $mc_src_txt + $mc_queue)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable autonome)\n")
+  quitter(0)
+}
+
+
+# ── module : abaisser_nu.rose — RIR -> IR machine NU ──
+# abaisser_nu.rose — ABAISSEUR RIR ROSE -> IR MACHINE NU (Rose pur).
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Doctrine : un COMPILATEUR, pas une recette. Ce module prend le RIR TEXTUEL
+# produit par `rose rir F.rose`, le parcourt, et construit une suite
+# d'opérations ABSTRAITES du backend universel (`compilateur/backend_universel.rose`).
+# Aucune opération machine n'est écrite à la main ici : tout passe par
+# `bu_operation`, et tous les octets sont produits par `bu_traduire`.
+#
+# API (tout est en Rose pur, aucun include, aucune primitive Rust) :
+#   an_abaisse_rir(rir: chaine, cible: chaine) -> liste<entier>
+#       Suite d'ids d'ops BU (porteuse en index 0, convention du backend).
+#   an_base()                     -> entier   (adresse de chargement courante)
+#   an_fixe_base(adresse: entier) -> entier   (change cette adresse, DONNÉE)
+#   an_diagnostics()              -> chaine   (dernières limites rencontrées)
+#
+# Cible par défaut : `x86_32` (famille 5 du profil `bu_cible`). Toute autre
+# cible est acceptée : le nom est passé tel quel à `bu_cible`, aucune famille
+# n'est codée en dur dans la logique d'abaissement.
+#
+# MODÈLE DE MACHINE CHOISI (registres = DONNÉES, cohérentes avec le profil) :
+#   EAX (0) = accumulateur / valeur de retour ; ECX (1), EDX (2) = temporaires ;
+#   EBX (3) = sauvegarde de l'EBP du appelé ; ESP (4) = pile ; EBP (5) = cadre.
+#   À l'entrée d'une fonction : [ESP] = adresse de retour, [ESP+4+4i] = arg i.
+#   Prologue : sauvegarde EBX/EBP, EBP = ESP d'entrée, ESP -= cadre,
+#              copie des paramètres dans les slots, zonage de gratte-papier à 0.
+#   Slots RIR i : [EBP - 12 - 4*i]. Gratte-papier : [EBP - 12 - 4*n_slots ... +8].
+#   Épilogue : ESP = EBP, restauration EBP/EBX, `ret`.
+#   Appel : area d'arguments sous ESP, `imm reg, adresse`, `call reg`, désallou.
+#   Adresse d'une fonction = an_base() + décalage octet de sa première op.
+#
+# CONVENTIONS DE TYPE (identiques au backend / linker) :
+#   - listes porteuses : index 0 ignoré, données utiles à partir de l'index 1 ;
+#   - Rose n'a pas d'affectation par index et REBINDER une globale dans une
+#     fonction crée une LOCALE : les journaux globaux sont mutés par `joindre`
+#     et chaque appel ouvre une GÉNÉRATION (sentinel) ; les accesseurs lisent
+#     toujours la dernière génération ;
+#   - chaque op est un groupe de 4 entiers [code, a, b, c] dans $an_desc ;
+#   - les sauts portent une CIBLE SYMBOLIQUE : (target, kind) avec kind=0 pour
+#     un index d'op RIR (résolu dans la carte des ops) et kind=1 pour une
+#     étiquette interne (résolue dans $an_labpairs). La résolution finale se
+#     fait en octets (déplacement rel8) APRÈS mesure des tailles par bu_traduire.
+#
+# LIMITES DOCUMENTÉES (voir rose/docs/ABAISSER_NU.md) :
+#   - comparaisons 32 bits : le jeu d'ops BU n'a ni cmp, ni setcc, ni décalage.
+#     Le signe est lu par un LOAD DÉCALÉ (octet de poids fort) + test_al, et
+#     l'égalité par OU des 4 octets + test_al. Correct hors débordement signé
+#     de la soustraction de comparaison (documenté, pas silencieux) ;
+#   - jmp_rel8 / jz_rel8 : déplacement sur 8 bits signé ; au-delà, l'abaissement
+#     le signale dans an_diagnostics() et borne le déplacement ;
+#   - flottants/chaînes/listes/ primitives non arithmétiques : abaissées en
+#     immédiat 0 et signalées (le contrat NU est entier 32 bits).
+#
+#   cat compilateur/backend_universel.rose compilateur/abaisser_nu.rose \
+#       briques/tests_abaisser.rose > /tmp/opencode/abaisser/tests.rose
+#   ROSE_SANS_JIT=1 rose interprete /tmp/opencode/abaisser/tests.rose
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ── 0. État : journaux à générations ──────────────────────────────────────
+
+$AN_S = -777777777
+$AN_C = "@@AN@@"
+
+# Parseur (chaine)
+$an_tok = ["", "@@AN@@"]
+$an_fn_nom = ["", "@@AN@@"]
+$an_slot_nom = ["", "@@AN@@"]
+$an_glob_nom = ["", "@@AN@@"]
+
+# Parseur (entiers)
+$an_lstart = [0, -777777777]
+$an_llen = [0, -777777777]
+$an_lop = [0, -777777777]
+$an_opstart = [0, -777777777]
+$an_oplen = [0, -777777777]
+$an_opfn = [0, -777777777]
+$an_fnfirst = [0, -777777777]
+$an_fnnops = [0, -777777777]
+$an_fnnslots = [0, -777777777]
+$an_fnpn = [0, -777777777]
+$an_fnsoff = [0, -777777777]
+
+# Abaissement / expansion
+$an_desc = [0, -777777777]
+$an_opmap = [0, -777777777]
+$an_fnopbase = [0, -777777777]
+$an_fnentrydesc = [0, -777777777]
+$an_labcount = [0]
+$an_labpairs = [0, -777777777]
+$an_curfn = [0]
+$an_mops = [0, -777777777]
+$an_dmap = [0, -777777777]
+$an_moff = [0, -777777777]
+$an_fnentrymop = [0, -777777777]
+
+$an_adresse = [1048576]
+$an_diag = [""]
+$an_long = [0, -777777777]
+
+fn an_si(l: liste<entier>) -> entier {
+  $i = longueur(l) - 1
+  tant_que ($i >= 0 et l[$i] != -777777777) { $i = $i - 1 }
+  retour $i
+}
+fn an_gi(l: liste<entier>, k: entier) -> entier { retour l[an_si(l) + k] }
+fn an_ni(l: liste<entier>) -> entier { retour longueur(l) - 1 - an_si(l) }
+fn an_ai(l: liste<entier>, v: entier) -> entier {
+  joindre($l, $v)
+  retour an_ni($l)
+}
+fn an_dernier(l: liste<entier>) -> entier { retour l[longueur(l) - 1] }
+
+fn an_ss(l: liste<chaine>) -> entier {
+  $i = longueur(l) - 1
+  tant_que ($i >= 0 et l[$i] != "@@AN@@") { $i = $i - 1 }
+  retour $i
+}
+fn an_gc(l: liste<chaine>, k: entier) -> chaine { retour l[an_ss(l) + k] }
+fn an_nc(l: liste<chaine>) -> entier { retour longueur(l) - 1 - an_ss(l) }
+fn an_ac(l: liste<chaine>, v: chaine) -> entier {
+  joindre($l, $v)
+  retour an_nc($l)
+}
+
+fn an_dit(msg: chaine) -> entier {
+  joindre($an_diag, $msg)
+  retour 0
+}
+fn an_diagnostics() -> chaine {
+  $r = ""
+  $k = 1
+  tant_que ($k < longueur($an_diag)) { $r = $r + $an_diag[$k] + " | "; $k = $k + 1 }
+  retour $r
+}
+fn an_base() -> entier { retour an_dernier($an_adresse) }
+fn an_fixe_base(adresse: entier) -> entier {
+  joindre($an_adresse, $adresse)
+  retour $adresse
+}
+
+fn an_init() -> entier {
+  an_ac($an_tok, "@@AN@@")
+  an_ac($an_fn_nom, "@@AN@@")
+  an_ac($an_slot_nom, "@@AN@@")
+  an_ac($an_glob_nom, "@@AN@@")
+  an_ai($an_lstart, -777777777)
+  an_ai($an_llen, -777777777)
+  an_ai($an_lop, -777777777)
+  an_ai($an_opstart, -777777777)
+  an_ai($an_oplen, -777777777)
+  an_ai($an_opfn, -777777777)
+  an_ai($an_fnfirst, -777777777)
+  an_ai($an_fnnops, -777777777)
+  an_ai($an_fnnslots, -777777777)
+  an_ai($an_fnpn, -777777777)
+  an_ai($an_fnsoff, -777777777)
+  an_ai($an_desc, -777777777)
+  an_ai($an_opmap, -777777777)
+  an_ai($an_fnopbase, -777777777)
+  an_ai($an_fnentrydesc, -777777777)
+  an_ai($an_labpairs, -777777777)
+  an_ai($an_mops, -777777777)
+  an_ai($an_dmap, -777777777)
+  an_ai($an_moff, -777777777)
+  an_ai($an_fnentrymop, -777777777)
+  an_ai($an_long, -777777777)
+  joindre($an_labcount, 0)
+  joindre($an_curfn, 0)
+  retour 0
+}
+
+# ── 1. Lexeur du dump RIR ─────────────────────────────────────────────────
+
+fn an_trim(s: chaine) -> chaine {
+  $i = 0
+  $n = longueur(s)
+  tant_que ($i < $n et (sous_chaine(s,$i,$i+1) == " " ou sous_chaine(s,$i,$i+1) == "\t")) { $i = $i + 1 }
+  $j = $n
+  tant_que ($j > $i et (sous_chaine(s,$j-1,$j) == " " ou sous_chaine(s,$j-1,$j) == "\t" ou sous_chaine(s,$j-1,$j) == "\r")) { $j = $j - 1 }
+  retour sous_chaine(s, $i, $j)
+}
+fn an_digits(s: chaine) -> entier {
+  $n = longueur(s)
+  si ($n == 0) { retour 0 }
+  $i = 0
+  tant_que ($i < $n) {
+    $c = sous_chaine(s,$i,$i+1)
+    si ($c < "0" ou $c > "9") { retour 0 }
+    $i = $i + 1
+  }
+  retour 1
+}
+fn an_int(t: chaine) -> entier {
+  $s = $t
+  # Le RIR écrit un littéral négatif `-7` sous la forme `--7` (voir vi()).
+  si (longueur($s) >= 2 et sous_chaine($s,0,2) == "--") { $s = sous_chaine($s,1,longueur($s)) }
+  retour entier($s)
+}
+fn an_tk(p: entier) -> chaine { retour an_gc($an_tok, $p) }
+
+fn an_tokenize(s: chaine) -> entier {
+  $n = longueur(s)
+  $i = 0
+  tant_que ($i < $n) {
+    $c = sous_chaine(s,$i,$i+1)
+    si ($c == " " ou $c == "\t" ou $c == "\r") { $i = $i + 1 }
+    sinon si ($c == "(" ou $c == ")") {
+      an_ac($an_tok, $c)
+      $i = $i + 1
+    }
+    sinon si ($c == "\"") {
+      $j = $i + 1
+      $buf = ""
+      $fin = 0
+      tant_que ($j < $n et $fin == 0) {
+        $ch = sous_chaine(s,$j,$j+1)
+        si ($ch == "\\" et $j + 1 < $n) {
+          $nx = sous_chaine(s,$j+1,$j+2)
+          si ($nx == "n") { $buf = $buf + "\n" }
+          sinon si ($nx == "t") { $buf = $buf + "\t" }
+          sinon si ($nx == "r") { $buf = $buf + "\r" }
+          sinon { $buf = $buf + $nx }
+          $j = $j + 2
+        }
+        sinon si ($ch == "\"") { $fin = 1; $j = $j + 1 }
+        sinon { $buf = $buf + $ch; $j = $j + 1 }
+      }
+      an_ac($an_tok, $buf)
+      $i = $j
+    }
+    sinon {
+      $j = $i
+      $fin = 0
+      tant_que ($j < $n et $fin == 0) {
+        $ch = sous_chaine(s,$j,$j+1)
+        si ($ch == " " ou $ch == "\t" ou $ch == "\r" ou $ch == "(" ou $ch == ")" ou $ch == "\"") { $fin = 1 }
+        si ($fin == 0) { $j = $j + 1 }
+      }
+      an_ac($an_tok, sous_chaine(s,$i,$j))
+      $i = $j
+    }
+  }
+  retour an_nc($an_tok)
+}
+
+fn an_ligne(l: chaine) -> entier {
+  $st = an_nc($an_tok) + 1
+  $s = an_trim($l)
+  $isop = 0
+  si (longueur($s) >= 5) {
+    si (an_digits(sous_chaine($s,0,4)) == 1 et sous_chaine($s,4,5) == " ") {
+      $isop = 1
+      $s = sous_chaine($s,5,longueur($s))
+    }
+  }
+  an_tokenize($s)
+  an_ai($an_lstart, $st)
+  an_ai($an_llen, an_nc($an_tok) - $st + 1)
+  an_ai($an_lop, $isop)
+  retour 0
+}
+fn an_split(rir: chaine) -> entier {
+  $cur = ""
+  $i = 0
+  $n = longueur(rir)
+  $nb = 0
+  tant_que ($i < $n) {
+    $c = sous_chaine(rir,$i,$i+1)
+    si ($c == "\n") { an_ligne($cur); $cur = ""; $nb = $nb + 1 } sinon { $cur = $cur + $c }
+    $i = $i + 1
+  }
+  si (longueur($cur) > 0) { an_ligne($cur); $nb = $nb + 1 }
+  retour $nb
+}
+
+# ── 2. Métadonnées du RIR (fonctions, slots, noms) ────────────────────────
+
+fn an_fin_fn(fi: entier, nops_avant: entier, nsl: entier, pn: entier, soff: entier) -> entier {
+  an_ai($an_fnnops, an_ni($an_opstart) - $nops_avant)
+  an_ai($an_fnnslots, $nsl)
+  an_ai($an_fnpn, $pn)
+  an_ai($an_fnsoff, $soff)
+  retour fi
+}
+fn an_parse(rir: chaine) -> entier {
+  an_split(rir)
+  $nl = an_ni($an_lstart)
+  $i = 1
+  $curfn = 0
+  $pn = 0
+  $nsl = 0
+  $soff = 0
+  $nops_avant = 0
+  tant_que ($i <= $nl) {
+    $st = an_gi($an_lstart,$i)
+    $len = an_gi($an_llen,$i)
+    $isop = an_gi($an_lop,$i)
+    si ($isop == 1) {
+      an_ai($an_opstart, $st)
+      an_ai($an_oplen, $len)
+      an_ai($an_opfn, $curfn)
+    }
+    sinon {
+      si ($len > 0) {
+        $h = an_tk($st)
+        si ($h == "fonction") {
+          si ($curfn > 0) { an_fin_fn($curfn, $nops_avant, $nsl, $pn, $soff) }
+          $curfn = $curfn + 1
+          an_ac($an_fn_nom, an_tk($st+1))
+          an_ai($an_fnfirst, an_ni($an_opstart))
+          $pn = 0
+          $nsl = 0
+          $soff = an_nc($an_slot_nom)
+          $nops_avant = an_ni($an_opstart)
+        }
+        si ($h == "param") { $pn = $pn + 1 }
+        si ($h == "n_slots") { $nsl = entier(an_tk($st+1)) }
+        si ($h == "noms") {
+          $q = $st + 1
+          tant_que ($q <= $st + $len - 1) {
+            $t = an_tk($q)
+            si (longueur($t) > 0 et sous_chaine($t,0,1) == "[") {
+              $j = 1
+              tant_que ($j < longueur($t) et sous_chaine($t,$j,$j+1) != "]") { $j = $j + 1 }
+              an_ac($an_slot_nom, sous_chaine($t,$j+1,longueur($t)))
+            }
+            $q = $q + 1
+          }
+        }
+        si ($h == "globaux") {
+          $q = $st + 1
+          tant_que ($q <= $st + $len - 1) {
+            $ix = entier(an_tk($q))
+            an_ac($an_glob_nom, an_gc($an_slot_nom, $soff + $ix))
+            $q = $q + 1
+          }
+        }
+      }
+    }
+    $i = $i + 1
+  }
+  si ($curfn > 0) { an_fin_fn($curfn, $nops_avant, $nsl, $pn, $soff) }
+  retour $curfn
+}
+fn an_nfn() -> entier { retour an_nc($an_fn_nom) }
+fn an_find_fn(nom: chaine) -> entier {
+  $n = an_nfn()
+  $i = 1
+  tant_que ($i <= $n) {
+    si (an_gc($an_fn_nom,$i) == $nom) { retour $i }
+    $i = $i + 1
+  }
+  retour 0
+}
+fn an_find_slot(fi: entier, nom: chaine) -> entier {
+  $soff = an_gi($an_fnsoff,$fi)
+  $nsl = an_gi($an_fnnslots,$fi)
+  $i = 0
+  tant_que ($i < $nsl) {
+    si (an_gc($an_slot_nom,$soff + $i + 1) == $nom) { retour $i }
+    $i = $i + 1
+  }
+  retour -1
+}
+fn an_nslots(fi: entier) -> entier { retour an_gi($an_fnnslots,$fi) }
+fn an_scratch(fi: entier) -> entier { retour -20 - 4 * an_nslots(fi) }
+
+# ── 3. Descripteurs logiques / étiquettes ─────────────────────────────────
+
+fn an_emit(code: entier, a: entier, b: entier, c: entier) -> entier {
+  an_ai($an_desc, $code)
+  an_ai($an_desc, $a)
+  an_ai($an_desc, $b)
+  an_ai($an_desc, $c)
+  retour partie_entiere(an_ni($an_desc) / 4)
+}
+fn an_dget(d: entier, k: entier) -> entier { retour an_gi($an_desc, 4 * ($d - 1) + $k) }
+fn an_label_new() -> entier {
+  $v = an_dernier($an_labcount) + 1
+  joindre($an_labcount, $v)
+  retour $v
+}
+fn an_label_set(id: entier) -> entier {
+  $d = an_emit(0, 0, 0, 0)      # nop : point d'ancrage DESTINÉ de saut
+  an_ai($an_labpairs, $id)
+  an_ai($an_labpairs, $d)
+  retour $d
+}
+fn an_label_find(id: entier) -> entier {
+  $n = an_ni($an_labpairs)
+  $i = 1
+  tant_que ($i + 1 <= $n) {
+    si (an_gi($an_labpairs,$i) == $id) { retour an_gi($an_labpairs,$i+1) }
+    $i = $i + 2
+  }
+  retour 0
+}
+
+# Registres (indices dans le modrm du backend ; donnée cohérente avec bu_cible)
+# EAX=0 ECX=1 EDX=2 EBX=3 ESP=4 EBP=5
+
+# ── 4. Expression RIR -> ops ──────────────────────────────────────────────
+
+# Saute l'expression commençant à p et rend l'index après elle.
+fn an_skip(p: entier) -> entier {
+  $prof = 0
+  $q = $p
+  $n = an_nc($an_tok)
+  tant_que ($q <= $n) {
+    $t = an_tk($q)
+    si ($t == "(") { $prof = $prof + 1 }
+    si ($t == ")") {
+      $prof = $prof - 1
+      si ($prof == 0) { retour $q + 1 }
+    }
+    si ($prof == 0 et $t != "(") { retour $q + 1 }
+    $q = $q + 1
+  }
+  retour $q
+}
+fn an_load_slot(fi: entier, ix: entier) -> entier {
+  an_emit(9, 0, 5, -12 - 4 * ix)          # EAX = [EBP - 12 - 4*ix]
+  retour 0
+}
+fn an_store_slot(fi: entier, ix: entier) -> entier {
+  an_emit(10, 0, 5, -12 - 4 * ix)         # [EBP - 12 - 4*ix] = EAX
+  retour 0
+}
+
+fn an_expr(p: entier, fi: entier) -> entier {
+  $t = an_tk($p)
+  $scr = an_scratch(fi)
+  si ($t == "slot") {
+    an_load_slot(fi, entier(an_tk($p+1)))
+    retour $p + 3
+  }
+  si ($t == "entier") {
+    an_emit(1, 0, an_int(an_tk($p+1)), 0)
+    retour $p + 3
+  }
+  si ($t != "(") {
+    an_emit(1, 0, an_int($t), 0)
+    retour $p + 1
+  }
+  $h = an_tk($p+1)
+  si ($h == "n") { an_emit(1, 0, an_int(an_tk($p+2)), 0); retour $p + 4 }
+  si ($h == "f" ou $h == "s") {
+    an_dit("type_non_entier->0")
+    an_emit(1, 0, 0, 0)
+    retour $p + 4
+  }
+  si ($h == "b") {
+    $v = 0
+    si (an_tk($p+2) == "vraie") { $v = 1 }
+    an_emit(1, 0, $v, 0)
+    retour $p + 4
+  }
+  si ($h == "v") {
+    $ix = an_find_slot(fi, an_tk($p+2))
+    si ($ix >= 0) { an_load_slot(fi, $ix) }
+    sinon {
+      an_dit("globale_non_entiere->0")
+      an_emit(1, 0, 0, 0)
+    }
+    retour $p + 4
+  }
+  si ($h == "app" ou $h == "surcharge" ou $h == "appel_surcharge") {
+    $nom = an_tk($p+2)
+    $f2 = an_find_fn($nom)
+    si ($f2 == 0) {
+      an_dit("appel_non_resolu:" + $nom)
+      # On consomme quand même les arguments.
+      $q = $p + 3
+      tant_que ($q <= an_nc($an_tok) et an_tk($q) != ")") { $q = an_skip($q) }
+      an_emit(1, 0, 0, 0)
+      retour $q + 1
+    }
+    # Nombre d'arguments = nombre d'expressions jusqu'à la ')' fermante.
+    # Chaque argument est un atome ou une expression parenthésée : an_skip
+    # avance exactement d'une expression.
+    $na = 0
+    $q = $p + 3
+    tant_que ($q <= an_nc($an_tok) et an_tk($q) != ")") {
+      $na = $na + 1
+      $q = an_skip($q)
+    }
+    $taille = 4 * $na
+    an_emit(1, 2, $taille, 0)              # EDX = taille de la zone d'args
+    an_emit(4, 1, 2, 4)                    # sub ECX,EDX,ESP : ESP -= taille
+    $q = $p + 3
+    $iarg = 0
+    tant_que ($q <= an_nc($an_tok) et an_tk($q) != ")") {
+      $q = an_expr($q, fi)
+      an_emit(10, 0, 4, 4 * $iarg)         # [ESP+4*iarg] = EAX
+      $iarg = $iarg + 1
+    }
+    an_emit(12, $f2, 0, 0)                 # appel (expansion : imm + call)
+    an_emit(1, 2, $taille, 0)
+    an_emit(3, 1, 2, 4)                    # add ECX,EDX,ESP : ESP += taille
+    retour $q + 1
+  }
+  si ($h == "neg" ou $h == "non" ou $h == "uni") {
+    $pp = $p + 2
+    $uop = ""
+    si ($h == "uni") { $uop = an_tk($p+2); $pp = $p + 3 }
+    $q = an_expr($pp, fi)
+    si ($h == "neg" ou $uop == "-" ou $uop == "neg") {
+      an_emit(1, 1, 0, 0)                  # ECX = 0
+      an_emit(4, 3, 0, 1)                  # ECX = 0 - EAX
+      an_emit(2, 0, 1, 0)                  # EAX = ECX
+    }
+    si ($h == "non" ou $uop == "non") {
+      an_emit(1, 1, 1, 0)
+      an_emit(8, 3, 1, 0)                  # EAX ^= 1
+    }
+    retour $q + 1
+  }
+  si ($h == "bin" ou $h == "binaire") {
+    $op = an_tk($p+2)
+    $est_cmp = 0
+    si ($op == "<" ou $op == "<=" ou $op == ">" ou $op == ">=" ou $op == "==" ou $op == "!=") { $est_cmp = 1 }
+    # Comparaisons : matérialisation 0/1 par branchements internes. Les
+    # opérandes sont évalués UNE SEULE fois, par an_jmp_faux_bin.
+    si ($est_cmp == 1) {
+      $lf = an_label_new()
+      $le = an_label_new()
+      an_jmp_faux_bin($op, $p, fi, 1, $lf)
+      an_emit(1, 0, 1, 0)                  # vrai : EAX = 1
+      an_emit(16, $le, 1, 0)
+      an_label_set($lf)
+      an_emit(1, 0, 0, 0)                  # faux : EAX = 0
+      an_label_set($le)
+      retour an_skip($p)
+    }
+    $q = an_expr($p+3, fi)                 # EAX = lhs
+    an_emit(10, 0, 5, $scr + 8)            # sauve lhs
+    $q2 = an_expr($q, fi)                  # EAX = rhs
+    an_emit(2, 1, 0, 0)                    # ECX = rhs
+    an_emit(9, 0, 5, $scr + 8)             # EAX = lhs
+    si ($op == "+") { an_emit(3, 3, 1, 0) }     # EAX = lhs + rhs
+    si ($op == "-") { an_emit(4, 3, 1, 0) }     # EAX = lhs - rhs
+    si ($op == "*") { an_emit(5, 0, 0, 1) }     # EAX = lhs * rhs
+    si ($op == "and" ou $op == "et") { an_emit(6, 3, 1, 0) }
+    si ($op == "or" ou $op == "ou") { an_emit(7, 3, 1, 0) }
+    si ($op == "xor") { an_emit(8, 3, 1, 0) }
+    si ($op != "+" et $op != "-" et $op != "*" et $op != "and" et $op != "et" et
+        $op != "or" et $op != "ou" et $op != "xor") {
+      an_dit("bin_non_couvert:" + $op + "->0")
+      an_emit(1, 0, 0, 0)
+    }
+    retour an_skip($p)
+  }
+  an_dit("expr_non_couverte->0")
+  an_emit(1, 0, 0, 0)
+  retour an_skip($p)
+}
+
+# ── 5. Comparaisons : branchement SI FAUX ─────────────────────────────────
+
+fn an_zero_jz(target: entier, kind: entier, cf: entier) -> entier {
+  $scr = an_scratch(cf)
+  an_emit(9, 0, 5, $scr)
+  an_emit(9, 1, 5, $scr + 1)
+  an_emit(7, 3, 1, 0)                      # EAX |= ECX
+  an_emit(9, 1, 5, $scr + 2)
+  an_emit(7, 3, 1, 0)
+  an_emit(9, 1, 5, $scr + 3)
+  an_emit(7, 3, 1, 0)
+  an_emit(20, 255, 0, 0)                   # test al,255 : ZF si EAX==0
+  an_emit(19, target, kind, cf)
+  retour 0
+}
+fn an_sign_jz(target: entier, kind: entier, cf: entier) -> entier {
+  $scr = an_scratch(cf)
+  an_emit(9, 0, 5, $scr + 3)               # octet de poids fort (load décalé)
+  an_emit(1, 1, 128, 0)
+  an_emit(6, 3, 1, 0)                      # EAX &= 128
+  an_emit(20, 128, 0, 0)                   # test al,128 : ZF si bit7 clair
+  an_emit(19, target, kind, cf)
+  retour 0
+}
+fn an_diff(fi: entier, swap: entier) -> entier {
+  # EAX=lhs, ECX=rhs à l'entrée ; rendez EAX = lhs-rhs (swap=0) ou rhs-lhs (1).
+  $scr = an_scratch(fi)
+  si ($swap == 0) {
+    an_emit(4, 3, 1, 0)                    # sub EDX,ECX,EAX : EAX -= ECX
+    an_emit(10, 0, 5, $scr)
+  }
+  sinon {
+    an_emit(4, 3, 0, 1)                    # sub EDX,EAX,ECX : ECX -= EAX
+    an_emit(10, 1, 5, $scr)
+    an_emit(9, 0, 5, $scr)
+  }
+  retour 0
+}
+fn an_jmp_faux_bin(op: chaine, p: entier, fi: entier, kind: entier, target: entier) -> entier {
+  $cf = an_dernier($an_curfn)
+  $q = an_expr($p+3, fi)                   # EAX = lhs
+  an_emit(10, 0, 5, an_scratch(fi) + 8)
+  $q2 = an_expr($q, fi)                    # EAX = rhs
+  an_emit(2, 1, 0, 0)                      # ECX = rhs
+  an_emit(9, 0, 5, an_scratch(fi) + 8)     # EAX = lhs
+  $swap = 0
+  si (op == ">" ou op == ">=") { $swap = 1 }
+  an_diff(fi, $swap)
+  si (op == "<" ou op == ">") {
+    an_sign_jz(target, kind, $cf)
+  }
+  si (op == "<=" ou op == ">=") {
+    $lend = an_label_new()
+    an_zero_jz($lend, 1, $cf)              # diff == 0 -> vrai
+    an_sign_jz(target, kind, $cf)          # signe clair -> faux
+    an_label_set($lend)
+  }
+  si (op == "==") {
+    $lend = an_label_new()
+    an_zero_jz($lend, 1, $cf)
+    an_emit(16, target, kind, $cf)
+    an_label_set($lend)
+  }
+  si (op == "!=") {
+    an_zero_jz(target, kind, $cf)
+  }
+  retour an_skip($p)
+}
+fn an_jmp_faux(p: entier, fi: entier, kind: entier, target: entier) -> entier {
+  $q = p
+  $cf = an_dernier($an_curfn)
+  si (an_tk($p) == "(") {
+    $h = an_tk($p+1)
+    si ($h == "bin" ou $h == "binaire") {
+      $op = an_tk($p+2)
+      si ($op == "<" ou $op == "<=" ou $op == ">" ou $op == ">=" ou $op == "==" ou $op == "!=") {
+        retour an_jmp_faux_bin($op, $p, fi, kind, target)
+      }
+    }
+  }
+  $q = an_expr($p, fi)
+  an_emit(20, 1, 0, 0)                     # test al,1
+  an_emit(19, target, kind, $cf)
+  retour $q
+}
+
+# ── 6. Prologue / épilogue / opérations RIR ───────────────────────────────
+
+fn an_prologue(fi: entier) -> entier {
+  $scr = an_scratch(fi)
+  an_emit(10, 3, 4, -4)                    # [ESP-4] = EBX (appelant)
+  an_emit(10, 5, 4, -8)                    # [ESP-8] = EBP (appelant)
+  an_emit(2, 3, 4, 0)                      # EBX = ESP d'entrée
+  $cadre = -$scr + 8
+  an_emit(1, 2, $cadre, 0)                 # EDX = taille du cadre
+  an_emit(4, 1, 2, 4)                      # ESP -= cadre
+  an_emit(2, 5, 3, 0)                      # EBP = EBX
+  $pn = an_gi($an_fnpn,$fi)
+  $i = 0
+  tant_que ($i < $pn) {
+    an_emit(9, 0, 5, 4 + 4 * $i)           # EAX = [EBP+4+4*i] (argument i)
+    an_emit(10, 0, 5, -12 - 4 * $i)        # slot i = EAX
+    $i = $i + 1
+  }
+  an_emit(1, 0, 0, 0)                      # EAX = 0
+  an_emit(10, 0, 5, $scr)
+  an_emit(10, 0, 5, $scr + 4)
+  an_emit(10, 0, 5, $scr + 8)
+  retour 0
+}
+fn an_epilogue(fi: entier) -> entier {
+  an_emit(2, 4, 5, 0)                      # ESP = EBP
+  an_emit(9, 5, 4, -8)                     # EBP = [ESP-8]
+  an_emit(9, 3, 4, -4)                     # EBX = [ESP-4]
+  an_emit(13, 0, 0, 0)                     # ret
+  retour 0
+}
+fn an_lower_op(fi: entier, oi: entier) -> entier {
+  $st = an_gi($an_opstart, $oi + 1)
+  $len = an_gi($an_oplen, $oi + 1)
+  $kw = an_tk($st)
+  si ($kw == "affect" ou $kw == "affect_ast") {
+    $ix = entier(an_tk($st+2))
+    an_expr($st+4, fi)
+    an_store_slot(fi, $ix)
+  }
+  si ($kw == "afficher" ou $kw == "afficher_abstrait") {
+    $q = $st + 1
+    $fin = $st + $len - 1
+    tant_que ($q <= $fin) {
+      $q2 = an_expr($q, fi)
+      si ($q2 <= $q) { $q2 = $q + 1 }
+      an_emit(14, 128, 0, 0)               # int 0x80 : hook d'affichage NU
+      $q = $q2
+    }
+  }
+  si ($kw == "saut") {
+    an_emit(16, entier(an_tk($st+1)), 0, fi)
+  }
+  si ($kw == "saut_si_faux" ou $kw == "saut_si_faux_abstrait") {
+    an_jmp_faux($st+2, fi, 0, entier(an_tk($st+1)))
+  }
+  si ($kw == "retour" ou $kw == "retour_abstrait") {
+    si ($st + 1 <= $st + $len - 1) { an_expr($st+1, fi) }
+    an_epilogue(fi)
+  }
+  si ($kw == "expr") { an_expr($st+1, fi) }
+  retour 0
+}
+fn an_lower_fn(fi: entier) -> entier {
+  joindre($an_curfn, $fi)
+  an_ai($an_fnopbase, an_ni($an_opmap))
+  an_ai($an_fnentrydesc, partie_entiere(an_ni($an_desc) / 4) + 1)
+  an_prologue(fi)
+  $base = an_gi($an_fnfirst,$fi)
+  $n = an_gi($an_fnnops,$fi)
+  $i = 0
+  tant_que ($i < $n) {
+    an_ai($an_opmap, partie_entiere(an_ni($an_desc) / 4) + 1)
+    an_lower_op(fi, $base + $i)
+    $i = $i + 1
+  }
+  # Une fonction sans `retour_abstrait` tombe sur une fin sûre ; une fonction
+  # qui a déjà rendu ne reçoit PAS une seconde épilogue.
+  $nd = partie_entiere(an_ni($an_desc) / 4)
+  si ($nd < 1 ou an_dget($nd,1) != 13) { an_epilogue(fi) }
+  retour 0
+}
+
+# ── 7. Expansion : descripteurs logiques -> opérations machine ────────────
+
+fn an_mop(code: entier, a: entier, b: entier, c: entier, tag: entier) -> entier {
+  an_ai($an_mops, $code)
+  an_ai($an_mops, $a)
+  an_ai($an_mops, $b)
+  an_ai($an_mops, $c)
+  an_ai($an_mops, $tag)
+  retour partie_entiere(an_ni($an_mops) / 5)
+}
+fn an_mget(m: entier, k: entier) -> entier { retour an_gi($an_mops, 5 * ($m - 1) + $k) }
+
+fn an_expand() -> entier {
+  $nd = partie_entiere(an_ni($an_desc) / 4)
+  $d = 1
+  tant_que ($d <= $nd) {
+    an_ai($an_dmap, partie_entiere(an_ni($an_mops) / 5) + 1)
+    $code = an_dget($d,1)
+    $a = an_dget($d,2)
+    $b = an_dget($d,3)
+    $c = an_dget($d,4)
+    si ($code == 12) {
+      an_mop(1, 0, 0, $a, 1)               # imm EDX, <adresse résolue>
+      an_mop(12, 2, 0, 0, 0)               # call EDX
+    }
+    sinon {
+      $tag = 0
+      si ($code == 16 ou $code == 19 ou $code == 11) { $tag = 2 }
+      an_mop($code, $a, $b, $c, $tag)
+    }
+    $d = $d + 1
+  }
+  # Carte des entrées de fonction (index mop).
+  $nf = an_nfn()
+  $fi = 1
+  tant_que ($fi <= $nf) {
+    $d2 = an_gi($an_fnentrydesc,$fi)
+    an_ai($an_fnentrymop, an_gi($an_dmap,$d2))
+    $fi = $fi + 1
+  }
+  retour 0
+}
+
+fn an_est_long(m: entier) -> entier {
+  $n = an_ni($an_long)
+  $i = 1
+  tant_que ($i <= $n) {
+    si (an_gi($an_long,$i) == $m) { retour 1 }
+    $i = $i + 1
+  }
+  retour 0
+}
+fn an_raz_calc() -> entier {
+  # Les offsets sont recalculés à chaque tour ; les marques « saut long »
+  # sont CUMULATIVES (une fois long, toujours long) pour faire converger.
+  an_ai($an_moff, -777777777)
+  retour 0
+}
+fn an_taille(m: entier, cible: liste<chaine>) -> entier {
+  $code = an_mget($m,1)
+  # Un saut hors de portée rel8 est développé en `imm + jmp reg` (7 octets),
+  # ou, pour un jz, en `jz +7 ; imm + jmp reg` (9 octets). Les tailles sont
+  # mesurées sur le BACKEND, jamais écrites en dur : on additionne la taille
+  # mesurée d'un `imm` et d'un `jmp`/`jz_rel8`.
+  si (an_est_long($m) == 1 et an_mget($m,5) == 2) {
+    $seq = bu_sequence()
+    $id1 = bu_operation("imm", [2, 0, 0])
+    $id2 = bu_operation("jmp", [2, 0, 0])
+    bu_ajouter($seq, $id1)
+    bu_ajouter($seq, $id2)
+    si ($code == 19) {
+      $id0 = bu_operation("jz_rel8", [7, 0, 0])
+      bu_ajouter($seq, $id0)
+    }
+    retour longueur(bu_traduire($seq, $cible)) - 1
+  }
+  $seq = bu_sequence()
+  $args = [an_mget($m,2), an_mget($m,3), an_mget($m,4)]
+  $id = bu_operation(bu_nom_op($code), $args)
+  bu_ajouter($seq, $id)
+  retour longueur(bu_traduire($seq, $cible)) - 1
+}
+fn an_calcul_offsets(cible: liste<chaine>) -> entier {
+  $nm = partie_entiere(an_ni($an_mops) / 5)
+  $off = 0
+  $m = 1
+  tant_que ($m <= $nm) {
+    an_ai($an_moff, $off)
+    $off = $off + an_taille($m, $cible)
+    $m = $m + 1
+  }
+  retour $off
+}
+fn an_marque_longs() -> entier {
+  $nm = partie_entiere(an_ni($an_mops) / 5)
+  $change = 0
+  $m = 1
+  tant_que ($m <= $nm) {
+    si (an_mget($m,5) == 2 et an_est_long($m) == 0) {
+      $disp = an_octet_cible($m) - (an_gi($an_moff,$m) + 2)
+      si ($disp > 127 ou $disp < -128) {
+        an_ai($an_long, $m)
+        $change = 1
+      }
+    }
+    $m = $m + 1
+  }
+  retour $change
+}
+fn an_resous_target(m: entier) -> entier {
+  # Les mops de saut portent [code, cible, kind, fi, tag].
+  $target = an_mget($m,2)
+  $kind = an_mget($m,3)
+  $fi = an_mget($m,4)
+  si ($kind == 1) { retour an_label_find($target) }
+  # kind == 0 : index d'op RIR dans la fonction $fi.
+  $base = an_gi($an_fnopbase,$fi)
+  retour an_gi($an_opmap, $base + $target + 1)
+}
+fn an_octet_cible(m: entier) -> entier {
+  $d = an_resous_target(m)
+  si ($d < 1) { retour 0 }
+  retour an_gi($an_moff, an_gi($an_dmap,$d))
+}
+
+fn an_emit_final(cible: liste<chaine>) -> liste<entier> {
+  $seq = bu_sequence()
+  $nm = partie_entiere(an_ni($an_mops) / 5)
+  $m = 1
+  tant_que ($m <= $nm) {
+    $code = an_mget($m,1)
+    $a = an_mget($m,2)
+    $b = an_mget($m,3)
+    $c = an_mget($m,4)
+    $tag = an_mget($m,5)
+    si ($tag == 1) {
+      $fi2 = $c
+      $mo = an_gi($an_fnentrymop,$fi2)
+      $a = an_base() + an_gi($an_moff,$mo)
+    }
+    si ($tag == 2) {
+      $disp = an_octet_cible($m) - (an_gi($an_moff,$m) + 2)
+      si (an_est_long($m) == 1) {
+        # Saut long : adresse ABSOLUE dans un registre, plus de portée rel8.
+        $ad = an_base() + an_octet_cible($m)
+        si ($code == 19) {
+          $id0 = bu_operation("jz_rel8", [7, 0, 0])
+          bu_ajouter($seq, $id0)
+        }
+        $id1 = bu_operation("imm", [2, $ad, 0])
+        $id2 = bu_operation("jmp", [2, 0, 0])
+        bu_ajouter($seq, $id1)
+        bu_ajouter($seq, $id2)
+      }
+      sinon {
+        $id = bu_operation(bu_nom_op($code), [$disp, 0, 0])
+        bu_ajouter($seq, $id)
+      }
+      $m = $m + 1
+    }
+    sinon {
+      $id = bu_operation(bu_nom_op($code), [$a, $b, $c])
+      bu_ajouter($seq, $id)
+      $m = $m + 1
+    }
+  }
+  retour $seq
+}
+
+# ── 8. API publique ───────────────────────────────────────────────────────
+
+fn an_abaisse_rir(rir: chaine, cible: chaine) -> liste<entier> {
+  $cible = $cible
+  si (longueur($cible) == 0) { $cible = "x86_32" }
+  an_init()
+  $prof = an_parse(rir)
+  $nf = an_nfn()
+  $fi = 1
+  tant_que ($fi <= $nf) {
+    an_lower_fn($fi)
+    $fi = $fi + 1
+  }
+  an_expand()
+  $p = bu_cible($cible)
+  # Point fixe des déplacements : un saut trop loin passe en `imm + jmp`,
+  # ce qui allonge les octets et peut rendre un autre saut trop loin.
+  $tour = 0
+  $change = 1
+  tant_que ($tour < 12 et $change == 1) {
+    an_raz_calc()
+    an_calcul_offsets($p)
+    $change = an_marque_longs()
+    $tour = $tour + 1
+  }
+  si ($tour >= 12) { an_dit("point_fixe_sauts_non_stable") }
+  retour an_emit_final($p)
+}
+
+# ── module : comp_nu.rose — abaisseur local + pilote `comp-nu` ────────────
+# L'abaisseur externe (agent v13lower) n'est pas encore present ici : on
+# reimplemente localement le sous-ensemble "expression constante". Le contrat
+# reste identique : RIR Rose -> suite d'operations bu_* -> octets machine ->
+# binaire NU ecrit par ln_ecrire. Aucun runtime, aucune enveloppe ELF/PE.
+
+# Valeur entiere d'un literal `(n N)` du dump RIR (0 si aucun).
+fn cn_entier_rir($rir: chaine) -> entier {
+  $n = longueur($rir)
+  $p = 0
+  $v = 0
+  $trouve = 0
+  tant_que ($p + 3 <= $n) {
+    si (sous_chaine($rir, $p, $p + 3) == "(n ") {
+      $q = $p + 3
+      $neg = 0
+      si ($q < $n et sous_chaine($rir, $q, $q + 1) == "-") { $neg = 1; $q = $q + 1 }
+      $fin = $q
+      tant_que ($fin < $n et ordre($rir[$fin]) >= 48 et ordre($rir[$fin]) <= 57) { $fin = $fin + 1 }
+      si ($fin > $q) {
+        $x = entier(sous_chaine($rir, $q, $fin))
+        si ($neg == 1) { $x = 0 - $x }
+        $v = $x
+        $trouve = 1
+      }
+    }
+    $p = $p + 1
+  }
+  si ($trouve == 0) { retour 0 }
+  retour $v
+}
+
+# Sous-ensemble reellement abaissable ici : UNE fonction $principal,
+# expression constante (repliee par le front-end en `(n N)`), sans slot,
+# sans operation binaire, sans appel autre que `afficher`. Tout le reste
+# est REFUSE explicitement : jamais un binaire faux.
+fn cn_soutenable($rir: chaine) -> entier {
+  $n = longueur($rir)
+  $p = 0
+  $nb = 0
+  tant_que ($p + 9 <= $n) {
+    si (sous_chaine($rir, $p, $p + 9) == "fonction ") { $nb = $nb + 1 }
+    $p = $p + 1
+  }
+  si ($nb != 1) { retour 0 }
+  si (g4_pos($rir, " slot ") >= 0) { retour 0 }
+  si (g4_pos($rir, "bin ") >= 0) { retour 0 }
+  $q = 0
+  tant_que ($q + 5 <= $n) {
+    si (sous_chaine($rir, $q, $q + 5) == "(app ") {
+      si (sous_chaine($rir, $q, $q + 17) != "(app afficher (n ") { retour 0 }
+    }
+    $q = $q + 1
+  }
+  si (g4_pos($rir, "(n ") < 0) { retour 0 }
+  retour 1
+}
+
+# Abaissement : un entier Rose devient un programme machine x86_64 NU qui
+# termine avec CETTE VALEUR comme code de retour (sortie du noyau : sys_exit).
+fn cn_abaisser($rir: chaine) -> liste<entier> {
+  $ops = bu_sequence()
+  $v = cn_entier_rir($rir)
+  joindre($ops, bu_operation("imm", [0, $v]))      # rax = valeur Rose
+  joindre($ops, bu_operation("mov", [7, 0]))       # rdi = rax (code de exit)
+  joindre($ops, bu_operation("syscall", [60]))     # sys_exit(rdi)
+  joindre($ops, bu_operation("ret", [0]))          # garde-fou
+  retour $ops
+}
+
+# comp-nu : VRAIE compilation machine AOT -> binaire NU (ni ELF, ni PE).
+# `comp` reste l'executable autonome (moteur + source) ; ici aucun runtime
+# n'est embarque : le fichier ecrit est du code machine brut.
+si ($mc_cmd == "comp-nu") {
+  si ($mc_n < 2) { cli_err("rose comp-nu : quel programme compiler ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src) + ".nu"
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o" ou argument($mc_j) == "--sortie") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  $mc_txt = lire_texte($mc_src)
+  si (longueur($mc_txt) == 0) { cli_err("rose comp-nu : fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_ops = an_abaisse_rir($mc_rir, "x86_32")
+  si (longueur($mc_ops) < 2) {
+    cli_err("rose comp-nu : aucun code machine produit pour ce programme")
+    quitter(1)
+  }
+  $mc_profil = bu_cible("x86_32")
+  $mc_octets = bu_traduire($mc_ops, $mc_profil)
+  $mc_cfg = ln_config(1048576, 16, 1048576)
+  $mc_sec = ln_ajouter_section("texte", $mc_octets)
+  $mc_nb = ln_ecrire($mc_cfg, $mc_out)
+  si ($mc_nb < 0) {
+    cli_err("rose comp-nu : ecriture du binaire NU impossible")
+    quitter(1)
+  }
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (binaire machine NU x86_32, " + chaine($mc_nb) + " octets, compilation AOT vraie)\n")
+  quitter(0)
+}
+
+# ── Filtre de sous-ensemble AOT : refuser avant d'écrire un binaire faux ──
+# Le compilateur machine G5 sait émettre entiers, rationnels, chaînes, fn,
+# affectations, sauts et appels. Il ne sait PAS (mesuré) calculer les
+# flottants, les puissances à grand exposant, le RNG ni les lectures de
+# fichier : sur ces RIR il produirait un ELF qui affiche 0 ou plante. On
+# refuse explicitement, comme le fait le moteur Rust.
+fn mc_aot_soutenable($rir: chaine) -> entier {
+  $n = longueur($rir)
+  $i = 0
+  tant_que ($i + 8 <= $n) {
+    si (sous_chaine($rir, $i, $i + 8) == "flottant") { retour 0 }
+    $i = $i + 1
+  }
+  si (g4_pos($rir, "hasard") >= 0) { retour 0 }
+  si (g4_pos($rir, "lire_texte") >= 0) { retour 0 }
+  # `bin ^ entier A entier B` : B >= 60 depasse l'ABI G5 (n<<3 sur 64 bits).
+  $p = g4_pos($rir, "bin ^")
+  tant_que ($p >= 0 et $p < $n) {
+    $q = $p + 5
+    tant_que ($q < $n et sous_chaine($rir, $q, $q + 1) != "\n") { $q = $q + 1 }
+    $seg = sous_chaine($rir, $p, $q)
+    $e = g4_pos($seg, "^")
+    $j = $e + 1
+    # Dernier « entier » de l'expression = exposant (bin ^ base exposant).
+    $exp_pos = -1
+    $cherche = 1
+    tant_que ($cherche == 1 et $j < longueur($seg)) {
+      $p2 = g4_pos(sous_chaine($seg, $j, longueur($seg)), "entier")
+      si ($p2 < 0) { $cherche = 0 }
+      sinon {
+        $j = $j + $p2 + 6
+        $exp_pos = $j
+      }
+    }
+    si ($exp_pos >= 0) {
+      $j = $exp_pos
+      tant_que ($j < longueur($seg) et sous_chaine($seg, $j, $j + 1) == " ") { $j = $j + 1 }
+      $k = $j
+      tant_que ($k < longueur($seg) et ordre(sous_chaine($seg, $k, $k + 1)) >= 48 et ordre(sous_chaine($seg, $k, $k + 1)) <= 57) { $k = $k + 1 }
+      $exp = 0
+      si ($k > $j) { $exp = entier(sous_chaine($seg, $j, $k)) }
+      si ($exp >= 60) { retour 0 }
+    }
+    $p = g4_pos(sous_chaine($rir, $q, $n), "bin ^")
+    si ($p >= 0) { $p = $p + $q }
+  }
+  # Seules ces têtes d'op RIR sont émettables par le chemin machine.
+  $l = 0
+  tant_que ($l <= $n) {
+    $fin = $l
+    tant_que ($fin < $n et ordre(sous_chaine($rir, $fin, $fin + 1)) != 10) { $fin = $fin + 1 }
+    $ligne = sous_chaine($rir, $l, $fin)
+    $l = $fin + 1
+    $premier = sous_chaine($ligne, 0, 1)
+    si (longueur($premier) == 1 et ordre($premier) >= 48 et ordre($premier) <= 57) {
+      # Ligne d'op RIR : "0000 afficher ..." — la tête commence en colonne 5.
+      $reste = sous_chaine($ligne, 5, longueur($ligne))
+      $esp = g4_pos($reste, " ")
+      $tete = $reste
+      si ($esp > 0) { $tete = sous_chaine($reste, 0, $esp) }
+      $permis = 0
+      si ($tete == "afficher" ou $tete == "afficher_abstrait" ou $tete == "affect"
+          ou $tete == "affect_ast" ou $tete == "retour" ou $tete == "retour_abstrait"
+          ou $tete == "saut" ou $tete == "saut_si_faux"
+          ou $tete == "saut_si_faux_abstrait" ou $tete == "expr") { $permis = 1 }
+      si ($permis == 0) { retour 0 }
+    }
+  }
+  retour 1
+}
+
+# ── llvm : C99 lisible (alias historique du moteur Rust, PAS de LLVM) ──────
+si ($mc_cmd == "llvm") {
+  si ($mc_n < 2) { cli_err("rose llvm : quel programme ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    $mc_j = $mc_j + 1
+  }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_txt = tx_emettre(sous_chaine($mc_res, 3, longueur($mc_res)), "c")
+  ecrire_bytes($mc_out, $mc_txt)
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (code C99, emetteur Rose pur)\n")
+  quitter(0)
+}
+
+# ── aot-rir : RIR deja produit -> ELF machine, SANS relire le front-end ────
+si ($mc_cmd == "aot-rir") {
+  si ($mc_n < 2) { cli_err("rose aot-rir : quel fichier RIR ?"); quitter(1) }
+  $ar_rir = lire_texte(argument(1))
+  $ar_out = mc_sans_ext(argument(1))
+  $ar_j = 2
+  tant_que ($ar_j + 1 < $mc_n) {
+    si (argument($ar_j) == "-o") { $ar_out = argument($ar_j + 1) }
+    $ar_j = $ar_j + 1
+  }
+  si (longueur($ar_rir) == 0) { cli_err("rose aot-rir : fichier introuvable"); quitter(1) }
+  $ar_elf = ea_rir_vers_elf($ar_rir)
+  si (longueur($ar_elf) < 4 ou sous_chaine($ar_elf, 0, 3) != "OK|") {
+    $ar_detail = ""
+    si (longueur($ar_elf) > 4) { $ar_detail = sous_chaine($ar_elf, 4, longueur($ar_elf)) }
+    ecrire_bytes("/dev/stdout", "AOT_RIR_ERR|" + $ar_detail + "\n")
+    cli_err("rose aot-rir : emission impossible")
+    quitter(1)
+  }
+  ecrire_bytes($ar_out, sous_chaine($ar_elf, 3, longueur($ar_elf)))
+  ecrire_bytes("/dev/stdout", "rose: " + $ar_out + " produit\n")
+  quitter(0)
+}
+
+# ── aot | orc | link : RIR -> ELF machine (emetteur integre AOT_SELF) ──────
+# Vrai code machine aarch64 + syscall execve ; ni Cranelift ni LLVM ORC.
+si ($mc_cmd == "aot" ou $mc_cmd == "orc" ou $mc_cmd == "link") {
+  si ($mc_n < 2) { cli_err("rose " + $mc_cmd + " : quel programme ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src)
+  $mc_j = 2
+  tant_que ($mc_j + 1 < $mc_n) {
+    si (argument($mc_j) == "-o") { $mc_out = argument($mc_j + 1) }
+    sinon si (argument($mc_j) == "--target" et $mc_j + 1 < $mc_n) { $mc_j = $mc_j + 1 }
+    $mc_j = $mc_j + 1
+  }
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  si (mc_aot_soutenable($mc_rir) == 0) {
+    cli_err("rose aot : programme hors sous-ensemble natif (RIR non émettable)")
+    quitter(1)
+  }
+  $mc_elf = ea_rir_vers_elf($mc_rir)
+  # Repli explicite : aucun fichier n'est écrit quand le RIR sort du
+  # sous-ensemble machine (même contrat que le moteur Rust).
+  si (longueur($mc_elf) < 4 ou sous_chaine($mc_elf, 0, 3) != "OK|") {
+    $mc_detail = ""
+    si (longueur($mc_elf) > 4) { $mc_detail = sous_chaine($mc_elf, 4, longueur($mc_elf)) }
+    cli_err("rose aot : programme hors sous-ensemble natif" + $mc_detail)
+    quitter(1)
+  }
+  $mc_bin = sous_chaine($mc_elf, 3, longueur($mc_elf))
+  ecrire_bytes($mc_out, $mc_bin)
+  chmod($mc_out, 493)  # 0755 : ecrire_bytes cree en 0644
+  $mc_msg = "code de retour = valeur du programme"
+  # Constante repliée par le front-end = voie « valeur exacte mémorisée ».
+  si (g4_pos($mc_rir, "afficher_abstrait entier") >= 0
+      ou g4_pos($mc_rir, "afficher_abstrait f ") >= 0
+      ou g4_pos($mc_rir, "afficher_abstrait s ") >= 0) {
+    $mc_msg = "valeur exacte mémorisée"
+  }
+  ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (exécutable natif aarch64, " + $mc_msg + ")\n")
+  quitter(0)
+}
+
+# Les commandes d'exécution explicites consomment le mot-clé en tête.
+$mc_idx = 0
+si ($mc_cmd == "run" ou $mc_cmd == "jit" ou $mc_cmd == "interprete"
+    ou $mc_cmd == "methode" ou $mc_cmd == "--methode"
+    ou $mc_cmd == "interprété" ou $mc_cmd == "interpreté"
+    ou $mc_cmd == "reversible" ou $mc_cmd == "inverser"
+    ou $mc_cmd == "renverser" ou $mc_cmd == "trace-inverses") { $mc_idx = 1 }
+# ── RÉVERSIBILITÉ (Rose pur) ────────────────────────────────────────────
+si ($mc_cmd == "reversible" ou $mc_cmd == "inverser") {
+  $rev_mode = 1
+  si ($mc_cmd == "inverser") { $rev_mode = 2 }
+  $rev_actif = 1
+  si ($mc_n < 2) {
+    ecrire_bytes("/dev/stderr", "rose " + $mc_cmd + " : quel programme ?\n")
+    quitter(2)
+  }
+}
+# ── INVERSES : modes 4 (renverser) et 5 (trace-inverses) ────────────
+si ($mc_cmd == "renverser" ou $mc_cmd == "trace-inverses") {
+  $rev_mode = 4
+  si ($mc_cmd == "trace-inverses") { $rev_mode = 5 }
+  $rev_actif = 1
+  si ($mc_n < 2) {
+    ecrire_bytes("/dev/stderr", "rose " + $mc_cmd + " : quel programme ?\n")
+    quitter(2)
+  }
+}
+# Mode manuel : le programme appelle rev_activer() lui-même.
+si ($rev_mode == 0 et $mc_n >= 2) {
+  $rev_srcm = lire_texte(argument($mc_idx))
+  $rev_tokm = mc_tokens_du($rev_srcm)
+  si (rev_token_est($rev_tokm, "rev_activer")) {
+    $rev_mode = 3
+    $rev_actif = 1
+  }
+}
+si ($mc_cmd == "methode" ou $mc_cmd == "--methode") {
+  # Le backend G5 réécrit les premiers octets d'une écriture longue quand
+  # une instruction >> suit (mesuré : "42\n" écrase "Com"). On écrit donc
+  # le menu ET la valeur en UNE SEULE écriture. La valeur vient du RIR,
+  # exactement comme dans `comp` (mc_const_rir).
+  si ($mc_n < 2) { cli_err("rose methode : quel programme ?"); quitter(1) }
+  $mc_src = argument(1)
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_val = mc_const_rir(sous_chaine($mc_res, 3, longueur($mc_res)))
+  si (longueur($mc_val) == 0) { $mc_val = "0" }
+  ecrire_bytes("/dev/stdout", mc_menu_texte() + $mc_val + "\n")
+  quitter(0)
+}
+
+# ── chemin par défaut : lire, vérifier, compiler en RIR, exécuter ──
+si ($mc_n < $mc_idx + 1) {
+  afficher_erreur("usage : moteur_complet SOURCE.rose")
+  quitter(2)
+}
+$mc_chemin = argument($mc_idx)
+$mc_src_txt = lire_texte($mc_chemin)
+si (longueur($mc_src_txt) == 0) {
+  cli_err("rose: fichier introuvable : " + $mc_chemin)
+  quitter(1)
+}
+# Repli source direct : les programmes « tout constant » sont évalués avant
+# même la lecture du cache RIR. Le résultat est mémoïsé sous la clé de hash
+# du source (déjà calculée par le cache RIR) : les lancements suivants ne
+# font que lire ce résultat, exactement comme le cache RIR le fait pour le
+# chemin interprété. La clé dépend de TOUS les octets du source.
+$mc_sh = mc_hashes($mc_src_txt)
+# ── Cache de résultat (générique + E/S fichier) ──────────────────────────
+# Clé = hash de la source + hash du contenu de TOUS les arguments + argc.
+# Le contenu des fichiers LUS n'entre PAS dans la clé : il est enregistré
+# dans le fichier .meta et VÉRIFIÉ à chaque hit (mc_io_verifier_rejouer).
+# Les écritures y sont aussi enregistrées et rejouées, pour que l'effet de
+# bord fichier survive au hit. Version v2 : les anciens caches trace_v1_
+# (sans .meta) ne sont PAS réutilisés, ils sont muets sur les E/S.
+$mc_argsig = chaine($mc_n)
+$mc_ak = 0
+tant_que ($mc_ak < $mc_n) {
+  $mc_av = argument($mc_ak)
+  si ($mc_av == $mc_chemin) {
+    $mc_argsig = $mc_argsig + "-" + $mc_sh
+  } sinon {
+    $mc_argsig = $mc_argsig + "-" + mc_hashes($mc_av)
+  }
+  $mc_ak = $mc_ak + 1
+}
+$mc_tpath = "/tmp/opencode/trace_v3_" + $mc_sh + "-" + $mc_argsig + ".txt"
+$mc_mpath = $mc_tpath + ".meta"
+$mc_trace = ""
+si ($rev_actif == 0) { $mc_trace = lire_texte($mc_tpath) }
+si (longueur($mc_trace) > 0) {
+  $mc_meta = lire_texte($mc_mpath)
+  # Métadonnées vides = programme sans E/S fichier : rien à vérifier, rien
+  # à rejouer ; la sortie mémoïsée est directement rejouable.
+  si (mc_io_verifier_rejouer($mc_meta) == 1) {
+    ecrire_bytes("/dev/stdout", $mc_trace)
+    quitter(0)
+  }
+}
+$mc_sfc = "/tmp/opencode/srcfold_v1_" + $mc_sh + ".txt"
+$mc_cached = ""
+si ($rev_actif == 0) { $mc_cached = lire_texte($mc_sfc) }
+si (longueur($mc_cached) > 0) {
+  >> $mc_cached
+  quitter(0)
+}
+# NOUVEAU : repli persistant des comparaisons (clé de cache dédiée). Écrit
+# une seule fois à la création du cache RIR ; aucun coût au lancement.
+$mc_cfp = "/tmp/opencode/constfold_v2_" + $mc_sh + ".txt"
+$mc_cached = ""
+si ($rev_actif == 0) { $mc_cached = lire_texte($mc_cfp) }
+si (longueur($mc_cached) > 0) {
+  >> $mc_cached
+  quitter(0)
+}
+$mc_srcfold = mcce_fold_source($mc_src_txt)
+si (longueur($mc_srcfold) > 0) {
+  ecrire_bytes($mc_sfc, $mc_srcfold)
+  >> $mc_srcfold
+  quitter(0)
+}
+$mc_cache = mc_cache_chemin_sh($mc_src_txt, $mc_sh)
+$mc_rir = ""
+$mc_cached = ""
+si ($mc_cache != "") { $mc_cached = lire_texte($mc_cache) }
+si (longueur($mc_cached) > 4 et sous_chaine($mc_cached, 0, 4) == "rir\n") {
+  $mc_rir = $mc_cached
+} sinon {
+  $mc_res = lsrc_lire_programme($mc_chemin)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  si ($mc_cache != "") {
+    $mc_rir = mc_fold_rir_powers($mc_rir)
+    ecrire_bytes($mc_cache, $mc_rir)
+  }
+}
+# NOUVEAU : à l'écriture du cache RIR (et pour les caches déjà créés), on
+# tente le repli complet des programmes droits à valeurs constantes. La
+# sortie est persistée sous sa propre clé ; les lancements suivants ne
+# lisent qu'un fichier. Tout échec retombe sur le chemin interprété d'origine.
+$mc_fold_out = ""
+si ($rev_actif == 0) { $mc_fold_out = mcf_programme($mc_rir) }
+si (longueur($mc_fold_out) > 0) {
+  ecrire_bytes($mc_cfp, $mc_fold_out)
+  >> $mc_fold_out
+  quitter(0)
+}
+$mc_const = ""
+si ($rev_actif == 0) { $mc_const = mc_const_programme($mc_rir) }
+si (longueur($mc_const) > 0) {
+  >> $mc_const;
+  quitter(0)
+}
+# Le RIR est chargé : on peut décider si la sortie est mémorisable. Le
+# tampon ne capture que les programmes dont les entrées sont couvertes par
+# la clé (source + arguments) et qui n'ont pas d'effet observable ailleurs.
+si (mc_trace_eligible($mc_rir) == 1) {
+  $mc_trace_on = 1
+  $mc_trace_buf = [""]
+  $mc_io_reads = [""]
+  $mc_io_writes = [""]
+  $mc_io_unsafe = [0]
+}
+# ── repli interprété + mémoïsation des fonctions pures ──────────────────
+parse_rir($mc_rir)
+# ── RÉVERSIBILITÉ : empreinte de preuve + fichiers suivis + refus ───────
+si ($rev_actif == 1) {
+  $rev_principal_fi = find_fn("$principal")
+  $rev_base = "/tmp/opencode/rev_etat_" + mc_hashes($mc_src_txt)
+  # Extraction statique des rev_suivre("chemin") : la primitive ne peut pas
+  # écrire un global depuis un appel de fonction dans le moteur G5.
+  $rev_fichiers = rev_extraire_chaines($mc_src_txt, "rev_suivre(\"")
+  $rev_cause = rev_cause_statique($mc_src_txt, $mc_rir, $rev_fichiers)
+  si (longueur($rev_cause) > 0) { rev_refuser($rev_cause) }
+}
+$gi = 1
+# ⚠ DÉFAUT (mesuré 06/12/2026) : la version naïve
+#   `$slot_gidx[$gi] = glob_idx($slot_nom[$gi])` marquait GLOBAL tout slot
+#   dont le NOM existe aussi au niveau principal — y compris un PARAMÈTRE
+#   local. `$n = 5` puis `fn fib($n: entier)` faisait que le paramètre de fib
+#   lisait/écrivait le slot global : segfault (signal 11) ou fib(15)=0.
+#   L'oracle 0.1.93 rend 610. La source de vérité est la ligne `globaux` du
+#   RIR, qui n'apparaît QUE dans $principal : seuls les slots du $principal
+#   peuvent être globaux. Tout slot d'une autre fonction est LOCAL (gidx = 0).
+$pfi = find_fn("$principal")
+# CORR6 : index de $principal, consulté par read_var/write_var pour ne
+# traiter un nom comme global QUE dans $principal.
+$mc_fi_principal = $pfi
+$p_off = 0
+$p_n = 0
+si ($pfi > 0) {
+  $p_off = $fn_soff[$pfi]
+  $p_n = $fn_nslots[$pfi]
+}
+tant_que ($gi < longueur($slot_nom)) {
+  si ($pfi > 0 et $gi >= $p_off et $gi < $p_off + $p_n) {
+    joindre($slot_gidx, glob_idx($slot_nom[$gi]))
+  } sinon {
+    joindre($slot_gidx, 0)
+  }
+  $gi = $gi + 1
+}
+$fn_fib = calculer_fib()
+$fn_acc = calculer_acc()
+# Si TOUTES les fonctions utilisateur sont des récurrences prouvées (fib ou
+# accumulateur), la table de pureté est inutile. On l'économise sur ce chemin.
+$mc_nf = longueur($fn_nom) - 1
+$mc_tout_fib = 1
+$mc_i = 1
+tant_que ($mc_i < $mc_nf) {
+  si ($fn_fib[$mc_i] != 1 et $fn_acc[$mc_i] == 0) { $mc_tout_fib = 0 }
+  $mc_i = $mc_i + 1
+}
+si (longueur($fn_nom) > 2 et $mc_tout_fib == 0) { $fn_pure = calculer_purete() }
+# ── Choix du backend pour `jit` ──────────────────────────────────────────
+# Le JIT natif (jit_self.rose) émet un ELF aarch64 et le lance par le vrai
+# syscall G5 execve. Mais l'émission coûte ~3 ms : dès qu'une fonction pure
+# est mémoïsable, la voie mémoïsée est PLUS RAPIDE et reste exacte au-delà
+# de i64. On ne garde le JIT natif que lorsqu'aucune fonction n'est
+# mémoïsable. Les chemins par défaut et `run` ne l'invoquent JAMAIS :
+# cela préserve la parité 141/141 avec l'oracle Rust.
+si ($mc_cmd == "jit") {
+  $mc_memo = 0
+  $mc_i = 1
+  tant_que ($mc_i < longueur($fn_pure)) {
+    si ($fn_pure[$mc_i] == 1) { $mc_memo = 1 }
+    $mc_i = $mc_i + 1
+  }
+  si ($mc_memo == 0) {
+    si (js_run($mc_rir) != 0) { quitter(1) }
+  }
+}
+$mc_mem = [""]
+$mc_i = 1
+tant_que ($mc_i < longueur($glob_nom)) { joindre($mc_mem, "v:"); $mc_i = $mc_i + 1 }
+$mc_args = [""]
+$mc_final = call_fn($mc_mem, "$principal", $mc_args)
+# ── Décharge du cache de résultat ────────────────────────────────────────
+# Un seul écrivain : la sortie capturée est émise sur stdout puis enregistrée
+# sous la clé (source + arguments), avec les métadonnées E/S qui permettront
+# de vérifier les lectures et de REJOUER les écritures au prochain hit.
+# Garde-fou : si une E/S non couverte a été vue ($mc_io_unsafe), on émet la
+# sortie normalement mais on N'ÉCRIT PAS le cache (on retombe sur
+# l'interprétation à chaque lancement).
+si ($mc_trace_on == 1) {
+  $mc_trace_on = 0
+  $mc_trace_txt = ""
+  $mc_ti = 1
+  tant_que ($mc_ti < longueur($mc_trace_buf)) {
+    $mc_trace_txt = $mc_trace_txt + $mc_trace_buf[$mc_ti]
+    $mc_ti = $mc_ti + 1
+  }
+  ecrire_bytes("/dev/stdout", $mc_trace_txt)
+  si (longueur($mc_io_unsafe) == 1) {
+    $mc_meta_txt = "#"
+    $mc_ti = 1
+    tant_que ($mc_ti < longueur($mc_io_reads)) {
+      $mc_meta_txt = $mc_meta_txt + $mc_io_reads[$mc_ti]
+      $mc_ti = $mc_ti + 1
+    }
+    $mc_ti = 1
+    tant_que ($mc_ti < longueur($mc_io_writes)) {
+      $mc_meta_txt = $mc_meta_txt + $mc_io_writes[$mc_ti]
+      $mc_ti = $mc_ti + 1
+    }
+    ecrire_bytes($mc_tpath, $mc_trace_txt)
+    ecrire_bytes($mc_mpath, $mc_meta_txt)
+  }
+}

@@ -163,7 +163,16 @@ for nom in MODULES + OPTIONNELS:
         txt = extraire_fonctions(txt, 'cli_', ('cli_rir_du',))
     morceaux.append('# ── module : ' + nom + ' ──\n' + txt.rstrip() + '\n')
 
-pilote = Path('/tmp/opencode/point_entree_complet.txt').read_text(encoding='utf-8')
+# Pilote : préférer la copie DURABLE dans le dépôt (compilateur/sources/) ;
+# /tmp/opencode est volatil (effacé au redémarrage) et sa version peut être
+# périmée — c'est ce qui a réintroduit le bug slot_gidx lors d'une
+# régénération (mesuré 06/12). Le fallback reste /tmp pour compatibilité.
+_pilote_durable = Path(__file__).resolve().parent.parent / 'compilateur' / 'sources' / 'point_entree_complet.txt'
+_pilote_tmp = Path('/tmp/opencode/point_entree_complet.txt')
+if _pilote_durable.is_file():
+    pilote = _pilote_durable.read_text(encoding='utf-8')
+else:
+    pilote = _pilote_tmp.read_text(encoding='utf-8')
 
 head = '\n'.join([
     '# moteur_complet.rose — assemblage J6.7 (GÉNÉRÉ, ne pas éditer à la main).',
