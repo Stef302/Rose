@@ -1,0 +1,34 @@
+# tests_selfhost/t_portee_collision.rose — régression : collision de nom entre
+# une variable du niveau principal et un PARAMÈTRE de fonction.
+#
+# Bug mesuré le 06/12/2026 sur le self-host 0.1.98-fix5 : `$slot_gidx` marquait
+# global tout slot dont le NOM existe aussi au niveau principal, y compris un
+# paramètre. `$n = 5` puis `fn fib($n: entier)` faisait que le paramètre
+# lisait/écrivait le slot global : segfault (signal 11) ou `fib(15)=0`.
+# L'oracle 0.1.93 rend `fib=610`. Le fix borne les globaux aux slots de
+# `$principal` (seule fonction qui a une ligne `globaux` dans le RIR).
+#
+# Attendu (oracle ET self-host après fix) :
+#   fib=610
+#   carre=25
+#   somme=3
+
+$n = 5
+$s = ""
+
+fn fib($n: entier) -> entier {
+  si ($n < 2) { retour $n }
+  retour fib($n - 1) + fib($n - 2)
+}
+
+fn carre($n: entier) -> entier {
+  retour $n * $n
+}
+
+fn somme($a: entier, $b: entier) -> entier {
+  retour $a + $b
+}
+
+>> "fib=" + chaine(fib(15))
+>> "carre=" + chaine(carre(5))
+>> "somme=" + chaine(somme($n - 4, 2))
