@@ -4888,6 +4888,10 @@ $op_start = [0]
 # `call_prim(ecrire_bytes)` y écrivent pendant qu'on exécute un programme
 # reconnu déterministe ; la sortie est ensuite écrite sur stdout ET mémoïsée.
 $mc_trace_on = 0
+# CORR6 : index de la fonction $principal (lue par read_var/write_var pour ne
+# considérer un nom comme global que dans $principal). Initialisé ici pour
+# qu'une lecture avant l'affectation post-parse_rir ne lève pas d'erreur.
+$mc_fi_principal = -1
 # Liste globale (et non chaîne) : sous le backend G5 une affectation dans une
 # fonction est LOCALE, alors que `joindre` mute bien la liste globale.
 $mc_trace_buf = [""]
@@ -5901,15 +5905,23 @@ fn find_slot($fi: entier, $name: chaine) -> entier {
   retour -1
 }
 fn read_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine) -> chaine {
-  $g = glob_idx($name)
-  si ($g > 0) { retour $m[$g] }
+  # CORR6 : un nom n'est GLOBAL que si la fonction courante est $principal.
+  # La ligne `globaux` du RIR n'apparaît que dans $principal ; une autre
+  # fonction qui a un paramètre du même nom (`fn fib($n)`) doit lire SON slot
+  # local. Sinon `(v n)` lisait le slot global => segfault (mesuré 06/12).
+  si ($fi == $mc_fi_principal) {
+    $g = glob_idx($name)
+    si ($g > 0) { retour $m[$g] }
+  }
   $s = find_slot($fi, $name)
   si ($s >= 0) { retour $m[$base + $s] }
   retour "v:"
 }
 fn write_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine, $v: chaine) -> liste<chaine> {
-  $g = glob_idx($name)
-  si ($g > 0) { retour lset($m, $g, $v) }
+  si ($fi == $mc_fi_principal) {
+    $g = glob_idx($name)
+    si ($g > 0) { retour lset($m, $g, $v) }
+  }
   $s = find_slot($fi, $name)
   si ($s >= 0) { retour lset($m, $base + $s, $v) }
   retour $m
@@ -24812,10 +24824,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -24856,10 +24874,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -24900,10 +24924,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -24944,10 +24974,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -24988,10 +25024,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -25032,10 +25074,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -25076,10 +25124,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -25120,10 +25174,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -25164,10 +25224,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -25208,10 +25274,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -25252,10 +25324,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -25296,10 +25374,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -25340,10 +25424,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -25384,10 +25474,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -25428,10 +25524,16 @@ si ($mc_cmd == "comp") {
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
+  # CORR11 : la queue encode la longueur en OCTETS. `longueur()` compte les
+  # POINTS DE CODE : une source accentuée (é, —) donnait un préfixe trop court,
+  # le moteur relisait une source tronquée => « Caractère inattendu '.' »
+  # (mesuré 06/12 : comp de tests_selfhost/t_portee_collision.rose échouait,
+  # alors que l'oracle rendait fib=610). `lire_octets` donne la taille brute.
+  $mc_nboct = longueur(lire_octets($mc_src))
   $mc_queue = ""
   $mc_qi = 0
   tant_que ($mc_qi < 8) {
-    $mc_queue = $mc_queue + octet_brut(partie_entiere(longueur($mc_src_txt) / (256 ^ $mc_qi)) % 256)
+    $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 256)
     $mc_qi = $mc_qi + 1
   }
   $mc_queue = $mc_queue + "ROSEB1" + octet_brut(1) + octet_brut(2)
@@ -26828,6 +26930,9 @@ si ($rev_actif == 1) {
 #   peuvent être globaux. Tout slot d'une autre fonction est LOCAL (gidx = 0).
 $gi = 1
 $pfi = find_fn("$principal")
+# CORR6 : index de $principal, consulté par read_var/write_var pour ne
+# traiter un nom comme global QUE dans $principal.
+$mc_fi_principal = $pfi
 $p_off = 0
 $p_n = 0
 si ($pfi > 0) {
