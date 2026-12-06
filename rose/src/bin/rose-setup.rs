@@ -56,7 +56,111 @@ pub fn source_moteur() -> Option<PathBuf> {
     None
 }
 
+/// Sous-commandes de gestion des versions téléchargées, accessibles SANS
+/// interface graphique (SSH, script, CI). Toutes refusent la version courante
+/// et n'ouvrent AUCUN réseau.
+///
+///     Rose-win-Setup.exe versions                  liste les versions + la courante
+///     Rose-win-Setup.exe versions --desinstaller v0.1.91 [--dry-run] [--oui]
+///     Rose-win-Setup.exe versions --nettoyer       toutes sauf la courante
+///
+/// `--dry-run` affiche ce qui serait retiré sans rien toucher. Sans `--oui`,
+/// une confirmation interactive est demandée (refus si stdin n'est pas un
+/// terminal). Rend le code de sortie du processus.
+pub fn cli_versions(args: &[String]) -> i32 {
+    use std::io::IsTerminal;
+
+    let dry = args.iter().any(|a| a == "--dry-run");
+    let oui = args.iter().any(|a| a == "--oui" || a == "-y");
+    let cible = args
+        .iter()
+        .position(|a| a == "--desinstaller")
+        .and_then(|i| args.get(i + 1).cloned());
+    let nettoyer = args.iter().any(|a| a == "--nettoyer");
+
+    if cible.is_some() && nettoyer {
+        eprintln!("--desinstaller et --nettoyer sont exclusifs.");
+        return 2;
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--desinstaller") {
+        if args.get(pos + 1).is_none() {
+            eprintln!("--desinstaller exige une version (ex. v0.1.91).");
+            return 2;
+        }
+    }
+
+    let courante = rose::velopack::version_installee();
+    let liste = rose::velopack::versions_telechargees();
+    if liste.is_empty() {
+        println!("Aucune version téléchargée dans {}.",
+                 rose::velopack::dossier_racine()
+                     .map(|r| r.display().to_string())
+                     .unwrap_or_else(|| "(racine indisponible)".to_string()));
+        return 0;
+    }
+    println!("Versions téléchargées :");
+    for (v, c) in &liste {
+        println!("  app-{v}{}", if *c { "  (courante, protégée)" } else { "" });
+    }
+
+    // Ce qui serait retiré : une seule version, ou toutes sauf la courante.
+    // La règle (courante protégée, version absente refusée) vient de la
+    // fonction PURE `versions_a_retirer`, partagée avec l'UI.
+    let cibles = match rose::velopack::versions_a_retirer(&liste, courante.as_deref(), cible.as_deref()) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("Refusé : {e}");
+            return 1;
+        }
+    };
+    if !nettoyer && cible.is_none() {
+        println!("Aucune action demandée (--desinstaller <version> ou --nettoyer).");
+        return 0;
+    }
+
+    if cibles.is_empty() {
+        println!("Rien à retirer : seule la version courante est présente.");
+        return 0;
+    }
+    println!("À retirer : {}", cibles.join(", "));
+    if dry {
+        println!("[dry-run] Aucune suppression effectuée.");
+        return 0;
+    }
+    if !oui {
+        if !std::io::stdin().is_terminal() {
+            eprintln!("Confirmation impossible hors terminal — relancez avec --oui.");
+            return 2;
+        }
+        print!("Confirmer la suppression définitive de {} version(s) ? [o/N] ", cibles.len());
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        let mut reponse = String::new();
+        if std::io::stdin().read_line(&mut reponse).is_err()
+            || !matches!(reponse.trim().to_lowercase().as_str(), "o" | "oui" | "y" | "yes")
+        {
+            println!("Annulé.");
+            return 1;
+        }
+    }
+
+    let mut echec = false;
+    for v in &cibles {
+        match rose::velopack::supprimer_version_telechargee(v) {
+            Ok(chemin) => println!("Supprimée : {v} ({chemin})"),
+            Err(e) => {
+                eprintln!("Échec {v} : {e}");
+                echec = true;
+            }
+        }
+    }
+    if echec { 1 } else { 0 }
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("versions") {
+        std::process::exit(cli_versions(&args[1..]));
+    }
     // Mode console : `Rose-win-Setup.exe --console` rejoue l'installation
     // texte de `rose update` (utile en SSH ou dans un script silencieux).
     if std::env::args().any(|a| a == "--console" || a == "-c") {

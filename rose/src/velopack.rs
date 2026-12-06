@@ -2465,6 +2465,42 @@ pub fn supprimer_version_telechargee(tag: &str) -> Result<String, String> {
     Ok(dossier.display().to_string())
 }
 
+/// Décide ce qu'une demande de suppression viserait, SANS rien effacer.
+/// Fonction PURE (aucun disque, aucun environnement) : la CLI et l'UI
+/// partagent la même règle, et les tests la vérifient sans fixture.
+///
+/// `demande` : `Some(tag)` pour une version précise (le préfixe `v` est
+/// retiré), `None` pour « toutes sauf la courante ». La version courante est
+/// TOUJOURS exclue, et une version demandée absente de `liste` est refusée.
+pub fn versions_a_retirer(
+    liste: &[(String, bool)],
+    courante: Option<&str>,
+    demande: Option<&str>,
+) -> Result<Vec<String>, String> {
+    match demande {
+        Some(tag) => {
+            let v = version_depuis_tag(tag);
+            if v.trim().is_empty() {
+                return Err("tag vide — suppression refusée".to_string());
+            }
+            if courante == Some(v.as_str()) {
+                return Err(format!(
+                    "{v} est la version courante (current) — sélectionnez d'abord une autre version"
+                ));
+            }
+            if !liste.iter().any(|(x, _)| *x == v) {
+                return Err(format!("{v} n'est pas téléchargée"));
+            }
+            Ok(vec![v])
+        }
+        None => Ok(liste
+            .iter()
+            .filter(|(v, c)| !*c && courante != Some(v.as_str()))
+            .map(|(v, _)| v.clone())
+            .collect()),
+    }
+}
+
 /// Supprime TOUTES les versions téléchargées SAUF la courante. Rend la liste
 /// des versions retirées. Sert au bouton « nettoyer les anciennes versions ».
 pub fn supprimer_anciennes_versions() -> Vec<String> {
@@ -3783,6 +3819,71 @@ mod tests {
         assert_eq!(retires, vec!["0.1.91".to_string()]);
         assert!(racine.join("app-0.1.98").is_dir());
         assert!(!racine.join("app-0.1.91").exists());
+
+        unsafe { std::env::remove_var("ROSE_VELOPACK_ROOT"); }
+        let _ = fs::remove_dir_all(&racine);
+    }
+
+    fn liste_test() -> Vec<(String, bool)> {
+        vec![
+            ("0.1.70".to_string(), false),
+            ("0.1.91".to_string(), false),
+            ("0.1.98".to_string(), true),
+        ]
+    }
+
+    /// Règle PURE de sélection : la courante n'est jamais retirée, une
+    /// version absente est refusée, un tag vide est refusé, et le préfixe
+    /// `v` est toléré. Aucun disque, aucun environnement.
+    #[test]
+    fn versions_a_retirer_regle_pure() {
+        let l = liste_test();
+        // Une version précise, avec ou sans préfixe `v`.
+        assert_eq!(versions_a_retirer(&l, Some("0.1.98"), Some("v0.1.70")).unwrap(), vec!["0.1.70".to_string()]);
+        assert_eq!(versions_a_retirer(&l, Some("0.1.98"), Some("0.1.91")).unwrap(), vec!["0.1.91".to_string()]);
+        // La courante est protégée, même demandée explicitement.
+        assert!(versions_a_retirer(&l, Some("0.1.98"), Some("v0.1.98")).unwrap_err().contains("courante"));
+        // Version absente : refus.
+        assert!(versions_a_retirer(&l, Some("0.1.98"), Some("v0.1.5")).unwrap_err().contains("pas téléchargée"));
+        // Tag vide : refus.
+        assert!(versions_a_retirer(&l, Some("0.1.98"), Some("")).unwrap_err().contains("vide"));
+        // « Toutes sauf la courante ».
+        assert_eq!(
+            versions_a_retirer(&l, Some("0.1.98"), None).unwrap(),
+            vec!["0.1.70".to_string(), "0.1.91".to_string()]
+        );
+        // Sans `current` lisible : le drapeau `courante` de la liste suffit
+        // encore à protéger 0.1.98.
+        assert_eq!(
+            versions_a_retirer(&l, None, None).unwrap(),
+            vec!["0.1.70".to_string(), "0.1.91".to_string()]
+        );
+    }
+
+    /// Bout en bout sur une racine jetable : une version précise est retirée,
+    /// la courante reste, une version absente échoue proprement.
+    #[test]
+    fn suppression_ciblee_et_absente() {
+        let _garde = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let racine = std::env::temp_dir().join(format!("rose-velo-suppr2-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&racine);
+        fs::create_dir_all(&racine).unwrap();
+        for v in ["0.1.70", "0.1.91", "0.1.98"] {
+            fs::create_dir_all(racine.join(format!("app-{v}"))).unwrap();
+        }
+        fs::write(racine.join("current"), "app-0.1.98").unwrap();
+        unsafe { std::env::set_var("ROSE_VELOPACK_ROOT", &racine); }
+
+        // Version absente : erreur explicite, rien d'autre ne bouge.
+        let err = supprimer_version_telechargee("v9.9.9").unwrap_err();
+        assert!(err.contains("absente"), "message attendu, obtenu {err}");
+        assert!(racine.join("app-0.1.91").is_dir());
+
+        // Version ciblée retirée, les autres intactes.
+        assert!(supprimer_version_telechargee("v0.1.91").is_ok());
+        assert!(!racine.join("app-0.1.91").exists());
+        assert!(racine.join("app-0.1.70").is_dir());
+        assert!(racine.join("app-0.1.98").is_dir());
 
         unsafe { std::env::remove_var("ROSE_VELOPACK_ROOT"); }
         let _ = fs::remove_dir_all(&racine);

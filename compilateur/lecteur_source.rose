@@ -212,6 +212,14 @@ fn ls_charger($chemin: chaine, $inclu: chaine, $noms: liste<chaine>,
         joindre($err, "Rose : erreur — importer : fichier introuvable '" + $nom + "' (depuis '" + $chemin + "')")
         retour ""
       }
+      # DÉFAUT 1 : registre VIDE et fichier absent du disque -> ls_lire rend ""
+      # et la fusion ne joint RIEN : les fonctions importées manquent, puis
+      # « Fonction 'x' inconnue ». Même diagnostic que la branche registre et
+      # que le moteur Rust (rose/src/front.rs).
+      si ($registre <= 1 et longueur(ls_lire($cand, $noms, $srcs)) == 0) {
+        joindre($err, "Rose : erreur — importer : fichier introuvable '" + $nom + "' (depuis '" + $chemin + "')")
+        retour ""
+      }
       $enfant = ls_charger($cand, $chemin, $noms, $srcs, $visites, $prof + 1, $err)
       si (longueur($err) > 1) { retour "" }
       $blanc = ""

@@ -176,3 +176,39 @@ résultat est **écarté** comme faux négatif. La mesure retenue utilise
 `PARITE_MOTEUR=/tmp/opencode/moteur_141.elf`, compilé depuis le MÊME composite
 suivi `compilateur/moteur_complet.rose` (md5 `154152f78b1d61d80c8a125f7b5b26bb`,
 inchangé par ce chantier), avec l'oracle Rust recompilé depuis ce worktree.
+
+## Désinstallation des versions téléchargées (mesuré le 06/12/2026)
+
+La commande console `Rose-win-Setup.exe versions` gère les versions
+téléchargées dans `app-<version>\` **sans interface graphique** (SSH, script,
+CI) et **sans aucun appel réseau** :
+
+```
+Rose-win-Setup.exe versions                      liste les versions + la courante
+Rose-win-Setup.exe versions --desinstaller vX [--dry-run] [--oui]
+Rose-win-Setup.exe versions --nettoyer [--dry-run] [--oui]
+```
+
+La règle de sélection est une fonction PURE (`velopack::versions_a_retirer`),
+partagée avec l'UI (`setup_core::launcher_supprimer_version`,
+`launcher_nettoyer_anciennes_versions`) : la version `current` est
+**toujours** exclue, une version absente est refusée, un tag vide est refusé,
+le préfixe `v` est toléré. Sans `--oui`, une confirmation interactive est
+exigée (refus hors terminal). `--dry-run` n'efface rien.
+
+Preuve exécutée sur une racine jetable (`ROSE_VELOPACK_ROOT=/tmp/opencode/setup_test`,
+dossiers `app-0.1.70`, `app-0.1.91`, `app-0.1.98`, `current` → `app-0.1.98`) :
+
+| Commande | Sortie | Code |
+|---|---|---|
+| `versions` | liste les 3 versions, `0.1.98 (courante, protégée)` | 0 |
+| `versions --desinstaller v0.1.70 --dry-run` | `À retirer : 0.1.70` + `[dry-run]` | 0 |
+| `versions --desinstaller v0.1.98 --oui` | `Refusé : 0.1.98 est la version courante (current)…` | 1 |
+| `versions --desinstaller v9.9.9 --oui` | `Refusé : 9.9.9 n'est pas téléchargée` | 1 |
+| `versions --desinstaller v0.1.70 --oui` | `Supprimée : 0.1.70` — reste `app-0.1.91`, `app-0.1.98`, `current` | 0 |
+| `versions --nettoyer --oui` | `Supprimée : 0.1.91` — reste `app-0.1.98`, `current` | 0 |
+
+Tests Rust : `cargo test --lib` = **100 passés, 0 échec, 4 ignorés**
+(`versions_a_retirer_regle_pure`, `suppression_ciblee_et_absente`,
+`suppression_version_telechargee_refuse_courante`). Build fait sous
+`systemd-run --user --scope -p MemoryMax=1500M` (pic mesuré bien en dessous).
