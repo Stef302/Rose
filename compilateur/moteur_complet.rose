@@ -21597,7 +21597,7 @@ fn tx_expr($tk: liste<chaine>, $p: entier, $c: chaine) -> liste<chaine> {
         $premier = 0
         $args = $args + $ra[1]
       }
-      retour tx_res(tx_nom($fn) + "(" + args + ")", tx_suit($tk, $q))
+      retour tx_res(tx_nom($fn) + "(" + $args + ")", tx_suit($tk, $q))
     }
     $args2 = ""
     $premier2 = 1
@@ -21744,6 +21744,15 @@ fn tx_instr($l: chaine, $c: chaine, $indent: entier, $noms: liste<chaine>) -> ch
     $droite = tx_rend_expr(sous_chaine($s, $eq + 3, longueur($s)), $c)
     si ($c == "py") { retour $ind + $cible + " = " + $droite + "\n" }
     retour $ind + $cible + " = " + $droite + ";" + $nl
+  }
+  si (tx_commence($s, "afficher_abstrait") ou tx_commence($s, "afficher")) {
+    # forme : afficher (expr)  /  afficher_abstrait (expr)
+    $pref = longueur("afficher")
+    si (tx_commence($s, "afficher_abstrait")) { $pref = longueur("afficher_abstrait") }
+    $i = tx_mot_suiv($s, $pref)
+    $ex = tx_rend_expr(sous_chaine($s, $i, longueur($s)), $c)
+    si ($c == "py") { retour $ind + "rPrint(" + $ex + ")\n" }
+    retour $ind + "rPrint(" + $ex + ");" + $nl
   }
   # expr : evaluation pour effet de bord
   $ex = tx_rend_expr(sous_chaine($s, tx_mot_suiv($s, longueur("expr")), longueur($s)), $c)

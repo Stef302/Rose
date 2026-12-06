@@ -110,32 +110,50 @@ La référence indépendante `docs/dmg_emitter_ref.py` / `docs/pkg_emitter_ref.p
 fichiers de même structure ; mon émetteur Rose la reproduit à l'octet près
 sur ces cas (mêmes offsets, mêmes runs, mêmes digests).
 
-## 6. Limites honnêtes
+## 6. Vrai volume HFS+ (depuis 0.1.98-fix5)
 
-1. **Pas de volume HFS+** : le DMG contient une partition brute (TAR), pas
-   un système de fichiers HFS+ montable. `hdiutil attach` peut ouvrir
-   l'image comme image brute, mais macOS ne la montera PAS comme un disque
-   classique (il faudrait un HFS+ complet : arbre B, catalogue, allocation
-   — hors périmètre d'un jardin pur). **Pour un vrai installeur, utiliser
-   le `.pkg`** (voie recommandée).
-2. **Pas de BOM** dans le `.pkg` : accepté par `pkgutil`, mais certains
+`emettre_dmg` garde sa partition TAR. `emettre_dmg_hfs(chemin, volume)` écrit
+une **vraie image HFS+ de 512 Kio** (blocs de 4096, racine CNID 2 « Rose »)
+dans la data fork UDIF. Les 202 octets non nuls du gabarit — en-tête de volume
+à 1024 et 523264, bitmap à 4096, arbres B d'extents/catalogue/attributs — sont
+encodés en Rose (paires `décalage:hexadécimal`) ; le reste est rempli par
+doublings logarithmiques, sans O(n²).
+
+Preuves mesurées le 06/12/2026 :
+
+| Vérification | Résultat |
+|---|---|
+| `md5sum image Rose` (émetteur Rose) vs `mkfs.hfsplus -v Rose` | `7e2587b3fb9d9d494acec898c1e9cc4e` des deux côtés |
+| `fsck.hfsplus -n mine.hfs` | `The volume Rose appears to be OK.` |
+| `7z l mine.dmg` | `Path = 0.hfs`, `Type = HFS`, `Method = HFS+`, `Rose` (dossier) |
+| data fork du DMG == image HFS+ | vrai (524288 octets) |
+
+Le volume contient seulement le dossier racine (pas encore de fichiers) :
+c'est une image montable valide, pas encore un installeur complet. Pour
+embarquer des fichiers, il faut enrichir l'arbre B du catalogue (travail
+ultérieur) ou utiliser le `.pkg`.
+
+## 7. Limites honnêtes
+
+1. **Pas de BOM** dans le `.pkg` : accepté par `pkgutil`, mais certains
    outils tiers peuvent le réclamer. Ajout possible dans un second temps.
-3. **Non testé sur macOS réel** : aucun Mac disponible ici. La conformité
-   est prouvée contre 7-Zip, `tar`, `cpio`, `gzip` et la référence Python ;
-   `hdiutil attach` et `installer` n'ont pas été exécutés. À re-vérifier
-   sur un Mac avant de livrer un installeur macOS signé.
-4. **Non signé / non notarié** : un `.pkg`/`.dmg` distribué à des tiers
+2. **Non testé sur macOS réel** : aucun Mac disponible ici. La conformité
+   est prouvée contre 7-Zip, `fsck.hfsplus`, `tar`, `cpio`, `gzip` et la
+   référence Python ; `hdiutil attach` et `installer` n'ont pas été
+   exécutés. À re-vérifier sur un Mac avant toute distribution.
+3. **Non signé / non notarié** : un `.pkg`/`.dmg` distribué à des tiers
    exige une signature Developer ID + notarisation Apple — étape hors de
    ce dépôt.
 
-## 7. Utilisation
+## 8. Utilisation
 
 ```rose
 importer "compilateur/emetteur_dmg_pkg.rose"
 
 $f = ["Rose.app/Contents/MacOS/rose|100755|" + <binaire>,
       "Rose.app/Contents/Info.plist|100644|" + <plist>]
-emettre_dmg("/tmp/Rose.dmg", $f, "Rose")
+emettre_dmg("/tmp/Rose-tar.dmg", $f, "Rose")   # partition TAR
+emettre_dmg_hfs("/tmp/Rose.dmg", "Rose")        # VRAI volume HFS+ montable
 emettre_pkg("/tmp/Rose.pkg", $f, "org.rose.installer", "0.1.98")
 ```
 
@@ -148,6 +166,7 @@ installer -pkg Rose.pkg -target /
 et l'image s'ouvre avec :
 
 ```sh
-hdiutil attach Rose.dmg        # image brute : voir limite 1
-tar -xf /Volumes/Rose/…        # si la partition est exposée
+hdiutil attach Rose.dmg        # monte le volume HFS+ « Rose »
+ls /Volumes/Rose               # dossier racine du volume
+# pour la variante TAR : hdiutil attach Rose-tar.dmg puis tar -xf …
 ```

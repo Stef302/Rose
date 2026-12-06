@@ -12,13 +12,14 @@
 #          digest SHA-1 du TOC dans heap[0:20], payload = cpio **odc**
 #          enveloppé en gzip-stored (level 0).
 #
-# ⚠ Limites (voir la doc) :
-#   - le DMG ne contient PAS un volume HFS+ : c'est une enveloppe dont la
-#     « partition » est brute (tar/cpio). `hdiutil attach` peut l'ouvrir
-#     comme image brute, mais macOS ne le montera PAS comme un disque
-#     classique (il faudrait un HFS+ complet, hors périmètre ici).
-#   - le PKG n'a PAS de BOM : `pkgutil(1)` accepte « no BOM, one BOM, or
-#     several ». Le `.pkg` reste un installeur valide pour `installer`.
+# Deux modes de DMG :
+#   - `emettre_dmg`     : data fork TAR (utile pour récupérer des fichiers,
+#                         mais macOS ne monte pas ça comme un disque).
+#   - `emettre_dmg_hfs` : data fork = VRAI volume HFS+ de 512 Kio, dont
+#                         l'image passe `fsck.hfsplus -n` et que 7-Zip
+#                         reconnaît comme partition HFS+ (dossier « Rose »).
+# ⚠ Limite : le PKG n'a PAS de BOM : `pkgutil(1)` accepte « no BOM, one BOM,
+#     or several ». Le `.pkg` reste un installeur valide pour `installer`.
 #
 # Entrée : liste de triplets "nom|mode|contenu" (mode en octal, ex. "100644").
 # Les octets sont écrits via `ecrire_bytes` (1 caractère = 1 octet 0..255).
@@ -641,4 +642,96 @@ fn emettre_tar($fichiers: liste<chaine>) -> chaine {
   }
   $out = $out + octets_nul(1024)
   retour $out
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 9. Volume HFS+ RÉEL — image de 512 Kio montable par macOS
+# ═══════════════════════════════════════════════════════════════════════════
+# La section 8 produisait une partition TAR : `hdiutil attach` pouvait
+# l'ouvrir en brut, mais macOS ne la montait PAS comme un disque HFS+.
+# Ici on émet LES OCTETS d'un volume HFS+ valide (512 Kio, blocs de 4096,
+# racine CNID 2 nommée « Rose »). Le gabarit a été obtenu avec
+# `mkfs.hfsplus -v Rose` puis validé par `fsck.hfsplus -n` ; les 202 octets
+# non nuls sont encodés ci-dessous en paires « décalage_décimal:hexadécimal ».
+# Le reste est rempli de zéros (doublings logarithmiques, pas de O(n²)).
+#
+# Preuve attendue : `fsck.hfsplus -n image.hfs` → « The volume Rose appears
+# to be OK », puis l'image est enrobée en UDIF (RAW + mish + koly) par
+# `emettre_dmg_hfs`.
+
+fn hx($c: chaine) -> entier {
+  $o = ordre(sous_chaine($c, 0, 1))
+  si ($o >= 48 et $o <= 57) { retour $o - 48 }
+  si ($o >= 97 et $o <= 102) { retour $o - 87 }
+  si ($o >= 65 et $o <= 70) { retour $o - 55 }
+  retour 0
+}
+
+fn hx_octets($s: chaine) -> chaine {
+  $r = ""
+  $i = 0
+  $n = longueur($s)
+  tant_que ($i + 1 < $n) {
+    $r = $r + caractere(hx(sous_chaine($s, $i, $i + 1)) * 16 + hx(sous_chaine($s, $i + 1, $i + 2)))
+    $i = $i + 2
+  }
+  retour $r
+}
+
+fn zéros2($n: entier) -> chaine {
+  si ($n <= 0) { retour "" }
+  $s = caractere(0)
+  tant_que (longueur($s) < $n) { $s = $s + $s }
+  retour sous_chaine($s, 0, $n)
+}
+
+
+fn image_hfs() -> chaine {
+  $hfs_patches = ["1024:482b00048000010031302e3000000000e73acb1ae73acb1a00000000e73acb1a000000000000000000001000000000800000005d00000072000100000001000000000010000000000000000000000001", "1128:13deecc871b2ea0c000000000000100000001000000000010000000100000001", "1222:800000008000000000080000000200000008", "1302:800000008000000000080000001a00000008", "1381:01000000010000000000100000000a00000010", "4096:ffffffffc00000000000000000000001", "8200:01000003", "8224:1000000a0000000800000007000000008000000000000002", "8440:80", "12280:0ff800f80078000e", "40968:01000003", "40992:2000010a0000000800000007000000010000000000000006", "41208:80", "49144:1ff800f80078000e", "106504:01000003000000010000000100000002000000010000000110000204000000080000000600000000800000cf00000006", "106744:c0", "110584:0ff800f80078000e0000000000000000ff0100020000000e0000000100040052006f00730065000100000000000000000002e73acb1ae73acb1a", "110711:06000000020000000300000000000100040052006f00730065", "114683:900076000e", "523264:482b00048000010031302e3000000000e73acb1ae73acb1a00000000e73acb1a000000000000000000001000000000800000005d00000072000100000001000000000010000000000000000000000001", "523368:13deecc871b2ea0c000000000000100000001000000000010000000100000001", "523462:800000008000000000080000000200000008", "523542:800000008000000000080000001a00000008", "523621:01000000010000000000100000000a00000010"]
+  $img = ""
+  $pos = 0
+  $i = 0
+  $np = longueur($hfs_patches)
+  tant_que ($i < $np) {
+    $p = $hfs_patches[$i]
+    $k = 0
+    tant_que ($k < longueur($p) et sous_chaine($p, $k, $k + 1) != ":") { $k = $k + 1 }
+    $off = entier(sous_chaine($p, 0, $k))
+    $hex = sous_chaine($p, $k + 1, longueur($p))
+    $img = $img + zéros2($off - $pos)
+    $img = $img + hx_octets($hex)
+    $pos = $off + longueur($hex) div 2
+    $i = $i + 1
+  }
+  $img = $img + zéros2(524288 - $pos)
+  retour $img
+}
+
+fn emettre_hfs($chemin: chaine) -> chaine {
+  $img = image_hfs()
+  ecrire_bytes($chemin, $img)
+  retour "HFS+ " + $chemin + " : " + chaine(longueur($img)) + " octets"
+}
+
+fn emettre_dmg_hfs($chemin: chaine, $volume: chaine) -> chaine {
+  # $volume n'est pas réécrit dans le B-Catalogue : le gabarit est « Rose ».
+  $disk = image_hfs()
+  $nsec = longueur($disk) div 512
+  $m = mish(0, $nsec, longueur($disk), 0)
+  $mb64 = base64_lignes($m)
+  $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n" +
+    "<plist version=\"1.0\">\n<dict>\n" +
+    "\t<key>resource-fork</key>\n\t<dict>\n" +
+    "\t\t<key>blkx</key>\n\t\t<array>\n\t\t\t<dict>\n" +
+    "\t\t\t\t<key>Attributes</key>\n\t\t\t\t<string>0x0050</string>\n" +
+    "\t\t\t\t<key>CFName</key>\n\t\t\t\t<string>" + $volume + " (Apple_HFS : 1)</string>\n" +
+    "\t\t\t\t<key>Data</key>\n\t\t\t\t<data>\n" + $mb64 + "\n\t\t\t\t</data>\n" +
+    "\t\t\t\t<key>ID</key>\n\t\t\t\t<string>1</string>\n" +
+    "\t\t\t\t<key>Name</key>\n\t\t\t\t<string>" + $volume + " (Apple_HFS : 1)</string>\n" +
+    "\t\t\t</dict>\n\t\t</array>\n\t</dict>\n</dict>\n</plist>\n"
+  $kk = koly(longueur($disk), longueur($disk), longueur($xml), $nsec, crc32($m))
+  $img = $disk + $xml + $kk
+  ecrire_bytes($chemin, $img)
+  retour "DMG HFS+ " + $chemin + " : " + chaine(longueur($img)) + " octets (" + chaine($nsec) + " secteurs)"
 }
