@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rose — moteur</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+</style>
+<!-- Glue du moteur Rose (sans export ES) : fournit globalThis.Rose. -->
+<script src="rose-wasm.js"></script>
+<!-- Moteur WASM encodé en base64 (hors-ligne). -->
+<script src="rose-wasm-base64.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // Canal JS → Swift (WKScriptMessageHandler "rose").
+  function envoyer(payload) {
+    try {
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.rose) {
+        window.webkit.messageHandlers.rose.postMessage(payload);
+      }
+    } catch (e) { /* canal absent en dehors de l'app */ }
+  }
+
+  // Décodage base64 → Uint8Array.
+  function base64VersOctets(b64) {
+    var binaire = atob(b64);
+    var octets = new Uint8Array(binaire.length);
+    for (var i = 0; i < binaire.length; i++) octets[i] = binaire.charCodeAt(i);
+    return octets;
+  }
+
+  // Initialisation du moteur.
+  (function initialiser() {
+    try {
+      if (typeof Rose === 'undefined' || typeof WebAssembly === 'undefined') {
+        envoyer({ type: 'indisponible', message: 'WebAssembly n\'est pas disponible dans cette vue.' });
+        return;
+      }
+      var octets = base64VersOctets(window.ROSE_WASM_B64 || '');
+      Rose.configure({ bytes: octets });
+      Rose.ready().then(function () {
+        var version = Rose.version();
+        envoyer({ type: 'pret', version: version || 'Rose' });
+      }).catch(function (e) {
+        envoyer({ type: 'indisponible', message: 'Le module WASM n\'a pas pu être instancié : ' + (e && e.message ? e.message : e) });
+      });
+    } catch (e) {
+      envoyer({ type: 'indisponible', message: 'Erreur d\'initialisation : ' + (e && e.message ? e.message : e) });
+    }
+  })();
+
+  // Appelé par Swift : window.roseExecuter("<source Rose>").
+  window.roseExecuter = function (source) {
+    if (typeof Rose === 'undefined') {
+      envoyer({ type: 'sortie', texte: 'Moteur indisponible.', erreur: true });
+      return;
+    }
+    Rose.execute(source).then(function (sortie) {
+      var texte = String(sortie == null ? '' : sortie);
+      var erreur = /erreur/i.test(texte);
+      envoyer({ type: 'sortie', texte: texte, erreur: erreur });
+    }).catch(function (e) {
+      envoyer({ type: 'sortie', texte: 'Rose : erreur — ' + (e && e.message ? e.message : e), erreur: true });
+    });
+  };
+})();
+</script>
+</head>
+<body></body>
+</html>
