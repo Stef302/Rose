@@ -547,7 +547,7 @@ fn koly($data_fork_len: entier, $xml_off: entier, $xml_len: entier, $num_sectors
   $k = $k + octets_nul(128)                                          # data checksum (128 o)
   $k = $k + u64be($xml_off) + u64be($xml_len)                        # 216 xml offset, 224 xml len
   $k = $k + octets_nul(352 - 232)                                    # réservé jusqu'à 352
-  $k = $k + u32be(2) + u32be(32) + u32be($master_crc) + octets_nul(31 * 4)  # master checksum
+  $k = $k + u32be(2) + u32be(32) + u32be($master_crc) + octets_nul(31 * 4)  # master checksum (136 o total)
   $k = $k + octets_nul(488 - (360 + 128))                            # réservé jusqu'à 488
   $k = $k + u32be(1)                                                 # 488 image variant
   $k = $k + u64be($num_sectors)                                      # 492 num sectors
@@ -559,7 +559,7 @@ fn emettre_dmg($chemin: chaine, $fichiers: liste<chaine>, $volume: chaine) -> ch
   $tar = emettre_tar($fichiers)
   $disk = pad_secteur($tar)
   $nsec = longueur($disk) div 512
-  $m = mish(0, $nsec, longueur($disk), 0)
+  $m = mish(0, $nsec, longueur($disk), crc32($disk))
   $mb64 = base64_lignes($m)
   $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
     "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n" +
@@ -572,7 +572,7 @@ fn emettre_dmg($chemin: chaine, $fichiers: liste<chaine>, $volume: chaine) -> ch
     "\t\t\t\t<key>ID</key>\n\t\t\t\t<string>1</string>\n" +
     "\t\t\t\t<key>Name</key>\n\t\t\t\t<string>" + $volume + " (Apple_HFS : 1)</string>\n" +
     "\t\t\t</dict>\n\t\t</array>\n\t</dict>\n</dict>\n</plist>\n"
-  $kk = koly(longueur($disk), longueur($disk), longueur($xml), $nsec, crc32($m))
+  $kk = koly(longueur($disk), longueur($disk), longueur($xml), $nsec, crc32($disk))
   $img = $disk + $xml + $kk
   ecrire_bytes($chemin, $img)
   retour "DMG " + $chemin + " : " + chaine(longueur($img)) + " octets (" + chaine($nsec) + " secteurs)"
@@ -717,7 +717,7 @@ fn emettre_dmg_hfs($chemin: chaine, $volume: chaine) -> chaine {
   # $volume n'est pas réécrit dans le B-Catalogue : le gabarit est « Rose ».
   $disk = image_hfs()
   $nsec = longueur($disk) div 512
-  $m = mish(0, $nsec, longueur($disk), 0)
+  $m = mish(0, $nsec, longueur($disk), crc32($disk))
   $mb64 = base64_lignes($m)
   $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
     "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n" +
@@ -730,7 +730,7 @@ fn emettre_dmg_hfs($chemin: chaine, $volume: chaine) -> chaine {
     "\t\t\t\t<key>ID</key>\n\t\t\t\t<string>1</string>\n" +
     "\t\t\t\t<key>Name</key>\n\t\t\t\t<string>" + $volume + " (Apple_HFS : 1)</string>\n" +
     "\t\t\t</dict>\n\t\t</array>\n\t</dict>\n</dict>\n</plist>\n"
-  $kk = koly(longueur($disk), longueur($disk), longueur($xml), $nsec, crc32($m))
+  $kk = koly(longueur($disk), longueur($disk), longueur($xml), $nsec, crc32($disk))
   $img = $disk + $xml + $kk
   ecrire_bytes($chemin, $img)
   retour "DMG HFS+ " + $chemin + " : " + chaine(longueur($img)) + " octets (" + chaine($nsec) + " secteurs)"
