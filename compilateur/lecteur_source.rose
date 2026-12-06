@@ -204,32 +204,35 @@ fn ls_charger($chemin: chaine, $inclu: chaine, $noms: liste<chaine>,
         $cand = $nom
       } sinon si (ls_cherche(ls_norm(ls_jointure(ls_dossier($chemin), $nom)), $noms) > 0) {
         $cand = ls_jointure(ls_dossier($chemin), $nom)
-      } sinon si (non ls_est_absolu($nom)) {
-        # DÉFAUT 1 (résolution). L'ORACLE 0.1.93 (mesuré 06/12/2026) essaie
-        # D'ABORD à côté du fichier importateur (la règle des jardins,
-        # reference/rust-oracle/front.rs l.2938-3012), PUIS tel quel. Un
-        # `rose run /tmp/x/main.rose` important "sub/a.rose" doit résoudre
-        # /tmp/x/sub/a.rose, pas ./sub/a.rose du cwd. (La version précédente
-        # inversait l'ordre : elle cassait exactement ce cas.)
-        $cote = ls_jointure(ls_dossier($chemin), $nom)
-        si (longueur(lire_texte($cote)) > 0) {
-          $cand = $cote
-        } sinon {
-          $cand = $nom
+      }
+      # DÉFAUT 1 (résolution), sémantique de l'ORACLE 0.1.93 MESURÉE le
+      # 06/12/2026 : pour un import relatif hors registre, on essaie D'ABORD
+      # À CÔTÉ du fichier importateur (la règle des jardins), PUIS tel quel
+      # (relatif au cwd). Le premier candidat INTROUVABLE n'est PAS fatal :
+      # on bascule sur le second ; seul l'échec des deux donne le diagnostic.
+      # Mesures : `rose run timp/main.rose` (import "sub/a.rose") = 25 depuis
+      # n'importe quel cwd ; un fichier présent des deux côtés = celui À CÔTÉ
+      # de l'importateur gagne (222 vs 333).
+      si ($registre > 1) {
+        # Le candidat préféré est celui du registre : nom tel quel, sinon à
+        # côté de l'importateur (les deux branches ci-dessus l'ont posé).
+        si (ls_cherche(ls_norm($cand), $noms) < 0) {
+          joindre($err, "Rose : erreur — importer : fichier introuvable '" + $nom + "' (depuis '" + $chemin + "')")
+          retour ""
         }
-      }
-      # Un registre non vide est l'autorité : un chemin absent = fichier introuvable.
-      si ($registre > 1 et ls_cherche(ls_norm($cand), $noms) < 0) {
-        joindre($err, "Rose : erreur — importer : fichier introuvable '" + $nom + "' (depuis '" + $chemin + "')")
-        retour ""
-      }
-      # DÉFAUT 1 : registre VIDE et fichier absent du disque -> ls_lire rend ""
-      # et la fusion ne joint RIEN : les fonctions importées manquent, puis
-      # « Fonction 'x' inconnue ». Même diagnostic que la branche registre et
-      # que le moteur Rust (rose/src/front.rs).
-      si ($registre <= 1 et longueur(ls_lire($cand, $noms, $srcs)) == 0) {
-        joindre($err, "Rose : erreur — importer : fichier introuvable '" + $nom + "' (depuis '" + $chemin + "')")
-        retour ""
+      } sinon {
+        # Hors registre : disque. Deux candidats au plus, dans cet ordre.
+        $trouve = ""
+        si (longueur(ls_lire($cand, $noms, $srcs)) > 0) { $trouve = $cand }
+        si ($trouve == "" et non ls_est_absolu($nom)) {
+          $cote = ls_jointure(ls_dossier($chemin), $nom)
+          si (longueur(ls_lire($cote, $noms, $srcs)) > 0) { $trouve = $cote }
+        }
+        si ($trouve == "") {
+          joindre($err, "Rose : erreur — importer : fichier introuvable '" + $nom + "' (depuis '" + $chemin + "')")
+          retour ""
+        }
+        $cand = $trouve
       }
       $enfant = ls_charger($cand, $chemin, $noms, $srcs, $visites, $prof + 1, $err)
       si (longueur($err) > 1) { retour "" }
