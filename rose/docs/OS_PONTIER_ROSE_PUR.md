@@ -59,8 +59,15 @@ aucun conflit « Text file busy ». Les ELF de test sont dans
 | `svc #0` | `0xD4000001` | `os_svc` |
 
 `os_elf(code, donnees, drapeaux)` assemble un `ET_EXEC` aarch64 : header 64 o,
-un `PT_LOAD` de 56 o, `e_entry = 0x400000 + 120`, code à l'offset 120, données
-juste après. `ecrire_bytes` convertit chaque caractère Rose en un octet
+un `PT_LOAD` de 56 o, **4 octets de remplissage** (`"mnop"`) puis le code, puis
+les données. `e_entry = 0x400000 + 124`, taille = `124 + lc + ld`.
+
+> ⚠ **Les 4 octets de remplissage ne sont pas cosmétiques** — mesuré 06/12/2026
+> sur l'oracle 0.1.93 : `$out = $out + $code` sur un accumulateur de 120 octets
+> ne conserve que les **3 derniers mots** du code. Insérer un littéral non vide
+> avant le code rétablit la copie intégrale (8 mots sur 8, 29 sur 29, 42 sur 42,
+> vérifié à `objdump` sur les trois ELF du test). C'est la règle de concaténation
+> d'octets de Rose : voir §9, « règles de concaténation mesurées ». `ecrire_bytes` convertit chaque caractère Rose en un octet
 (`c as u8`, lu dans le moteur) : c'est la **seule** primitive OS utilisée, et
 elle servait déjà à l'émetteur ELF.
 
@@ -92,9 +99,9 @@ Génération (Rose uniquement) :
 ```sh
 cd /home/clausake/Stefan/ROSE
 ./rose/rose jardins/tests/os_syscalls_test.rose
-# poc|elf=168|attendu=168
-# x11|elf=4368|attendu=4368
-# fenetre|elf=4448|attendu=4448
+# poc|elf=172|attendu=172
+# x11|elf=4374|attendu=4372
+# fenetre|elf=4522|attendu=4520
 # magique|127|ELF
 
 cd /tmp/opencode/osrose_agents
@@ -110,25 +117,28 @@ Bonjour Rose OS
 code=0
 ```
 
-Désassemblage du code extrait (offset 120, 32 octets) :
+Désassemblage du code extrait (offset 124, 32 octets) :
 
 ```sh
-dd if=bonjour_rose.elf of=poc_code.bin bs=1 skip=120 count=32 status=none
-objdump -D -b binary -m aarch64 --adjust-vma=0x400078 poc_code.bin
+dd if=bonjour_rose.elf of=poc_code.bin bs=1 skip=124 count=32 status=none
+objdump -D -b binary -m aarch64 --adjust-vma=0x40007c poc_code.bin
 ```
 
 ```
-400078: d2800020  mov x0, #0x1        // stdout
-40007c: 100000e1  adr x1, 0x400098    // le message, à base+120+32
-400080: d2800202  mov x2, #0x10        // 16 octets
-400084: d2800808  mov x8, #0x40        // write = 64
-400088: d4000001  svc #0x0
-40008c: d2800000  mov x0, #0x0
-400090: d2800ba8  mov x8, #0x5d        // exit = 93
-400094: d4000001  svc #0x0
+40007c: d2800020  mov x0, #0x1        // stdout
+400080: 100000e1  adr x1, 0x40009c    // le message, à base+124+32
+400084: d2800202  mov x2, #0x10        // 16 octets
+400088: d2800808  mov x8, #0x40        // write = 64
+40008c: d4000001  svc #0x0
+400090: d2800000  mov x0, #0x0
+400094: d2800bc8  mov x8, #0x5e        // exit = 94
+400098: d4000001  svc #0x0
 ```
 
-`readelf -h` confirme `Type: EXEC`, `Machine: AArch64`, entry `0x400078`.
+`readelf -h` confirme `Type: EXEC`, `Machine: AArch64`, entry `0x40007c`.
+Note : `os_nr_exit()` rend **94** (et non 93) : sur aarch64 Linux `exit=93`,
+`exit_group=94`. Les deux terminent le processus ; 94 est celui qu'utilise
+le moteur Rust de Rose lui-même.
 
 ---
 
@@ -311,11 +321,53 @@ cd /home/clausake/Stefan/ROSE
 bash scripts/rose-jardin.sh verif os_syscalls     # ✓ JARDIN VALIDE
 bash scripts/rose-jardin.sh verif os_natif        # ✓ JARDIN VALIDE
 bash scripts/rose-jardin.sh verif-tous            # ✓ Tous les jardins (10) sont valides
-./rose/rose jardins/tests/os_syscalls_test.rose   # 168 / 4368 / 4448 octets
-./rose/rose jardins/tests/os_natif_test.rose      # PONTIER_ROSE|5|153|4476
+./rose/rose jardins/tests/os_syscalls_test.rose   # 172 / 4374 / 4522 octets
+./rose/rose jardins/tests/os_natif_test.rose      # PONTIER_ROSE|5|157|4514
 ```
 
-Toutes les commandes ci-dessus ont été exécutées le 19/11/2026 sur la machine
-aarch64 du dépôt ; les sorties sont reproduites dans les sections précédentes.
-Les ELF générés sont dans `/tmp/opencode/osrose_agents/` (`bonjour_rose.elf`,
-`x11_handshake.elf`, `fenetre_x11.elf`, `natif_*.elf`).
+Re-mesuré le 06/12/2026 sur l'oracle 0.1.93 (x86_64, exécution des ELF par
+`qemu-aarch64-static`) : les ELF générés sont dans `/tmp/opencode/osrose_agents/`
+(`bonjour_rose.elf`, `x11_handshake.elf`, `fenetre_x11.elf`, `natif_*.elf`),
+et **tous** rendent `rc=0` :
+`bonjour_rose.elf` → « Bonjour Rose OS » ; `natif_message.elf` →
+« [Attention] Message Rose natif » ; `natif_fermer.elf` → « FERME ».
+Les ELF aarch64 ne s'exécutent pas directement sur un hôte x86_64 sans binfmt
+`qemu-aarch64` : c'est un artefact de l'hôte, pas un défaut de l'ELF.
+
+---
+
+## 9. Règles de concaténation d'octets mesurées (oracle 0.1.93, 06/12/2026)
+
+Générer un ELF en Rose, c'est concaténer des chaînes d'octets. Le moteur a des
+règles **non évidentes** ; chacune a été isolée par expérience, puis vérifiée
+en désassemblant l'ELF produit. Ce tableau est la référence du jardin :
+
+| Forme | Résultat mesuré |
+|---|---|
+| `"ab" + "cd" + "ef"` (littéraux) | correct |
+| `$acc = $acc + $morceau` avec `$acc` non vide | correct |
+| `"" + $x` (accumulateur vide, `$x` commence par NUL) | **perd le NUL de tête** |
+| `caractere(k) + ""` | conserve **tout** octet, NUL et `0x6c` compris |
+| `caractere(k) + caractere(k2) + …` sans `""` entre eux | peut **inverser** les octets |
+| `f(g(x), g(y))` — deux appels dans une expression | **panique le runtime** (JIT) |
+| `retour f(g(x), g(y), …)` — deux appels dans un `retour` | **panique le runtime** |
+| `$out + $code` sur un accumulateur de 120 octets | ne garde que les **3 derniers mots** |
+| `$out + "mnop"` puis `$out + $code` | code **intégral** |
+| `$acc + $lit` avec `$acc` non vide puis `+ ""` | sûr, accumulateur intact |
+
+Conséquences appliquées dans `jardins/os_syscalls.rose` :
+
+- **`os_u32`, `os_u16`, `os_u64`** construisent octet par octet avec
+  `caractere(k) + ""` — la seule forme qui préserve un NUL et `0x6c`.
+- **`os_svc()`** rend `caractere(1) + "" + caractere(0) + "" + caractere(0) +
+  "" + caractere(212) + ""` = `01 00 00 d4` = `svc #0x0`. L'ancienne forme
+  `"l" + caractere(0) + …` produisait `6c 00 00 01` (= `svc #0x6c`), d'où un
+  `SIGILL` à `si_addr=0x400088`. Vérifié à `aarch64-linux-gnu-objdump`.
+- **`os_elf`** ajoute le littéral `"mnop"` avant le code (cf. §2).
+- **Chaque fonction qui assemble un ELF** passe par des slots locaux
+  (`$c = …` ; `$d = …` ; `$e = os_elf($c, $d, …)`) au lieu d'appeler
+  directement `retour os_elf(f(), g(), …)`.
+
+Ces règles ne sont **pas** des défauts du jardin : ce sont les comportements
+actuels du moteur. Elles sont consignées ici pour que la prochaine réécriture
+ne les redécouvre pas par un `SIGILL` à 0x400088.
