@@ -74,3 +74,17 @@ livrer un binaire x86_64 trompeur (qui planterait sur un vrai programme).
 - Transpilation C99 : `>> 42` compilé avec `gcc -O2` → exécutable aarch64
   qui rend `42`. La chaîne est correcte. (Le backend minimal de
   `rose_natif.rose` rend aussi `42` en ELF x86_64 natif.)
+
+### 5b. Chaîne x86_64 complète (re-mesurée le 06/12/2026, après fix des émetteurs)
+
+| Étape | Commande | Preuve |
+|---|---|---|
+| Émission C99 | `rose transpile p.rose --cible c` | `main` contient `rPrint(rvInt(42));`, `rPrint(rvInt(3));`, `rPrint(v_carre(rvInt(5)));` — plus de `v_cher` |
+| Cross-compile | `zig cc -target x86_64-linux-musl -O2 p.c -o p_x64` | `e_machine` = `3e00` (0x3e) |
+| Exécution | `qemu-x86_64-static ./p_x64` | `42`, `3`, `25` — identiques à l'interprète |
+| Récursivité | `fib(15)` | `610` en C99 x86_64 comme sous l'oracle |
+
+Pièges mesurés : `clang --target=x86_64-linux-gnu` échoue (pas de headers
+`x86_64-linux-gnu` installés ici) ; `zig cc -target x86_64-linux-gnu` échoue
+aussi (le sysroot musl est le seul complet). La voie fiable sur cette machine
+est `zig cc -target x86_64-linux-musl`.
