@@ -85,10 +85,10 @@ Artefacts présents dans la branche de préparation :
 
 | Asset | SHA-256 |
 |---|---|
-| `rose-aarch64-linux` | `080893f4e20ce70ddc111a4e7d336b3cac9f90fcd72358fe4d9e3ecddb06700a` |
+| `rose-aarch64-linux` | `7605c64fa95a412d928e6450abdd07b193b58e2dd1c18352922079af17f3366e` |
 | `rose-android-0.1.98.apk` | `53a7a7033435694847fc78c78a1277749a5f6cc65a49106f86069766f3017318` |
 | `rose-wasm.wasm` | `c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe` |
-| `rose-langage-0.1.98.vsix` | `4e76c3e2fdfc457a85942e6d8b22026e70d9ce725fbbd49fdb5928ef579773e5` |
+| `rose-langage-0.1.98.vsix` | `f713d9789b559cd3aeca2e462b85d279b4c08ee9b08cd1f37713b3d7c3854f4c` |
 | `rose-skill.zip` | `3480d3585dfefad5e7a29a4b623113a18b7e47c1f02e00ce0e5dec2bc54a4d5e` |
 
 Ces empreintes sont calculées sur les fichiers du worktree de préparation ;

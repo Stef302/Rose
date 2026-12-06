@@ -113,3 +113,10 @@ rose/target-gmp/
 # Binaire du backend GMP (reconstruit par bench_factorielles.sh)
 rose-gmp
 rose-s
+
+# --- Données de banc régénérées (dé-suivies le 06/12/2026, v0.1.98-fix5) ----
+# `bench/perf/out/in_10m.bin` est (re)créé par bench/perf/harness.py quand il
+# manque (10 Mio fixes) ; `io_*.bin` et `warm_io.bin` sont les SORTIES des runs
+# de banc, réécrites à chaque salvo. Aucun n'est un livrable : 6 × 10 Mio
+# étaient suivis pour rien.
+bench/perf/out/*.bin
