@@ -224,7 +224,18 @@ fn lsrc_ls_charger($chemin: chaine, $inclu: chaine, $noms: liste<chaine>,
       } sinon si (lsrc_ls_cherche(lsrc_ls_norm(lsrc_ls_jointure(lsrc_ls_dossier($chemin), $nom)), $noms) > 0) {
         $cand = lsrc_ls_jointure(lsrc_ls_dossier($chemin), $nom)
       } sinon si (non lsrc_ls_est_absolu($nom)) {
-        $cand = lsrc_ls_jointure(lsrc_ls_dossier($chemin), $nom)
+        # DÉFAUT 1 (résolution). L'ORACLE 0.1.93 (mesuré 06/12/2026) essaie
+        # D'ABORD à côté du fichier importateur (la règle des jardins,
+        # reference/rust-oracle/front.rs l.2938-3012), PUIS tel quel. Un
+        # `rose run /tmp/x/main.rose` important "sub/a.rose" doit résoudre
+        # /tmp/x/sub/a.rose, pas ./sub/a.rose du cwd. (La version précédente
+        # inversait l'ordre : elle cassait exactement ce cas.)
+        $cote = lsrc_ls_jointure(lsrc_ls_dossier($chemin), $nom)
+        si (longueur(lire_texte($cote)) > 0) {
+          $cand = $cote
+        } sinon {
+          $cand = $nom
+        }
       }
       # Un registre non vide est l'autorité : un chemin absent = fichier introuvable.
       si ($registre > 1 et lsrc_ls_cherche(lsrc_ls_norm($cand), $noms) < 0) {
@@ -4904,14 +4915,9 @@ $fn_fib = [0]
 $fn_acc = [0]           # récurrence à accumulateur prouvée (detecter_acc)           # 1 = récurrence fibonaccienne PROUVEE dans le RIR (forme strictement vérifiée)
 $cache_key = [""]       # clés d'appels 1-based
 $cache_val = [""]       # valeurs correspondantes
-# Index de hachage à FENÊTRE BORNÉE de la mémoïsation (remplace la liste
-# linéaire sans éviction qui fuyait : un appel distinct par tour de boucle
-# faisait grandir $cache_key/$cache_val de 2 entrées par itération).
-# $cache_ix = tête de seau (0 = libre) ; $cache_suiv = chaîne suivante.
-$cache_ix = [0]
-$cache_suiv = [0]
-$cache_cap = 4096      # fenêtre FIFO d'appels mémoïsés (borne du RSS)
-$cache_tete = 1        # index du plus ancien appel rangé (à évincer)
+# Fenêtre BORNÉE de la mémoïsation : on n'ajoute plus d'entrée au-delà de
+# $cache_cap (append-only, aucune éviction par `lset` qui recopierait tout).
+$cache_cap = 1024      # nombre max d'appels mémoïsés (borne du RSS du cache)
 
 fn io_wr_trouver($p: chaine) -> entier {
   $k = longueur($io_wr_cache) - 2
@@ -7845,54 +7851,31 @@ fn cache_key_of($name: chaine, $args: liste<chaine>) -> chaine {
   }
   retour $key
 }
-# ── Mémoïsation : index de hachage à FENÊTRE BORNÉE ─────────────────────
-# Mesuré (DÉFAUT 2, b1.rose) : l'ancienne liste linéaire faisait fuir
-# ~8 Ko par tour de `tant_que` (787 Mo pour 100 000 tours) et chaque
-# recherche coûtait O(n) (4,7 Go et > 600 s sur jardins/tests/math.rose).
-# Ici : $cache_ix = tête de seau (0 = seau libre), $cache_suiv = chaîne
-# suivante. La clé est rangée dans un seau ; les deux listes gardent leur
-# longueur (une réécriture de case, jamais une croissance sans borne).
-# Fenêtre FIFO de $cache_cap entrées : l'entrée la plus ancienne est évincée
-# quand la fenêtre est pleine. Les résultats sont EXACTS : une éviction ne
-# fait que recalculer un appel, jamais rendre une valeur fausse.
-fn cache_seau($key: chaine) -> entier {
-  $n = longueur($key)
-  $h = 5381
-  $i = 0
-  tant_que ($i < $n) {
-    $h = ($h * 33 + ordre($key[$i])) % 1048576
-    si ($h < 0) { $h = 0 - $h }
-    $i = $i + 1
-  }
-  retour $h + 1
-}
-fn cache_inserer($key: chaine, $v: chaine) -> entier {
-  $n = longueur($cache_key)
-  $ix = 0
-  si ($n - 1 >= $cache_cap) { $ix = $cache_tete; $cache_tete = $cache_tete + 1 }
-  sinon {
-    $ix = $n
-    joindre($cache_key, $key)
-    joindre($cache_val, $v)
-    joindre($cache_suiv, 0)
-  }
-  $cache_key = lset($cache_key, $ix, $key)
-  $cache_val = lset($cache_val, $ix, $v)
-  $s = cache_seau($key)
-  $cache_suiv = lset($cache_suiv, $ix, $cache_ix[$s])
-  $cache_ix = iset($cache_ix, $s, $ix)
-  retour 0
-}
+# ── Mémoïsation : cache APPEND-ONLY BORNÉ, EXACT ────────────────────────
+# Rose interdit l'affectation par index (`$l[$i] = $v` est refusé :
+# « on ne peut pas y affecter par index ») et `lset`/`iset` RECONSTRUISENT
+# la liste entière (O(n)). Un index de hachage mutable demanderait donc un
+# `iset` par insertion sur un seau de 1 M de cases -> inutilisable.
+# On garde donc la forme d'origine, mais BORNÉE : on n'ajoute que par
+# `joindre` (mutation en place, seul comportement fiable sous G5) et on
+# CESSE d'ajouter quand la fenêtre `$cache_cap` est pleine. Une recherche
+# est linéaire depuis l'entrée la plus récente, bornée par $cache_cap.
+# EXACTITUDE : aucune éviction n'est nécessaire — une clé absente est un
+# défaut de cache, donc un simple recalcul ; jamais une valeur fausse.
 fn cache_get($key: chaine) -> chaine {
-  $k = $cache_ix[cache_seau($key)]
-  tant_que ($k > 0) {
+  $k = longueur($cache_key) - 1
+  tant_que ($k >= 1) {
     si ($cache_key[$k] == $key) { retour $cache_val[$k] }
-    $k = $cache_suiv[$k]
+    $k = $k - 1
   }
   retour ""
 }
 fn cache_put($key: chaine, $v: chaine) -> entier {
-  retour cache_inserer($key, $v)
+  si (longueur($cache_key) < $cache_cap + 1) {
+    joindre($cache_key, $key)
+    joindre($cache_val, $v)
+  }
+  retour 0
 }
 fn call_fn_direct($m: liste<chaine>, $fi: entier, $args: liste<chaine>) -> liste<chaine> {
   $base = longueur($m)
@@ -26833,8 +26816,30 @@ si ($rev_actif == 1) {
   $rev_cause = rev_cause_statique($mc_src_txt, $mc_rir, $rev_fichiers)
   si (longueur($rev_cause) > 0) { rev_refuser($rev_cause) }
 }
+# ⚠ DÉFAUT (mesuré 06/12/2026) : la version naïve
+#   `$slot_gidx[$gi] = glob_idx($slot_nom[$gi])` marquait GLOBAL tout slot
+#   dont le NOM existe aussi au niveau principal — y compris un PARAMÈTRE
+#   local. `$n = 5` puis `fn fib($n: entier)` faisait que le paramètre de fib
+#   lisait/écrivait le slot global : segfault (signal 11) ou fib(15)=0.
+#   L'oracle 0.1.93 rend 610. La source de vérité est la ligne `globaux` du
+#   RIR, qui n'apparaît QUE dans $principal : seuls les slots du $principal
+#   peuvent être globaux. Tout slot d'une autre fonction est LOCAL (gidx = 0).
 $gi = 1
-tant_que ($gi < longueur($slot_nom)) { joindre($slot_gidx, glob_idx($slot_nom[$gi])); $gi = $gi + 1 }
+$pfi = find_fn("$principal")
+$p_off = 0
+$p_n = 0
+si ($pfi > 0) {
+  $p_off = $fn_soff[$pfi]
+  $p_n = $fn_nslots[$pfi]
+}
+tant_que ($gi < longueur($slot_nom)) {
+  si ($pfi > 0 et $gi >= $p_off et $gi < $p_off + $p_n) {
+    joindre($slot_gidx, glob_idx($slot_nom[$gi]))
+  } sinon {
+    joindre($slot_gidx, 0)
+  }
+  $gi = $gi + 1
+}
 $fn_fib = calculer_fib()
 $fn_acc = calculer_acc()
 # Si TOUTES les fonctions utilisateur sont des récurrences prouvées (fib ou

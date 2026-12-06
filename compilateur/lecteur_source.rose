@@ -205,7 +205,18 @@ fn ls_charger($chemin: chaine, $inclu: chaine, $noms: liste<chaine>,
       } sinon si (ls_cherche(ls_norm(ls_jointure(ls_dossier($chemin), $nom)), $noms) > 0) {
         $cand = ls_jointure(ls_dossier($chemin), $nom)
       } sinon si (non ls_est_absolu($nom)) {
-        $cand = ls_jointure(ls_dossier($chemin), $nom)
+        # DÉFAUT 1 (résolution). L'ORACLE 0.1.93 (mesuré 06/12/2026) essaie
+        # D'ABORD à côté du fichier importateur (la règle des jardins,
+        # reference/rust-oracle/front.rs l.2938-3012), PUIS tel quel. Un
+        # `rose run /tmp/x/main.rose` important "sub/a.rose" doit résoudre
+        # /tmp/x/sub/a.rose, pas ./sub/a.rose du cwd. (La version précédente
+        # inversait l'ordre : elle cassait exactement ce cas.)
+        $cote = ls_jointure(ls_dossier($chemin), $nom)
+        si (longueur(lire_texte($cote)) > 0) {
+          $cand = $cote
+        } sinon {
+          $cand = $nom
+        }
       }
       # Un registre non vide est l'autorité : un chemin absent = fichier introuvable.
       si ($registre > 1 et ls_cherche(ls_norm($cand), $noms) < 0) {

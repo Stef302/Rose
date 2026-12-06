@@ -28,6 +28,18 @@ jardins Rose purs**, et ce qui reste **côté moteur** (non implémenté ici).
 
 ## 3. Ce qui reste à faire côté moteur
 
+0. **Collision de nom global / paramètre** — **CORRIGÉ 06/12/2026.**
+   Symptôme mesuré sur le self-host 0.1.98-fix5 : `$n = 5` puis
+   `fn fib($n: entier)` → *segfault* (signal 11) ou `fib(15)=0`, alors que
+   l'oracle 0.1.93 rend `610`. Cause : `$slot_gidx` (moteur_complet.rose
+   l.26820) marquait GLOBAL **tout slot dont le NOM existe aussi au niveau
+   principal**, paramètres compris. Le paramètre `$n` de `fib` lisait donc le
+   slot global `$n` de `$principal`. Fix : seuls les slots du `$principal`
+   (la seule fonction qui porte une ligne `globaux` dans le RIR) peuvent être
+   globaux ; tout slot d'une autre fonction est LOCAL (`gidx = 0`).
+   Test de non-régression : `tests_selfhost/t_portee_collision.rose`
+   (attendu `fib=610 / carre=25 / somme=3`). L'oracle passe, fix5 segfaultait.
+
 1. **Exceptions rattrapables** (`essayer` / `rattraper`) : nouvel opcode RIR
    + gestion de pile dans tous les backends (ELF/PE/WASM/C99/JS/Py).
    Impact large ; non fait dans cette session. Contournement : convention
