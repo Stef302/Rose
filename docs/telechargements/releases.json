@@ -13,7 +13,7 @@
         "CORR11 : comp encodait la longueur de la source en points de code au lieu d'octets ; une source accentuée était tronquée (Caractère inattendu '.'). Corrigé via longueur(lire_octets) sur les 15 branches comp ; comp de >> \"café — test\" rend désormais café — test.",
         "Pilote durable : le point d'entrée vit dans compilateur/sources/point_entree_complet.txt (version corrigée de slot_gidx) ; le script le préfère à /tmp/opencode volatile, qui réintroduisait le bug de collision.",
         "Parité self-host mesurée sur fix6 : 143 tests = 141 conformes / 0 divergents / 2 bloqués (t107_hof_var, t55_liste_imbriquee, refusés par les deux moteurs).",
-        "Moteur arm64 recompilé par Rose/C0 sans cargo, JIT ni LLVM : 3 815 836 o, md5 d653fbc700148baa78078da6021341ea, sha256 fa457fbf3e0eaa8c4019e10c556ea2243d5c0d95cca07e1aed0739f92846270d (build 36 min 56,96 s, pic RSS 3 862 952 Kio, garde MemoryMax=3800M).",
+        "Moteur arm64 recompilé par Rose/C0 sans cargo, JIT ni LLVM : 3 816 044 o, md5 7cc61313d18fa49ac98501df309ae511, sha256 8d03848968e64990adc18284f2e94174698a524cfd1a9bbe3e31f1c9cf45c1b6 (build 37 min 07,43 s, pic RSS 3 861 280 Kio, garde MemoryMax=3800M). Bannière corrigée : elle annonçait JIT alors que le moteur exécute par l'interpréteur.",
         "Version interne inchangée : 0.1.98 (seul le suffixe de release change)",
         "IPA iOS fix6 : Rose-0.1.98.ipa (817 588 o, sha256 c96a1caf…) publié comme asset de la release ; app SwiftUI avec moteur WASM hors-ligne, bundle fr.stef302.rose, non signé (caveat documenté)"
       ],
@@ -21,9 +21,9 @@
         {
           "nom": "rose-aarch64-linux-fix6",
           "url": "https://stef302.github.io/Rose/telechargements/rose-aarch64-linux-fix6",
-          "sha256": "fa457fbf3e0eaa8c4019e10c556ea2243d5c0d95cca07e1aed0739f92846270d",
-          "md5": "d653fbc700148baa78078da6021341ea",
-          "taille": 3815836,
+          "sha256": "8d03848968e64990adc18284f2e94174698a524cfd1a9bbe3e31f1c9cf45c1b6",
+          "md5": "7cc61313d18fa49ac98501df309ae511",
+          "taille": 3816044,
           "description": "Moteur Linux arm64 auto-hébergé (fix6), produit par Rose/C0"
         },
         {
