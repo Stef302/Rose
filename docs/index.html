@@ -679,7 +679,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
     </div>
     <div style="display:flex;gap:1rem;flex-wrap:wrap">
       <a class="btn btn-rouge" href="https://marketplace.visualstudio.com/items?itemName=stef302.rose-langage" target="_blank" rel="noopener">INSTALLER DEPUIS LE MARKETPLACE ↗</a>
-      <a class="btn btn-fantome" href="telechargements/rose-langage-0.1.98.vsix" download title="SHA-256 f713d9789b559cd3aeca2e462b85d279b4c08ee9b08cd1f37713b3d7c3854f4c">TÉLÉCHARGER LE .VSIX · 73 Ko</a>
+      <a class="btn btn-fantome" href="telechargements/rose-langage-0.1.98.vsix" download title="SHA-256 bc9abe68936b32cccead31a458dee811cd16854905e0aed4e820688511a03de2">TÉLÉCHARGER LE .VSIX · 73 Ko</a>
     </div>
     <p class="small gris" style="line-height:2">Astuce : après l'installation de Rose, installez l'extension VS Code pour écrire vos fichiers <code class="inline">.rose</code> avec coloration et diagnostics. Le code source de l'extension est en 0.1.98 ; le VSIX ci-dessus est la dernière édition publiée et permet une installation manuelle sans compte.</p>
   </div>
@@ -1155,6 +1155,7 @@ Bonjour, monde !</pre>
           <li><b>CORR11 — comp des sources accentuées</b> : <code class="inline">comp</code> encodait la longueur de la source en <b>points de code</b> au lieu d'<b>octets</b>, tronquant les sources contenant <code class="inline">é</code> ou <code class="inline">—</code> (<code class="inline">Caractère inattendu '.'</code>). Corrigé via <code class="inline">longueur(lire_octets)</code> ; <code class="inline">comp</code> de <code class="inline">>> "café — test"</code> rend désormais <code class="inline">café — test</code>.</li>
           <li><b>Pilote durable</b> : le point d'entrée vit dans <code class="inline">compilateur/sources/point_entree_complet.txt</code> (version corrigée de <code class="inline">slot_gidx</code>) ; le script le préfère à <code class="inline">/tmp/opencode</code> volatile, qui réintroduisait le bug de collision lors d'une régénération.</li>
           <li><b>Parité self-host</b> mesurée sur fix6 : <b>143 tests = 141 conformes / 0 divergents / 2 bloqués</b> (les 2 bloqués <code class="inline">t107_hof_var</code> et <code class="inline">t55_liste_imbriquee</code> sont refusés par les deux moteurs).</li>
+          <li><b>VSIX — thèmes sans couleur d'interface</b> : Rose Dark / Rose Noir ne déclarent plus <b>aucune</b> couleur <code class="inline">colors</code> (avant : 5 et 33, qui repeignaient tout l'éditeur). Seuls les <code class="inline">tokenColors</code> du scope <code class="inline">*.rose</code> sont posés : la coloration des fichiers <code class="inline">.py</code>, <code class="inline">.rs</code>, <code class="inline">.js</code> reste identique à celle de votre thème habituel.</li>
           <li><b>Release <code class="inline">v0.1.98-fix6</code></b> : moteur arm64 recompilé par Rose/C0 (3 815 836 o, md5 <code class="inline">d653fbc700148baa78078da6021341ea</code>, build 36 min 57 s, pic RSS 3 862 952 Kio sous garde <code class="inline">MemoryMax=3800M</code>). Version interne inchangée : <b>0.1.98</b>.</li>
         </ul>
       </div>
@@ -1382,7 +1383,7 @@ Bonjour, monde !</pre>
           <a class="btn btn-fantome" href="telechargements/rose-aarch64-linux" download title="SHA-256 7605c64fa95a412d928e6450abdd07b193b58e2dd1c18352922079af17f3366e">ROSE-AARCH64-LINUX (fix4) · 3,8 Mo</a>
           <a class="btn btn-fantome" href="telechargements/rose-aarch64-linux-fix5" download title="SHA-256 76b6d724038ea32dfdfddd3ac9e17464329049edbcaa19ec6fbdc0c9be98d054">ROSE-AARCH64-LINUX-FIX5 · 3,8 Mo</a>
           <a class="btn btn-fantome" href="telechargements/rose-aarch64-linux-fix6" download title="SHA-256 fa457fbf3e0eaa8c4019e10c556ea2243d5c0d95cca07e1aed0739f92846270d">ROSE-AARCH64-LINUX-FIX6 · 3,8 Mo</a>
-          <a class="btn btn-fantome" href="telechargements/rose-0.1.98-fix5.vsix" download title="SHA-256 f713d9789b559cd3aeca2e462b85d279b4c08ee9b08cd1f37713b3d7c3854f4c">ROSE-0.1.98-FIX5.VSIX · 73 Ko</a>
+          <a class="btn btn-fantome" href="telechargements/rose-0.1.98-fix6.vsix" download title="SHA-256 bc9abe68936b32cccead31a458dee811cd16854905e0aed4e820688511a03de2">ROSE-0.1.98-FIX6.VSIX · 73 Ko</a>
           <a class="btn btn-fantome" href="telechargements/rose-wasm.wasm" download title="SHA-256 c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe">ROSE-WASM.WASM · 8 Ko</a>
           <a class="btn btn-fantome" href="telechargements/Rose-0.1.98.ipa" download title="SHA-256 c96a1caf89b0523f2242caff002553476cc4c9165b793463c6b5b142d1b1c491">ROSE-0.1.98.IPA · iOS / iPhone-iPad</a>
           <a class="btn btn-fantome" href="telechargements/Rose-0.1.7-full.nupkg" download title="SHA-256 ffc7ca02d4f1861f8c7180d5c593fe5eeb00cf1e75feaecd6d385d0ffaa0e2c8">ROSE-0.1.7-FULL.NUPKG · 9,8 Mo</a>
@@ -1430,7 +1431,7 @@ Bonjour, monde !</pre>
         <div class="rel-assets">
           <a class="btn btn-fantome" href="telechargements/Rose-win-Setup.exe" download title="SHA-256 6513e8648f5449af0863b61b8928ee9a3ba5963cb83488514e7c5b7fae7f0a95">ROSE-WIN-SETUP.EXE · 3,4 Mo</a>
           <a class="btn btn-fantome" href="telechargements/Rose-0.1.5-full.nupkg" download title="SHA-256 99b0c22d29ff435f24cc83b3c93f0f7a012ee23ed4ba44dfbd4c6d96dbbaafdb">ROSE-0.1.5-FULL.NUPKG · 7,7 Mo</a>
-          <a class="btn btn-fantome" href="telechargements/rose-langage-0.1.98.vsix" download title="SHA-256 f713d9789b559cd3aeca2e462b85d279b4c08ee9b08cd1f37713b3d7c3854f4c">ROSE-LANGAGE-0.1.98.VSIX · 73 Ko</a>
+          <a class="btn btn-fantome" href="telechargements/rose-langage-0.1.98.vsix" download title="SHA-256 bc9abe68936b32cccead31a458dee811cd16854905e0aed4e820688511a03de2">ROSE-LANGAGE-0.1.98.VSIX · 73 Ko</a>
           <a class="btn btn-fantome" href="telechargements/rose-skill.zip" download title="SHA-256 3480d3585dfefad5e7a29a4b623113a18b7e47c1f02e00ce0e5dec2bc54a4d5e">ROSE-SKILL.ZIP · 35 Ko</a>
         </div>
         <p class="rel-sha">4 artefacts présents sur le site (sur les 11 de la release GitHub) · SHA-256 complets dans le manifeste.</p>

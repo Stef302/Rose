@@ -8,6 +8,7 @@
       "titre": "Rose v0.1.98-fix6 — collision global/paramètre (segfault) et comp des sources accentuées",
       "date": "2026-12-06",
       "changelog": [
+        "VSIX : les thèmes Rose Dark / Rose Noir ne déclarent plus AUCUNE couleur d'interface (avant : 5 et 33 couleurs qui repeignaient tout l'éditeur). Seuls les tokenColors du scope *.rose sont posés : ouvrir un .py/.rs/.js reste coloré comme avant. VSIX fix6 74 839 o, sha256 bc9abe68…",
         "CORR6 : un nom n'était plus traité comme global que dans $principal (accès par nom). $n = 5 + fn fib($n: entier) provoquait un segfault (139) ; désormais fib=610, carre=25, somme=3, identique à l'oracle.",
         "CORR11 : comp encodait la longueur de la source en points de code au lieu d'octets ; une source accentuée était tronquée (Caractère inattendu '.'). Corrigé via longueur(lire_octets) sur les 15 branches comp ; comp de >> \"café — test\" rend désormais café — test.",
         "Pilote durable : le point d'entrée vit dans compilateur/sources/point_entree_complet.txt (version corrigée de slot_gidx) ; le script le préfère à /tmp/opencode volatile, qui réintroduisait le bug de collision.",
@@ -25,12 +26,12 @@
           "description": "Moteur Linux arm64 auto-hébergé (fix6), produit par Rose/C0"
         },
         {
-          "nom": "rose-0.1.98-fix5.vsix",
-          "url": "https://stef302.github.io/Rose/telechargements/rose-0.1.98-fix5.vsix",
-          "sha256": "f713d9789b559cd3aeca2e462b85d279b4c08ee9b08cd1f37713b3d7c3854f4c",
-          "md5": "927481a4122b77c0647820fa9f482451",
-          "taille": null,
-          "description": "VSIX inchangé (0.1.98), identique à fix5"
+          "nom": "rose-0.1.98-fix6.vsix",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-0.1.98-fix6.vsix",
+          "sha256": "bc9abe68936b32cccead31a458dee811cd16854905e0aed4e820688511a03de2",
+          "md5": "adec6b10e20b12b00c94adc534d26c31",
+          "taille": 74839,
+          "description": "VSIX fix6 : thèmes partiels (aucune couleur d’interface), coloration des autres langages intacte"
         }
       ]
     },
