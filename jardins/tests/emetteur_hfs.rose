@@ -62,8 +62,14 @@ verifier("nom « Rose » dans le catalogue",
    ordre(sous_chaine($img, 110619, 110620)) == 115 et ordre(sous_chaine($img, 110621, 110622)) == 101))
 
 # ── 3. écriture et relecture ──────────────────────────────────────────────
+# ⚠ Mesuré 06/12/2026 (oracle 0.1.93) : `argument(0)` SANS argument lancé
+#   panique (« index hors des limites des arguments »). On teste donc
+#   `nombre_arguments()` avant tout accès, au lieu de lire argument(0) à vide.
 $dossier = "/tmp/opencode"
-si (longueur(argument(0)) > 0) { $dossier = argument(0) }
+si (nb_arguments() > 1) {
+  $n = longueur(argument(0))
+  si ($n > 0) { $dossier = argument(0) }
+}
 $chemin = $dossier + "/rose_hfs_test.hfs"
 $dmg = $dossier + "/rose_hfs_test.dmg"
 emettre_hfs($chemin)
