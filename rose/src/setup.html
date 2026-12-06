@@ -496,7 +496,7 @@ li.open>.tnode .tw{transform:rotate(90deg)}
         <div class="step-panel" data-step="0" id="panel0">
           <span class="eyebrow">Moteur natif — v3.14.0 · 21 octobre 2026</span>
           <h2>Bienvenue<span class="rd">.</span></h2>
-          <p class="lead">Cet assistant va installer <b>Rose</b> sur votre machine : interprète, JIT x64 et compilation AOT, avec une arithmétique exacte — entiers arbitraires et rationnels sans arrondi. L'installation se fait en <b>mode utilisateur</b> : aucun droit administrateur n'est requis.</p>
+          <p class="lead">Cet assistant va installer <b>Rose</b> sur votre machine : exécution interprétée et compilation AOT, avec une arithmétique exacte — entiers arbitraires et rationnels sans arrondi. L'installation se fait en <b>mode utilisateur</b> : aucun droit administrateur n'est requis.</p>
           <div class="note-installed" id="noteInstalled">⚠ Rose 3.14.0 est déjà installé — cet assistant effectuera une réinstallation propre.</div>
           <div class="feat-grid">
             <div class="feat"><span class="fi"><svg viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg></span><div><h4>Commande rose dans le PATH</h4><p>Disponible dans tout nouveau terminal, sans configuration.</p></div></div>
@@ -553,7 +553,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
             <p class="path-err" id="pathError">Chemin invalide — exemple : C:\Users\Vous\Rose</p>
           </div>
           <div class="cmp-list">
-            <label class="cmp locked"><input type="checkbox" checked disabled><span class="ct"><h5>Moteur natif rose.exe <span class="lock">🔒 requis</span></h5><p>Interprète · JIT x64 · AOT (RIR → C++ → g++ -O3) · GMP</p></span><span class="sz">18,4 Mo</span></label>
+            <label class="cmp locked"><input type="checkbox" checked disabled><span class="ct"><h5>Moteur natif rose.exe <span class="lock">🔒 requis</span></h5><p>Interprète · AOT (RIR → C++ → g++ -O3) · GMP</p></span><span class="sz">18,4 Mo</span></label>
             <label class="cmp"><input type="checkbox" id="cmpPath" checked><span class="ct"><h5>Ajouter rose au PATH utilisateur <span class="rec">RECOMMANDÉ</span></h5><p>La commande rose fonctionne dans tout nouveau terminal.</p></span><span class="sz">0 Mo</span></label>
             <label class="cmp"><input type="checkbox" id="cmpAssoc" checked><span class="ct"><h5>Associer les fichiers .rose</h5><p>Icône dédiée · double-clic = exécution.</p></span><span class="sz">0,4 Mo</span></label>
             <label class="cmp"><input type="checkbox" id="cmpContext" checked><span class="ct"><h4 style="display:none"></h4><h5>« Modifier » dans le menu contextuel</h5><p>Clic droit sur un .rose → ouvrir dans le Bloc-notes.</p></span><span class="sz">0 Mo</span></label>
@@ -1003,7 +1003,7 @@ function buildTasks(){
     [0,"bin\\rose.exe — moteur C++ (18,4 Mo)",""],
     [650,"bin\\gmp.dll — arithmétique exacte (GMP)",""],
     [1200,"bin\\rose.ico · bin\\rose-file.ico",""],
-    [1650,"✔ Interprète · JIT x64 · AOT prêts","ok"]]});
+    [1650,"✔ Interprète · AOT prêts","ok"]]});
   const sysLogs=[]; let t=0;
   if(o.path){ sysLogs.push([t,"PATH utilisateur ← "+P+"\\bin","sys"]); t+=260 }
   if(o.assoc){ sysLogs.push([t,"Association .rose → Rose.Program (double-clic = exécution)","sys"]); t+=260 }
@@ -1272,7 +1272,7 @@ function makeWindow(id,title,bodyHTML,w,h,extraClass){
 }
 const INFO_LINES=[
   ["p","> "],["cmd","rose info"],["out","\nRose 3.14.0 — moteur natif (C++, MIT)"],
-  ["out","\nVoies : interprète · JIT x64 · AOT (g++ -O3)"],
+  ["out","\nVoies : interprète · AOT (g++ -O3)"],
   ["out","\nArithmétique : entiers arbitraires · rationnels exacts · IEEE-754"],
   ["ok","\nConformité : 46 tests dorés · 119 parités · 104 fichiers auto-hébergés"],
   ["dim","\nFront-end en Rose : en chantier (v3.14.1)"],
