@@ -1,0 +1,30 @@
+# tests_selfhost/t_div_entier.rose — régression CORR12 : `div` sur deux entiers
+# dans une FONCTION TYPÉE doit rendre le quotient ENTIER PLANCHER, pas un
+# rationnel.
+#
+# Bug mesuré le 06/12/2026 sur le self-host 0.1.98-fix9 : `val_div()` était
+# appelé pour `/` ET pour `div`, donc `half(7)` rendait `7/2` (affiché `3.5`)
+# au lieu de `3`. La constante `7 div 2` était correcte (repliée à la
+# compilation), seul le runtime divergeait. L'oracle 0.1.93 fait un plancher :
+#   7 div 2 = 3, -5 div 2 = -3, -7 div 2 = -4, -7 div -2 = 3.
+#
+# Attendu (oracle ET self-host après CORR12) :
+#   half(7)=3
+#   half(8)=4
+#   half(-5)=-3
+#   half(-7)=-4
+#   quotient(7,2)=3
+#   quotient(7,0-2)=-4
+#   const_div=3   (7 div 2 en constante, déjà correct avant CORR12)
+
+fn half($x: entier) -> entier { retour $x div 2 }
+
+fn quotient($a: entier, $b: entier) -> entier { retour $a div $b }
+
+>> "half(7)=" + chaine(half(7))
+>> "half(8)=" + chaine(half(8))
+>> "half(-5)=" + chaine(half(0 - 5))
+>> "half(-7)=" + chaine(half(0 - 7))
+>> "quotient(7,2)=" + chaine(quotient(7, 2))
+>> "quotient(7,0-2)=" + chaine(quotient(7, 0 - 2))
+>> "const_div=" + chaine(7 div 2)

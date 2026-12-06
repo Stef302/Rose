@@ -3,8 +3,9 @@
 **Constat daté : 06/12/2026** — machine ASUS GX10 (ARM64), moteur auto-hébergé
 `moteur_complet.rose` compilé par C0 (`C0-0198-rir-to-elf.elf`).
 
-Ce document regroupe les trois défauts corrigés dans fix6, chacun avec sa
-mesure d'avant / après et sa preuve d'exécution réelle.
+Ce document regroupe les défauts corrigés dans fix6 (CORR6, CORR11, pilote
+durable) puis dans la révision suivante (CORR12), chacun avec sa mesure
+d'avant / après et sa preuve d'exécution réelle.
 
 ---
 
@@ -105,6 +106,74 @@ $mc_queue = $mc_queue + octet_brut(partie_entiere($mc_nboct / (256 ^ $mc_qi)) % 
 
 Appliqué aux 15 branches `comp` du point d'entrée (et à la copie durable
 `compilateur/sources/point_entree_complet.txt`).
+
+---
+
+## CORR12 — `div` sur deux entiers rendait un rationnel (7/2 au lieu de 3)
+
+### Symptôme mesuré
+
+Dans une **fonction typée** (paramètres `entier`, retour `entier`), l'opérateur
+`div` produisait un rationnel au lieu du quotient entier, alors que la même
+expression en **constante** (repliée à la compilation) était correcte.
+
+```rose
+fn half($x: entier) -> entier { retour $x div 2 }
+>> half(7)
+```
+
+| Expression | Oracle Rust 0.1.93 | Self-host fix9 |
+|---|---|---|
+| `half(7)` | `3` | **`3.5`** |
+| `half(-5)` | `-3` | **`-2.5`** |
+| `7 div 2` (constante) | `3` | `3` |
+
+Le RIR produit par les deux moteurs était **identique octet pour octet**
+(`retour_abstrait (bin div slot 0 entier 2)`) : le défaut n'était donc PAS dans
+l'analyse, mais dans le **runtime**.
+
+Conséquence en cascade : les fonctions `base64`, `crc32`, `u32be`, `u64le` de
+`compilateur/emetteur_dmg_pkg.rose` (toutes basées sur `div`) divergeaient, ce
+qui faisait échouer `jardins/tests/emetteur_dmg_pkg.rose` (3 ✗ sur fix9) alors
+que l'oracle donnait 22 ✓ / 0 ✗.
+
+### Cause
+
+Deux opérations distinctes étaient confondues dans le dispatch `bin` de
+`eval_expr` (et dans `rvm_eval` de `vm_rose.rose`) :
+
+```rose
+si ($op == "/" ou $op == "div" ou $op == "//") { $v = val_div($x, $y) }
+```
+
+`val_div()` convertit deux entiers en rationnels puis divise → `5/4`. Or en
+Rose, `/` est la division rationnelle exacte et `div` est la division **entière
+plancher** (sémantique de l'oracle : `7 div 2 = 3`, `-5 div 2 = -3`,
+`-7 div 2 = -4`). Les deux étaient traités par la même fonction.
+
+### Correctif
+
+Une fonction dédiée `val_div_ent()` utilise `bdiv()` (déjà plancher signé,
+identique à Rust) et le dispatch distingue les deux opérations :
+
+```rose
+si ($op == "/") { $v = val_div($x, $y) }
+si ($op == "div" ou $op == "//") { $v = val_div_ent($x, $y) }
+```
+
+Appliqué aux **trois sources durables** :
+- `compilateur/moteur_complet.rose` (moteur assemblé, 2 sites de dispatch) ;
+- `compilateur/interpreteur_rir.rose` (`val_div_ent` + dispatch) ;
+- `compilateur/vm_rose.rose` (dispatch `rvm_eval`).
+
+Les opérandes non entiers retombent sur `val_div()` (division rationnelle), ce
+qui préserve `/` sur les rationnels et les flottants.
+
+### Preuve après correctif
+
+Voir la section « Mesures » du binaire publié : `half(7)=3`, `half(-5)=-3`,
+`jardins/tests/emetteur_dmg_pkg.rose` de nouveau conforme à l'oracle, parité
+self-host inchangée.
 
 ---
 

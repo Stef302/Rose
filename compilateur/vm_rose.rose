@@ -463,7 +463,8 @@ fn rvm_binaire($op: chaine, $x: chaine, $y: chaine) -> chaine {
   si ($op == "+" ou $op == "⋅" ou $op == "·" ou $op == "×") { $v = val_add($x, $y) }
   si ($op == "-" ou $op == "−") { $v = val_sub($x, $y) }
   si ($op == "*" ou $op == "∗") { $v = val_mul($x, $y) }
-  si ($op == "/" ou $op == "div" ou $op == "//" ou $op == "÷") { $v = val_div($x, $y) }
+  si ($op == "/" ou $op == "÷") { $v = val_div($x, $y) }
+  si ($op == "div" ou $op == "//") { $v = val_div_ent($x, $y) }
   si ($op == "%" ou $op == "mod") { $v = val_mod($x, $y) }
   si ($op == "^" ou $op == "puissance") { $v = val_pow($x, $y) }
   si ($op == "<") { $v = vb(val_cmp($x, $y) < 0) }

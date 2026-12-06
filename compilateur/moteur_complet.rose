@@ -5648,6 +5648,20 @@ fn val_div($a: chaine, $b: chaine) -> chaine {
   si (vtag($b) == "i") { $rb = rat_make(vpay($b), "1") }
   retour rat_div($ra, $rb)
 }
+fn val_div_ent($a: chaine, $b: chaine) -> chaine {
+  # CORR12 — `div` sur deux ENTIERS = quotient PLANCHER (oracle Rust :
+  # 7 div 2 = 3, -5 div 2 = -3, -7 div 2 = -4). val_div() rend un rationnel
+  # exact (5/4) : c'est le sens de `/`. Les deux étaient confondus dans le
+  # dispatch `bin`, d'où `7/2` au lieu de `3` dans une fonction typée.
+  # bdiv()/bdivmod() implémentent déjà le plancher signé identique à Rust.
+  # Les opérandes non entiers retombent sur la division rationnelle.
+  si (vtag($a) == "i" et vtag($b) == "i") {
+    $y = vpay($b)
+    si ($y == "0") { retour vi("0") }
+    retour vi(bdiv(vpay($a), $y))
+  }
+  retour val_div($a, $b)
+}
 fn val_mod($a: chaine, $b: chaine) -> chaine {
   si (vtag($a) == "i" et vtag($b) == "i") { retour vi(bmod(vpay($a), vpay($b))) }
   retour vi("0")
@@ -6309,7 +6323,8 @@ fn eval_expr($p: entier, $m: liste<chaine>, $base: entier, $fi: entier) -> liste
     si ($op == "+") { $v = val_add($x, $y) }
     si ($op == "-") { $v = val_sub($x, $y) }
     si ($op == "*") { $v = val_mul($x, $y) }
-    si ($op == "/" ou $op == "div" ou $op == "//") { $v = val_div($x, $y) }
+    si ($op == "/") { $v = val_div($x, $y) }
+    si ($op == "div" ou $op == "//") { $v = val_div_ent($x, $y) }
     si ($op == "%" ou $op == "mod") { $v = val_mod($x, $y) }
     si ($op == "^") {
       si (vtag($y) == "i") { $v = vi(bpow(vpay($x), entier(bnorm(vpay($y))))) }
@@ -22698,7 +22713,8 @@ fn rvm_binaire($op: chaine, $x: chaine, $y: chaine) -> chaine {
   si ($op == "+" ou $op == "⋅" ou $op == "·" ou $op == "×") { $v = val_add($x, $y) }
   si ($op == "-" ou $op == "−") { $v = val_sub($x, $y) }
   si ($op == "*" ou $op == "∗") { $v = val_mul($x, $y) }
-  si ($op == "/" ou $op == "div" ou $op == "//" ou $op == "÷") { $v = val_div($x, $y) }
+  si ($op == "/" ou $op == "÷") { $v = val_div($x, $y) }
+  si ($op == "div" ou $op == "//") { $v = val_div_ent($x, $y) }
   si ($op == "%" ou $op == "mod") { $v = val_mod($x, $y) }
   si ($op == "^" ou $op == "puissance") { $v = val_pow($x, $y) }
   si ($op == "<") { $v = vb(val_cmp($x, $y) < 0) }
