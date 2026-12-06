@@ -90,10 +90,17 @@ pour les types nommés), ce qui permet aux thèmes de les colorer
 spécifiquement. L'extension fournit deux thèmes :
 
 - **Rose Dark — types rouges** (`themes/rose-dark.json`) : types `#FF4D4D`,
-  mots-clés violets, fond `#14141A` (contraste WCAG 5,61:1).
-- **Rose Noir — Lime & Rouge** (`themes/rose-noir.json`) : fond noir profond
-  `#0A0A0F`, types et opérateurs rouge vif `#FF3B3B`, mots-clés et accents
-  lime `#BFFF00`.
+  mots-clés violets.
+- **Rose Noir — Lime & Rouge** (`themes/rose-noir.json`) : types et
+  opérateurs rouge vif `#FF3B3B`, mots-clés et accents lime `#BFFF00`.
+
+Ces deux thèmes sont **partiels** : ils ne définissent que les `tokenColors`
+du scope `*.rose` et **aucune** couleur d'interface (`colors`). Ils se
+superposent donc au thème courant de VS Code sans jamais toucher au fond,
+aux bordures ni aux couleurs des autres langages : ouvrir un fichier `.py`
+ou `.rs` reste exactement coloré comme avant. (Les anciennes versions
+embarquaient un jeu de couleurs d'interface `colors` — retiré, car il
+teintait tout l'éditeur et modifiait le rendu des autres langages.)
 
 Activation : `Ctrl+K Ctrl+T` (Palette de commandes → *Preferences: Color
 Theme*), puis choisir l'un des deux thèmes. L'extension ne force pas le thème

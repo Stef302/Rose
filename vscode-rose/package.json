@@ -86,13 +86,13 @@
     "themes": [
       {
         "id": "rose-dark",
-        "label": "Rose Dark — types rouges",
+        "label": "Rose Dark — types rouges (partiel : n'affecte que Rose)",
         "path": "./themes/rose-dark.json",
         "uiTheme": "vs-dark"
       },
       {
         "id": "rose-noir",
-        "label": "Rose Noir — Lime & Rouge",
+        "label": "Rose Noir — Lime & Rouge (partiel : n'affecte que Rose)",
         "path": "./themes/rose-noir.json",
         "uiTheme": "vs-dark"
       }
