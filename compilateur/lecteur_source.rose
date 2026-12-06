@@ -10,8 +10,9 @@
 # Ce fichier réutilise INTÉGRALEMENT le front-end de compilateur/emetteur.rose
 # (lexage, descente, repli, vérification, émission RIR). Il n'ajoute que ce
 # qu'un lecteur runtime doit faire et que le composite ne faisait pas :
-#   1. imports RÉCURSIFS, résolus d'abord tels quels puis À CÔTÉ du fichier
-#      importateur (règle des jardins, rose/src/front.rs:2938-3012) ;
+#   1. imports RÉCURSIFS, résolus d'abord À CÔTÉ du fichier importateur puis
+#      tels quels (règle des jardins, rose/src/front.rs:2938-3012 ; ordre
+#      mesuré sur l'oracle 0.1.93 le 06/12/2026) ;
 #   2. déduplication par chemin normalisé (cycles coupés) et garde de profondeur ;
 #   3. diagnostics d'import exacts quand un registre de sources est fourni ;
 #   4. registre de sources injectable (pas de système de fichiers requis :
