@@ -30,16 +30,24 @@ Structure d'un fichier `.dmg` émis :
 - **Data fork** : un TAR ustar, une entrée par fichier (en-tête 512 o +
   contenu paddé à 512 o), deux blocs de zéros en fin.
 - **Bloc `mish`** (dans le plist, base64, enveloppé à 52 colonnes) :
-  - en-tête 200 o : `"mish"`, version=1, firstSector, sectorCount,
+  - en-tête **0xCC = 204 o** (comme `kHeadSize` de 7-Zip et `BLKXTable`
+    d'Apple) : `"mish"`, version=1, firstSector, sectorCount,
     dataStart=0, buffer=0x208 (520), blocksDescriptor=0, 6 réservés,
-    checksum `type=2 (CRC32) size=32 data[32]` ;
+    checksum `type=2 (CRC32) size=32 value(4) data(124)` = 136 o, puis
+    `numBlocks` (u32) à l'offset **200** ; les runs commencent à 204 ;
   - run **RAW** : `type=0x00000001`, sectorStart=0, sectorCount=n,
     compOffset=0, compLength=taille du TAR ;
   - run **terminateur** : `type=0xFFFFFFFF`, `sectorStart = n`
     (= firstSector + sectorCount), le reste à 0.
 - **`koly`** (512 o) : `"koly"`, version=4, headerSize=512, flags=1,
   dataForkOffset/Length, xmlOffset=216/xmlLength=224, master checksum
-  CRC32 du `mish` à 352, image variant=1 à 488, numSectors (be64) à 492.
+  CRC32 du **data fork** (l'image entière) à 352, image variant=1 à 488,
+  numSectors (be64) à 492.
+
+  Le champ Checksum du `koly` fait **136 o** (`type` 4 + `size` 4 +
+  `value` 4 + 124 de données) et finit à l'offset 488 ; écrire 128 o de
+  données le faisait finir à 492 et décalait `imageVariant` et
+  `numSectors` (mesuré : variant=0, sectorCount faux).
 
 **⚠ Le run terminateur DOIT porter `sectorStart = firstSector + sectorCount`.**
 Écrire 0 fait rejeter le fichier (mesuré : 7-Zip refuse).
