@@ -2114,7 +2114,9 @@ fn lsrc_ce_raw($i: entier,
         lsrc_signaler($lg0, "Index d'une table doit être un texte ou un nombre", $err)
         retour "vide|vide"
       }
-      retour "valeur|vide"
+      # front.rs:1999 — la valeur d'une table (ou d'un Dyn) est Dyn, pas
+      # « valeur » : un Dyn se mélange à tout dans les opérateurs binaires.
+      retour "?|vide"
     }
     si ($bi != "entier") {
       $msg = "Index d'une liste doit être entier"
