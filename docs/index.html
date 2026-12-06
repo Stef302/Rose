@@ -7,7 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="assets/img/logorose.svg">
 <link rel="apple-touch-icon" href="favicon-180.png">
 <meta property="og:title" content="Rose — le langage compilé en français qui se compile lui-même">
-<meta property="og:description" content="Interprète, JIT et compilation native AOT. Trois voies pour un seul langage, un moteur de référence et son traducteur C++ écrit en Rose.">
+<meta property="og:description" content="Interprète exact, compilation native auto-hébergée et module WASM. Un langage, un moteur auto-hébergé écrit en Rose.">
 <meta property="og:image" content="assets/img/og-rose.png">
 <meta property="og:type" content="website">
 <style>
@@ -511,7 +511,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
         <li class="badge">v0.1.98</li>
         <li class="badge">LICENCE MIT</li>
         <li class="badge">WINDOWS · LINUX</li>
-        <li class="badge">INTERPRÈTE · JIT · AOT · WASM</li>
+        <li class="badge">INTERPRÈTE · NATIF · WASM</li>
         <li class="badge">VELOPACK</li>
         <li class="badge">RIR × 3 VOIES</li>
       </ul>
@@ -537,7 +537,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
       <span class="tk">COMPILER</span><span class="tk tk-f rv">·</span>
       <span class="tk">AUTO-HÉBERGER</span><span class="tk tk-f rv2">·</span>
       <span class="tk">ÉMETTRE</span><span class="tk tk-f rv">·</span>
-      <span class="tk">JIT</span><span class="tk tk-f rv2">·</span>
+      <span class="tk">EXACT</span><span class="tk tk-f rv2">·</span>
       <span class="tk">AOT</span><span class="tk tk-f rv">·</span>
       <span class="tk">RIR</span><span class="tk tk-f rv2">·</span>
       <span class="tk">GMP</span><span class="tk tk-f rv">·</span>
@@ -547,7 +547,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
       <span class="tk">COMPILER</span><span class="tk tk-f rv">·</span>
       <span class="tk">AUTO-HÉBERGER</span><span class="tk tk-f rv2">·</span>
       <span class="tk">ÉMETTRE</span><span class="tk tk-f rv">·</span>
-      <span class="tk">JIT</span><span class="tk tk-f rv2">·</span>
+      <span class="tk">EXACT</span><span class="tk tk-f rv2">·</span>
       <span class="tk">AOT</span><span class="tk tk-f rv">·</span>
       <span class="tk">RIR</span><span class="tk tk-f rv2">·</span>
       <span class="tk">GMP</span><span class="tk tk-f rv">·</span>
@@ -569,7 +569,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
         </p>
         <p>
           Le moteur de référence est un binaire natif, sans runtime à installer : interprète pour écrire,
-          JIT pour accélérer, compilation AOT vers C++ (g++ -O3) pour la vitesse. Les trois voies rendent
+          compilation native (C0) pour la vitesse. Les voies rendent
           exactement la même sortie — c'est un test, pas une promesse.
         </p>
       </div>
@@ -606,7 +606,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
         <p>Entiers de taille arbitraire, rationnels exacts rendus en décimale périodique, flottants IEEE-754. 1/3 + 1/3 + 1/3 rend exactement 1.</p></div>
       <div class="carte reveal"><div class="ico"><span class="ico-txt">O3</span></div>
         <h3>Vitesse native</h3>
-        <p>Rose propose un interpréteur exact, du calcul formel multi-variables, des exécutables autonomes et un module WASM. Le moteur C0 auto-hébergé 0.1.98 tourne sur Linux arm64 ; il interprète le RIR sans JIT. Les performances publiées sont datées et ne décrivent pas encore une mesure complète 0.1.98. Aucun runtime n'est requis pour le binaire arm64.</p></div>
+        <p>Rose propose un interpréteur exact, du calcul formel multi-variables, des exécutables autonomes et un module WASM. Le moteur C0 auto-hébergé 0.1.98 tourne sur Linux arm64 ; il interprète le RIR (aucune compilation à la volée). Les performances publiées sont datées et ne décrivent pas encore une mesure complète 0.1.98. Aucun runtime n'est requis pour le binaire arm64.</p></div>
       <div class="carte reveal"><div class="ico"><span class="ico-txt">RIR</span></div>
         <h3>Auto-hébergement</h3>
         <p>Le front-end (lecture, analyse, vérification, RIR) et le moteur composé sont écrits en Rose. Le moteur 0.1.98 a été compilé par Rose/C0 en ELF Linux arm64. Le self-host reste partiel : le WASM et la transpilation JavaScript Android utilisent encore le binaire de référence. La vérification des sources très volumineuses est lente et fait l'objet d'un chantier distinct.</p></div>
@@ -1227,7 +1227,7 @@ Bonjour, monde !</pre>
         </div>
         <h4 class="event-title">Nouvelle numérotation — le moteur de référence devient principal</h4>
         <ul>
-          <li>Le projet repart en <code class="inline">0.1.x</code> : le moteur de référence devient la voie principale (interprétation exacte · JIT · AOT · WASM).</li>
+          <li>Le projet repart en <code class="inline">0.1.x</code> : le moteur de référence devient la voie principale (interprétation exacte · compilation native · WASM).</li>
           <li>Notation factorielle postfixe : <code class="inline">n!</code> exact ; alias courts <code class="inline">rapide</code> / <code class="inline">approx</code> / <code class="inline">type</code>. (Les analogues <code class="inline">n!!</code> / <code class="inline">n!?</code> ont été retirés depuis — voir V0.1.4.)</li>
           <li>Constantes irrationnelles exactes π / e / φ rendues en LaTeX automatique.</li>
           <li>Parité C++ 54/54, zéro dépendance externe (pas de GMP).</li>
@@ -1241,7 +1241,7 @@ Bonjour, monde !</pre>
         </div>
         <h4 class="event-title">Le moteur de référence multi-plateforme est intégré</h4>
         <ul>
-          <li>Moteur de référence (<code class="inline">rose</code>) : interprète exact de la RIR ; les anciens moteurs offraient aussi JIT et AOT. Chantier d'auto-hébergement en cours.</li>
+          <li>Moteur de référence (<code class="inline">rose</code>) : interprète exact de la RIR ; les anciens moteurs offraient aussi une compilation à la volée. Chantier d'auto-hébergement en cours.</li>
           <li>Chiffres de parité (54/54, 46/46 dorés) datés d'un moteur antérieur ; non re-mesurés sur 0.1.98.</li>
           <li>Arithmétique exacte illimitée, sans dépendance GMP dans le moteur de référence.</li>
           <li>JIT taggé : entiers i64 avec promotion BigInt au débordement pour <code class="inline">*</code>, <code class="inline">+</code>, <code class="inline">-</code> ; bench global 0,109 s (vs 0,19 s C++).</li>
