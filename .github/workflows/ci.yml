@@ -70,7 +70,20 @@ jobs:
         env:
           RUSTFLAGS: ""
         run: |
-          cargo build --release --bin rose --bin rose-shell
+          cargo build --release --bin rose-shell
           printf '>> 10!\n>> fibonacci(20)\n:quit\n' | ./target/release/rose-shell
-          printf 'afficher(10!)\n' > /tmp/t.rose
-          ./target/release/rose run /tmp/t.rose
+
+      - name: Smoke test du moteur publié (self-host)
+        # Le binaire `rose` Rust est ARCHIVÉ (voir archive/ et
+        # rose/reference) : le moteur qui est livré est l'ELF auto-hébergé
+        # aarch64 publié dans les releases. Le runner est x86_64, donc on
+        # l'exécute sous qemu-aarch64-static. On teste AINSI l'artefact que
+        # les utilisateurs téléchargent réellement.
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          curl -fsSL -o /tmp/rose-aarch64 \
+            https://github.com/Stef302/Rose/releases/download/v0.1.98-fix6/rose-aarch64-linux-fix6
+          chmod +x /tmp/rose-aarch64
+          qemu-aarch64-static /tmp/rose-aarch64 version
+          printf '>> 42\n>> 7 div 2\nfn half($x: entier) -> entier { retour $x div 2 }\n>> half(-5)\n' > /tmp/t.rose
+          test "$(qemu-aarch64-static /tmp/rose-aarch64 run /tmp/t.rose | tr '\n' ' ')" = "42 3 -3 "
