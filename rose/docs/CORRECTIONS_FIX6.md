@@ -175,6 +175,30 @@ Voir la section « Mesures » du binaire publié : `half(7)=3`, `half(-5)=-3`,
 `jardins/tests/emetteur_dmg_pkg.rose` de nouveau conforme à l'oracle, parité
 self-host inchangée.
 
+### Constat annexe (non corrigé) — accès caractère par caractère O(n²)
+
+Après CORR12, `emetteur_dmg_pkg` calcule correctement `base64`, `crc32` et
+`sha1`, mais le test complet **ne termine pas** sur le self-host : mesuré
+`crc32` sur une chaîne de n octets (boucle `sous_chaine($s, $i, $i+1)` par octet,
+8 tours par octet) :
+
+| n | Oracle 0.1.93 | Self-host fix10 |
+|---:|---:|---:|
+| 16 | 0,11 s | 3,1 s |
+| 32 | 0,08 s | 4,6 s |
+| 64 | 0,07 s | 10,3 s |
+| 128 | 0,07 s | 28,3 s |
+| 256 | 0,08 s | > 120 s |
+
+La croissance est **quadratique** : chaque `sous_chaine(s, i, i+1)` du runtime
+C0 coûte O(n) (copie/parcours de la chaîne), là où l'oracle accède en O(1). Ce
+n'est PAS une régression de CORR12 (mesuré identique sur fix9b, avant) : c'est
+une limite de performance du runtime self-hosté sur l'accès indexé aux
+chaînes. `emetteur_hfs` échoue de même (timeout 180 s sur fix9b, segfault à
+55 s sur fix10b) alors que l'oracle passe en 20 s. Contournement pour un
+programme Rose : accumuler dans une liste puis joindre, plutôt que
+`sous_chaine` par caractère.
+
 ---
 
 ## Pilote durable — régénération ne doit plus réintroduire le bug
