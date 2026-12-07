@@ -1,0 +1,35 @@
+# jardins/tests/generer_assets_macos.rose — génère les artefacts macOS de la release.
+#
+# Appelé par l'oracle (le jardin emetteur_dmg_pkg est trop lent sur le moteur
+# self-hosté : accès caractère par caractère quadratique, voir
+# rose/docs/CORRECTIONS_FIX6.md). Écrit :
+#   /tmp/opencode/rose-0.1.98.pkg  (xar, installe /usr/local/bin/rose)
+#   /tmp/opencode/rose-0.1.98.dmg  (volume HFS+ « Rose » montable)
+#
+# Usage : rose run jardins/tests/generer_assets_macos.rose
+
+importer "compilateur/emetteur_dmg_pkg.rose"
+
+fn lire_brut($chemin: chaine) -> chaine {
+  $r = lire_octets($chemin)
+  $b = ""
+  $i = 0
+  tant_que ($i < longueur($r)) { $b = $b + caractere($r[$i]); $i = $i + 1 }
+  retour $b
+}
+
+$moteur = lire_brut("docs/telechargements/rose-aarch64-linux-fix6")
+$readme = "Rose 0.1.98 - langage de programmation en francais\n" +
+  "Moteur auto-heberge (ELF aarch64), sans JIT ni LLVM.\n" +
+  "Documentation : https://stef302.github.io/Rose/\n"
+$lanceur = "#!/bin/sh\nexec /usr/local/bin/rose \"$@\"\n"
+
+$fichiers = ["usr/local/bin/rose|100755|" + $moteur,
+             "usr/local/share/doc/rose/README|100644|" + $readme,
+             "usr/local/bin/rose-lanceur|100755|" + $lanceur]
+
+$msg_pkg = emettre_pkg("/tmp/opencode/rose-0.1.98.pkg", $fichiers, "org.stef302.rose", "0.1.98")
+>> $msg_pkg
+
+emettre_dmg_hfs("/tmp/opencode/rose-0.1.98.dmg", "Rose")
+>> "DMG HFS+ écrit : /tmp/opencode/rose-0.1.98.dmg"

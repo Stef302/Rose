@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rose — éditeur mobile</title>
+<meta name="theme-color" content="#060606">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rose">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icone-192.png">
+<style>
+  :root{
+    --noir:#060606; --noir3:#0d0d0d; --vert:#8CE026; --blanc:#F2F2F2;
+    --gris:#9a9a9a; --ligne:#1b1b1b; --rouge:#FF4D57;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:var(--noir);color:var(--blanc);
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    height:100%;overscroll-behavior:none}
+  body{display:flex;flex-direction:column;
+    padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 10px)}
+  header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 10px}
+  .marque{font-size:20px;font-weight:700;letter-spacing:.5px}
+  .marque::before{content:"{ ";color:var(--vert)}
+  .marque::after{content:" }";color:var(--vert)}
+  .etat{font-size:12px;color:var(--gris)}
+  .etat.ok{color:var(--vert)}
+  .etat.ko{color:var(--rouge)}
+  #code{flex:1 1 auto;min-height:34vh;width:100%;resize:none;
+    background:var(--noir3);color:var(--blanc);border:1px solid var(--ligne);
+    border-radius:10px;padding:12px;font:inherit;font-size:15px;line-height:1.5;
+    tab-size:2;outline:none}
+  #code:focus{border-color:#2e2e2e}
+  .barre{display:flex;gap:8px;align-items:center;padding:10px 0}
+  button{border:0;border-radius:10px;padding:13px 18px;font:inherit;font-size:15px;
+    font-weight:700;cursor:pointer}
+  #executer{background:var(--vert);color:#04120a;flex:1 1 auto}
+  #executer:active{transform:translateY(1px)}
+  #effacer{background:#1a1a1a;color:var(--blanc)}
+  #sortie{flex:1 1 auto;min-height:24vh;margin:0;overflow:auto;white-space:pre-wrap;
+    word-break:break-word;background:#0a0a0a;border:1px solid var(--ligne);
+    border-radius:10px;padding:12px;font-size:14px;line-height:1.5;color:#d8d8d8}
+  #sortie.erreur{color:var(--rouge)}
+  .aide{font-size:12px;color:var(--gris);padding:8px 2px 0;line-height:1.6}
+  code{color:var(--vert)}
+</style>
+<script src="rose-wasm.js"></script>
+</head>
+<body>
+<header>
+  <div class="marque">Rose</div>
+  <div class="etat" id="etat">chargement du moteur…</div>
+</header>
+
+<textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"># Exemple : tapez du Rose puis « Exécuter ».
+fn carre($n: entier) -> entier { retour $n * $n }
+
+>> carre(12)
+>> 2 ^ 10
+$p = 17
+$q = 5
+>> $p div $q
+>> $p / $q
+</textarea>
+
+<div class="barre">
+  <button id="executer" type="button">Exécuter</button>
+  <button id="effacer" type="button">Effacer</button>
+</div>
+
+<pre id="sortie" aria-live="polite">La sortie s'affichera ici.</pre>
+
+<div class="aide">
+  <code>div</code> = quotient entier, <code>/</code> = rationnel exact.
+  Fonctionne hors-ligne une fois installé sur l'écran d'accueil.
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var elEtat = document.getElementById('etat');
+  var elCode = document.getElementById('code');
+  var elSortie = document.getElementById('sortie');
+
+  function poserEtat(txt, classe) {
+    elEtat.textContent = txt;
+    elEtat.className = 'etat' + (classe ? ' ' + classe : '');
+  }
+
+  if (typeof Rose === 'undefined' || typeof WebAssembly === 'undefined') {
+    poserEtat('WebAssembly indisponible', 'ko');
+    return;
+  }
+  Rose.configure({ url: './rose.wasm' });
+  Rose.ready().then(function () {
+    poserEtat('moteur prêt', 'ok');
+  }).catch(function (e) {
+    poserEtat('moteur indisponible', 'ko');
+    elSortie.classList.add('erreur');
+    elSortie.textContent = 'Le moteur WASM n\'a pas pu être chargé : ' + (e && e.message ? e.message : e);
+  });
+
+  function executer() {
+    if (!Rose || !elCode.value) { return; }
+    elSortie.classList.remove('erreur');
+    elSortie.textContent = '…';
+    Rose.execute(elCode.value).then(function (sortie) {
+      var texte = String(sortie == null ? '' : sortie);
+      elSortie.textContent = texte.length ? texte : '(aucune sortie)';
+      if (/erreur/i.test(texte)) { elSortie.classList.add('erreur'); }
+    }).catch(function (e) {
+      elSortie.classList.add('erreur');
+      elSortie.textContent = 'Rose : erreur — ' + (e && e.message ? e.message : e);
+    });
+  }
+
+  document.getElementById('executer').addEventListener('click', executer);
+  document.getElementById('effacer').addEventListener('click', function () {
+    elCode.value = '';
+    elSortie.classList.remove('erreur');
+    elSortie.textContent = 'La sortie s\'affichera ici.';
+    elCode.focus();
+  });
+  elCode.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Tab') {
+      ev.preventDefault();
+      var d = elCode.selectionStart;
+      elCode.value = elCode.value.slice(0, d) + '  ' + elCode.value.slice(elCode.selectionEnd);
+      elCode.selectionStart = elCode.selectionEnd = d + 2;
+    }
+  });
+
+  // Hors-ligne : le service worker met en cache la coquille de l'app.
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () { /* sans SW, l'app marche en ligne */ });
+    });
+  }
+})();
+</script>
+</body>
+</html>
