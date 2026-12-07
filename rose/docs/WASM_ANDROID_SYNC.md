@@ -204,3 +204,27 @@ Tests rejoués après correctif : `test-nouveautes` 50/50,
 La référence taguée est une **configuration de future release**, pas encore une
 preuve de téléchargement live : tant que `v0.1.98` n'est pas publié, la mise à
 jour distante doit échouer fermée et laisser le WASM embarqué actif.
+
+## 7. Re-mesure du 07/12/2026 — les canaux sont désormais COHÉRENTS
+
+Re-mesure complète depuis ce worktree (`curl -sS --max-time 20` puis
+`sha256sum`), pour clore l'analyse du 01/12 :
+
+| Source | SHA-256 `rose-wasm.wasm` | État |
+|---|---|---|
+| disque `docs/telechargements/rose-wasm.wasm` | `c6a6f9e0…502fe` | référence |
+| APK embarqué `android/app/src/main/assets/rose/rose.wasm` | `c6a6f9e0…502fe` | identique |
+| `docs/telechargements/SHA256SUMS` (local) | `c6a6f9e0…502fe` | identique |
+| `https://stef302.github.io/Rose/telechargements/SHA256SUMS` (live) | `c6a6f9e0…502fe` | identique |
+| `docs/telechargements/releases.json` | `c6a6f9e0…502fe` | identique (l'incohérence `140566e4…` du 01/12 a disparu) |
+
+Autres points vérifiés le même jour :
+- `VERSION` live = disque = `0.1.98` (le décalage `0.1.7` du 01/12 est résorbé) ;
+- `strings rose-wasm.wasm | grep -Eo '0\.1\.[0-9]+'` → `0.1.98` (un seul) ;
+- APK `android/dist/rose-android-0.1.0.apk` : 115 767 o, SHA-256
+  `53a7a703…17318`, identique à la ligne `rose-android-0.1.98.apk` du
+  `SHA256SUMS` (même binaire ; seul le NOM de fichier local diffère de
+  `0.1.98`, le contenu est bien celui référencé).
+
+Conclusion : les trois canaux WASM (site, APK embarqué, manifeste) servent
+maintenant le même binaire 0.1.98, et le site ne retarde plus le dépôt.
