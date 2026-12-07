@@ -62,6 +62,15 @@ code général, `rose aot` reste la voie (aarch64).
 
 - `comp-print` n'émet que « afficher la constante + code de sortie » : ce
   n'est pas un moteur complet x86_64.
+- **Piège mesuré (corrigé dans l'émetteur)** : `caractere($v)` avec `$v > 127`
+  produit l'encodage UTF-8 sur DEUX octets sur le self-host (`caractere(199)`
+  = `c3 87`, longueur 2) alors que l'oracle 0.1.93 rend UN octet (`c7`) ;
+  identique sur fix5, fix10b et fix12. Écrire du code machine avec
+  `caractere` produit donc un ELF qui segfault (mesuré : signal 11 en
+  x86_64, instruction illégale en aarch64). La primitive d'octet BRUT du
+  moteur est `octet_brut` (celle qu'utilise `comp-nu`, dont la sortie
+  contient bien des octets simples `0x8b`, `0xb8`…) ; l'émetteur l'utilise
+  désormais pour tous les octets binaires.
 - `rose comp-nu` produit déjà du **vrai code machine x86_64** (vérifié : 52
   octets pour `>> 6 * 7`, décodés `mov rax,42 … syscall`), mais **sans runtime
   ni enveloppe ELF** : ce n'est pas un exécutable autonome (documenté).
