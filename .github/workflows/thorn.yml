@@ -28,26 +28,28 @@ jobs:
   regression-thorn:
     name: Suites Thorn (Linux x86_64)
     runs-on: ubuntu-latest
-    env:
-      # rose/.cargo/config.toml force `-C target-feature=+crt-static` sur
-      # x86_64, ce qui produit un static-pie que le chargeur du runner ne
-      # sait pas démarrer (SIGSEGV avant le premier test — même constat que
-      # dans ci.yml). On désactive le lien statique pour CE job : c'est le
-      # binaire dynamically-lié qui est joué par tests_regression.sh.
-      # Le binaire distribué, lui, reste statique (ci.yml le vérifie).
-      RUSTFLAGS: ""
     steps:
       - name: Checkout d'un clone neuf
         uses: actions/checkout@v7
 
-      - name: Installer la chaîne Rust minimale
+      - name: Installer qemu (moteur aarch64 sur runner x86_64)
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static
 
-      - name: Compiler le binaire Rose (--bin rose)
-        working-directory: rose
-        run: cargo build --release --bin rose
+      - name: Fournir le moteur Rose publié (self-host aarch64)
+        # Le binaire `rose` Rust est ARCHIVÉ : le moteur livré est l'ELF
+        # auto-hébergé publié. tests_regression.sh réutilise
+        # rose/target/release/rose s'il est exécutable ; on y place un
+        # lanceur qemu vers l'artefact réellement téléchargé.
+        run: |
+          curl -fsSL -o /tmp/rose-aarch64 \
+            https://github.com/Stef302/Rose/releases/download/v0.1.98-fix6/rose-aarch64-linux-fix6
+          chmod +x /tmp/rose-aarch64
+          mkdir -p rose/target/release
+          printf '#!/bin/sh\nexec qemu-aarch64-static /tmp/rose-aarch64 "$@"\n' > rose/target/release/rose
+          chmod +x rose/target/release/rose
+          rose/target/release/rose version
 
       - name: Jouer toutes les suites Thorn
         # Le script se place lui-même à la racine du dépôt, vérifie les
