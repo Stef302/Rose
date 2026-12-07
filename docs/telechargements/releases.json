@@ -15,7 +15,8 @@
         "Parité self-host mesurée sur fix6 : 143 tests = 141 conformes / 0 divergents / 2 bloqués (t107_hof_var, t55_liste_imbriquee, refusés par les deux moteurs).",
         "Moteur arm64 recompilé par Rose/C0 sans cargo, JIT ni LLVM : 3 817 256 o, md5 fb809b12040a806bd1d2d20661b3cc18, sha256 8cb92e77d0d0118485544c2570ecd19e7743ddae88a772685f8aa2b2062185c9 (build 36 min 32,69 s, pic RSS 3 866 144 Kio). CORR12 : `div` entier rendait un rationnel dans une fonction typée (7/2 au lieu de 3) ; bannière corrigée (exécution interprétée, plus de JIT).",
         "Version interne inchangée : 0.1.98 (seul le suffixe de release change)",
-        "IPA iOS fix6 : Rose-0.1.98.ipa (817 588 o, sha256 c96a1caf…) publié comme asset de la release ; app SwiftUI avec moteur WASM hors-ligne, bundle fr.stef302.rose, non signé (caveat documenté)"
+        "IPA iOS fix6 : Rose-0.1.98.ipa (817 588 o, sha256 c96a1caf…) publié comme asset de la release ; app SwiftUI avec moteur WASM hors-ligne, bundle fr.stef302.rose, non signé (caveat documenté)",
+        "Assets plateformes 0.1.98 : .deb arm64, .pkg et .dmg macOS (PKG avec moteur, DMG HFS+ montable, générés en Rose), skill rose-dev. IPA : non installable (signature Apple requise) - app iPhone via la PWA."
       ],
       "assets": [
         {
@@ -40,7 +41,39 @@
           "sha256": "c96a1caf89b0523f2242caff002553476cc4c9165b793463c6b5b142d1b1c491",
           "md5": "3aa45e11679488eabdc9025490800403",
           "taille": 817588,
-          "description": "Application iOS « Rose » (SwiftUI, bundle fr.stef302.rose) — IPA non signé, structure vérifiée ; à re-signer / reconstruire via editors/ios/ pour un appareil réel"
+          "description": "IPA iOS NON INSTALLABLE : iOS exige une signature Apple et l'exécutable embarqué est une coquille Mach-O (pas d'app UIKit/WebKit compilée). Pour iPhone/iPad, utiliser la PWA https://stef302.github.io/Rose/app/ ou construire editors/ios/RoseApp.xcodeproj sur macOS."
+        },
+        {
+          "nom": "rose_0.1.98_arm64.deb",
+          "url": "https://stef302.github.io/Rose/telechargements/rose_0.1.98_arm64.deb",
+          "sha256": "973be5051ede63fb1067fe022e68d6dce94b43569500f43f309d7c242b5dbbb4",
+          "md5": "d56a77f876fc65811835fa0045a0f99f",
+          "taille": 378888,
+          "description": "Paquet Debian/Ubuntu arm64 (installe /usr/bin/rose, entrée .desktop)"
+        },
+        {
+          "nom": "rose-0.1.98.pkg",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-0.1.98.pkg",
+          "sha256": "95171ece1e5dde12c2537caddb061074e8197d0dff3c5a7c3ce3fc165862602e",
+          "md5": "543c206c94deb4a8256128ed64f7c654",
+          "taille": 3819591,
+          "description": "Installateur macOS (xar) : moteur dans /usr/local/bin/rose"
+        },
+        {
+          "nom": "rose-0.1.98.dmg",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-0.1.98.dmg",
+          "sha256": "7a90fd3635a4f32f0015bd6142779c5dec4d2a81f0589c369869522c17b99fe9",
+          "md5": "124983a7788b945ae66eada104aee89c",
+          "taille": 525783,
+          "description": "Image disque macOS HFS+ « Rose » montable (générée en Rose)"
+        },
+        {
+          "nom": "rose-dev-skill-0.1.98.zip",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-dev-skill-0.1.98.zip",
+          "sha256": "25b961b45c0271e18a1a8a9014f99d16862bad1428025438a9767c5954a9578b",
+          "md5": "36ef39ba6dfe66060dcfe9ce1f70ba49",
+          "taille": 35298,
+          "description": "Skill OpenCode rose-dev (écrire, corriger, exécuter du Rose)"
         }
       ]
     },

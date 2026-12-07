@@ -90,5 +90,34 @@ $digest = sous_chaine($pkg, 28 + $tcz, 28 + $tcz + 20)
 $calc = hex_vers_octets(sha1($toc))
 verifier("digest du TOC = sha1(toc) stocké", ($digest == $calc))
 
+# ── 8. payload du PKG : présent EN ENTIER et décrit correctement ──────────
+# Le TOC xar porte <size> = taille COMPRESSÉE sur disque et <length> = taille
+# DÉCOMPRESSÉE. Les inverser rend un payload tronqué pour l'installateur
+# macOS (mesuré 07/12/2026 : gzip sans trailer, cpio « premature end of
+# file »). On relit donc les octets écrits, pas seulement l'en-tête.
+fn pos_txt($s: chaine, $q: chaine) -> entier {
+  $n = longueur($s)
+  $lq = longueur($q)
+  $i = 0
+  tant_que ($i + $lq <= $n) {
+    si (sous_chaine($s, $i, $i + $lq) == $q) { retour $i }
+    $i = $i + 1
+  }
+  retour -1
+}
+$cpio_att = emettre_cpio($f)
+$gz_att = gzip_stocke($cpio_att)
+$off = 28 + $tcz + 20
+verifier("payload gzip complet à l'offset du TOC",
+  (sous_chaine($pkg, $off, $off + longueur($gz_att)) == $gz_att))
+verifier("payload gzip finit par son trailer (crc32 + isize)",
+  (sous_chaine($gz_att, longueur($gz_att) - 8, longueur($gz_att)) ==
+   u32le(crc32($cpio_att)) + u32le(longueur($cpio_att) % 4294967296)))
+$bloc_payload = sous_chaine($toc, pos_txt($toc, "<name>Payload</name>"), pos_txt($toc, "<name>Payload</name>") + 1500)
+verifier("TOC: <size> = taille compressée",
+  (pos_txt($bloc_payload, "<size>" + chaine(longueur($gz_att)) + "</size>") >= 0))
+verifier("TOC: <length> = taille décompressée",
+  (pos_txt($bloc_payload, "<length>" + chaine(longueur($cpio_att)) + "</length>") >= 0))
+
 ecrire_bytes("/dev/stdout", "\n── jardin/emetteur_dmg_pkg : " + chaine($compte["ok"]) + " vérifications, " + chaine($compte["ko"]) + " échec(s) ──\n")
 si ($compte["ko"] > 0) { quitter(1) }

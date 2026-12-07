@@ -446,8 +446,8 @@ fn emettre_pkg($chemin: chaine, $fichiers: liste<chaine>, $identifiant: chaine, 
     "   <uid>0</uid>\n   <gid>0</gid>\n   <user>root</user>\n   <group>wheel</group>\n" +
     "   <size>" + chaine(longueur($cpio)) + "</size>\n   <data>\n" +
     "    <offset>" + chaine($off_payload) + "</offset>\n" +
-    "    <size>" + chaine(longueur($cpio)) + "</size>\n" +
-    "    <length>" + chaine(longueur($payload_gz)) + "</length>\n" +
+    "    <size>" + chaine(longueur($payload_gz)) + "</size>\n" +
+    "    <length>" + chaine(longueur($cpio)) + "</length>\n" +
     "    <extracted-checksum style=\"sha1\">" + $sha_payload + "</extracted-checksum>\n" +
     "    <archived-checksum style=\"sha1\">" + sha1($payload_gz) + "</archived-checksum>\n" +
     "    <encoding style=\"application/x-gzip\"/>\n   </data>\n  </file>\n" +

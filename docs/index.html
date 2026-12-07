@@ -649,7 +649,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
       </div>
       <p class="small gris" style="line-height:2">SHA-256 de chaque artefact : voir <a class="vert" href="telechargements/SHA256SUMS">telechargements/SHA256SUMS</a> et les assets de la release GitHub.</p>
       <p class="small gris" style="line-height:2"><b style="color:var(--vert)">Linux arm64</b> : binaire autonome disponible parmi les assets de la release. Vérifiez son SHA-256 avec le fichier <code class="inline">SHA256SUMS</code> du même tag avant exécution.</p>
-      <p class="small gris" style="line-height:2"><b style="color:var(--vert)">iOS / iPhone-iPad</b> : application SwiftUI « Rose » (<code class="inline">Rose-0.1.98.ipa</code>, Bundle ID <code class="inline">fr.stef302.rose</code>) embarquant le moteur WASM hors-ligne. L'IPA publié est une <b>structure vérifiée</b> (coquille Mach-O arm64 + moteur fonctionnel) ; pour une installation réelle sur appareil, construire le projet Xcode <code class="inline">editors/ios/RoseApp.xcodeproj</code> sur macOS. Détails dans <code class="inline">editors/ios/README.md</code>.</p>
+      <p class="small gris" style="line-height:2"><b style="color:var(--vert)">iOS / iPhone-iPad</b> : deux voies. <b>1)</b> L'application web installable (PWA) <a class="vert" href="app/">Rose sur l'écran d'accueil</a> fonctionne dès aujourd'hui : ouvrez le lien dans Safari, « Partager » puis « Sur l'écran d'accueil ». Elle embarque le moteur WASM et marche hors-ligne, sans signature. <b>2)</b> L'IPA natif (<code class="inline">Rose-0.1.98.ipa</code>, Bundle ID <code class="inline">fr.stef302.rose</code>) n'est PAS installable tel quel : iOS exige une signature Apple et l'exécutable embarqué est une coquille Mach-O, pas une app UIKit/WebKit compilée. Pour une vraie app native, construire le projet Xcode <code class="inline">editors/ios/RoseApp.xcodeproj</code> sur macOS. Détails dans <code class="inline">editors/ios/README.md</code>.</p>
       <p class="small gris" style="line-height:2"><b style="color:var(--vert)">Shell Rose</b> : <code class="inline">rose-shell.exe</code> est installé à côté du moteur — une console interactive complète (historique ↑ ↓, complétion Tab, <code class="inline">:help</code>, <code class="inline">:load</code>, <code class="inline">:save</code>, <code class="inline">:type</code>, <code class="inline">:latex</code>). Elle fonctionne dans <b>Windows Terminal</b>, conhost, PowerShell, cmd, Git Bash et VS Code : sortie UTF-8 et couleurs ANSI activées au démarrage, donc accents et symboles mathématiques s'affichent correctement. <code class="inline">rose-shell prog.rose</code> charge un programme puis ouvre la console.</p>    </div>
 
   <!-- EXTENSION VS CODE — carte ajoutée après le lien de téléchargement ; le reste du site est intact. -->
@@ -1382,12 +1382,16 @@ Bonjour, monde !</pre>
           <a class="btn btn-fantome" href="telechargements/rose-aarch64-linux-fix5" download title="SHA-256 76b6d724038ea32dfdfddd3ac9e17464329049edbcaa19ec6fbdc0c9be98d054">ROSE-AARCH64-LINUX-FIX5 · 3,8 Mo</a>
           <a class="btn btn-fantome" href="telechargements/rose-aarch64-linux-fix6" download title="SHA-256 8cb92e77d0d0118485544c2570ecd19e7743ddae88a772685f8aa2b2062185c9">ROSE-AARCH64-LINUX-FIX6 · 3,8 Mo</a>
           <a class="btn btn-fantome" href="telechargements/rose-0.1.98-fix6.vsix" download title="SHA-256 bc9abe68936b32cccead31a458dee811cd16854905e0aed4e820688511a03de2">ROSE-0.1.98-FIX6.VSIX · 73 Ko</a>
+          <a class="btn btn-fantome" href="telechargements/rose_0.1.98_arm64.deb" download title="SHA-256 973be5051ede63fb1067fe022e68d6dce94b43569500f43f309d7c242b5dbbb4">ROSE_0.1.98_ARM64.DEB · Debian/Ubuntu</a>
+          <a class="btn btn-fantome" href="telechargements/rose-0.1.98.pkg" download title="SHA-256 95171ece1e5dde12c2537caddb061074e8197d0dff3c5a7c3ce3fc165862602e">ROSE-0.1.98.PKG · macOS</a>
+          <a class="btn btn-fantome" href="telechargements/rose-0.1.98.dmg" download title="SHA-256 7a90fd3635a4f32f0015bd6142779c5dec4d2a81f0589c369869522c17b99fe9">ROSE-0.1.98.DMG · HFS+ montable</a>
+          <a class="btn btn-fantome" href="app/">ROSE SUR IPHONE / IPAD · PWA</a>
+          <a class="btn btn-fantome" href="telechargements/rose-dev-skill-0.1.98.zip" download title="SHA-256 25b961b45c0271e18a1a8a9014f99d16862bad1428025438a9767c5954a9578b">SKILL ROSE-DEV · 34 Ko</a>
           <a class="btn btn-fantome" href="telechargements/rose-wasm.wasm" download title="SHA-256 c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe">ROSE-WASM.WASM · 8 Ko</a>
-          <a class="btn btn-fantome" href="telechargements/Rose-0.1.98.ipa" download title="SHA-256 c96a1caf89b0523f2242caff002553476cc4c9165b793463c6b5b142d1b1c491">ROSE-0.1.98.IPA · iOS / iPhone-iPad</a>
           <a class="btn btn-fantome" href="telechargements/Rose-0.1.7-full.nupkg" download title="SHA-256 ffc7ca02d4f1861f8c7180d5c593fe5eeb00cf1e75feaecd6d385d0ffaa0e2c8">ROSE-0.1.7-FULL.NUPKG · 9,8 Mo</a>
           <a class="btn btn-fantome" href="telechargements/releases.win.json" download title="SHA-256 43d346d4141dc99cb502a27e363f61b991f3fee02f5fb4f2a67e82dfd03158ad">RELEASES.WIN.JSON · 403 o</a>
         </div>
-        <p class="rel-sha">10 artefacts · SHA-256 complets dans <a class="vert" href="telechargements/SHA256SUMS">SHA256SUMS</a> et dans le manifeste.</p>
+        <p class="rel-sha">Artefacts · SHA-256 complets dans <a class="vert" href="telechargements/SHA256SUMS">SHA256SUMS</a> et dans le manifeste.</p>
       </div>
 
       <div class="event">
@@ -2402,7 +2406,7 @@ async function executerTerminal(){
     const resultat = document.createElement('span');
     resultat.textContent = lignes.join('\n') + '\n';
     outEl.appendChild(resultat);
-    majBadgeTerminal('WASM ' + window.__rose.Rose.version().split('—')[0].trim(), 'ok');
+    majBadgeTerminal('WASM', 'ok');
   } catch (e) {
     majBadgeTerminal('WASM : erreur', 'ko');
     outEl.textContent = '> rose bonjour.rose\nRose : erreur — ' + ((e && e.message) || e);
