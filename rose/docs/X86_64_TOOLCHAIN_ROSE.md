@@ -1,0 +1,72 @@
+# Toolchain x86_64 écrite en Rose (sans zig, sans LLVM)
+
+**Constat daté : 07/12/2026.** Mesures prises sur ASUS GX10 (ARM64, 121 Go
+unifiés), moteur auto-hébergé 0.1.98.
+
+## 1. Pourquoi zig apparaissait
+
+Le chemin x86_64 documenté jusqu'ici était :
+
+```
+Rose (.rose) → transpileur C99 (en Rose) → zig cc -target x86_64-linux-musl
+```
+
+Zig n'était **que** le compilateur C hôte : cette machine est aarch64, sans
+sysroot x86_64 (`/usr/x86_64-linux-gnu` absent, pas de `gcc-cross`), et
+`zig cc` embarque les en-têtes et la libc musl de la cible. `zig cc` est
+cependant clang/LLVM sous le capot.
+
+## 2. Ce qui existe en Rose pur
+
+`emetteur_elf.rose` contient `emettre_elf_print($sortie, $texte, $code_sortie,
+$expr_texte, $cible)` : il écrit **lui-même** l'en-tête ELF64 et les
+instructions de la cible, en Rose.
+
+| Cible | ISA | Dépendances externes |
+|---|---|---|
+| `aarch64` (défaut) | ARM64 | aucune |
+| `x86_64` | x86-64 (syscalls `write`/`exit` directs) | aucune |
+
+## 3. Preuve mesurée (oracle 0.1.93, outil Rose autonome)
+
+```
+rose run emetteur_x86.rose sortie_x64 "bonjour x86 depuis Rose" x86_64
+  rose: sortie_x64 produit (binaire ELF x86_64, 4169 octets)
+file sortie_x64
+  ELF 64-bit LSB executable, x86-64, statically linked, no section header
+qemu-x86_64-static ./sortie_x64
+  bonjour x86 depuis Rose          (exit 0)
+
+rose run emetteur_x86.rose sortie_arm "bonjour arm depuis Rose" aarch64
+  rose: sortie_arm produit (binaire ELF autonome, 4152 octets)
+qemu-aarch64-static ./sortie_arm
+  bonjour arm depuis Rose          (exit 0)
+```
+
+La même source Rose produit donc **deux ISA différents**, sans compilateur
+externe.
+
+## 4. Intégration au moteur : commande `comp-print`
+
+La fonction est intégrée à `compilateur/moteur_complet.rose` et exposée :
+
+```
+rose comp-print prog.rose [-o sortie.elf] [--target aarch64|x86_64]
+```
+
+Elle alimente l'émetteur avec `mc_const_rir` : elle couvre les programmes dont
+le résultat est une **constante entière** (même famille que `comp-nu`). Pour du
+code général, `rose aot` reste la voie (aarch64).
+
+## 5. Limites honnêtes
+
+- `comp-print` n'émet que « afficher la constante + code de sortie » : ce
+  n'est pas un moteur complet x86_64.
+- `rose comp-nu` produit déjà du **vrai code machine x86_64** (vérifié : 52
+  octets pour `>> 6 * 7`, décodés `mov rax,42 … syscall`), mais **sans runtime
+  ni enveloppe ELF** : ce n'est pas un exécutable autonome (documenté).
+- Pour un moteur x86_64 complet (interpréteur exécutable), il faudrait lier le
+  runtime `rose/runtime/x86_64.bin` au code abaissé et construire l'ELF : non
+  fait à ce jour.
+- La branche x86_64 de `ea_rir_vers_elf` (le backend G5 complet) n'existe pas :
+  seul l'émetteur « programme d'affichage » est câblé.
