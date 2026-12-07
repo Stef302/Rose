@@ -1,0 +1,136 @@
+name: Release macOS / iOS (IPA, DMG, PKG)
+
+# Pourquoi ce workflow : sur Linux on ne peut produire qu'un IPA de
+# structure (coquille Mach-O non signée) et des DMG/PKG générés en Rose.
+# Un runner macOS (Xcode, hdiutil, pkgbuild) produit des artefacts
+# RÉELLEMENT valides :
+#   - IPA  :RoseApp.app compilée par xcodebuild (non signée), zippée
+#            Payload/ comme un vrai IPA (AltStore/Sideloadly peuvent la
+#            re-signer avec un certificat Apple gratuit).
+#   - DMG  : hdiutil create, vérifié par hdiutil verify.
+#   - PKG  : pkgbuild, vérifié par pkgutil --payload-files.
+# Manuel (workflow_dispatch) ou sur tag : un runner macOS coûte cher.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-ios:
+    name: IPA + DMG + PKG (macOS)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Versions de l'outillage Apple
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Compiler RoseApp.app (xcodebuild, sans signature)
+        working-directory: editors/ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project RoseApp.xcodeproj \
+            -scheme RoseApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -40
+
+      - name: Assembler l'IPA (Payload/RoseApp.app -> Rose.ipa)
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/RoseApp.app"
+          test -d "$APP" || { echo "RoseApp.app introuvable : $APP" >&2; exit 1; }
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$GITHUB_WORKSPACE/Rose-0.1.98-unsigned.ipa" Payload
+          unzip -l "$GITHUB_WORKSPACE/Rose-0.1.98-unsigned.ipa" | sed -n '1,20p'
+
+      - name: Vérifier l'IPA (plist + binaire Mach-O arm64)
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/check" && mkdir -p "$RUNNER_TEMP/check"
+          cd "$RUNNER_TEMP/check"
+          unzip -q "$GITHUB_WORKSPACE/Rose-0.1.98-unsigned.ipa"
+          plutil -lint Payload/RoseApp.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/RoseApp.app/Info.plist
+          file Payload/RoseApp.app/RoseApp | tee /tmp/f.txt
+          grep -q 'Mach-O 64-bit executable arm64' /tmp/f.txt
+
+      - name: Créer et vérifier le DMG (hdiutil)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dmg/Rose"
+          cp "$GITHUB_WORKSPACE/docs/telechargements/rose-aarch64-linux-fix6" "$RUNNER_TEMP/dmg/Rose/" 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE/docs/telechargements/Rose-0.1.98.ipa" "$RUNNER_TEMP/dmg/Rose/" 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE/Rose-0.1.98-unsigned.ipa" "$RUNNER_TEMP/dmg/Rose/"
+          {
+            echo "Rose 0.1.98 - artefact macOS/iOS"
+            echo "- Rose-0.1.98-unsigned.ipa : application iOS compilee par Xcode, NON signee."
+            echo "  Installer via AltStore ou Sideloadly (re-signature avec un compte Apple)."
+            echo "- rose-aarch64-linux-fix6 : moteur Rose pour Linux arm64."
+            echo "Documentation : https://stef302.github.io/Rose/"
+          } > "$RUNNER_TEMP/dmg/Rose/LIRE-MOI.txt"
+          hdiutil create -volname Rose -srcfolder "$RUNNER_TEMP/dmg/Rose" \
+            -ov -format UDZO "$GITHUB_WORKSPACE/Rose-0.1.98.dmg"
+          hdiutil verify "$GITHUB_WORKSPACE/Rose-0.1.98.dmg"
+          hdiutil imageinfo "$GITHUB_WORKSPACE/Rose-0.1.98.dmg" | grep -E 'Format|Class Name' || true
+
+      - name: Créer et vérifier le PKG (pkgbuild)
+        run: |
+          set -euo pipefail
+          RACINE="$RUNNER_TEMP/pkgroot"
+          rm -rf "$RACINE" && mkdir -p "$RACINE/usr/local/bin" "$RACINE/usr/local/share/rose"
+          cp "$GITHUB_WORKSPACE/docs/telechargements/rose-aarch64-linux-fix6" "$RACINE/usr/local/bin/rose"
+          chmod 755 "$RACINE/usr/local/bin/rose"
+          cp "$GITHUB_WORKSPACE/Rose-0.1.98-unsigned.ipa" "$RACINE/usr/local/share/rose/"
+          pkgbuild --root "$RACINE" --identifier org.stef302.rose \
+            --version 0.1.98 --install-location / \
+            "$GITHUB_WORKSPACE/Rose-0.1.98.pkg"
+          pkgutil --payload-files "$GITHUB_WORKSPACE/Rose-0.1.98.pkg" | sed -n '1,10p'
+          echo "--- signature (ad-hoc/aucune attendue) :"
+          pkgutil --check-signature "$GITHUB_WORKSPACE/Rose-0.1.98.pkg" || true
+
+      - name: Vérifier sur macOS les artefacts générés en Rose (DMG + PKG)
+        # Nos DMG/PKG sont produits par l'émetteur Rose sur Linux ; un vrai
+        # macOS est la seule preuve qu'ils sont valides sur leur cible.
+        run: |
+          set -euo pipefail
+          echo "--- montage du DMG Rose :"
+          hdiutil attach -nobrowse -readonly "$GITHUB_WORKSPACE/docs/telechargements/rose-0.1.98.dmg" | tee /tmp/att.txt
+          MONT="$(awk '/\/Volumes\// {print substr($0, index($0,$3))}' /tmp/att.txt | tail -1)"
+          echo "monté sur : $MONT"
+          ls -la "$MONT"
+          hdiutil detach "$MONT"
+          echo "--- contenu du PKG Rose :"
+          pkgutil --payload-files "$GITHUB_WORKSPACE/docs/telechargements/rose-0.1.98.pkg"
+
+      - name: Empreintes
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          shasum -a 256 Rose-0.1.98-unsigned.ipa Rose-0.1.98.dmg Rose-0.1.98.pkg | tee empreintes-macos.txt
+
+      - name: Publier les artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-ios
+          path: |
+            Rose-0.1.98-unsigned.ipa
+            Rose-0.1.98.dmg
+            Rose-0.1.98.pkg
+            empreintes-macos.txt
+          retention-days: 14
