@@ -6054,7 +6054,7 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
   si ($name == "longueur" ou $name == "len") {
     si ($n < 1) { retour vi("0") }
     $t = vtag($a[1])
-    si ($t == "s") { retour vi(chaine(longueur(vpay($a[1])))) }
+    si ($t == "s") { retour vi(chaine(longueur($a[1]) - 2)) }  # L10 : pas de vpay (copie O(n))
     si ($t == "l") { retour vi(chaine(lst_len($a[1]))) }
     si ($t == "t") { retour vi(chaine(tab_len($a[1]))) }
     retour vi("0")
@@ -6063,7 +6063,7 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
     si ($n < 3) { retour vs("") }
     retour vs(sous_chaine(vpay($a[1]), entier(val_str($a[2])), entier(val_str($a[3]))))
   }
-  si ($name == "ordre") { si ($n < 1) { retour vi("0") }; retour vi(chaine(ordre(vpay($a[1])))) }
+  si ($name == "ordre") { si ($n < 1) { retour vi("0") }; retour vi(chaine(ordre(sous_chaine($a[1], 2, 3)))) }  # L10 : sans copie
   si ($name == "caractere") { si ($n < 1) { retour vs("") }; retour vs(caractere(entier(val_str($a[1])))) }
   si ($name == "chaine") {
     si ($n < 1) { retour vs("") }
@@ -6390,7 +6390,7 @@ fn eval_expr($p: entier, $m: liste<chaine>, $base: entier, $fi: entier) -> liste
     $tx = vtag($x)
     $v = "v:"
     si ($tx == "s") {
-      $ix = entier(val_str($y)) { $v = vs(sous_chaine(vpay($x), $ix, $ix + 1)) }
+      $ix = entier(val_str($y)) { $v = vs(sous_chaine($x, 2 + $ix, 3 + $ix)) }
     }
     si ($tx == "l") { $v = lst_get($x, entier(val_str($y))) }
     si ($tx == "t") { $v = tab_get($x, val_str($y)) }
@@ -22686,7 +22686,7 @@ fn rvm_eval($p: entier, $base: entier, $prof: entier) -> chaine {
     $v = "v:"
     si ($tx == "s") {
       $ix = rvm_vstr_i($y)
-      $v = vs(sous_chaine(vpay($x), $ix, $ix + 1))
+      $v = vs(sous_chaine($x, 2 + $ix, 3 + $ix))
     }
     si ($tx == "l") { $v = lst_get($x, rvm_vstr_i($y)) }
     si ($tx == "t") { $v = tab_get($x, val_str($y)) }
