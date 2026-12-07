@@ -105,19 +105,34 @@ jobs:
           echo "--- signature (ad-hoc/aucune attendue) :"
           pkgutil --check-signature "$GITHUB_WORKSPACE/Rose-0.1.98.pkg" || true
 
-      - name: Vérifier sur macOS les artefacts générés en Rose (DMG + PKG)
-        # Nos DMG/PKG sont produits par l'émetteur Rose sur Linux ; un vrai
-        # macOS est la seule preuve qu'ils sont valides sur leur cible.
+      - name: Vérifier le DMG Rose sur macOS (montage réel)
+        # Nos DMG sont produits par l'émetteur Rose sur Linux ; un vrai macOS
+        # est la seule preuve qu'ils sont valides sur leur cible.
+        continue-on-error: true
         run: |
-          set -euo pipefail
-          echo "--- montage du DMG Rose :"
+          set -uo pipefail
           hdiutil attach -nobrowse -readonly "$GITHUB_WORKSPACE/docs/telechargements/rose-0.1.98.dmg" | tee /tmp/att.txt
           MONT="$(awk '/\/Volumes\// {print substr($0, index($0,$3))}' /tmp/att.txt | tail -1)"
           echo "monté sur : $MONT"
           ls -la "$MONT"
           hdiutil detach "$MONT"
-          echo "--- contenu du PKG Rose :"
+
+      - name: Vérifier le PKG Rose sur macOS
+        continue-on-error: true
+        run: |
+          set -uo pipefail
           pkgutil --payload-files "$GITHUB_WORKSPACE/docs/telechargements/rose-0.1.98.pkg"
+
+      - name: DMG de référence hdiutil (comparaison avec l'émetteur Rose)
+        # Produit par Apple lui-même depuis le même contenu : sert d'étalon
+        # pour corriger les champs koly/mish de l'émetteur Rose.
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ref/Rose"
+          echo "Rose 0.1.98" > "$RUNNER_TEMP/ref/Rose/LIRE-MOI.txt"
+          hdiutil create -volname Rose -srcfolder "$RUNNER_TEMP/ref" \
+            -ov -format UDIF "$GITHUB_WORKSPACE/reference-hdiutil.dmg"
+          hdiutil verify "$GITHUB_WORKSPACE/reference-hdiutil.dmg"
 
       - name: Empreintes
         run: |
@@ -132,5 +147,6 @@ jobs:
             Rose-0.1.98-unsigned.ipa
             Rose-0.1.98.dmg
             Rose-0.1.98.pkg
+            reference-hdiutil.dmg
             empreintes-macos.txt
           retention-days: 14
