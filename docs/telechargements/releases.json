@@ -54,9 +54,9 @@
         {
           "nom": "rose-0.1.98.pkg",
           "url": "https://stef302.github.io/Rose/telechargements/rose-0.1.98.pkg",
-          "sha256": "95171ece1e5dde12c2537caddb061074e8197d0dff3c5a7c3ce3fc165862602e",
-          "md5": "543c206c94deb4a8256128ed64f7c654",
-          "taille": 3819591,
+          "sha256": "39a83d2537155e306528b61abb06b0bf2ebd6966c3557db32dc0121a59b869e4",
+          "md5": "3c0c1e37ab700a4d14f44420abae168d",
+          "taille": 3880155,
           "description": "Installateur macOS (xar) : moteur dans /usr/local/bin/rose"
         },
         {
