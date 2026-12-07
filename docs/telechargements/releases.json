@@ -38,10 +38,10 @@
         {
           "nom": "Rose-0.1.98.ipa",
           "url": "https://stef302.github.io/Rose/telechargements/Rose-0.1.98.ipa",
-          "sha256": "c96a1caf89b0523f2242caff002553476cc4c9165b793463c6b5b142d1b1c491",
-          "md5": "3aa45e11679488eabdc9025490800403",
-          "taille": 817588,
-          "description": "IPA iOS NON INSTALLABLE : iOS exige une signature Apple et l'exécutable embarqué est une coquille Mach-O (pas d'app UIKit/WebKit compilée). Pour iPhone/iPad, utiliser la PWA https://stef302.github.io/Rose/app/ ou construire editors/ios/RoseApp.xcodeproj sur macOS."
+          "sha256": "af68d1d598b255eb037d30b999b25eac699061bf8b46afe0d041e26835af3322",
+          "md5": "6c97f29c08aa9e240663c59e6bbcdf77",
+          "taille": 817969,
+          "description": "IPA iOS NON INSTALLABLE en l'état : iOS exige une signature Apple et l'exécutable embarqué est un placeholder Mach-O arm64 (NOTE.txt dans le bundle). Le projet Xcode editors/ios/ est prêt (audit 0 erreur) : compiler sur macOS. Pour iPhone/iPad sans Mac : PWA https://stef302.github.io/Rose/app/"
         },
         {
           "nom": "rose_0.1.98_arm64.deb",

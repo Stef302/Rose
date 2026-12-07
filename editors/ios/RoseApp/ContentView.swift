@@ -13,6 +13,7 @@
 //
 
 import SwiftUI
+import WebKit
 
 // MARK: - Palette (rouge vif + lime, comme le site et l'app Android)
 
@@ -26,6 +27,15 @@ private enum Palette {
 }
 
 // MARK: - ContentView
+
+/// WKWebView est une UIView : SwiftUI ne la connaît pas directement.
+/// Cette enveloppe la rend affichable (taille nulle dans ContentView).
+struct MoteurWebView: UIViewRepresentable {
+    let webView: WKWebView
+
+    func makeUIView(context: Context) -> WKWebView { webView }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
 
 struct ContentView: View {
     @StateObject private var moteur = RoseEngine()
@@ -62,7 +72,7 @@ struct ContentView: View {
         }
         // La WebView doit vivre dans la hiérarchie pour s'exécuter ;
         // on l'inclut en taille nulle, invisible.
-        .background(moteur.vue.frame(width: 1, height: 1).opacity(0.0))
+        .background(MoteurWebView(webView: moteur.vue).frame(width: 1, height: 1).opacity(0.0))
     }
 
     // MARK: - En-tête
@@ -108,7 +118,7 @@ struct ContentView: View {
             TextEditor(text: $code)
                 .font(.system(size: 15, design: .monospaced))
                 .foregroundColor(Palette.texte)
-                .scrollContentBackground(.hidden)
+                .fondDeScrollMasque()
                 .background(Palette.panneau)
                 .cornerRadius(8)
                 .overlay(
@@ -314,6 +324,21 @@ enum Coloration {
                 }
                 return Color(red: 0.85, green: 0.85, blue: 0.85)      // neutre
             }
+    }
+}
+
+// MARK: - Compatibilité iOS
+
+private extension View {
+    /// `.scrollContentBackground(.hidden)` n'existe qu'à partir d'iOS 16 :
+    /// on ne l'applique que si disponible pour rester compatible iOS 15.
+    @ViewBuilder
+    func fondDeScrollMasque() -> some View {
+        if #available(iOS 16.0, *) {
+            self.scrollContentBackground(.hidden)
+        } else {
+            self
+        }
     }
 }
 

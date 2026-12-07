@@ -19,6 +19,7 @@
 //  affiche un message clair : l'application ne plante jamais.
 //
 
+import Combine
 import Foundation
 import WebKit
 
