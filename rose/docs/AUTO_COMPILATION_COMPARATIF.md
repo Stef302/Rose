@@ -31,6 +31,7 @@ temps de 40 s de `make.bash`. Ils servent d'**échelle**, pas de verdict.
 | Émission ELF (C0) | ~14 min | ~3,8 GiB |
 | **Total recompilation complète (fix5)** | **37 min 13,6 s** | **3 801 312 Kio ≈ 3,63 GiB** |
 | **Total recompilation complète (fix8c)** | **36 min 32,4 s** | **3 837 708 Kio ≈ 3,66 GiB** |
+| **Total recompilation complète (fix10, CORR12)** | **36 min 32,7 s** | **3 866 144 Kio ≈ 3,69 GiB** |
 | `rir` sur 2 000 / 4 000 / 8 000 lignes (après opt.) | 0,97 / 4,09 / 19,1 s | — |
 
 Machine : ASUS GX10 (ARM64 Cortex-X925, `nproc` = 20, mémoire unifiée 121 Go,
@@ -43,6 +44,11 @@ pic 3 801 312 Kio, exit 0** pour `C0-0198-rir-to-elf.elf compilateur/moteur_comp
 Trois builds successifs sous le MÊME garde `MemoryMax=3800M` confirment la
 stabilité : fix5 = 37:13,6 (3 801 312 Kio) ; fix8 = 36:34,9 (3 823 396 Kio) ;
 fix8c = 36:32,4 (3 837 708 Kio). Aucun OOM, aucun dépassement du garde.
+Un quatrième build (fix10, avec CORR12) mesure 36:32,69 et 3 866 144 Kio
+(3 958 931 456 o < 3 800 Mio = 3 984 588 800 o). Ce build a été lancé SANS la
+garde systemd (fds séparés stdout→ELF / stderr→log) : son pic reste toutefois
+sous la limite de la garde, et l'ELF produit est validé (8 OK / 0 KO, parité
+144 = 142 conformes / 0 divergents / 2 bloqués).
 
 ⚠ Rose n'utilise **ni JIT, ni LLVM, ni Cargo** pour se compiler : le moteur C0 est
 un binaire auto-hébergé qui lit `compilateur/moteur_complet.rose` et émet un ELF
