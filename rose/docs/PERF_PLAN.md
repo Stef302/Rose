@@ -394,3 +394,37 @@ même le front-end linéarisé resterait à ~20–50 s.
 6. Les runs de § 3.5 (`fib_iter`, `chaine`) dépassent le budget de 1 Go
    indiqué pour la mission : ils ont été lancés car ce sont de petits
    programmes du dépôt, mais c'est un dépassement à signaler.
+
+## 10. Résultats mesurés après implémentation de L10 (07/12/2026, soir)
+
+L10 a été implémenté (`longueur`, `ordre`, index de chaîne sans `vpay`) puis
+MESURÉ, contrairement aux estimations des sections précédentes.
+
+Banc d'accès (40 000 accès sur une chaîne de 20 000 caractères, source
+unique par run pour éviter le cache de résultat) :
+
+| Moteur | Temps | Pic RSS |
+|---|---:|---:|
+| Oracle 0.1.93 (référence) | 0,24 s | 6,5 Mo |
+| Self-host fix13 (avant L10) | 2,98 s | 1 892 Mo |
+| Self-host fix15 (L10) | **1,07 s** | **952 Mo** |
+
+→ **×2,8 en temps et ×2 en mémoire** sur les accès chaîne. En revanche le
+build complet ne gagne que ~1 % (37:52,12 contre 38:13,05) : les chaînes du
+build sont petites et nombreuses, pas une seule grande chaîne.
+
+L1 (lexeur par blocs) avait été essayé avant : 38:01,87 contre 38:13,05 =
+aucun gain, retiré.
+
+Bancs mémoire exécutés sous garde (goulots n° 1 et 2, cause racine) :
+
+| Programme | Self-host | Oracle |
+|---|---|---|
+| boucle simple 1 000 itérations (garde 1 Go) | tuée (OOM) en 0,71 s | instantané |
+| 20 000 `joindre` + 5 000 `inserer` | timeout 120 s / 12,96 Go | instantané / 5,6 Mo |
+
+Cause dans le code : les slots d'un cadre sont ajoutés à `$m` à chaque appel
+et jamais retirés, et chaque affectation recopie tout `$m` (`lset`). Le coût
+par écriture croît avec la taille du cadre → temps et mémoire quadratiques.
+C'est le levier L9 (cadres bornés + écritures sans copie), le vrai chemin
+vers « peu de RAM ».
