@@ -523,8 +523,9 @@ fn mish($first_sector: entier, $sector_count: entier, $raw_len: entier, $crc_mis
   $m = $m + u32be(520)                   # buffer requested
   $m = $m + u32be(0)                       # blocksDescriptor
   $m = $m + octets_nul(6 * 4)              # 6 reserved u32
-  # checksum : type=2 (CRC32), size(bits)=32, data[32]
-  $m = $m + u32be(2) + u32be(32) + u32be($crc_mish) + octets_nul(31 * 4)
+  # checksum : type=2 (CRC32), size(bits)=32, data[32] ; la valeur va dans le
+  # DERNIER mot (checksum[31]), convention des DMG Apple.
+  $m = $m + u32be(2) + u32be(32) + octets_nul(31 * 4) + u32be($crc_mish)
   $m = $m + u32be(2)                       # block run count (RAW + terminator)
   # run RAW
   $m = $m + u32be(1) + u32be(0)   # type RAW, comment
@@ -552,7 +553,7 @@ fn koly($data_fork_len: entier, $xml_off: entier, $xml_len: entier, $num_sectors
   $k = $k + octets_nul(128)                                          # data checksum (128 o)
   $k = $k + u64be($xml_off) + u64be($xml_len)                        # 216 xml offset, 224 xml len
   $k = $k + octets_nul(352 - 232)                                    # réservé jusqu'à 352
-  $k = $k + u32be(2) + u32be(32) + u32be($master_crc) + octets_nul(31 * 4)  # master checksum (136 o total)
+  $k = $k + u32be(2) + u32be(32) + octets_nul(31 * 4) + u32be($master_crc)  # master checksum (136 o total)
   $k = $k + octets_nul(488 - (360 + 128))                            # réservé jusqu'à 488
   $k = $k + u32be(1)                                                 # 488 image variant
   $k = $k + u64be($num_sectors)                                      # 492 num sectors
