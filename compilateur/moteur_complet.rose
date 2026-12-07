@@ -24825,6 +24825,457 @@ fn ln_ecrire(config: liste<entier>, chemin: chaine) -> entier {
   retour longueur($cn_sec_oct) - 1 - $debut
 }
 
+# ═══════════════════════════════════════════════════════════════════
+# Émetteur ELF « programme d affichage » (porté de emetteur_elf.rose).
+# Cible aarch64 (défaut) ou x86_64 : même source Rose, deux ISA, sans
+# rustc, sans zig, sans LLVM. Validé sur l oracle avant intégration :
+#   x86_64 -> ELF x86-64 exécuté sous qemu-x86_64 (« bonjour x86 »),
+#   aarch64 -> ELF aarch64 exécuté (« bonjour arm »).
+# ── Commande : rose comp-print prog.rose [-o sortie] [--target x86_64]
+# Alimenté par mc_const_rir : programmes à résultat constant entier.
+# ═══════════════════════════════════════════════════════════════════
+fn emettre_elf_print($sortie: chaine, $texte: chaine, $code_sortie: chaine, $expr_texte: chaine, $cible: chaine) -> entier {
+  # comp-print : pas encore de variables dans le sous-ensemble émis.
+  $nb_vars = 0
+  $var_noms = [""]
+  $var_vals = [""]
+  $out = ""
+  $ELFMAG = "ELF"
+  $ELFCLASS64 = 2
+  $ELFDATA2LSB = 1
+  $EV_CURRENT = 1
+  $ELFOSABI_SYSV = 0
+  $ET_EXEC = 2
+  $EM_AARCH64 = 183
+  $PT_LOAD = 1
+  $PF_R = 4
+  $PF_W = 2
+  $PF_X = 1
+  $BASE_ADDR = 4194304
+  $TEXT_OFFSET = 4096
+  $TEXT_ADDR = 4198400
+
+  # Détecter une opération « n1 + n2 » ou « n1 - n2 » dans l'expression texte
+  # (n1 et n2 peuvent être des nombres littéraux ou des noms de variables
+  # connues dans $var_noms/$var_vals) pour générer du code machine qui calcule
+  # à l'exécution.
+  $est_op = 0
+  $op_n1 = 0
+  $op_n2 = 0
+  $op_sym = ""
+  $oe = longueur($expr_texte)
+  $op_idx = 0
+  # sauter les espaces
+  tant_que ($op_idx < $oe et sous_chaine($expr_texte, $op_idx, $op_idx + 1) == " ") {
+    $op_idx = $op_idx + 1
+  }
+  $op_a1 = ""
+  $op_fin1 = 0
+  tant_que ($op_idx < $oe et $op_fin1 == 0) {
+    $oc = sous_chaine($expr_texte, $op_idx, $op_idx + 1)
+    si (($oc >= "0" et $oc <= "9") ou ($oc >= "a" et $oc <= "z") ou ($oc >= "A" et $oc <= "Z") ou $oc == "_") {
+      $op_a1 = $op_a1 + $oc
+      $op_idx = $op_idx + 1
+    } sinon {
+      $op_fin1 = 1
+    }
+  }
+  si (longueur($op_a1) > 0) {
+    # op_a1 est un nombre littéral ou un nom de variable
+    $op_n1 = 0
+    $op_n1_est_var = 0
+    $op_n1_val_trouve = 0
+    si (sous_chaine($op_a1, 0, 1) >= "0" et sous_chaine($op_a1, 0, 1) <= "9") {
+      $op_n1 = entier($op_a1)
+      $op_n1_est_var = 0
+      $op_n1_val_trouve = 1
+    } sinon {
+      # chercher dans les variables connues
+      $vn = 1
+      tant_que ($vn <= $nb_vars) {
+        si ($var_noms[$vn] == $op_a1) {
+          $op_n1 = entier($var_vals[$vn])
+          $op_n1_est_var = 1
+          $op_n1_val_trouve = 1
+          $vn = $nb_vars + 1
+        } sinon {
+          $vn = $vn + 1
+        }
+      }
+    }
+    si ($op_n1_val_trouve == 1) {
+      # sauter les espaces
+      tant_que ($op_idx < $oe et sous_chaine($expr_texte, $op_idx, $op_idx + 1) == " ") {
+        $op_idx = $op_idx + 1
+      }
+      $op_sym = sous_chaine($expr_texte, $op_idx, $op_idx + 1)
+      si ($op_sym == "+" ou $op_sym == "-") {
+        $op_idx = $op_idx + 1
+        # sauter les espaces
+        tant_que ($op_idx < $oe et sous_chaine($expr_texte, $op_idx, $op_idx + 1) == " ") {
+          $op_idx = $op_idx + 1
+        }
+        $op_a2 = ""
+        $op_fin2 = 0
+        tant_que ($op_idx < $oe et $op_fin2 == 0) {
+          $oc = sous_chaine($expr_texte, $op_idx, $op_idx + 1)
+          si (($oc >= "0" et $oc <= "9") ou ($oc >= "a" et $oc <= "z") ou ($oc >= "A" et $oc <= "Z") ou $oc == "_") {
+            $op_a2 = $op_a2 + $oc
+            $op_idx = $op_idx + 1
+          } sinon {
+            $op_fin2 = 1
+          }
+        }
+        si (longueur($op_a2) > 0) {
+          $op_n2 = 0
+          $op_n2_est_var = 0
+          $op_n2_val_trouve = 0
+          si (sous_chaine($op_a2, 0, 1) >= "0" et sous_chaine($op_a2, 0, 1) <= "9") {
+            $op_n2 = entier($op_a2)
+            $op_n2_est_var = 0
+            $op_n2_val_trouve = 1
+          } sinon {
+            # chercher dans les variables connues
+            $vn = 1
+            tant_que ($vn <= $nb_vars) {
+              si ($var_noms[$vn] == $op_a2) {
+                $op_n2 = entier($var_vals[$vn])
+                $op_n2_est_var = 1
+                $op_n2_val_trouve = 1
+                $vn = $nb_vars + 1
+              } sinon {
+                $vn = $vn + 1
+              }
+            }
+          }
+          si ($op_n2_val_trouve == 1) {
+            # vérifier qu'il n'y a que des espaces jusqu'à la fin
+            $op_fin_ok = 1
+            $op_idx2 = $op_idx
+            tant_que ($op_idx2 < $oe) {
+              $oc2 = sous_chaine($expr_texte, $op_idx2, $op_idx2 + 1)
+              si ($oc2 != " ") {
+                $op_fin_ok = 0
+                $op_idx2 = $oe
+              } sinon {
+                $op_idx2 = $op_idx2 + 1
+              }
+            }
+            si ($op_fin_ok == 1) {
+              $est_op = 1
+            }
+          }
+        }
+      }
+    }
+  }
+
+  # ── Nombre de mots du bloc texte (pour l'offset adr) ──
+  $nb_mots = 8
+  si ($est_op == 1 et $op_n2 <= 4095) {
+    $nb_mots = 9
+  }
+  $adr_bytes = ($nb_mots - 1) * 4
+  $adr_immlo = $adr_bytes % 4
+  $adr_immhi = partie_entiere($adr_bytes / 4)
+  $adr_op = 268435456 + ($adr_immlo * 536870912) + ($adr_immhi * 32) + 1
+
+  # ═══════════════════════════════════════════════════════════════════
+  # Cible x86_64 (ELF64, little-endian) — voie native sans rustc.
+  # ═══════════════════════════════════════════════════════════════════
+  si ($cible == "x86_64") {
+    # --- code_sortie -> entier $code (miroir de la voie aarch64) ---
+    $code = 0
+    $est_code = 1
+    $kc = 0
+    $lg_cs = longueur($code_sortie)
+    tant_que ($kc < $lg_cs) {
+      $cc = sous_chaine($code_sortie, $kc, $kc + 1)
+      si (($cc >= "0" et $cc <= "9")) {
+        $code = $code * 10 + entier($cc)
+        $kc = $kc + 1
+      } sinon {
+        $est_code = 0
+        $kc = $lg_cs
+      }
+    }
+    si ($est_code == 0 ou $lg_cs == 0) { $code = 0 }
+    si ($code > 255) { $code = 0 }
+
+    # --- padding texte a 8 pour aligner les variables u64 ---
+    $nb_pad8 = longueur($texte) % 8
+    si ($nb_pad8 == 1) { $nb_pad8 = 7 }
+    si ($nb_pad8 == 2) { $nb_pad8 = 6 }
+    si ($nb_pad8 == 3) { $nb_pad8 = 5 }
+    si ($nb_pad8 == 4) { $nb_pad8 = 4 }
+    si ($nb_pad8 == 5) { $nb_pad8 = 3 }
+    si ($nb_pad8 == 6) { $nb_pad8 = 2 }
+    si ($nb_pad8 == 7) { $nb_pad8 = 1 }
+    si ($nb_pad8 == 0) { $nb_pad8 = 0 }
+    si ($nb_vars == 0) { $nb_pad8 = 0 }
+
+    # --- nombre d'octets de code ---
+    $nb_code = 49
+    si ($est_op == 1 et $op_n2 <= 4095) {
+      $nb_code = 58
+    }
+    $data_addr = 4198400 + $nb_code
+    $lg_txt = longueur($texte)
+    $fsz = $nb_code + $lg_txt + $nb_pad8 + 8 * $nb_vars
+
+    # --- ELF header (x86_64) ---
+    $out = $out + $ELFMAG
+    $out = $out + caractere(2)
+    $out = $out + caractere(1)
+    $out = $out + caractere(1)
+    $out = $out + caractere(0)
+    $i = 0
+    tant_que ($i < 8) { $out = $out + caractere(0); $i = $i + 1 }
+    $out = $out + u16le(2)
+    $out = $out + u16le(62)
+    $out = $out + u32le(1)
+    $out = $out + u64le(4198400)
+    $out = $out + u64le(64)
+    $out = $out + u64le(0)
+    $out = $out + u32le(0)
+    $out = $out + u16le(64)
+    $out = $out + u16le(56)
+    $out = $out + u16le(1)
+    $out = $out + u16le(64)
+    $out = $out + u16le(0)
+    $out = $out + u16le(0)
+
+    # --- program header ---
+    $out = $out + u32le(1)
+    $out = $out + u32le(5)
+    $out = $out + u64le(4096)
+    $out = $out + u64le(4198400)
+    $out = $out + u64le(4198400)
+    $out = $out + u64le($fsz)
+    $out = $out + u64le($fsz)
+    $out = $out + u64le(4096)
+
+    # --- padding to 4096 ---
+    $pad = 4096 - longueur($out)
+    $i = 0
+    tant_que ($i < $pad) { $out = $out + caractere(0); $i = $i + 1 }
+
+    # --- code : write(text) ---
+    # mov rax, 1
+    $out = $out + caractere(72) + caractere(199) + caractere(192) + caractere(1) + caractere(0) + caractere(0) + caractere(0)
+    # mov rdi, 1
+    $out = $out + caractere(72) + caractere(199) + caractere(199) + caractere(1) + caractere(0) + caractere(0) + caractere(0)
+    # mov rsi, data_addr
+    $out = $out + caractere(72) + caractere(190)
+    $out = $out + u64le($data_addr)
+    # mov rdx, len_texte
+    $out = $out + caractere(72) + caractere(199) + caractere(194)
+    $out = $out + u32le($lg_txt)
+    # syscall
+    $out = $out + caractere(15) + caractere(5)
+
+    # --- code : compute exit code ---
+    si ($est_op == 1 et $op_n2 <= 4095) {
+      # mov rax, n1
+      $out = $out + caractere(72) + caractere(199) + caractere(192)
+      $out = $out + u32le($op_n1)
+      # add/sub rax, n2
+      si ($op_sym == "+") {
+        $out = $out + caractere(72) + caractere(5)
+        $out = $out + u32le($op_n2)
+      } sinon {
+        $out = $out + caractere(72) + caractere(45)
+        $out = $out + u32le($op_n2)
+      }
+      # mov rdi, rax
+      $out = $out + caractere(72) + caractere(135) + caractere(199)
+    } sinon {
+      # mov rdi, code
+      $out = $out + caractere(72) + caractere(199) + caractere(199)
+      $out = $out + u32le($code)
+    }
+    # mov rax, 60
+    $out = $out + caractere(72) + caractere(199) + caractere(192)
+    $out = $out + u32le(60)
+    # syscall
+    $out = $out + caractere(15) + caractere(5)
+
+    # --- data : texte + padding + vars u64 ---
+    $out = $out + $texte
+    $ip = 0
+    tant_que ($ip < $nb_pad8) {
+      $out = $out + caractere(0)
+      $ip = $ip + 1
+    }
+    $vi = 1
+    tant_que ($vi <= $nb_vars) {
+      $vv = $var_vals[$vi]
+      $vvnum = 1
+      $ivv = 0
+      $lvv = longueur($vv)
+      si ($lvv == 0) { $vvnum = 0 }
+      si ($lvv > 0 et sous_chaine($vv, 0, 1) == "-") { $ivv = 1 }
+      $kv = $ivv
+      tant_que ($kv < $lvv et $vvnum == 1) {
+        $cv = sous_chaine($vv, $kv, $kv + 1)
+        si ($cv < "0" ou $cv > "9") {
+          $vvnum = 0
+          $kv = $lvv
+        } sinon {
+          $kv = $kv + 1
+        }
+      }
+      si ($vvnum == 0) { $vv = "0" }
+      $out = $out + u64le(entier($vv))
+      $vi = $vi + 1
+    }
+
+    # --- ecrire ---
+    $iq = longueur($out)
+    tant_que ($iq < 4096 + $fsz) {
+      $out = $out + caractere(0)
+      $iq = $iq + 1
+    }
+    ecrire_bytes($sortie, $out)
+    >> "rose: " + $sortie + " produit (binaire ELF x86_64, " + chaine(longueur($out)) + " octets)"
+    retour 0
+  }
+
+  # ── ELF header (64 octets) ──
+  $out = $out + $ELFMAG                                    # e_ident[0..3]
+  $out = $out + caractere($ELFCLASS64)     # e_ident[4] = ELFCLASS64
+  $out = $out + caractere($ELFDATA2LSB)    # e_ident[5] = ELFDATA2LSB
+  $out = $out + caractere($EV_CURRENT)     # e_ident[6] = EV_CURRENT
+  $out = $out + caractere($ELFOSABI_SYSV)  # e_ident[7] = ELFOSABI_SYSV
+  $out = $out + caractere(0)               # e_ident[8] = 0
+  $out = $out + caractere(0)               # e_ident[9] = 0
+  $out = $out + caractere(0)               # e_ident[10] = 0
+  $out = $out + caractere(0)               # e_ident[11] = 0
+  $out = $out + caractere(0)               # e_ident[12] = 0
+  $out = $out + caractere(0)               # e_ident[13] = 0
+  $out = $out + caractere(0)               # e_ident[14] = 0
+  $out = $out + caractere(0)               # e_ident[15] = 0
+  $out = $out + u16le($ET_EXEC)                            # e_type = ET_EXEC
+  $out = $out + u16le($EM_AARCH64)                         # e_machine = EM_AARCH64
+  $out = $out + u32le(1)                                   # e_version = 1
+  $out = $out + u64le($TEXT_ADDR)                          # e_entry = adresse de _start
+  $out = $out + u64le(64)                                  # e_phoff = 64 (juste après l'en-tête)
+  $out = $out + u64le(0)                                   # e_shoff = 0 (pas de section header pour l'instant)
+  $out = $out + u32le(0)                                   # e_flags = 0
+  $out = $out + u16le(64)                                  # e_ehsize = 64
+  $out = $out + u16le(56)                                  # e_phentsize = 56
+  $out = $out + u16le(1)                                   # e_phnum = 1 (un segment)
+  $out = $out + u16le(64)                                  # e_shentsize = 64
+  $out = $out + u16le(0)                                   # e_shnum = 0
+  $out = $out + u16le(0)                                   # e_shstrndx = 0
+
+  # ── Program header (1 segment PT_LOAD, 56 octets) ──
+  $out = $out + u32le($PT_LOAD)                            # p_type = PT_LOAD
+  $out = $out + u32le(5)                                   # p_flags = R|X
+  $out = $out + u64le($TEXT_OFFSET)                        # p_offset = 4096
+  $out = $out + u64le($TEXT_ADDR)                          # p_vaddr
+  $out = $out + u64le($TEXT_ADDR)                          # p_paddr
+  $nb_pad8 = longueur($texte) % 8
+  si ($nb_pad8 == 1) { $nb_pad8 = 7 }
+  si ($nb_pad8 == 2) { $nb_pad8 = 6 }
+  si ($nb_pad8 == 3) { $nb_pad8 = 5 }
+  si ($nb_pad8 == 4) { $nb_pad8 = 4 }
+  si ($nb_pad8 == 5) { $nb_pad8 = 3 }
+  si ($nb_pad8 == 6) { $nb_pad8 = 2 }
+  si ($nb_pad8 == 7) { $nb_pad8 = 1 }
+  si ($nb_pad8 == 0) { $nb_pad8 = 0 }
+  $fsz = 4 * $nb_mots + longueur($texte) + $nb_pad8 + 8 * $nb_vars   # p_filesz
+  $out = $out + u64le($fsz)                                # p_filesz
+  $out = $out + u64le($fsz)                                # p_memsz
+  $out = $out + u64le($fsz)                                # p_filesz
+  $out = $out + u64le($fsz)                                # p_memsz
+  $out = $out + u64le(2097152)                             # p_align
+
+  # ── Padding jusqu'a 4096 (0x1000) ──
+  $pad = 4096 - longueur($out)
+  $i = 0
+  tant_que ($i < $pad) {
+    $out = $out + caractere(0)
+    $i = $i + 1
+  }
+
+  # ── Code machine aarch64 : affiche le texte et sort avec $code_sortie ──
+  $code = 0
+  $est_code = 1
+  $kc = 0
+  tant_que ($kc < longueur($code_sortie)) {
+    $cc = sous_chaine($code_sortie, $kc, $kc + 1)
+    si (($cc >= "0" et $cc <= "9")) {
+      $code = $code * 10 + entier($cc)
+      $kc = $kc + 1
+    } sinon {
+      $est_code = 0
+      $kc = longueur($code_sortie)
+    }
+  }
+  si ($est_code == 0 ou longueur($code_sortie) == 0) {
+    $code = 0
+  } sinon si ($code > 255) {
+    $code = 0
+  }
+
+  $out = $out + u32le(3531604000)   # mov x0, #1 (stdout)
+  $out = $out + u32le($adr_op)      # adr x1, data
+  $len_texte = longueur($texte)
+  $opcode_x2 = 3531603968 + $len_texte * 32 + 2
+  $out = $out + u32le($opcode_x2)   # mov x2, #len (len)
+  $out = $out + u32le(3531606024)   # mov x8, #64 (write)
+  $out = $out + u32le(3556769793)   # svc #0
+  si ($est_op == 1 et $op_n2 <= 4095) {
+    $out = $out + u32le(3531603968 + $op_n1 * 32)   # mov x0, #n1
+    si ($op_sym == "+") {
+      $out = $out + u32le(2432696320 + $op_n2 * 1024)   # add x0, x0, #n2
+    } sinon {
+      $out = $out + u32le(3510145024 + $op_n2 * 1024)   # sub x0, x0, #n2
+    }
+  } sinon {
+    $out = $out + u32le(3531603968 + $code * 32)   # mov x0, #$code (exit code)
+  }
+  $out = $out + u32le(3531606952)   # mov x8, #93 (exit)
+  $out = $out + u32le(3556769793)   # svc #0
+  # Data : variables + texte
+  $out = $out + $texte
+  si ($nb_vars > 0) {
+    $vi = 1
+    tant_que ($vi <= $nb_vars) {
+      $vv = $var_vals[$vi]
+      $vvnum = 1
+      $ivv = 0
+      $lvv = longueur($vv)
+      si ($lvv == 0) { $vvnum = 0 }
+      si ($lvv > 0 et sous_chaine($vv, 0, 1) == "-") { $ivv = 1 }
+      $kv = $ivv
+      tant_que ($kv < $lvv et $vvnum == 1) {
+        $cv = sous_chaine($vv, $kv, $kv + 1)
+        si ($cv < "0" ou $cv > "9") {
+          $vvnum = 0
+          $kv = $lvv
+        } sinon {
+          $kv = $kv + 1
+        }
+      }
+      si ($vvnum == 0) { $vv = "0" }
+      $out = $out + u64le(entier($vv))
+      $vi = $vi + 1
+    }
+  }
+  # ── Écrire le fichier ──
+  # completer a 4096 + fsz octets
+  $iq = longueur($out)
+  tant_que ($iq < 4096 + $fsz) {
+    $out = $out + caractere(0)
+    $iq = $iq + 1
+  }
+  ecrire_bytes($sortie, $out)
+  >> "rose: " + $sortie + " produit (binaire ELF autonome, " + chaine(longueur($out)) + " octets)"
+  retour 0
+}
+
 # comp : gabarit ELF C0 patché avec la constante du RIR (voir CORR10_CLI.md).
 si ($mc_cmd == "comp") {
   si ($mc_n < 2) { cli_err("rose: quel programme compiler ?"); quitter(1) }
@@ -26605,6 +27056,38 @@ si ($mc_cmd == "comp-nu") {
     quitter(1)
   }
   ecrire_bytes("/dev/stdout", "rose: " + $mc_out + " produit (binaire machine NU x86_32, " + chaine($mc_nb) + " octets, compilation AOT vraie)\n")
+  quitter(0)
+}
+
+# ── comp-print : ELF minimal (affichage + code) en Rose pur, cible au choix ──
+# Sans zig ni LLVM : emettre_elf_print écrit lui-même l'en-tête ELF et les
+# instructions de la cible (aarch64 ou x86_64). Réservé aux programmes dont
+# le résultat est une constante entière (mc_const_rir) ; pour du vrai code
+# général utiliser `aot`.
+si ($mc_cmd == "comp-print") {
+  si ($mc_n < 2) { cli_err("rose comp-print : quel programme ?"); quitter(1) }
+  $mc_src = argument(1)
+  $mc_out = mc_sans_ext($mc_src) + ".elf"
+  $mc_cible = "aarch64"
+  $mc_j = 2
+  tant_que ($mc_j < $mc_n) {
+    si (argument($mc_j) == "-o" et $mc_j + 1 < $mc_n) { $mc_out = argument($mc_j + 1); $mc_j = $mc_j + 1 }
+    sinon si (argument($mc_j) == "--target" et $mc_j + 1 < $mc_n) { $mc_cible = argument($mc_j + 1); $mc_j = $mc_j + 1 }
+    $mc_j = $mc_j + 1
+  }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  $mc_val = mc_const_rir($mc_rir)
+  si (longueur($mc_val) == 0) {
+    cli_err("rose comp-print : programme non constant (utiliser rose aot)")
+    quitter(1)
+  }
+  $mc_ok = emettre_elf_print($mc_out, $mc_val + "\n", "0", "", $mc_cible)
+  si ($mc_ok != 0) { quitter(1) }
   quitter(0)
 }
 
