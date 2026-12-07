@@ -895,12 +895,19 @@ fn read_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine) -> cha
   # La ligne `globaux` du RIR n'apparaît que dans $principal ; une autre
   # fonction qui a un paramètre du même nom (`fn fib($n)`) doit lire SON slot
   # local. Sinon `(v n)` lisait le slot global => segfault (mesuré 06/12).
+  #
+  # CORR6b (07/12) : LOCAL D'ABORD (l'ombre gagne), PUIS global en repli :
+  # une fonction sans slot local de ce nom doit encore atteindre un global.
   si ($fi == $mc_fi_principal) {
     $g = glob_idx($name)
     si ($g > 0) { retour $m[$g] }
   }
   $s = find_slot($fi, $name)
   si ($s >= 0) { retour $m[$base + $s] }
+  si ($fi != $mc_fi_principal) {
+    $g = glob_idx($name)
+    si ($g > 0) { retour $m[$g] }
+  }
   retour "v:"
 }
 fn write_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine, $v: chaine) -> liste<chaine> {
@@ -910,6 +917,10 @@ fn write_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine, $v: c
   }
   $s = find_slot($fi, $name)
   si ($s >= 0) { retour lset($m, $base + $s, $v) }
+  si ($fi != $mc_fi_principal) {
+    $g = glob_idx($name)
+    si ($g > 0) { retour lset($m, $g, $v) }
+  }
   retour $m
 }
 fn read_slot($m: liste<chaine>, $base: entier, $fi: entier, $ix: entier) -> chaine {

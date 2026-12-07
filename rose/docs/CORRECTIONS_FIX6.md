@@ -228,3 +228,66 @@ Les ELF produits par C0 doivent être `chmod +x` avant d'être lancés via
 `qemu-aarch64-static`. Sans le bit exécutable, qemu refuse le fichier
 **silencieusement** (aucune sortie, code retour 1) — ce qui ressemble à tort
 à un binaire cassé. Vérifier `ls -l` avant tout diagnostic.
+
+---
+
+## Enquête ouverte — Thorn : imports imbriqués invisibles au vérificateur
+
+**Constat daté : 07/12/2026.** Non résolu ; documenté avec toutes les mesures.
+
+### Symptôme
+
+| Moteur | `verif thorn/src/bibliotheque.rose` | `verif thorn/src/tactiques.rose` |
+|---|---|---|
+| fix8b (avant CORR6) | vérifié | vérifié |
+| fix8c / fix9 / fix10 / fix11 | ✗ `Fonction 'noy_lam' inconnue` (l.158) | ✗ `Fonction 'noy_var' inconnue` (l.1319) |
+
+Bissection par builds : **fix8b OK, fix8c KO** ; fix8c est le premier build
+contenant CORR6. L'oracle 0.1.93 échoue aussi sur tactiques.rose (autre erreur,
+`bud_parse` : ces fichiers ont été écrits pour le moteur Rust 0.1.98 archivé).
+
+### Mesure instrumentée (build fix11, trace temporaire dans lsrc_appel)
+
+Quand la recherche de fonction échoue pendant `verif tactiques.rose` :
+
+```
+DEBUG inconnue nom=noy_var nfnoms=105 trouve=0 fin=demo_lemmes
+```
+
+- `105` = les 104 fonctions de tactiques.rose + `$principal` : **les 105
+  fonctions de noyau.rose ne sont pas dans la liste `$fnoms`** du vérificateur.
+- Pour bibliotheque.rose : `nfnoms=120` = tactiques (104) + bibliotheque (15) +
+  principal, noyau toujours absent.
+- Sur fix8b, le RIR de tactiques.rose compte **210 fonctions** (noyau inclus).
+
+### Piste principale
+
+`lsrc_ls_charger` insère la source importée **à la fin** de la source de
+l'importateur (`$src = $src + "\n" + $enfant`). Pour tactiques.rose, les
+105 fonctions de noyau se retrouvent donc APRÈS `$principal` dans le texte
+concaténé. Si la vérification traite les déclarations séquentiellement, les
+corps de tactiques sont vérifiés avant que noyau ne soit déclaré. Sur fix8b
+le même cas passait : le changement vient de CORR6 ou de son entourage.
+
+### Reproductions essayées (toutes PASSENT sur fix8b, fix10b et fix11)
+
+Imports imbriqués en 2 et 3 niveaux, import par nom nu résolu à côté de
+l'importateur (règle D1), import de 105 fonctions (~50 Ko), 400 fonctions
+avant l'appel. Aucune ne reproduit : il faut encore un facteur propre aux
+fichiers thorn (taille totale, construction précise, ou ordre de vérification).
+
+### Correctif partiel appliqué (CORR6b)
+
+`read_var`/`write_var` : LOCAL D'ABORD, puis repli global pour les fonctions
+non principales (au lieu d'interdire tout global hors de `$principal`). C'est
+strictement additif sur le chemin « nom introuvable localement » ; parité
+mesurée sur fix11 : 144 tests = 142 conformes / 0 divergents / 2 bloqués,
+identique. **CORR6b ne suffit PAS à réparer thorn** (la trace ci-dessus a été
+relevée avec CORR6b actif) : la cause est en amont, dans la collecte des
+déclarations du front-end.
+
+### État
+
+Ouvert. Le moteur publié (fix6, CORR12) n'est pas affecté sur la suite de
+parité officielle ; seules les vérifications de gros programmes multi-modules
+de thorn sont touchées.
