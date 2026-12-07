@@ -421,6 +421,11 @@ fn emettre_cpio($fichiers: liste<chaine>) -> chaine {
     $i = $i + 1
   }
   $out = $out + odc_entete("TRAILER!!!", 0, "0", 0)
+  # bsdcpio / libarchive (macOS) attend que le payload finisse sur une
+  # frontière de 512 octets : sans ce remplissage, pkgutil signale
+  # « cpio read error: bad file format » (mesuré sur runner macOS 07/12).
+  $reste = longueur($out) % 512
+  si ($reste != 0) { $out = $out + octets_nul(512 - $reste) }
   retour $out
 }
 
