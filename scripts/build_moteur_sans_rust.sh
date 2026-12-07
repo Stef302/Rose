@@ -29,11 +29,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 C0=""
 OUT="/tmp/opencode/moteur_complet"
 SOURCE_ONLY=0
+FORCER=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --compilateur) C0="${2:-}"; shift 2 ;;
     --sortie) OUT="${2:-}"; shift 2 ;;
     --source-only) SOURCE_ONLY=1; shift ;;
+    --force) FORCER=1; shift ;;
     -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) echo "OPTION INCONNUE : $1" >&2; exit 1 ;;
     *) break ;;
@@ -45,6 +47,14 @@ if [[ $SOURCE_ONLY -eq 0 && ( -z "$C0" || ! -x "$C0" ) ]]; then
 fi
 
 DEST="$ROOT/compilateur/moteur_complet.rose"
+# GARDE-FOU (mesuré 07/12/2026) : moteur_complet.rose est la source
+# AUTORITATIVE, éditée à la main ; la recomposition depuis les modules produit
+# un fichier INVALIDE (14 803 lignes au lieu de 27 531, imports non résolus).
+# Sans --force on n'écrase donc jamais un fichier existant : on écrit à côté.
+if [[ -f "$DEST" && $FORCER -eq 0 ]]; then
+  DEST="$ROOT/compilateur/moteur_complet.genere.rose"
+  echo "GARDE-FOU : moteur_complet.rose existe et est autoritatif ; écriture dans $(basename "$DEST") (--force pour écraser)." >&2
+fi
 mkdir -p "$OUT" || exit 1
 
 # ── Composition déterministe (lecture seule des modules) ──────────────
@@ -198,6 +208,22 @@ fi
 
 C0="$(realpath "$C0")"
 ELF="$OUT/moteur_complet.elf"
+
+# ── Cache de build (clé = source composée + binaire C0) ─────────────────────
+# Un rebuild sans changement était repayé en entier (mesuré 07/12 : le chemin
+# de compilation n'utilise pas le cache RIR du runtime, 150 s sans effet).
+# Ici on réutilise l'ELF identique déjà produit. Désactiver : ROSE_BUILD_CACHE=0.
+CACHE_DIR="${ROSE_BUILD_CACHE:-$HOME/.cache/rose-build}"
+CLE=""
+if [[ "${ROSE_BUILD_CACHE:-1}" != "0" ]]; then
+  CLE="$(sha256sum "$DEST" "$C0" | sha256sum | cut -d' ' -f1)"
+  if [[ -f "$CACHE_DIR/$CLE.elf" ]]; then
+    cp "$CACHE_DIR/$CLE.elf" "$ELF" && chmod 755 "$ELF"
+    echo "CACHE : $ELF (hit $CLE)"
+    exit 0
+  fi
+fi
+
 : > "$ELF"
 ( cd "$OUT" && "$C0" "$DEST" > "$ELF" 2> "$OUT/moteur_complet.err" )
 rc=$?
@@ -209,5 +235,8 @@ if [[ $rc -ne 0 || "$magic" != "7f454c46" || "$machine" != "183" ]]; then
   exit 1
 fi
 chmod 755 "$ELF"
+if [[ -n "$CLE" ]]; then
+  mkdir -p "$CACHE_DIR" && cp "$ELF" "$CACHE_DIR/$CLE.elf" && echo "CACHE : enregistré $CLE"
+fi
 echo "ELF : $ELF ($(stat -c%s "$ELF") octets, ELF aarch64 machine=$machine)"
 exit 0
