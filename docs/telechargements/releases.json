@@ -13,7 +13,7 @@
         "CORR11 : comp encodait la longueur de la source en points de code au lieu d'octets ; une source accentuée était tronquée (Caractère inattendu '.'). Corrigé via longueur(lire_octets) sur les 15 branches comp ; comp de >> \"café — test\" rend désormais café — test.",
         "Pilote durable : le point d'entrée vit dans compilateur/sources/point_entree_complet.txt (version corrigée de slot_gidx) ; le script le préfère à /tmp/opencode volatile, qui réintroduisait le bug de collision.",
         "Parité self-host mesurée sur fix6 : 143 tests = 141 conformes / 0 divergents / 2 bloqués (t107_hof_var, t55_liste_imbriquee, refusés par les deux moteurs).",
-        "Moteur arm64 recompilé par Rose/C0 sans cargo, JIT ni LLVM : 3 877 728 o, md5 da2e0fa4cc8cf32b113f27ecf9640a20, sha256 c89e145ac4edbe4cb9c1a3674a2741c1843c4319c628771a33fc9ed63fb05df0 (build 37 min 52,12 s, pic RSS 3 938 140 Kio). L10 : accès chaîne sans copie (mesuré ×2,8 en vitesse et ×2 en mémoire sur un banc d'accès), CORR12 (div entier), CORR6b (portée), comp-print x86_64 en Rose.",
+        "Moteur arm64 recompilé par Rose/C0 sans cargo, JIT ni LLVM : 3 877 504 o, md5 54445e625987909da4cd086075cb3656, sha256 6094744353c36cb46d4ecb32523124fb1115db05fa361942339de65b19736d79 (build 37 min 48,87 s, pic RSS 3 940 204 Kio). L10 (accès chaîne sans copie, ×2,8 mesuré), L4 (cache RIR activé pour les sources sans import réel), CORR12 (div entier), CORR6b (portée), comp-print x86_64 en Rose.",
         "Version interne inchangée : 0.1.98 (seul le suffixe de release change)",
         "IPA iOS fix6 : Rose-0.1.98.ipa (817 588 o, sha256 c96a1caf…) publié comme asset de la release ; app SwiftUI avec moteur WASM hors-ligne, bundle fr.stef302.rose, non signé (caveat documenté)",
         "Assets plateformes 0.1.98 : .deb arm64, .pkg et .dmg macOS (PKG avec moteur, DMG HFS+ montable, générés en Rose), skill rose-dev. IPA : non installable (signature Apple requise) - app iPhone via la PWA."
@@ -22,9 +22,9 @@
         {
           "nom": "rose-aarch64-linux-fix6",
           "url": "https://stef302.github.io/Rose/telechargements/rose-aarch64-linux-fix6",
-          "sha256": "c89e145ac4edbe4cb9c1a3674a2741c1843c4319c628771a33fc9ed63fb05df0",
-          "md5": "da2e0fa4cc8cf32b113f27ecf9640a20",
-          "taille": 3877728,
+          "sha256": "6094744353c36cb46d4ecb32523124fb1115db05fa361942339de65b19736d79",
+          "md5": "54445e625987909da4cd086075cb3656",
+          "taille": 3877504,
           "description": "Moteur Linux arm64 auto-hébergé (fix6), produit par Rose/C0"
         },
         {
