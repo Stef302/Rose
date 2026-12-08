@@ -448,3 +448,25 @@ troncature borne la TAILLE du cadre, pas le NOMBRE d'allocations ; chaque
 `lset` alloue encore une copie complète, des millions de fois, dans un
 allocateur bump qui ne libère jamais. Le vrai correctif est une
 représentation de cadre à écriture O(1) (refonte), pas une troncature.
+
+## 12. Cadre en table ? Testé, non : les tables saturent aussi (08/12/2026)
+
+Avant d'engager la refonte « cadre en table persistante » (écriture O(log n)
+avec partage au lieu de `lset` O(n)), j'ai mesuré la structure elle-même sur
+le moteur publié, sous garde 1 Go :
+
+| Programme | Résultat |
+|---|---|
+| 500 `inserer` dans une table puis 1 lecture | tuée (OOM) en 7,23 s, 1 049 132 Kio |
+| 2 000 `inserer` | tuée (OOM) en 7,21 s, 1 048 492 Kio |
+
+À comparer aux mesures précédentes : boucle simple 1 000 itérations = OOM à
+1 Go ; 500 `joindre` = OOM à 1 Go. **Toutes** les structures (liste, table,
+cadre) coûtent ~2 Mo par opération élémentaire sur le self-host.
+
+Conclusion : le choix liste/table n'est pas le levier. La cause est la
+représentation des valeurs du runtime (sérialisation plate, copie par
+opération) combinée à un allocateur bump sans libération. Un cadre en table
+ne ferait que déplacer le problème. Le correctif est une refonte du modèle
+mémoire de l'interpréteur (L9/L11/L13 du classement), évaluée en semaines,
+pas un correctif Rose ponctuel.
