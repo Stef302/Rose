@@ -428,3 +428,23 @@ et jamais retirés, et chaque affectation recopie tout `$m` (`lset`). Le coût
 par écriture croît avec la taille du cadre → temps et mémoire quadratiques.
 C'est le levier L9 (cadres bornés + écritures sans copie), le vrai chemin
 vers « peu de RAM ».
+
+## 11. L9 (troncature des cadres) : essayé, sans gain, retiré (08/12/2026)
+
+Prototype : après `exec_fn`, le résultat de `call_fn_direct` est retronqué à
+`$base` (le cadre de l'appelé ne survit pas à l'appel ; vérifié : un nom
+local masque le global, oracle et self-host rendent `n=5` après un appel qui
+écrit `$n`). Équivalence RIR prouvée sur 3 programmes via l'oracle.
+
+Résultat mesuré après build complet (38 min) :
+
+| Programme (garde 1 Go) | fix15 (avant L9) | fix16 (L9) |
+|---|---|---|
+| boucle simple 1 000 itérations | tuée (OOM) en 0,70 s | tuée (OOM) en 1,43 s |
+| ajout de liste n=500 | tuée (OOM) en 1,01 s | tuée (OOM) en 1,28 s |
+
+Aucun gain, donc retiré (le moteur publié reste fix15). Explication : la
+troncature borne la TAILLE du cadre, pas le NOMBRE d'allocations ; chaque
+`lset` alloue encore une copie complète, des millions de fois, dans un
+allocateur bump qui ne libère jamais. Le vrai correctif est une
+représentation de cadre à écriture O(1) (refonte), pas une troncature.
