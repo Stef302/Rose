@@ -102,3 +102,40 @@ Conséquences mesurées :
 Implémenter le tampon sur le self-host est donc un point-clé : il débloque à
 la fois la refonte des cadres, l'émission binaire fiable et la parité avec
 l'oracle.
+
+### 4b. Pourquoi les structures existantes ne peuvent pas servir de tampon (mesuré 08/12)
+
+Le runtime Rust implémente le tampon comme `Rc<RefCell<Vec<u8>>>` : mutable
+en O(1), partagé par référence (`rose_ref/src/run.rs:61`). Le self-host n'a
+aucune valeur mutable de ce genre : les valeurs sont des chaînes immutables.
+
+Mesure sur le self-host fix21, un simple remplissage de table
+(`inserer($t,$i,$i)` puis lecture, 5 000 cases) :
+
+| Moteur | Temps | Pic RSS |
+|---|---|---|
+| Oracle Rust | 0,00 s | 4 544 Kio |
+| Self-host fix21 | **120 s (tué au timeout)** | **13,8 Gio** |
+
+`tab_set` reconstruit toute la chaîne du corps (`moteur_complet.rose:tab_set`)
+et `lst_get` est linéaire : toute structure immutable coûte O(N²). Un tampon
+d'un million d'octets serait donc inutilisable.
+
+### 4c. La voie viable : `mmap` (déjà émis par G5)
+
+Le backend G5 émet déjà `mmap=222` et `mprotect=226`
+(`moteur_complet.rose`, en-tête `ffi_syscalls`, « J4 »). Un tampon natif est
+donc possible sans changer d'architecture : `mmap` d'un bloc d'octets, puis
+`ldrb`/`strb` par index — O(1) en temps et mémoire, comme `Vec<u8>` de Rust.
+
+Reste à faire :
+1. Ajouter une étiquette de valeur `b` portant l'adresse native + la taille.
+2. Émettre dans G5 les routines `tampon(n)`, `tampon_case(t,i)`,
+   `tampon_pose(t,i,v)` en `mmap`/`ldrb`/`strb`.
+3. Brancher `octets(chaine)` (code par octet), `remplir_hasard` et `==` sur
+   cette étiquette.
+4. Vérifier la parité sur `bench/dores/t_tampon.rose` et `bench/suite/sieve.rose`
+   (1 million d'octets).
+
+C'est la même brique qui débloque l'émission WASM fiable (type « octets » brut,
+`X86_64_TOOLCHAIN_ROSE.md` § 7) : un tampon natif est le type octets manquant.
