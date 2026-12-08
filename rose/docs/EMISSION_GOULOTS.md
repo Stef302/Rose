@@ -291,3 +291,21 @@ extrapolé pour l'original.
   build C0 complet (interdit ici) ; il est prédit par deux mesures indépendantes
   qui concordent (constante quadratique du micro-bench et temps `aot-rir`
   documentés).
+
+## Post-scriptum (mesuré 08/12, 22:31) : le gain de g4_lignes est réel mais différé d'un build
+
+Le build fix21 (compilé par fix20, qui avait encore l'ancien `g4_lignes`)
+a duré 39:45, soit PLUS que fix20 (38:41) : à cette échelle, l'O(n²) n'était
+pas dominant. Mais une fois `g4_lignes` corrigé DANS le binaire, le coût de
+l'émission s'effondre. Mesure des phases séparées avec le binaire fix21
+(`rir` puis `aot-rir` sur `compilateur/moteur_complet.rose`, GX1) :
+
+| Phase | Temps | Pic RSS |
+|---|---|---|
+| front-end `rir` | 29:01 | 1,23 Gio |
+| émetteur `aot-rir` | **1:07,5** | 3,19 Gio |
+
+Avant le correctif, l'émetteur était mesuré à 751 s (12:31). Il est donc
+passé à 67,5 s, soit **×11**. Le build fix22 (compilé par fix21) doit donc
+tomber aux alentours de 30 min au lieu de 38-40 min. Le correctif s'applique
+au binaire SUIVANT : c'est pourquoi fix21 semblait ne rien gagner.
