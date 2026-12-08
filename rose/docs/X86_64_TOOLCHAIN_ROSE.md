@@ -79,3 +79,25 @@ code général, `rose aot` reste la voie (aarch64).
   fait à ce jour.
 - La branche x86_64 de `ea_rir_vers_elf` (le backend G5 complet) n'existe pas :
   seul l'émetteur « programme d'affichage » est câblé.
+
+## 6. Re-mesure 08/12 : octet_brut dans l'émetteur ELF (régression corrigée)
+
+Le correctif `caractere` → `octet_brut` de l'émetteur n'avait jamais été
+commité : le binaire fix13 l'avait, les sources fix15/fix18 non, et l'ELF
+x86_64 produit par ces dernières contenait `48 c3 87` (UTF-8 de U+00C7) au
+lieu de `48 c7 c0` → SIGSEGV sous qemu. Re-appliqué (61 remplacements) et
+vérifié sur fix20 : `48 c7 c0`, affiche `42`, exit 0.
+
+## 7. Pourquoi le WASM reste invalide sur le self-host (mesuré 08/12)
+
+Même après `sw_octet = octet_brut`, le module wasm produit par le moteur
+self-hosté est invalide : la section mémoire est `01 00 80` au lieu de
+`01 80 02 80 02` (Node : « reached end while decoding initial size »).
+L'encodage LEB128 de 256 pages contient un octet `80` suivi d'un `02` :
+sur le self-host, la manipulation de chaînes ré-encode les séquences
+d'octets invalides en UTF-8, donc du binaire arbitraire ne survit pas aux
+opérations `+`/`longueur`/`sous_chaine`. L'ELF x86_64 fonctionne car ses
+octets binaires apparaissent isolément et sont écrits sans re-normalisation.
+Conclusion : rendre le wasm self-host fiable exige un type « octets » brut
+dans le runtime (pas une chaîne), ce qui rejoint la refonte du modèle de
+valeurs de `REFONTE_MEMOIRE_DESIGN.md`.
