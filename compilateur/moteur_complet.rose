@@ -15054,20 +15054,26 @@ fn g4_entier_ou_zero($s: chaine) -> entier {
 }
 
 fn g4_lignes($s: chaine) -> liste<chaine> {
+  # PERF (08/12) : l'ancien balayage faisait sous_chaine($s,$i,$i+1) par
+  # caractère -> O(n²) sur tout le texte RIR (mesuré : 1,58 Mo ~ 834 s,
+  # soit l'essentiel des 16 min d'émission). On cherche les "\n" par blocs
+  # avec mc_scan_pos (déjà O(n)), même résultat ligne à ligne.
   $res = [""]
-  $i = 0
   $n = longueur($s)
   $deb = 0
-  tant_que ($i <= $n) {
-    si ($i == $n ou sous_chaine($s, $i, $i + 1) == "\n") {
-      $ligne = sous_chaine($s, $deb, $i)
-      $ln = longueur($ligne)
-      si ($ln > 0 et sous_chaine($ligne, $ln - 1, $ln) == "\r") { $ligne = sous_chaine($ligne, 0, $ln - 1) }
-      joindre($res, $ligne)
-      $deb = $i + 1
-    }
-    $i = $i + 1
+  $p = mc_scan_pos($s, "\n", 0)
+  tant_que ($p >= 0) {
+    $ligne = sous_chaine($s, $deb, $p)
+    $ln = longueur($ligne)
+    si ($ln > 0 et sous_chaine($ligne, $ln - 1, $ln) == "\r") { $ligne = sous_chaine($ligne, 0, $ln - 1) }
+    joindre($res, $ligne)
+    $deb = $p + 1
+    $p = mc_scan_pos($s, "\n", $deb)
   }
+  $ligne = sous_chaine($s, $deb, $n)
+  $ln = longueur($ligne)
+  si ($ln > 0 et sous_chaine($ligne, $ln - 1, $ln) == "\r") { $ligne = sous_chaine($ligne, 0, $ln - 1) }
+  joindre($res, $ligne)
   retour $res
 }
 
