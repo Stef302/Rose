@@ -29,7 +29,10 @@
 # UTF-8 (ex. 195 -> c3 83) et produirait des LEB128 surlongs. Les deux copies
 # écrivent exactement le même octet ; seul le primitive diffère.
 fn sw_octet($v: entier) -> chaine {
-  retour caractere($v % 256)
+  # octet_brut (pas caractere) : sur le self-host caractere(>127) rend deux
+  # octets UTF-8, ce qui corrompt tout le module wasm (section mémoire invalide,
+  # mesuré 08/12 : « reached end while decoding initial size » sous Node).
+  retour octet_brut($v % 256)
 }
 
 fn sw_u16le($v: entier) -> chaine {

@@ -13636,17 +13636,23 @@ fn mc_const_rir($rir: chaine) -> chaine {
 }
 
 fn sw_octet($v: entier) -> chaine {
-  retour caractere($v % 256)
+  # octet_brut (pas caractere) : sur le self-host caractere(>127) rend deux
+  # octets UTF-8, ce qui corrompt tout le module wasm (section mémoire invalide,
+  # mesuré 08/12 : « reached end while decoding initial size » sous Node).
+  retour octet_brut($v % 256)
 }
+
 fn sw_u16le($v: entier) -> chaine {
   retour sw_octet($v % 256) + sw_octet(partie_entiere($v / 256) % 256)
 }
+
 fn sw_u32le($v: entier) -> chaine {
   retour sw_octet($v % 256)
        + sw_octet(partie_entiere($v / 256) % 256)
        + sw_octet(partie_entiere($v / 65536) % 256)
        + sw_octet(partie_entiere($v / 16777216) % 256)
 }
+
 fn sw_uleb($v: entier) -> chaine {
   $out = ""
   $x = $v
@@ -13659,6 +13665,7 @@ fn sw_uleb($v: entier) -> chaine {
   si (longueur($out) == 0) { $out = sw_octet(0) }
   retour $out
 }
+
 fn sw_sleb($v: entier) -> chaine {
   $neg = 0
   $u = $v
@@ -13675,12 +13682,14 @@ fn sw_sleb($v: entier) -> chaine {
   $out = $out + sw_octet($b)
   retour $out
 }
+
 fn sw_uleb_len($v: entier) -> entier {
   $n = 1
   $x = $v
   tant_que ($x > 127) { $x = partie_entiere($x / 128); $n = $n + 1 }
   retour $n
 }
+
 fn sw_sleb_len($v: entier) -> entier {
   $neg = 0
   $u = $v
@@ -13689,33 +13698,51 @@ fn sw_sleb_len($v: entier) -> entier {
   tant_que ($u >= 64) { $u = partie_entiere($u / 128); $n = $n + 1 }
   retour $n + 1
 }
+
 fn sw_chaine($s: chaine) -> chaine {
   retour sw_uleb(longueur($s)) + $s
 }
+
 fn sw_section($id: entier, $c: chaine) -> chaine {
   retour sw_octet($id) + sw_uleb(longueur($c)) + $c
 }
+
 fn sw_refus($cause: chaine) {
   ecrire_bytes("/dev/stderr", "rose: transpile wasm - forme non couverte : " + $cause + "\n")
   quitter(1)
 }
+
 fn sw_i64c($v: entier) -> chaine { retour sw_octet(66) + sw_sleb($v) }
+
 fn sw_i32c($v: entier) -> chaine { retour sw_octet(65) + sw_sleb($v) }
+
 fn sw_lget($i: entier) -> chaine { retour sw_octet(32) + sw_uleb($i) }
+
 fn sw_lset($i: entier) -> chaine { retour sw_octet(33) + sw_uleb($i) }
+
 fn sw_call($i: entier) -> chaine { retour sw_octet(16) + sw_uleb($i) }
+
 fn sw_ld64($off: entier) -> chaine { retour sw_octet(41) + sw_uleb(3) + sw_uleb($off) }
+
 fn sw_st64($off: entier) -> chaine { retour sw_octet(55) + sw_uleb(3) + sw_uleb($off) }
+
 fn sw_wrap() -> chaine { retour sw_octet(167) }
+
 fn sw_fi_alloc() -> entier { retour 1 }
+
 fn sw_fi_lst_new() -> entier { retour 2 }
+
 fn sw_fi_lst_len() -> entier { retour 3 }
+
 fn sw_fi_lst_get() -> entier { retour 4 }
+
 fn sw_fi_lst_append() -> entier { retour 5 }
+
 fn sw_verif_liste() -> chaine {
   retour sw_lget(0) + sw_wrap() + sw_ld64(0) + sw_i64c(2) + sw_octet(82)
        + sw_octet(4) + sw_octet(64) + sw_octet(0) + sw_octet(11)
 }
+
 fn sw_tokens($s: chaine) -> liste<chaine> {
   $brut = [""]
   $cur = ""
@@ -13739,6 +13766,7 @@ fn sw_tokens($s: chaine) -> liste<chaine> {
   tant_que ($k < longueur($brut)) { joindre($out, $brut[$k]); $k = $k + 1 }
   retour $out
 }
+
 fn sw_opbin($op: chaine) -> entier {
   si ($op == "+") { retour 124 }
   si ($op == "-") { retour 125 }
@@ -13746,12 +13774,14 @@ fn sw_opbin($op: chaine) -> entier {
   si ($op == "div" ou $op == "÷") { retour 127 }
   retour -1
 }
+
 fn sw_entier($s: chaine) -> entier {
   si (longueur($s) > 1 et $s[0] == "-" et $s[1] == "-") {
     retour entier(sous_chaine($s, 1, longueur($s)))
   }
   retour entier($s)
 }
+
 fn sw_slot_de($nom: chaine, $noms: liste<chaine>) -> entier {
   $k = 0
   tant_que ($k + 1 < longueur($noms)) {
@@ -13760,6 +13790,7 @@ fn sw_slot_de($nom: chaine, $noms: liste<chaine>) -> entier {
   }
   retour -1
 }
+
 fn sw_expr($t: liste<chaine>, $p: entier, $base: entier, $res: entier, $noms: liste<chaine>) -> liste<chaine> {
   $tok = $t[$p]
   $q = $p + 1
@@ -13886,6 +13917,7 @@ fn sw_expr($t: liste<chaine>, $p: entier, $base: entier, $res: entier, $noms: li
   joindre($r, chaine($mem))
   retour $r
 }
+
 fn sw_reste($ligne: chaine, $mot: chaine) -> chaine {
   $n = longueur($ligne)
   $m = longueur($mot)
@@ -13898,43 +13930,62 @@ fn sw_reste($ligne: chaine, $mot: chaine) -> chaine {
   }
   retour ""
 }
+
 fn sw_alloc_locaux() -> chaine { retour sw_octet(1) + sw_octet(1) + sw_octet(126) }
+
 fn sw_alloc_code() -> chaine {
   # (param $taille i64) (local $addr i64)
   retour sw_i32c(0) + sw_ld64(0) + sw_lset(1)              # addr = [0]
        + sw_i32c(0) + sw_lget(1) + sw_lget(0) + sw_octet(124) + sw_st64(0)
        + sw_lget(1)                                        # [0] = addr + taille ; retour addr
 }
+
 fn sw_lst_new_locaux() -> chaine { retour sw_octet(1) + sw_octet(1) + sw_octet(126) }
+
 fn sw_lst_new_code() -> chaine {
   # (param $n i64) (local $desc i64) ; cap = n + 8, taille = 32 + cap*8
-  retour sw_lget(0) + sw_i64c(8) + sw_octet(124)
-       + sw_i64c(8) + sw_octet(126)
-       + sw_i64c(32) + sw_octet(124)
-       + sw_call(sw_fi_alloc()) + sw_lset(1)
-       + sw_lget(1) + sw_wrap() + sw_i64c(2) + sw_st64(0)               # tag = 2
-       + sw_lget(1) + sw_wrap() + sw_i64c(0) + sw_st64(8)               # len = 0
-       + sw_lget(1) + sw_wrap() + sw_lget(0) + sw_i64c(8) + sw_octet(124) + sw_st64(16)  # cap
-       + sw_lget(1) + sw_wrap() + sw_lget(1) + sw_i64c(32) + sw_octet(124) + sw_st64(24) # données
-       + sw_lget(1) + sw_i64c(-4611686018427387904) + sw_octet(124)          # MASK_LISTE
+  # DÉCOUPÉ (08/12) : la chaîne unique de 32 termes atteignait la profondeur
+  # d'expression 32, au-delà des 16 niveaux de 64 slots réservés par le cadre
+  # G5 (g5_framesize = 16 + 8*(128 + 64*16)) : les temporaires débordaient sur
+  # le cadre de l'appelant et écrasaient son adresse de retour (mesuré :
+  # SIGBUS sur `transpile --cible wasm` dès qu'un programme a une liste).
+  # Chaque affectation garde l'ordre d'évaluation gauche-droite d'origine.
+  $c = sw_lget(0) + sw_i64c(8) + sw_octet(124)
+  $c = $c + sw_i64c(8) + sw_octet(126)
+  $c = $c + sw_i64c(32) + sw_octet(124)
+  $c = $c + sw_call(sw_fi_alloc()) + sw_lset(1)
+  $c = $c + sw_lget(1) + sw_wrap() + sw_i64c(2) + sw_st64(0)               # tag = 2
+  $c = $c + sw_lget(1) + sw_wrap() + sw_i64c(0) + sw_st64(8)               # len = 0
+  $c = $c + sw_lget(1) + sw_wrap() + sw_lget(0) + sw_i64c(8) + sw_octet(124) + sw_st64(16)  # cap
+  $c = $c + sw_lget(1) + sw_wrap() + sw_lget(1) + sw_i64c(32) + sw_octet(124) + sw_st64(24) # données
+  $c = $c + sw_lget(1) + sw_i64c(-4611686018427387904) + sw_octet(124)          # MASK_LISTE
+  retour $c
 }
+
 fn sw_lst_len_locaux() -> chaine { retour sw_octet(0) }
+
 fn sw_lst_len_code() -> chaine {
   retour sw_verif_liste() + sw_lget(0) + sw_wrap() + sw_ld64(8)
 }
+
 fn sw_lst_get_locaux() -> chaine { retour sw_octet(0) }
+
 fn sw_lst_get_code() -> chaine {
   # (param $l i64) (param $i i64)
   # borne : i < len en NON SIGNÉ (couvre i négatif) sinon trap.
-  retour sw_verif_liste()
-       + sw_lget(1) + sw_lget(0) + sw_wrap() + sw_ld64(8) + sw_octet(84)
-       + sw_octet(69)
-       + sw_octet(4) + sw_octet(64) + sw_octet(0) + sw_octet(11)
-       + sw_lget(0) + sw_wrap() + sw_ld64(24)
-       + sw_lget(1) + sw_i64c(8) + sw_octet(126) + sw_octet(124)
-       + sw_wrap() + sw_ld64(0)
+  # DÉCOUPÉ (08/12) : profondeur 20 > 16 niveaux du cadre G5 (cf. sw_lst_new_code).
+  $c = sw_verif_liste()
+  $c = $c + sw_lget(1) + sw_lget(0) + sw_wrap() + sw_ld64(8) + sw_octet(84)
+  $c = $c + sw_octet(69)
+  $c = $c + sw_octet(4) + sw_octet(64) + sw_octet(0) + sw_octet(11)
+  $c = $c + sw_lget(0) + sw_wrap() + sw_ld64(24)
+  $c = $c + sw_lget(1) + sw_i64c(8) + sw_octet(126) + sw_octet(124)
+  $c = $c + sw_wrap() + sw_ld64(0)
+  retour $c
 }
+
 fn sw_lst_append_locaux() -> chaine { retour sw_octet(1) + sw_octet(7) + sw_octet(126) }
+
 fn sw_lst_append_code() -> chaine {
   # (param $l i64) (param $v i64)
   # locaux : 2 addr, 3 len, 4 cap, 5 données, 6 nouv_cap, 7 nouv_données, 8 k
@@ -13974,35 +14025,43 @@ fn sw_lst_append_code() -> chaine {
   $c = $c + sw_lget(0)
   retour $c
 }
+
 fn sw_types_etendu() -> chaine {
   # type 0 : () -> i64 ; type 1 : (i64) -> i64 ; type 2 : (i64,i64) -> i64
-  retour sw_uleb(3)
-       + sw_octet(96) + sw_uleb(0) + sw_uleb(1) + sw_octet(126)
-       + sw_octet(96) + sw_uleb(1) + sw_octet(126) + sw_uleb(1) + sw_octet(126)
-       + sw_octet(96) + sw_uleb(2) + sw_octet(126) + sw_octet(126) + sw_uleb(1) + sw_octet(126)
+  # DÉCOUPÉ (08/12) : profondeur 16 = le premier niveau hors cadre G5.
+  $c = sw_uleb(3)
+  $c = $c + sw_octet(96) + sw_uleb(0) + sw_uleb(1) + sw_octet(126)
+  $c = $c + sw_octet(96) + sw_uleb(1) + sw_octet(126) + sw_uleb(1) + sw_octet(126)
+  $c = $c + sw_octet(96) + sw_uleb(2) + sw_octet(126) + sw_octet(126) + sw_uleb(1) + sw_octet(126)
+  retour $c
 }
+
 fn sw_fonctions_etendu() -> chaine {
   # rose_main:0 aux:1 1 1 2 2
   retour sw_uleb(6) + sw_uleb(0) + sw_uleb(1) + sw_uleb(1) + sw_uleb(1) + sw_uleb(2) + sw_uleb(2)
 }
+
 fn sw_memoire_section() -> chaine {
   # 1 mémoire, min 256 pages (16 Mio), pas de max.
   retour sw_section(5, sw_uleb(1) + sw_octet(0) + sw_uleb(256))
 }
+
 fn sw_code_auxiliaires($corps: chaine, $ncorps: entier) -> chaine {
   $ca = sw_alloc_locaux() + sw_alloc_code() + sw_octet(11)
   $cn = sw_lst_new_locaux() + sw_lst_new_code() + sw_octet(11)
   $cl = sw_lst_len_locaux() + sw_lst_len_code() + sw_octet(11)
   $cg = sw_lst_get_locaux() + sw_lst_get_code() + sw_octet(11)
   $cj = sw_lst_append_locaux() + sw_lst_append_code() + sw_octet(11)
-  retour sw_uleb(6)
-       + sw_uleb($ncorps) + $corps
-       + sw_uleb(longueur($ca)) + $ca
-       + sw_uleb(longueur($cn)) + $cn
-       + sw_uleb(longueur($cl)) + $cl
-       + sw_uleb(longueur($cg)) + $cg
-       + sw_uleb(longueur($cj)) + $cj
+  # DÉCOUPÉ (08/12) : profondeur 13, marge trop mince sous les 16 niveaux G5.
+  $s = sw_uleb(6) + sw_uleb($ncorps) + $corps
+  $s = $s + sw_uleb(longueur($ca)) + $ca
+  $s = $s + sw_uleb(longueur($cn)) + $cn
+  $s = $s + sw_uleb(longueur($cl)) + $cl
+  $s = $s + sw_uleb(longueur($cg)) + $cg
+  $s = $s + sw_uleb(longueur($cj)) + $cj
+  retour $s
 }
+
 fn sw_module($rir: chaine) -> chaine {
   # Découpe le dump en lignes.
   $lignes = [""]
@@ -25229,12 +25288,12 @@ fn emettre_elf_print($sortie: chaine, $texte: chaine, $code_sortie: chaine, $exp
 
     # --- ELF header (x86_64) ---
     $out = $out + $ELFMAG
-    $out = $out + caractere(2)
-    $out = $out + caractere(1)
-    $out = $out + caractere(1)
-    $out = $out + caractere(0)
+    $out = $out + octet_brut(2)
+    $out = $out + octet_brut(1)
+    $out = $out + octet_brut(1)
+    $out = $out + octet_brut(0)
     $i = 0
-    tant_que ($i < 8) { $out = $out + caractere(0); $i = $i + 1 }
+    tant_que ($i < 8) { $out = $out + octet_brut(0); $i = $i + 1 }
     $out = $out + u16le(2)
     $out = $out + u16le(62)
     $out = $out + u32le(1)
@@ -25262,53 +25321,53 @@ fn emettre_elf_print($sortie: chaine, $texte: chaine, $code_sortie: chaine, $exp
     # --- padding to 4096 ---
     $pad = 4096 - longueur($out)
     $i = 0
-    tant_que ($i < $pad) { $out = $out + caractere(0); $i = $i + 1 }
+    tant_que ($i < $pad) { $out = $out + octet_brut(0); $i = $i + 1 }
 
     # --- code : write(text) ---
     # mov rax, 1
-    $out = $out + caractere(72) + caractere(199) + caractere(192) + caractere(1) + caractere(0) + caractere(0) + caractere(0)
+    $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(192) + octet_brut(1) + octet_brut(0) + octet_brut(0) + octet_brut(0)
     # mov rdi, 1
-    $out = $out + caractere(72) + caractere(199) + caractere(199) + caractere(1) + caractere(0) + caractere(0) + caractere(0)
+    $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(199) + octet_brut(1) + octet_brut(0) + octet_brut(0) + octet_brut(0)
     # mov rsi, data_addr
-    $out = $out + caractere(72) + caractere(190)
+    $out = $out + octet_brut(72) + octet_brut(190)
     $out = $out + u64le($data_addr)
     # mov rdx, len_texte
-    $out = $out + caractere(72) + caractere(199) + caractere(194)
+    $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(194)
     $out = $out + u32le($lg_txt)
     # syscall
-    $out = $out + caractere(15) + caractere(5)
+    $out = $out + octet_brut(15) + octet_brut(5)
 
     # --- code : compute exit code ---
     si ($est_op == 1 et $op_n2 <= 4095) {
       # mov rax, n1
-      $out = $out + caractere(72) + caractere(199) + caractere(192)
+      $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(192)
       $out = $out + u32le($op_n1)
       # add/sub rax, n2
       si ($op_sym == "+") {
-        $out = $out + caractere(72) + caractere(5)
+        $out = $out + octet_brut(72) + octet_brut(5)
         $out = $out + u32le($op_n2)
       } sinon {
-        $out = $out + caractere(72) + caractere(45)
+        $out = $out + octet_brut(72) + octet_brut(45)
         $out = $out + u32le($op_n2)
       }
       # mov rdi, rax
-      $out = $out + caractere(72) + caractere(135) + caractere(199)
+      $out = $out + octet_brut(72) + octet_brut(135) + octet_brut(199)
     } sinon {
       # mov rdi, code
-      $out = $out + caractere(72) + caractere(199) + caractere(199)
+      $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(199)
       $out = $out + u32le($code)
     }
     # mov rax, 60
-    $out = $out + caractere(72) + caractere(199) + caractere(192)
+    $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(192)
     $out = $out + u32le(60)
     # syscall
-    $out = $out + caractere(15) + caractere(5)
+    $out = $out + octet_brut(15) + octet_brut(5)
 
     # --- data : texte + padding + vars u64 ---
     $out = $out + $texte
     $ip = 0
     tant_que ($ip < $nb_pad8) {
-      $out = $out + caractere(0)
+      $out = $out + octet_brut(0)
       $ip = $ip + 1
     }
     $vi = 1
@@ -25337,7 +25396,7 @@ fn emettre_elf_print($sortie: chaine, $texte: chaine, $code_sortie: chaine, $exp
     # --- ecrire ---
     $iq = longueur($out)
     tant_que ($iq < 4096 + $fsz) {
-      $out = $out + caractere(0)
+      $out = $out + octet_brut(0)
       $iq = $iq + 1
     }
     ecrire_bytes($sortie, $out)
@@ -25347,18 +25406,18 @@ fn emettre_elf_print($sortie: chaine, $texte: chaine, $code_sortie: chaine, $exp
 
   # ── ELF header (64 octets) ──
   $out = $out + $ELFMAG                                    # e_ident[0..3]
-  $out = $out + caractere($ELFCLASS64)     # e_ident[4] = ELFCLASS64
-  $out = $out + caractere($ELFDATA2LSB)    # e_ident[5] = ELFDATA2LSB
-  $out = $out + caractere($EV_CURRENT)     # e_ident[6] = EV_CURRENT
-  $out = $out + caractere($ELFOSABI_SYSV)  # e_ident[7] = ELFOSABI_SYSV
-  $out = $out + caractere(0)               # e_ident[8] = 0
-  $out = $out + caractere(0)               # e_ident[9] = 0
-  $out = $out + caractere(0)               # e_ident[10] = 0
-  $out = $out + caractere(0)               # e_ident[11] = 0
-  $out = $out + caractere(0)               # e_ident[12] = 0
-  $out = $out + caractere(0)               # e_ident[13] = 0
-  $out = $out + caractere(0)               # e_ident[14] = 0
-  $out = $out + caractere(0)               # e_ident[15] = 0
+  $out = $out + octet_brut($ELFCLASS64)     # e_ident[4] = ELFCLASS64
+  $out = $out + octet_brut($ELFDATA2LSB)    # e_ident[5] = ELFDATA2LSB
+  $out = $out + octet_brut($EV_CURRENT)     # e_ident[6] = EV_CURRENT
+  $out = $out + octet_brut($ELFOSABI_SYSV)  # e_ident[7] = ELFOSABI_SYSV
+  $out = $out + octet_brut(0)               # e_ident[8] = 0
+  $out = $out + octet_brut(0)               # e_ident[9] = 0
+  $out = $out + octet_brut(0)               # e_ident[10] = 0
+  $out = $out + octet_brut(0)               # e_ident[11] = 0
+  $out = $out + octet_brut(0)               # e_ident[12] = 0
+  $out = $out + octet_brut(0)               # e_ident[13] = 0
+  $out = $out + octet_brut(0)               # e_ident[14] = 0
+  $out = $out + octet_brut(0)               # e_ident[15] = 0
   $out = $out + u16le($ET_EXEC)                            # e_type = ET_EXEC
   $out = $out + u16le($EM_AARCH64)                         # e_machine = EM_AARCH64
   $out = $out + u32le(1)                                   # e_version = 1
@@ -25399,7 +25458,7 @@ fn emettre_elf_print($sortie: chaine, $texte: chaine, $code_sortie: chaine, $exp
   $pad = 4096 - longueur($out)
   $i = 0
   tant_que ($i < $pad) {
-    $out = $out + caractere(0)
+    $out = $out + octet_brut(0)
     $i = $i + 1
   }
 
@@ -25472,7 +25531,7 @@ fn emettre_elf_print($sortie: chaine, $texte: chaine, $code_sortie: chaine, $exp
   # completer a 4096 + fsz octets
   $iq = longueur($out)
   tant_que ($iq < 4096 + $fsz) {
-    $out = $out + caractere(0)
+    $out = $out + octet_brut(0)
     $iq = $iq + 1
   }
   ecrire_bytes($sortie, $out)
