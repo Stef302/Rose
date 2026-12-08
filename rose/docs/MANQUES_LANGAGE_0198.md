@@ -75,3 +75,30 @@ ZZ (base 36) -> 1295 (base 10) -> 1295 (base 10)
 
 La conversion fonctionne au-delà de 2^64 (BigInt exact), là où un
 convertisseur C tronque — c'est l'avantage du calcul exact de Rose.
+
+## 4. Tampon (`tampon`/`tampon_case`/`tampon_pose`) : absent du self-host
+
+**Constat daté : 08/12/2026.** Le tampon est déclaré dans la table de types du
+moteur (`tampon|entier`, `entier|tampon,entier`, `vide|tampon,entier,entier`)
+mais n'est **pas implémenté** dans l'interpréteur auto-hébergé.
+
+Mesure sur `$t = tampon(4) ; tampon_pose($t, 0, 65)` :
+
+| Moteur | `type(tampon_case($t, 0))` | `tampon_case($t, 0)` | `longueur($t)` |
+|---|---|---|---|
+| Oracle 0.1.93 (Rust) | `entier` | `65` | `4` |
+| Self-host 0.1.98 (fix20) | `vide` | *(vide)* | `0` |
+
+Conséquences mesurées :
+- `octets($tampon)` échoue sur les deux (« une chaine est attendue ») : la
+  primitive est incohérente avec sa signature même sur l'oracle.
+- La refonte « cadre en tampon » (`REFONTE_MEMOIRE_DESIGN.md`) est bloquée
+  par cette lacune : le prototype (`jardins/tests/proto_cadre_tampon.rose`)
+  montre un tampon O(1) en temps et mémoire, mais ses octets ne peuvent pas
+  être relus sur le self-host.
+- L'émission WASM self-host reste invalide en partie pour la même raison
+  (pas de type « octets » brut, `X86_64_TOOLCHAIN_ROSE.md` § 7).
+
+Implémenter le tampon sur le self-host est donc un point-clé : il débloque à
+la fois la refonte des cadres, l'émission binaire fiable et la parité avec
+l'oracle.
