@@ -368,15 +368,22 @@ fn sw_alloc_code() -> chaine {
 fn sw_lst_new_locaux() -> chaine { retour sw_octet(1) + sw_octet(1) + sw_octet(126) }
 fn sw_lst_new_code() -> chaine {
   # (param $n i64) (local $desc i64) ; cap = n + 8, taille = 32 + cap*8
-  retour sw_lget(0) + sw_i64c(8) + sw_octet(124)
-       + sw_i64c(8) + sw_octet(126)
-       + sw_i64c(32) + sw_octet(124)
-       + sw_call(sw_fi_alloc()) + sw_lset(1)
-       + sw_lget(1) + sw_wrap() + sw_i64c(2) + sw_st64(0)               # tag = 2
-       + sw_lget(1) + sw_wrap() + sw_i64c(0) + sw_st64(8)               # len = 0
-       + sw_lget(1) + sw_wrap() + sw_lget(0) + sw_i64c(8) + sw_octet(124) + sw_st64(16)  # cap
-       + sw_lget(1) + sw_wrap() + sw_lget(1) + sw_i64c(32) + sw_octet(124) + sw_st64(24) # données
-       + sw_lget(1) + sw_i64c(-4611686018427387904) + sw_octet(124)          # MASK_LISTE
+  # DÉCOUPÉ (08/12) : la chaîne unique de 32 termes atteignait la profondeur
+  # d'expression 32, au-delà des 16 niveaux de 64 slots réservés par le cadre
+  # G5 (g5_framesize = 16 + 8*(128 + 64*16)) : les temporaires débordaient sur
+  # le cadre de l'appelant et écrasaient son adresse de retour (mesuré :
+  # SIGBUS sur `transpile --cible wasm` dès qu'un programme a une liste).
+  # Chaque affectation garde l'ordre d'évaluation gauche-droite d'origine.
+  $c = sw_lget(0) + sw_i64c(8) + sw_octet(124)
+  $c = $c + sw_i64c(8) + sw_octet(126)
+  $c = $c + sw_i64c(32) + sw_octet(124)
+  $c = $c + sw_call(sw_fi_alloc()) + sw_lset(1)
+  $c = $c + sw_lget(1) + sw_wrap() + sw_i64c(2) + sw_st64(0)               # tag = 2
+  $c = $c + sw_lget(1) + sw_wrap() + sw_i64c(0) + sw_st64(8)               # len = 0
+  $c = $c + sw_lget(1) + sw_wrap() + sw_lget(0) + sw_i64c(8) + sw_octet(124) + sw_st64(16)  # cap
+  $c = $c + sw_lget(1) + sw_wrap() + sw_lget(1) + sw_i64c(32) + sw_octet(124) + sw_st64(24) # données
+  $c = $c + sw_lget(1) + sw_i64c(-4611686018427387904) + sw_octet(124)          # MASK_LISTE
+  retour $c
 }
 
 fn sw_lst_len_locaux() -> chaine { retour sw_octet(0) }
@@ -388,13 +395,15 @@ fn sw_lst_get_locaux() -> chaine { retour sw_octet(0) }
 fn sw_lst_get_code() -> chaine {
   # (param $l i64) (param $i i64)
   # borne : i < len en NON SIGNÉ (couvre i négatif) sinon trap.
-  retour sw_verif_liste()
-       + sw_lget(1) + sw_lget(0) + sw_wrap() + sw_ld64(8) + sw_octet(84)
-       + sw_octet(69)
-       + sw_octet(4) + sw_octet(64) + sw_octet(0) + sw_octet(11)
-       + sw_lget(0) + sw_wrap() + sw_ld64(24)
-       + sw_lget(1) + sw_i64c(8) + sw_octet(126) + sw_octet(124)
-       + sw_wrap() + sw_ld64(0)
+  # DÉCOUPÉ (08/12) : profondeur 20 > 16 niveaux du cadre G5 (cf. sw_lst_new_code).
+  $c = sw_verif_liste()
+  $c = $c + sw_lget(1) + sw_lget(0) + sw_wrap() + sw_ld64(8) + sw_octet(84)
+  $c = $c + sw_octet(69)
+  $c = $c + sw_octet(4) + sw_octet(64) + sw_octet(0) + sw_octet(11)
+  $c = $c + sw_lget(0) + sw_wrap() + sw_ld64(24)
+  $c = $c + sw_lget(1) + sw_i64c(8) + sw_octet(126) + sw_octet(124)
+  $c = $c + sw_wrap() + sw_ld64(0)
+  retour $c
 }
 
 fn sw_lst_append_locaux() -> chaine { retour sw_octet(1) + sw_octet(7) + sw_octet(126) }
@@ -441,10 +450,12 @@ fn sw_lst_append_code() -> chaine {
 # Module étendu : 6 fonctions (rose_main + 5 auxiliaires).
 fn sw_types_etendu() -> chaine {
   # type 0 : () -> i64 ; type 1 : (i64) -> i64 ; type 2 : (i64,i64) -> i64
-  retour sw_uleb(3)
-       + sw_octet(96) + sw_uleb(0) + sw_uleb(1) + sw_octet(126)
-       + sw_octet(96) + sw_uleb(1) + sw_octet(126) + sw_uleb(1) + sw_octet(126)
-       + sw_octet(96) + sw_uleb(2) + sw_octet(126) + sw_octet(126) + sw_uleb(1) + sw_octet(126)
+  # DÉCOUPÉ (08/12) : profondeur 16 = le premier niveau hors cadre G5.
+  $c = sw_uleb(3)
+  $c = $c + sw_octet(96) + sw_uleb(0) + sw_uleb(1) + sw_octet(126)
+  $c = $c + sw_octet(96) + sw_uleb(1) + sw_octet(126) + sw_uleb(1) + sw_octet(126)
+  $c = $c + sw_octet(96) + sw_uleb(2) + sw_octet(126) + sw_octet(126) + sw_uleb(1) + sw_octet(126)
+  retour $c
 }
 
 fn sw_fonctions_etendu() -> chaine {
@@ -463,13 +474,14 @@ fn sw_code_auxiliaires($corps: chaine, $ncorps: entier) -> chaine {
   $cl = sw_lst_len_locaux() + sw_lst_len_code() + sw_octet(11)
   $cg = sw_lst_get_locaux() + sw_lst_get_code() + sw_octet(11)
   $cj = sw_lst_append_locaux() + sw_lst_append_code() + sw_octet(11)
-  retour sw_uleb(6)
-       + sw_uleb($ncorps) + $corps
-       + sw_uleb(longueur($ca)) + $ca
-       + sw_uleb(longueur($cn)) + $cn
-       + sw_uleb(longueur($cl)) + $cl
-       + sw_uleb(longueur($cg)) + $cg
-       + sw_uleb(longueur($cj)) + $cj
+  # DÉCOUPÉ (08/12) : profondeur 13, marge trop mince sous les 16 niveaux G5.
+  $s = sw_uleb(6) + sw_uleb($ncorps) + $corps
+  $s = $s + sw_uleb(longueur($ca)) + $ca
+  $s = $s + sw_uleb(longueur($cn)) + $cn
+  $s = $s + sw_uleb(longueur($cl)) + $cl
+  $s = $s + sw_uleb(longueur($cg)) + $cg
+  $s = $s + sw_uleb(longueur($cj)) + $cj
+  retour $s
 }
 
 # Assemble le module complet depuis un dump RIR.

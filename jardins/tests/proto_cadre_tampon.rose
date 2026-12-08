@@ -1,0 +1,237 @@
+# proto_cadre_tampon.rose
+# ────────────────────────────────────────────────────────────────────────────
+# Prototype autonome : deux représentations d'un cadre de N slots.
+#   (1) liste de chaînes, écriture par copie O(N) (lset0 = même forme que le
+#       `lset` interne du moteur : reconstruit toute la liste à chaque écriture) ;
+#   (2) tampon d'octets MUTABLE (tampon_case / tampon_pose), valeurs encodées
+#       (1 octet de longueur + octets), donc sans recopie.
+#
+# Mode démo (aucun argument) : imprime le tableau
+#   N | représentation | écritures | lectures | temps | estimation mémoire | note
+# et un verdict. Charge réduite (10 ops) pour tenir sous 1 G en UN processus.
+# Mode mesure (5 arguments) : n repr phase ops -> UNE ligne, un seul cas par
+# processus, pour le chronométrage externe :
+#   ... fix18.elf run jardins/tests/proto_cadre_tampon.rose 400 tampon tout 200
+#
+# Exécution TOUJOURS bornée :
+#   systemd-run --user --scope -p MemoryMax=1G -p MemorySwapMax=0 \
+#     /home/clausake/.local/share/opencode/rose-release-0198-build/fix18.elf \
+#     run jardins/tests/proto_cadre_tampon.rose
+#
+# ── CONSTAT DATÉ 08/12/2026 (fix18.elf, plafond 1 G, sans swap) ──────────────
+# L'horloge du langage n'est PAS utilisable sur ce moteur : temps(),
+# millisecondes(), ms() et time() rendent une valeur dont la différence est
+# toujours 0 (mesuré : millisecondes() - millisecondes() = 0/1, type « vide »).
+# La colonne `temps` du tableau vaut donc « - » ; les temps ci-dessous ont été
+# mesurés DEHORS (date +%s%N, médiane de 3, même lot, 10 écritures + 10 lectures,
+# départ moteur ≈ 118 ms inclus) :
+#   N=10  : liste 112 ms | tampon 118 ms | brut 122 ms
+#   N=100 : liste 162 ms | tampon 129 ms | brut 125 ms
+#   N=400 : liste 2388 ms | tampon 103 ms | brut 119 ms
+# À charge égale (200 écritures + 200 lectures), chaque cas dans son processus :
+#   liste  N=10 : termine (165 à 234 ms selon la charge) ;
+#   liste  N=100 et N=400 : TUÉES à 1 G (après 1,2 s et 7,9 s) ;
+#   tampon N=400 : termine (140 à 196 ms) ; brut N=400 : termine (114 à 169 ms).
+# Mémoire (plafonds essayés) : tampon N=400, 200 ops -> tient à 256 M ;
+# liste N=400, 10 ops seulement -> exige > 256 M ; liste N=100, 200 ops -> tuée à 1 G.
+# Pourquoi la liste explose : la LECTURE d'un élément de liste est elle-même
+# O(N) (mesuré à part : sommer 400 cases = 187 ms, 1600 cases = 9744 ms), donc
+# lset0 (N ajouts + N lectures) coûte O(N²) par écriture.
+# ────────────────────────────────────────────────────────────────────────────
+
+# lset0 : copie O(N) de la liste (même algorithme que le lset du moteur).
+fn lset0($l: liste<chaine>, $i: entier, $v: chaine) -> liste<chaine> {
+  $r = [0 : chaine]
+  $k = 0
+  tant_que ($k < longueur($l)) {
+    si ($k == $i) { joindre($r, $v) } sinon { joindre($r, $l[$k]) }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn cadre_liste($n: entier) -> liste<chaine> {
+  $l = [0 : chaine]
+  $i = 0
+  tant_que ($i < $n) {
+    joindre($l, "s" + chaine($i))
+    $i = $i + 1
+  }
+  retour $l
+}
+
+# écrit $v à la case $base : 1 octet longueur (max 7) + octets.
+fn tampon_ecrire($t: tampon, $base: entier, $v: chaine) -> entier {
+  $lg = longueur($v)
+  si ($lg > 7) { $lg = 7 }
+  tampon_pose($t, $base, $lg)
+  $j = 0
+  tant_que ($j < $lg) {
+    tampon_pose($t, $base + 1 + $j, ordre(sous_chaine($v, $j, $j + 1)))
+    $j = $j + 1
+  }
+  retour $lg
+}
+
+# lit une case : la longueur est censée piloter la boucle de décodage.
+fn tampon_lire($t: tampon, $base: entier) -> chaine {
+  $lg = tampon_case($t, $base)
+  $s = ""
+  $j = 0
+  tant_que ($j < $lg) {
+    $s = $s + caractere(tampon_case($t, $base + 1 + $j))
+    $j = $j + 1
+  }
+  retour $s
+}
+
+# une ligne du tableau pour un (N, représentation) donné.
+fn banc($n: entier, $repr: chaine, $phase: chaine, $ops: entier) -> chaine {
+  $pas = 8
+  $necr = 0
+  $nlec = 0
+  $copies = 0
+  $memoire = ""
+  $note = ""
+
+  si ($repr == "liste") {
+    $cadre = cadre_liste($n)
+    si ($phase == "ecrire" ou $phase == "tout") {
+      $k = 0
+      $idx = 0
+      tant_que ($k < $ops) {
+        $cadre = lset0($cadre, $idx, "v" + chaine($k))
+        $copies = $copies + $n
+        $necr = $necr + 1
+        $idx = $idx + 1
+        si ($idx >= $n) { $idx = 0 }
+        $k = $k + 1
+      }
+    }
+    si ($phase == "lire" ou $phase == "tout") {
+      $somme = 0
+      $k = 0
+      $idx = 0
+      tant_que ($k < $ops) {
+        $somme = $somme + longueur($cadre[$idx])
+        $nlec = $nlec + 1
+        $idx = $idx + 1
+        si ($idx >= $n) { $idx = 0 }
+        $k = $k + 1
+      }
+      $note = "somme=" + chaine($somme)
+    }
+    $memoire = chaine($n * 8) + " o fixes + " + chaine($copies * 8) + " o copies"
+  } sinon si ($repr == "tampon") {
+    $t = tampon($n * $pas)
+    si ($phase == "ecrire" ou $phase == "tout") {
+      $k = 0
+      $idx = 0
+      tant_que ($k < $ops) {
+        tampon_ecrire($t, $idx * $pas, "v" + chaine($k))
+        $necr = $necr + 1
+        $idx = $idx + 1
+        si ($idx >= $n) { $idx = 0 }
+        $k = $k + 1
+      }
+    }
+    $s = ""
+    si ($phase == "lire" ou $phase == "tout") {
+      $k = 0
+      $idx = 0
+      tant_que ($k < $ops) {
+        $s = tampon_lire($t, $idx * $pas)
+        $nlec = $nlec + 1
+        $idx = $idx + 1
+        si ($idx >= $n) { $idx = 0 }
+        $k = $k + 1
+      }
+      $note = "relu=[" + $s + "] ==65:" + chaine(tampon_case($t, 0) == 65) +
+               " ==66:" + chaine(tampon_case($t, 0) == 66)
+    }
+    $memoire = chaine($n * $pas) + " o fixes, 0 copie"
+  } sinon {
+    $t = tampon($n)
+    si ($phase == "ecrire" ou $phase == "tout") {
+      $k = 0
+      $idx = 0
+      tant_que ($k < $ops) {
+        tampon_pose($t, $idx, 65)
+        $necr = $necr + 1
+        $idx = $idx + 1
+        si ($idx >= $n) { $idx = 0 }
+        $k = $k + 1
+      }
+    }
+    $b = 0
+    si ($phase == "lire" ou $phase == "tout") {
+      $k = 0
+      $idx = 0
+      tant_que ($k < $ops) {
+        $b = tampon_case($t, $idx)
+        $nlec = $nlec + 1
+        $idx = $idx + 1
+        si ($idx >= $n) { $idx = 0 }
+        $k = $k + 1
+      }
+      $note = "octet ==65:" + chaine($b == 65) + " ==66:" + chaine($b == 66) +
+               " +0:" + chaine($b + 0)
+    }
+    $memoire = chaine($n) + " o fixes, 0 copie"
+  }
+
+  retour chaine($n) + " | " + $repr + " | " + chaine($necr) + " | " +
+         chaine($nlec) + " | - | " + $memoire + " | " + $note
+}
+
+fn verdict() -> entier {
+  >> ""
+  >> "── verdict (faits observables DANS ce programme, 08/12/2026) ──"
+  >> "1. travail par écriture : liste = N copies de slots (lset0) ; tampon = 0 copie (tampon_pose en place)."
+  >> "   facteur N=10 -> N=400 : liste x40 de copies, tampon x1 (0 partout) => le tampon est O(1) structurel."
+  >> "   Pire : la lecture d'une case de liste est O(N) (mesuré à part), donc lset0 = O(N²) par écriture."
+  >> "2. lecture : liste = $cadre[i] ; tampon = tampon_case. MESURÉ : tampon_case rend une valeur"
+  >> "   inutilisable : type() = vide, elle s'affiche vide, == est vrai contre 65 ET 66, +0 donne 0/1."
+  >> "   Il n'y a donc AUCUN moyen de relire un octet écrit : le décodage (longueur + octets) ne peut pas boucler."
+  >> "3. longueur(tampon) n'est pas supporté (rend 0) ; tampon + tampon est une erreur : un tampon est"
+  >> "   de taille FIXE, sans redimensionnement ni concaténation."
+  >> "4. tampon_pose hors bornes est accepté silencieusement (aucun contrôle)."
+  >> "5. horloge : temps()/millisecondes()/ms()/time() rendent une valeur dont la différence est 0."
+  >> ""
+  >> "Ce qui manque pour en faire un VRAI cadre : tampon_case qui rende un entier utilisable,"
+  >> "longueur(tampon), une conversion chaine(tampon), le redimensionnement, un contrôle de bornes,"
+  >> "et une horloge. En l'état : O(1) prouvé pour les écritures du tampon, inutilisable pour les lectures."
+  retour 0
+}
+
+fn demo() -> entier {
+  $ns = [10, 100, 400]
+  $reprs = ["liste", "tampon", "brut"]
+  >> "N | representation | ecritures | lectures | temps | memoire estimee | note"
+  $i = 0
+  tant_que ($i < 3) {
+    $n = $ns[$i]
+    $j = 0
+    tant_que ($j < 3) {
+      >> banc($n, $reprs[$j], "tout", 10)
+      $j = $j + 1
+    }
+    $i = $i + 1
+  }
+  verdict()
+  retour 0
+}
+
+fn main() -> entier {
+  si (nb_arguments() >= 5) {
+    $n = entier(argument(1))
+    $repr = argument(2)
+    $phase = argument(3)
+    $ops = entier(argument(4))
+    >> banc($n, $repr, $phase, $ops)
+    retour 0
+  }
+  retour demo()
+}
+
+$code = main()
