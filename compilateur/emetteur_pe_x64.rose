@@ -767,12 +767,25 @@ fn x_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       $lbl = x_func_lbl($nom)
       $prim = -1
       si ($lbl < 0) {
+        # /dev/stdout et /dev/stderr n'existent pas sous Windows : CreateFileA
+        # échoue et l'écriture est SILENCIEUSE (mesuré : `rose.exe version`
+        # n'affichait rien sur windows-latest). On route le littéral vers les
+        # handles standards Win32.
+        $std = -1
+        si (($nom == "ecrire_bytes" ou $nom == "ecrire_texte") et $pos + 5 < $n et $t[$pos + 3] == "(" et $t[$pos + 4] == "s") {
+          si ($t[$pos + 5] == "\"/dev/stdout\"") { $std = $h_ecrire_std }
+          sinon si ($t[$pos + 5] == "\"/dev/stderr\"") { $std = $h_ecrire_err }
+        }
+        si ($std >= 0) {
+          $lbl = $std
+        } sinon {
         $prim = x_prim_lbl($nom)
         si ($prim < 0) {
           joindre($x_prim_inconnues, $nom)
           $prim = $x_prim_defaut_lbl
         }
         $lbl = $prim
+        }
       }
       x_charger_args($d, $k)
       x_call_lbl($lbl)
@@ -2073,6 +2086,8 @@ $h_pathbuf = 0
 $h_lire_chaine = 0
 $h_lire_octets = 0
 $h_ecrire_chaine = 0
+$h_ecrire_std = 0
+$h_ecrire_err = 0
 $h_ecrire_liste = 0
 $h_dir_current = 0
 $h_dir_create = 0
@@ -2270,6 +2285,36 @@ fn x_emit_write_file($lbl: entier, $alloc: entier, $pathbuf: entier, $depuis_lis
   x_mem(139, 1, -56); x_call_iat(8)  # CloseHandle
   x_mem(139, 0, -32)
   x_shl_rax(3)                       # résultat étiqueté
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_write_std : écrit une chaîne sur un handle standard Win32.
+# Mêmes conventions que x_emit_write_file (arg0 = chemin ignoré, arg1 = données)
+# mais sans CreateFileA : le handle ($hconst, -11 stdout / -12 stderr) est
+# obtenu par GetStdHandle.
+fn x_emit_write_std($lbl: entier, $hconst: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_mem(137, 2, -8)                  # données (rdx)
+  xb(185); xb(245); xb(255); xb(255); xb(255)
+  si ($hconst == -12) { xb(185); xb(244); xb(255); xb(255); xb(255) }  # mov ecx, -12
+  x_call_iat(0)                     # GetStdHandle
+  x_mem(137, 0, -16)                 # handle
+  x_mem(139, 0, -8)
+  x_and_imm8(0, 248)
+  x_ldq(9, 0, 16)                    # noct
+  x_mem(137, 9, -24)
+  x_addi(0, 24)                     # octets de la chaîne
+  x_mem(137, 0, -32)
+  x_mem(139, 1, -16)
+  x_mem(139, 2, -32)
+  x_mem(139, 8, -24)
+  x_mem(141, 9, -40)
+  x_movimm(10, 0); x_stq_rsp(32, 10)
+  x_call_iat(1)                     # WriteFile
+  x_mem(139, 0, -24)
+  x_shl_rax(3)
   x_epilogue()
   retour 0
 }
@@ -2851,6 +2896,8 @@ si (nb_arguments() >= 1) {
   $h_lire_chaine = x_new()
   $h_lire_octets = x_new()
   $h_ecrire_chaine = x_new()
+  $h_ecrire_std = x_new()
+  $h_ecrire_err = x_new()
   $h_ecrire_liste = x_new()
   $prim_lireoct_lbl = x_new()
   $prim_ecrirebin_lbl = x_new()
@@ -2880,6 +2927,8 @@ si (nb_arguments() >= 1) {
   x_emit_read_file($h_lire_chaine, $h_alloc, $h_pathbuf, $h_make_str, 1)
   x_emit_read_file($h_lire_octets, $h_alloc, $h_pathbuf, $h_make_str, 0)
   x_emit_write_file($h_ecrire_chaine, $h_alloc, $h_pathbuf, 0)
+  x_emit_write_std($h_ecrire_std, -11)
+  x_emit_write_std($h_ecrire_err, -12)
   x_emit_write_file($h_ecrire_liste, $h_alloc, $h_pathbuf, 1)
   x_emit_clock($h_clock)
   x_emit_random($h_random)

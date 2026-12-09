@@ -26,6 +26,12 @@ cargo test --release
   les 5 écarts connus sont documentés dans le fichier).
 - Parité JIT ↔ interprète : `bash bench/suite/run_parite_jit.sh`.
 
+## Outils d'IA
+
+Des assistants de programmation assistés par IA peuvent être utilisés, mais
+toute contribution doit rester vérifiable : tests, parité self-host, mesures
+re-mesurées. Voir [docs/UTILISATION_IA.md](docs/UTILISATION_IA.md).
+
 ## Règles du projet
 
 1. **La parité est sacrée** : interprète, JIT et AOT doivent rendre la même
