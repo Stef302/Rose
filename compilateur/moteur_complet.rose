@@ -18143,8 +18143,9 @@ fn g5_global_id($nom: chaine) -> entier {
     $n = longueur($t)
     $i = 0
     tant_que ($i < $n) {
-      $fin = g4_pos(g5_sub($t, $i, $n), "|")
-      si ($fin < 0) { $fin = $n - $i }
+      # RAM (09/12) : même correctif que g5_slot_of (copie du suffixe O(N²)).
+      $pbar = mc_scan_pos($t, "|", $i)
+      si ($pbar < 0) { $fin = $n - $i } sinon { $fin = $pbar - $i }
       $ent = g5_sub($t, $i, $i + $fin)
       $sep = g4_pos($ent, ":")
       si ($sep >= 0) {
@@ -18814,8 +18815,9 @@ fn g5_slot_of($f: entier, $nom: chaine) -> entier {
   $n = longueur($t)
   $i = 0
   tant_que ($i < $n) {
-    $fin = g4_pos(g5_sub($t, $i, $n), "|")
-    si ($fin < 0) { $fin = $n - $i }
+    # RAM (09/12) : même correctif que g5_global_id (copie du suffixe O(N²)).
+    $pbar = mc_scan_pos($t, "|", $i)
+    si ($pbar < 0) { $fin = $n - $i } sinon { $fin = $pbar - $i }
     $ent = g5_sub($t, $i, $i + $fin)
     $sep = g4_pos($ent, ":")
     si ($sep >= 0) {
