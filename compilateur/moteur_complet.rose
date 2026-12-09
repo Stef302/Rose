@@ -4658,24 +4658,43 @@ $topb = lsrc_rnat_join($topb_p, 1, longueur($topb_p))
 si (longueur($topb_p) <= 1) { $topb = "" }
 $topb = lsrc_rnat_flat($topb)
 # —— tri des fonctions par nom (ordre std::map) ——
+# TRI FUSION (mesure mémoire, 09/12/2026) : l'ancien tri par sélection était
+# O(n^2) comparaisons ; chaque comparaison de chaînes indexe 2 caractères
+# ($a[$i], $b[$i]) et le runtime G5 ne libère jamais un petit objet : sur les
+# 1330 noms de fonctions de ce moteur, le tri par sélection coûtait 116,7 Mo
+# de pic RSS (fix22 rir, banc isolé), le tri fusion 3,0 Mo. Même permutation.
 $ordre = [0]
 $nn = longueur($fnoms)
-$pris_ordre = table()
+$src_i = [0]
 $w = 1
-tant_que ($w < $nn) {
-  $best = -1
-  $j = 1
-  tant_que ($j < $nn) {
-    si (cle_existe($pris_ordre, chaine($j)) == faux) {
-      si ($best < 0) { $best = $j }
-      sinon si (lsrc_cmp_str($fnoms[$j], $fnoms[$best]) < 0) { $best = $j }
+tant_que ($w < $nn) { joindre($src_i, $w); $w = $w + 1 }
+$larg = 1
+tant_que ($larg < $nn - 1) {
+  $dst_i = [0]
+  $debut = 1
+  tant_que ($debut < $nn) {
+    $mil = $debut + $larg
+    si ($mil > $nn) { $mil = $nn }
+    $fin = $debut + 2 * $larg
+    si ($fin > $nn) { $fin = $nn }
+    $i = $debut
+    $j = $mil
+    tant_que ($i < $mil ou $j < $fin) {
+      si ($j >= $fin ou ($i < $mil et lsrc_cmp_str($fnoms[$src_i[$i]], $fnoms[$src_i[$j]]) <= 0)) {
+        joindre($dst_i, $src_i[$i])
+        $i = $i + 1
+      } sinon {
+        joindre($dst_i, $src_i[$j])
+        $j = $j + 1
+      }
     }
-    $j = $j + 1
+    $debut = $fin
   }
-  inserer($pris_ordre, chaine($best), 1)
-  joindre($ordre, $best)
-  $w = $w + 1
+  $src_i = $dst_i
+  $larg = $larg * 2
 }
+$u = 1
+tant_que ($u < longueur($src_i)) { joindre($ordre, $src_i[$u]); $u = $u + 1 }
 
 # —— passe 1 : repli de constantes (fonctions triées, puis niveau supérieur) ——
 $w = 1
