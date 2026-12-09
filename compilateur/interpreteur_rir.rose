@@ -1562,6 +1562,10 @@ fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
 fn call_fn($m: liste<chaine>, $name: chaine, $args: liste<chaine>) -> liste<chaine> {
   $fi = find_fn($name)
   si ($fi < 1) { retour pack_ret("v:", $m) }
+  # DÉTACHEMENT DU CADRE (perf, cf. PERF_EXECUTION.md §4.2) : la liste est
+  # partagée et joindre() la mute ; sans copie privée la mémoire de l'appelant
+  # grandit à chaque appel et lset/pack_ret deviennent quadratiques.
+  $m = lset($m, 0, "")
   $base = longueur($m)
   $ns = $fn_nslots[$fi]
   $j = 0
