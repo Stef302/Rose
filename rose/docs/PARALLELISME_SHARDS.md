@@ -51,3 +51,24 @@ passes, car les adresses d'étiquettes dépendent de la longueur émise).
 de build avec un **cache par shard** (md5(shard) + md5(C0)), un garde-fou
 comparant le RIR réassemblé à une référence, et un repli monolithique au
 moindre écart.
+
+## Bout-en-bout re-mesuré (09/12/2026) : chaîne build_shards.sh
+
+Après le correctif `g4_lignes` (émission 751 s → 61 s), la chaîne complète
+`scripts/build_shards.sh` (découpe K=2, 2 shards en parallèle sous garde
+1,5 Go, réassemblage vérifié contre le RIR monolithique, émission) a été
+mesurée sur GX1 avec fix22 comme C0 :
+
+| Build | Total | ELF |
+|---|---|---|
+| Monolithique fix22 | 28 min 47 s | 3 939 673 o |
+| **Par shards K=2** | **12 min 5 s** (725 s) | 3 939 673 o |
+| Référence fix20/fix21 (avant g4) | 38-40 min | 3 939 332 o |
+
+**Preuve d'identité** : sha256 du binaire produit par shards =
+`196274b809e94b6096c33b7d72c01a489aeed4c1d998b4b4915f59cb98215411`,
+exactement celui du build monolithique fix22 : la parallélisation ne change
+pas un octet du résultat. Le garde-fou `--reference` (RIR réassemblé comparé
+au monolithique bloc à bloc) passe : aucun écart.
+
+Réduction totale depuis l'origine : 38 min 41 s → 12 min 5 s, soit **×3,2**.
