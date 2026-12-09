@@ -268,3 +268,19 @@ Dans `/tmp/opencode/ram_cm/` (volatil) :
 - `timeline.json`, `base.time` : traces RSS et sorties `/usr/bin/time`.
 
 Rien n'a été commité.
+
+## Mesure de bout en bout (fix23, 09/12/2026 16:09)
+
+Le correctif n'agit que dans le binaire SUIVANT (comme g4_lignes) : fix22
+émettait encore à 3 199 120 Kio. Avec fix23 (moteur reconstruit par
+front-end shardé), même RIR de 1 648 413 octets, même sortie :
+
+| Binaire | Pic RSS émission | Temps |
+|---|---:|---:|
+| fix22 (avant) | 3 199 120 Kio | 1:01,8 |
+| **fix23 (après)** | **1 360 812 Kio (−57 %)** | 1:12,7 |
+
+Non-régression prouvée sur le moteur ENTIER : l'ELF produit par fix22 et
+par fix23 depuis le même RIR est identique au md5 (`238fffc2…`).
+Front-end : pic d'un shard à K=4 passé de 436-585 Mio à **332 Mio**.
+fix23 validé : 8 OK / 0 KO, parité 142 conformes / 0 divergents / 2 bloqués.
