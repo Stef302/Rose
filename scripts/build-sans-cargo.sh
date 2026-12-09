@@ -171,9 +171,24 @@ if [[ $REUTILISER -eq 1 ]]; then
 else
   echo "COMPILATION C0 : $C0 ($MD5_C0) <- $(basename "$SOURCE") ($MD5_SRC)"
   : > "$ELF.tmp"; : > "$ERR"
-  ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
-      timeout "$TLIMIT" "$C0" "$SOURCE" > "$ELF.tmp" 2> "$ERR" )
-  crc=$?
+  # MÉMOIRE (mesuré 09/12) : en UN processus, front-end + émission s'accumulent
+  # (allocateur bump sans libération) : > 12 Gio sur le moteur complet, tué par
+  # l'OOM. En DEUX processus (rir puis aot-rir, le RIR transite par un fichier)
+  # le pic est 1,24 Gio + 1,36 Gio. On préfère ce chemin quand C0 l'expose.
+  if "$C0" aide 2>/dev/null | grep -q 'rir prog.rose'; then
+    ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 6000000 \
+        timeout "$TLIMIT" "$C0" rir "$SOURCE" > "$OUT/moteur.rir" 2> "$ERR" )
+    crc=$?
+    if [[ $crc -eq 0 && -s "$OUT/moteur.rir" ]]; then
+      ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 6000000 \
+          timeout "$TLIMIT" "$C0" aot-rir "$OUT/moteur.rir" -o "$ELF.tmp" 2>> "$ERR" )
+      crc=$?
+    fi
+  else
+    ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
+        timeout "$TLIMIT" "$C0" "$SOURCE" > "$ELF.tmp" 2> "$ERR" )
+    crc=$?
+  fi
   if [[ $crc -ne 0 || ! -s "$ELF.tmp" ]]; then
     echo "ECHEC compilation C0 : rc=$crc" >&2
     head -n 5 "$ERR" >&2
