@@ -7942,6 +7942,14 @@ fn cache_put($key: chaine, $v: chaine) -> entier {
   retour 0
 }
 fn call_fn_direct($m: liste<chaine>, $fi: entier, $args: liste<chaine>) -> liste<chaine> {
+  # DÉTACHEMENT DU CADRE (perf) : joindre() mute la liste PARTAGÉE ; chaque
+  # appel laissait donc dans la mémoire de l'appelant $fn_nslots[$fi] éléments
+  # morts, jamais rendus. Au k-ième appel d'une boucle, lset/pack_ret
+  # recopiaient une mémoire de taille O(k) : temps et allocations
+  # QUADRATIQUES (mesuré 132 Kio et 69 us par appel à N=3000). lset construit
+  # une liste NEUVE : cette copie donne au cadre une liste privée de même
+  # longueur, et la mémoire de l'appelant ne grandit plus.
+  $m = lset($m, 0, "")
   $base = longueur($m)
   $ns = $fn_nslots[$fi]
   $pn = $fn_pn[$fi]
