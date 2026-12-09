@@ -1,0 +1,64 @@
+name: vérification Windows
+
+# Vérifie de VRAI, sur un runner Windows réel, les exe publiés :
+#   - rose.exe version    -> doit dire 0.1.98 (piège : un vieux moteur embarqué
+#     peut renvoyer une autre version)
+#   - rose-shell.exe      -> lanceur console
+#   - Rose-win-Setup.exe  -> doit démarrer (processus vivant) et ses URL de
+#     téléchargement doivent répondre 200
+# Ne publie rien : rapport dans le log du run.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verifier:
+    runs-on: windows-latest
+    steps:
+      - name: Télécharger les exe publiés (release latest)
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/Stef302/Rose/releases/latest/download'
+          foreach ($f in 'rose.exe','rose-shell.exe','rose-tray.exe','Rose-win-Setup.exe') {
+            Invoke-WebRequest -Uri "$base/$f" -OutFile $f -MaximumRetryCount 3
+            $t = Get-Item $f
+            Write-Host ("{0,-20} {1} o" -f $f, $t.Length)
+          }
+
+      - name: rose.exe version (doit dire 0.1.98)
+        shell: pwsh
+        run: |
+          $out = & .\rose.exe version 2>&1 | Out-String
+          Write-Host $out
+          if ($out -notmatch '0\.1\.98') { throw "VERSION INCORRECTE : attendu 0.1.98 dans : $out" }
+
+      - name: rose-shell.exe version (doit dire 0.1.98)
+        shell: pwsh
+        run: |
+          $out = & .\rose-shell.exe version 2>&1 | Out-String
+          Write-Host $out
+          if ($out -notmatch '0\.1\.98') { throw "VERSION INCORRECTE (shell) : attendu 0.1.98 dans : $out" }
+
+      - name: rose.exe exécute un programme
+        shell: pwsh
+        run: |
+          Set-Content -Path 'essai.rose' -Value '$f = carre(7)
+>> $f
+fn carre($x: entier) -> entier { retour $x * $x }'
+          $out = & .\rose.exe essai.rose 2>&1 | Out-String
+          Write-Host $out
+          if ($out -notmatch '49') { throw "EXECUTION INCORRECTE : attendu 49 dans : $out" }
+
+      - name: Rose-win-Setup.exe démarre et ses URL répondent
+        shell: pwsh
+        run: |
+          foreach ($u in 'rose.exe','rose-shell.exe','rose-tray.exe') {
+            $r = Invoke-WebRequest -Uri "https://github.com/Stef302/Rose/releases/latest/download/$u" -Method Head
+            Write-Host ("{0,-20} HTTP {1}" -f $u, $r.StatusCode)
+            if ($r.StatusCode -ne 200) { throw "URL morte : $u" }
+          }
+          $p = Start-Process -FilePath '.\Rose-win-Setup.exe' -PassThru
+          Start-Sleep -Seconds 8
+          if ($p.HasExited -and $p.ExitCode -ne 0) { throw "Setup.exe s'est arrêté avec le code $($p.ExitCode)" }
+          Write-Host "Setup.exe vivant après 8 s (fenêtre GUI) - arrêt propre"
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
