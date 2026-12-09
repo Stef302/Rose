@@ -42,9 +42,7 @@ jobs:
       - name: rose.exe exécute un programme
         shell: pwsh
         run: |
-          Set-Content -Path 'essai.rose' -Value '$f = carre(7)
->> $f
-fn carre($x: entier) -> entier { retour $x * $x }'
+          Set-Content -Path 'essai.rose' -Value @('$f = carre(7)', '>> $f', 'fn carre($x: entier) -> entier { retour $x * $x }')
           $out = & .\rose.exe essai.rose 2>&1 | Out-String
           Write-Host $out
           if ($out -notmatch '49') { throw "EXECUTION INCORRECTE : attendu 49 dans : $out" }
