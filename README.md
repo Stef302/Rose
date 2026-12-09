@@ -99,6 +99,8 @@ Le `SHA256SUMS` de la release fait foi pour les fichiers réellement publiés.
 
 ## Documentation
 
+- [`docs/STRUCTURE.md`](docs/STRUCTURE.md) — inventaire des dossiers du dépôt.
+
 - [`rose/docs/MESURES_0198.md`](rose/docs/MESURES_0198.md) — mesures réelles et limites.
 - [`rose/docs/MANQUES_0198_REPASSE.md`](rose/docs/MANQUES_0198_REPASSE.md) — blocages et preuves.
 - [`rose/docs/WINDOWS_0198.md`](rose/docs/WINDOWS_0198.md) — état du build Windows.
