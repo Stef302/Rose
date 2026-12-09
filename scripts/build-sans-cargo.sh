@@ -331,8 +331,21 @@ if [[ $WINDOWS -eq 1 ]]; then
     fi
     printf '%s\tCACHE MISS\n' "$nom" >> "$WINDOWS_CACHE"
     : > "$dst.tmp"; : > "$dst.err"
-    ( cd "$WIN" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
-        timeout "$TLIMIT" "$C0" "$src" > "$dst.tmp" 2> "$dst.err" ) || rc=$?
+    # Même distinction que pour le moteur : un C0 « moteur complet » EXÉCUTE
+    # `C0 prog.rose` (mesuré 09/12 : les lanceurs Windows appelaient argument()
+    # et mouraient sur « index hors des limites des arguments »). On compile
+    # par rir puis aot-rir quand C0 l'expose.
+    if "$C0" aide 2>/dev/null | grep -q 'rir prog.rose'; then
+      ( cd "$WIN" && bash "$ROOT/scripts/garde_fou_mem.sh" 6000000 \
+          timeout "$TLIMIT" "$C0" rir "$src" > "$dst.rir" 2> "$dst.err" ) || rc=$?
+      if [[ $rc -eq 0 ]]; then
+        ( cd "$WIN" && bash "$ROOT/scripts/garde_fou_mem.sh" 6000000 \
+            timeout "$TLIMIT" "$C0" aot-rir "$dst.rir" -o "$dst.tmp" 2>> "$dst.err" ) || rc=$?
+      fi
+    else
+      ( cd "$WIN" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
+          timeout "$TLIMIT" "$C0" "$src" > "$dst.tmp" 2> "$dst.err" ) || rc=$?
+    fi
     if [[ $rc -ne 0 || ! -s "$dst.tmp" ]] || ! est_elf_aarch64 "$dst.tmp"; then
       echo "ECHEC compilation $nom (rc=$rc)" >&2; head -n 5 "$dst.err" >&2
       rm -f "$dst.tmp"; return 1

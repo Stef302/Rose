@@ -479,7 +479,7 @@ $argregs = [1, 2, 8, 9]    # RCX, RDX, R8, R9
 # ── État RIR ───────────────────────────────────────────────────────────────
 $x_fn = [0 : chaine]
 $x_fnslot = [0 : entier]
-$x_fnam = [0 : chaine]
+$x_fnam = [0 : table]                   # f -> table(nom -> index de slot)
 $x_fop = [0 : entier]
 $x_fnop = [0 : entier]
 $x_flbl = [0 : entier]
@@ -509,20 +509,35 @@ fn x_noms($s: chaine) -> chaine {
   }
   retour $res
 }
+# x_noms_tab — même parcours que x_noms, mais construit la TABLE nom -> index
+# une seule fois : x_slot_of devient un lookup O(1) sans aucune copie de
+# suffixe ni de chaîne intermédiaire (l'ancien x_slot_of matérialisait tout le
+# suffixe restant à chaque entrée : O(n²) par recherche, mesuré 1 250 816 Kio
+# de RSS sur $principal contre 87 776 Kio avec la table noms tronquée).
+fn x_noms_tab($s: chaine) -> table {
+  $n = longueur($s)
+  $p = 0
+  $res = table()
+  tant_que ($p < $n) {
+    si (x_sub($s, $p, $p + 1) == "[") {
+      $q = $p + 1
+      tant_que ($q < $n et x_sub($s, $q, $q + 1) != "]") { $q = $q + 1 }
+      $ix = x_sub($s, $p + 1, $q)
+      $p = $q + 1
+      tant_que ($p < $n et x_sub($s, $p, $p + 1) == " ") { $p = $p + 1 }
+      $q = $p
+      tant_que ($q < $n et x_sub($s, $q, $q + 1) != " ") { $q = $q + 1 }
+      $nm = x_sub($s, $p, $q)
+      # même sémantique que le scan : la PREMIÈRE occurrence d'un nom gagne.
+      si (non cle_existe($res, $nm)) { inserer($res, $nm, $ix) }
+      $p = $q
+    } sinon { $p = $p + 1 }
+  }
+  retour $res
+}
 fn x_slot_of($f: entier, $nom: chaine) -> entier {
   $t = $x_fnam[$f]
-  $n = longueur($t)
-  $i = 0
-  tant_que ($i < $n) {
-    $fin = x_pos(x_sub($t, $i, $n), "|")
-    si ($fin < 0) { $fin = $n - $i }
-    $ent = x_sub($t, $i, $i + $fin)
-    $sep = x_pos($ent, ":")
-    si ($sep >= 0) {
-      si (x_sub($ent, $sep + 1, longueur($ent)) == $nom) { retour x_ent(x_sub($ent, 0, $sep)) }
-    }
-    $i = $i + $fin + 1
-  }
+  si (cle_existe($t, $nom)) { retour x_ent(chaine($t[$nom])) }
   retour -1
 }
 fn x_func_lbl($nom: chaine) -> entier {
@@ -2611,7 +2626,7 @@ fn x_parse($src: chaine) -> entier {
       }
       joindre($x_fn, $nm)
       joindre($x_fnslot, $slot)
-      joindre($x_fnam, x_noms($noms))
+      joindre($x_fnam, x_noms_tab($noms))
       joindre($x_fop, longueur($x_ops))
       joindre($x_fnop, longueur($ops))
       joindre($x_flbl, x_new())
