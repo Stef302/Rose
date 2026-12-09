@@ -20,6 +20,12 @@
 #                      sauf avec --source-only).
 #   --sortie D         dossier de l'ELF produit (défaut /tmp/opencode/moteur_complet).
 #   --source-only      régénorer seulement compilateur/moteur_complet.rose.
+#   --shards K         front-end en K shards parallèles (même ELF au bit près,
+#                      3 à 5 fois plus rapide ; exige un C0 moteur complet).
+#   --par P            shards simultanés (défaut 2).
+#   --memoire M        plafond mémoire par shard (défaut 2G).
+#   --reference R.rir  RIR monolithique pour le garde-fou (sinon généré et
+#                      gardé en cache une seule fois).
 #
 # Code de sortie : 0 si la composition est vérifiée et l'ELF a le magic
 # ELF64 aarch64 attendu, 1 sinon.
@@ -30,12 +36,20 @@ C0=""
 OUT="/tmp/opencode/moteur_complet"
 SOURCE_ONLY=0
 FORCER=0
+SHARDS=0
+PAR=2
+MEMOIRE=2G
+REFERENCE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --compilateur) C0="${2:-}"; shift 2 ;;
     --sortie) OUT="${2:-}"; shift 2 ;;
     --source-only) SOURCE_ONLY=1; shift ;;
     --force) FORCER=1; shift ;;
+    --shards) SHARDS="${2:-2}"; shift 2 ;;
+    --par) PAR="${2:-2}"; shift 2 ;;
+    --memoire) MEMOIRE="${2:-2G}"; shift 2 ;;
+    --reference) REFERENCE="${2:-}"; shift 2 ;;
     -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) echo "OPTION INCONNUE : $1" >&2; exit 1 ;;
     *) break ;;
@@ -225,7 +239,32 @@ if [[ "${ROSE_BUILD_CACHE:-1}" != "0" ]]; then
 fi
 
 : > "$ELF"
-( cd "$OUT" && "$C0" "$DEST" > "$ELF" 2> "$OUT/moteur_complet.err" )
+if [[ $SHARDS -gt 1 ]]; then
+  # Front-end parallèle par shards (scripts/build_shards.sh) : même ELF au
+  # bit près (vérifié 09/12), mais 3 à 5 fois plus rapide. Exige un C0
+  # exposant `rir` et `aot-rir` (le moteur complet ; le C0 restreint ne les a pas).
+  if ! "$C0" aide 2>/dev/null | grep -q 'rir prog.rose'; then
+    echo "ECHEC : --shards exige un C0 exposant la commande rir (moteur complet)" >&2
+    exit 1
+  fi
+  REF_ARGS=()
+  if [[ -n "$REFERENCE" && -f "$REFERENCE" ]]; then
+    REF_ARGS=(--reference "$REFERENCE")
+  else
+    # Garde-fou sans référence fournie : en générer une et la garder en cache
+    # (premier build monolithique payé une fois, réutilisé ensuite).
+    REF="$OUT/ref_$(sha256sum "$DEST" | cut -d' ' -f1).rir"
+    if [[ ! -s "$REF" ]]; then
+      echo "GARDE-FOU : génération du RIR de référence (une seule fois) ..."
+      "$C0" rir "$DEST" > "$REF" 2> "$OUT/reference.err" || { echo "ECHEC de la référence" >&2; exit 1; }
+    fi
+    REF_ARGS=(--reference "$REF")
+  fi
+  bash "$ROOT/scripts/build_shards.sh" --c0 "$C0" --source "$DEST" --sortie "$ELF" \
+    --shards "$SHARDS" --par "$PAR" --memoire "$MEMOIRE" "${REF_ARGS[@]}"
+else
+  ( cd "$OUT" && "$C0" "$DEST" > "$ELF" 2> "$OUT/moteur_complet.err" )
+fi 
 rc=$?
 magic="$(od -An -tx1 -N4 "$ELF" 2>/dev/null | tr -d ' \n')"
 machine="$(od -An -tu2 -j18 -N2 "$ELF" 2>/dev/null | tr -d ' \n')"
