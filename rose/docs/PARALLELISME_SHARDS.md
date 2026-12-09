@@ -72,3 +72,19 @@ pas un octet du résultat. Le garde-fou `--reference` (RIR réassemblé comparé
 au monolithique bloc à bloc) passe : aucun écart.
 
 Réduction totale depuis l'origine : 38 min 41 s → 12 min 5 s, soit **×3,2**.
+
+### K=4 (même méthode, garde 900 Mo/shard)
+
+| Build | Total |
+|---|---|
+| **Par shards K=4, par=4** | **6 min 47 s** (407 s = 345 s front-end + 62 s émission) |
+
+Sha256 du binaire K=4 = `196274b809e94b6096c33b7d72c01a489aeed4c1d998b4b4915f59cb98215411`,
+toujours identique au monolithique. **Réduction totale : 38 min 41 s → 6 min 47 s
+(×5,7)**, sans changer un octet du résultat. Le plancher fixe par shard
+(~99 s : parsing des signatures + niveau supérieur) devient dominant : K=8
+n'apporterait guère plus.
+
+La voie est intégrée : `scripts/build_moteur_sans_rust.sh --shards K --par P`
+(avec `--reference` optionnel ; sans référence, un RIR de référence est généré
+une fois puis gardé en cache).
