@@ -8,10 +8,10 @@
 ![Self-host](https://img.shields.io/badge/self--host-partiel-E6202A?style=for-the-badge)
 ![Licence](https://img.shields.io/badge/licence-MIT-8CE026?style=for-the-badge)
 
-> **Statut de publication : préparation, pas encore publiée.** La release GitHub
-> `v0.1.98` n'existe pas encore. Le build PE Windows est bloqué faute d'un C0
-> source→ELF valide ; ne téléchargez pas d'ancien installateur en le prenant
-> pour la version 0.1.98.
+> **Statut de publication : publiée sous `v0.1.98-fix6`.** Les téléchargements
+> officiels sont les assets de cette release GitHub et le site
+> <https://stef302.github.io/Rose/>. L'installateur Windows est en cours de
+> reconstruction : les exe précédents pouvaient ne rien afficher sur Windows.
 
 ## Rose, en bref
 
@@ -44,16 +44,20 @@ refusées explicitement.
   l'émission livrés ont été pilotés par le binaire de référence.
 - **VS Code** : VSIX `rose-langage-0.1.98.vsix` préparé.
 - **Skill Rose** : archive 0.1.98 préparée et publiée dans le dépôt skill.
-- **Windows x64** : les cinq artefacts 0.1.98 ne sont pas reconstruits.
+- **Windows x64** : cinq artefacts PE32+ produits par les émetteurs Rose ;
+  l'installateur télécharge ses fichiers depuis la release (URL vérifiées).
+  La sortie console sous Windows est en cours de correction et de vérification
+  sur un runner Windows réel.
 
 ### Auto-hébergement : partiel
 
 Le moteur Linux arm64 0.1.98 a bien été produit par Rose/C0, sans outil de
 compilation externe. Le WASM et la transpilation JavaScript Android utilisent encore le
-binaire de référence ; le bootstrap initial a également requis un oracle. Le
-C0 source→ELF nécessaire au build Windows n'a pas été retrouvé après le
-redémarrage. Le compilateur complet n'est donc pas revendiqué comme entièrement
-self-hosté.
+binaire de référence ; le bootstrap initial a également requis un oracle.
+Le compilateur complet n'est donc pas revendiqué comme entièrement
+self-hosté. Le build du moteur par C0 prend 28 min 47 s en monolithique et
+6 min 47 s en front-end parallèle par shards (même ELF au bit près,
+`rose/docs/PARALLELISME_SHARDS.md`).
 
 ## Performances mesurées du moteur auto-hébergé
 
@@ -85,15 +89,13 @@ Artefacts présents dans la branche de préparation :
 
 | Asset | SHA-256 |
 |---|---|
-| `rose-aarch64-linux` | `7605c64fa95a412d928e6450abdd07b193b58e2dd1c18352922079af17f3366e` |
+| `rose-aarch64-linux` | `196274b809e94b6096c33b7d72c01a489aeed4c1d998b4b4915f59cb98215411` |
 | `rose-android-0.1.98.apk` | `53a7a7033435694847fc78c78a1277749a5f6cc65a49106f86069766f3017318` |
 | `rose-wasm.wasm` | `c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe` |
 | `rose-langage-0.1.98.vsix` | `f713d9789b559cd3aeca2e462b85d279b4c08ee9b08cd1f37713b3d7c3854f4c` |
 | `rose-skill.zip` | `3480d3585dfefad5e7a29a4b623113a18b7e47c1f02e00ce0e5dec2bc54a4d5e` |
 
-Ces empreintes sont calculées sur les fichiers du worktree de préparation ;
-elles ne constituent pas une preuve de publication. Les PE Windows manquants
-bloquent la release.
+Le `SHA256SUMS` de la release fait foi pour les fichiers réellement publiés.
 
 ## Documentation
 
