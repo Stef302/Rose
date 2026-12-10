@@ -36,6 +36,15 @@ jobs:
           $out = & .\rose.exe version 2>&1 | Out-String
           if ($out -notmatch '0\.1\.98') { throw "VERSION INCORRECTE : attendu 0.1.98 dans : $out" }
 
+      - name: rose_trace.exe version (marqueurs de localisation, informatif)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Invoke-WebRequest -Uri 'https://github.com/Stef302/Rose/releases/latest/download/rose_trace.exe' -OutFile rose_trace.exe
+          $out = & .\rose_trace.exe version 2>&1 | Out-String
+          Write-Host "--- rose_trace.exe version (rc=$LASTEXITCODE) :"
+          Write-Host $out
+
       - name: rose-shell.exe version (doit dire 0.1.98)
         shell: pwsh
         run: |
