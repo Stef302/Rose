@@ -514,5 +514,97 @@ Avant : `>> i` → `X64 : forme non couverte : c`, émission rc=2, exe de
   pas `(c ...)` du tout.
 - `>>` du PE n'ajoute pas de saut de ligne (divergence préexistante).
 
+---
+
+# Suite 4 du 10/12/2026 : le PE du moteur complet, AV et lenteur
+
+Point de départ : `d909e1d` + 11 patches. Le PE complet reconstruit
+(`/tmp/opencode/win_build/rose.exe`, 2 773 504 o) donne, sur le runner
+Windows natif : `rose.exe version` → `0xC0000005` (violation d'accès), sans
+aucune sortie. Sous wine local : 99 % CPU pendant 30 min, jamais de
+résultat. `rose.exe` sans argument et `>> 2+2` se comportent comme
+`version` (l'initialisation est en cause, pas le dispatch `version`).
+
+## Boucle ou lenteur ? Mesuré : LENTEUR sous wine
+
+La journalisation qemu doit être lue par TOUS les process (wine re-exec le
+PE via binfmt) : `-D fichier` est tronqué par chaque nouveau process, donc
+`QEMU_LOG_FILENAME=/dev/fd/3` avec `3> >(cat >> log)` (fd hérité). Résultats
+sur `rose.exe version` :
+
+- `-d exec` (2 s) : 2 484 440 traces au total, dont **1 484 seulement** dans
+  le moteur (`0x140…`), sur 723 PC distincts ; le PC moteur le plus exécuté
+  l'est **48 fois**. Aucun PC ne boucle.
+- `-d in_asm` (20 s) : 724 blocs moteur traduits, répartis sur tout l'image
+  (0x140001000 → 0x1402a3cf7). Le moteur PROGRESSE.
+
+Conclusion : sous wine, le temps part dans l'émulation qemu + les appels
+Win32 (registre, tas, fichiers), pas dans une boucle du moteur. Avec
+`WINEDEBUG=+relay`, la même exécution finit même par `ucrtbase.exit(0)` en
+3 s (sensibilité au timing : non probant). C'est bien une AV spécifique au
+PE/Windows.
+
+## Le moteur ELF du même RIR fonctionne
+
+`/tmp/opencode/win_build/moteur.elf version` → bannière, rc=0. La logique
+Rose est saine : le défaut est dans le runtime/ABI spécifique au PE.
+
+## Sondes de primitives (PE) et défauts corrigés
+
+Sonde :
+
+```
+>> chaine(42) >> entier("123") >> "ab" + "cd"
+$s = "x" ; boucle 100 × $s = $s + "y" ; >> longueur($s)
+>> ordre("A") >> caractere(66) >> partie_entiere(7 / 2) >> 7 % 2 >> 2 ^ 10
+```
+
+Oracle : `42 123 abcd 101 65 B 3 1 1024`. Avant : plantage / valeurs
+fausses ; après la série : `42123abcd10165B011024`, rc=0. Le `0` en 7e
+position est `partie_entiere(7 / 2)` : le littéral est `(f 7/2)` (rationnel),
+non représentable dans le runtime PE (voir limites).
+
+Défauts corrigés (7 patches ordonnés) :
+
+1. **concat** : `and rdx` au lieu de rcx (masquait le 2e opérande), base
+   `rax` non masquée, taille `r8` au lieu de 24+noct1+noct2, champs [8]/[16]
+   faux (2×noct2), espace d'ombre (cadre 96 → 128), et l'appel depuis le
+   helper binaire passait `rdx = rcx` (`x_mov(2,1)`) au lieu de l'opérande
+   droite. Mesure : `"a"+"b"` → `aa` avant, `ab` après.
+2. **joindre** : descripteur pris dans rax non chargé ; taille du nouveau
+   tableau `shl rax` sur le mauvais registre ; borne de copie relue depuis
+   `rax` non chargé ; SIB de copie/écriture sur les mauvais registres
+   (`rdx`/`r11` au lieu de `rax`) ; valeur finale relue dans `rdx` clobberé.
+   Mesure : `joindre` 300 fois une liste → plantage avant, `301298298`
+   (longueur 301, [299]=298) après.
+3. **chaine** : test de tag comparé à la valeur, `div` sans `xor rdx,rdx`
+   (#DE au 2e chiffre), zéro écrit avec `r10 = 1` (adresse 1) au lieu du
+   tampon, `make_str` appelé avec `rcx = valeur` au lieu du tampon, et le
+   test de signe écrasait `r10` (pointeur des chiffres) par le signe.
+4. **entier** : lecture des octets sur le descripteur au lieu des données,
+   test `cmp r11, 9` comparé à `r9`, signe perdu (r10 réutilisé) et testé sur
+   le tag de la chaîne.
+5. **ordre** : argument jamais sauvegardé dans le cadre (`[rbp-8]` lu
+   vide) et adresse des données non masquée.
+6. **caractere** : argument jamais sauvegardé, `sar rax` au lieu de
+   l'argument, écriture à `[cp-64]` au lieu du tampon.
+7. **partie_entiere** : lisait `[rbp-8]` jamais rempli, `and rdx` et
+   `cmp rax, rax` (branche morte) ; renvoyait 0.
+
+## Limites restantes (non corrigées)
+
+- `(f 7/2)` (littéral rationnel) : le PE n'a pas de type rationnel ;
+  `x_ent("7/2")` vaut 0. Hors périmètre.
+- `(n --5)` : le RIR imprime `-5` en `--5` dans un argument d'appel, et
+  `x_ent("--5")` vaut 0. Le moteur self-host ELF exécute `-5` correctement
+  car il lit la SOURCE, pas le RIR : défaut de round-trip RIR en amont.
+- L'AV du PE complet n'a PAS été reproduite sous wine dans le temps
+  imparti : les PE réduits (niveaux 1 à 3 du graphe d'appels) terminent
+  sans message d'AV (rc=29) ou sont trop lents. Le juge reste le runner
+  natif. Les corrections ci-dessus suppriment sept causes réelles de
+  plantage/ corruption mémoire du runtime PE ; elles sont nécessaires
+  mais peut-être pas suffisantes pour l'AV finale.
+
+
 
 
