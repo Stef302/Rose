@@ -47,9 +47,9 @@ say "3. MONTAGE D'UN WINE amd64 SOUS QEMU (aucun root, fichiers dans $WORK)"
 deb_urls=(
   'wine64_9.0~repack-4build3_amd64.deb|http://archive.ubuntu.com/ubuntu/pool/universe/w/wine/wine64_9.0~repack-4build3_amd64.deb'
   'libwine_9.0~repack-4build3_amd64.deb|http://archive.ubuntu.com/ubuntu/pool/universe/w/wine/libwine_9.0~repack-4build3_amd64.deb'
-  'libc6_2.39-0ubuntu8.12_amd64.deb|http://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.39-0ubuntu8.12_amd64.deb'
+  'libc6_2.44-1ubuntu3_amd64.deb|http://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.44-1ubuntu3_amd64.deb'
   'libunwind8_1.8.3-0ubuntu1_amd64.deb|http://archive.ubuntu.com/ubuntu/pool/main/libu/libunwind/libunwind8_1.8.3-0ubuntu1_amd64.deb'
-  'liblzma5_5.8.4-1_amd64.deb|http://archive.ubuntu.com/ubuntu/pool/main/x/xz-utils/liblzma5_5.8.4-1_amd64.deb'
+  'liblzma5_5.8.4-1ubuntu2_amd64.deb|http://archive.ubuntu.com/ubuntu/pool/main/x/xz-utils/liblzma5_5.8.4-1ubuntu2_amd64.deb'
   'zlib1g_1.3.dfsg+really1.3.2-3ubuntu1.1_amd64.deb|http://archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.2-3ubuntu1.1_amd64.deb'
   'libz-mingw-w64_1.3.1+dfsg-1_all.deb|http://archive.ubuntu.com/ubuntu/pool/universe/libz/libz-mingw-w64/libz-mingw-w64_1.3.1+dfsg-1_all.deb'
   'libgcc-s1_14-20240412-0ubuntu1_amd64.deb|http://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/libgcc-s1_14-20240412-0ubuntu1_amd64.deb'
