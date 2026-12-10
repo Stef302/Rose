@@ -38,6 +38,7 @@ jobs:
 
       - name: rose_trace.exe version (marqueurs de localisation, informatif)
         shell: pwsh
+        if: always()
         continue-on-error: true
         run: |
           Invoke-WebRequest -Uri 'https://github.com/Stef302/Rose/releases/latest/download/rose_trace.exe' -OutFile rose_trace.exe
