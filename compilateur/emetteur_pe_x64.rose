@@ -2377,24 +2377,25 @@ fn x_emit_write_file($lbl: entier, $alloc: entier, $pathbuf: entier, $depuis_lis
 fn x_emit_write_std($lbl: entier, $hconst: entier) -> entier {
   x_mark($lbl)
   x_prologue(x_frame())
-  x_mem(137, 2, -8)                  # données (rdx)
-  xb(185); xb(245); xb(255); xb(255); xb(255)
-  si ($hconst == -12) { xb(185); xb(244); xb(255); xb(255); xb(255) }  # mov ecx, -12
+  x_mem(137, 1, -8)                  # chemin (ignoré : écriture sur handle standard)
+  x_mem(137, 2, -96)                 # données
+  si ($hconst == -12) { xb(185); xb(244); xb(255); xb(255); xb(255) }
+  sinon { xb(185); xb(245); xb(255); xb(255); xb(255) }   # mov ecx, -11
   x_call_iat(0)                     # GetStdHandle
-  x_mem(137, 0, -16)                 # handle
-  x_mem(139, 0, -8)
+  x_mem(137, 0, -56)                 # handle
+  x_mem(139, 0, -96)                 # rax = données
   x_and_imm8(0, 248)
   x_ldq(9, 0, 16)                    # noct
-  x_mem(137, 9, -24)
+  x_mem(137, 9, -32)
   x_addi(0, 24)                     # octets de la chaîne
-  x_mem(137, 0, -32)
-  x_mem(139, 1, -16)
-  x_mem(139, 2, -32)
-  x_mem(139, 8, -24)
-  x_mem(141, 9, -40)
+  x_mem(137, 0, -48)
+  x_mem(139, 1, -56)                 # handle
+  x_mem(139, 2, -48)                 # tampon
+  x_mem(139, 8, -32)                 # noct
+  x_mem(141, 9, -64)                 # &écrits
   x_movimm(10, 0); x_stq_rsp(32, 10)
   x_call_iat(1)                     # WriteFile
-  x_mem(139, 0, -24)
+  x_mem(139, 0, -32)
   x_shl_rax(3)
   x_epilogue()
   retour 0
@@ -3380,13 +3381,6 @@ si (nb_arguments() >= 1) {
     $x_truth_lbl = $h_truth
     $x_idx_lbl = $h_idx
     $x_lst_lbl = $h_list
-    x_compile_fonction($principal, $principal, $printl)
-    $i = 0
-    tant_que ($i < $nfn) {
-      si ($i != $principal) { x_compile_fonction($i, $principal, $printl) }
-      $i = $i + 1
-    }
-    # Émet TOUS les helpers runtime dans .text.
   $h_alloc = x_new()
   $h_free = x_new()
   $h_scan = x_new()
@@ -3418,6 +3412,14 @@ si (nb_arguments() >= 1) {
   $prim_ecrirebin_lbl = x_new()
   $prim_repertoire_lbl = x_new()
   $prim_creerrep_lbl = x_new()
+    $x_binop_lbl = $x_bin_lbl[0]
+      x_compile_fonction($principal, $principal, $printl)
+    $i = 0
+    tant_que ($i < $nfn) {
+      si ($i != $principal) { x_compile_fonction($i, $principal, $printl) }
+      $i = $i + 1
+    }
+    # Émet TOUS les helpers runtime dans .text.
   x_emit_alloc($h_alloc)
   x_emit_free($h_free)
   x_emit_scan_args($h_scan)
