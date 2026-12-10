@@ -708,6 +708,28 @@ fn x_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       x_emit_chaine_lit($t[$pos + 2])
       retour $pos + 4
     }
+    # (c R I) = complexe R + I·i : littéral constant. Le moteur self-host n'a
+    # pas de type complexe (l'émetteur ELF ne le gère pas non plus) : on rend
+    # la FORME AFFICHABLE du moteur natif sous forme de chaîne, et un entier
+    # quand la partie imaginaire est nulle. L'arithmétique sur ces valeurs
+    # n'est pas celle des complexes (limite documentée).
+    si ($head == "c") {
+      $cr = x_ent($t[$pos + 2])
+      $ci = x_ent($t[$pos + 3])
+      si ($ci == 0) { x_movimm(0, 8 * $cr) }
+      sinon {
+        $txt = ""
+        si ($cr != 0) { $txt = chaine($cr) }
+        si ($ci > 0) {
+          si (longueur($txt) > 0) { $txt = $txt + "+" }
+          si ($ci == 1) { $txt = $txt + "i" } sinon { $txt = $txt + chaine($ci) + "i" }
+        } sinon {
+          si ($ci == -1) { $txt = $txt + "-i" } sinon { $txt = $txt + chaine($ci) + "i" }
+        }
+        x_emit_chaine_lit("\"" + $txt + "\"")
+      }
+      retour $pos + 5
+    }
     si ($head == "lst" ou $head == "liste") {
       $p = $pos + 2
       $k = 0

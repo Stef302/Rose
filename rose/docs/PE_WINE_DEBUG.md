@@ -458,4 +458,61 @@ place (dernier `inserer` gagne), suppression d'une clé absente (sans effet).
   périmètre table (les boucles ne sont pas nécessaires au critère).
 - `>>` du PE n'ajoute pas de saut de ligne, contrairement à l'oracle natif.
 
+---
+
+# Suite 3 du 10/12/2026 : `(c N K)`, boucles et fonctions
+
+Point de départ : commit `47419e7`.
+
+## Correction d'analyse : `(c N K)` n'est PAS une variable locale
+
+`(c N K)` est un **littéral complexe** `N + K·i`, produit par le
+front-end (`lsrc_atom`, `moteur_complet.rose`) pour `i` (unité imaginaire,
+`(c 0 1)`) et `4i` (`(c 0 4)`). Preuve : `rose run` affiche `i`, `4i`,
+`2+3i`. Le `forme non couverte : c` observé venait d'un programme écrivant
+`i` nu : le front-end l'a traité comme l'unité imaginaire, pas comme le
+compteur (heuristique `lsrc_i_est_compteur`), d'où le jeton `c`.
+
+Conséquence : le programme du critère, qui utilise `$s` et `$i` (slots
+réels), **passait déjà** sur `47419e7` :
+
+```
+$s = 0 ; $i = 0
+tant_que ($i < 5) { $s = $s + $i ; $i = $i + 1 }
+>> $s
+fn carre($x: entier) -> entier { retour $x * $x }
+>> carre(7)
+```
+
+Mesures : `1049` (10 puis 49), rc=0 ; oracle `10\n49`.
+
+## Formes voisines vérifiées
+
+Programme en boucle/fonction ci-dessus, plus un RIR écrit à la main pour
+les formes non-abstraites :
+
+- `affect slot` / `affect_ast slot` : boucle du critère et RIR à la main ;
+- `saut` / `saut_si_faux` (non-abstrait) : RIR `saut_si_faux 4 (bin < slot 0
+  entier 3)` → `3`, rc=0 ;
+- `appel` / `app` : `carre(7)` → `49` ;
+- `tant_que` : `10`, rc=0.
+
+## Correctif livré
+
+`patch_loop_1_complexe.diff` : `x_eval` traite `(c R I)` comme un littéral
+constant affichable - chaîne `"i"`, `"4i"`, `"2+3i"`, `"2-i"`, `"-i"` (forme
+du moteur natif), ou entier `R` quand `I == 0`.
+
+Avant : `>> i` → `X64 : forme non couverte : c`, émission rc=2, exe de
+0 octet. Après : `>> i` et `>> 4i` → `i4i`, rc=0.
+
+## Limites
+
+- L'arithmétique sur ces littéraux n'est PAS l'arithmétique complexe
+  (`i * i` ne donne pas `-1`) : la valeur est une chaîne. Le moteur natif,
+  lui, a un vrai type complexe. L'émetteur ELF self-host ne gère d'ailleurs
+  pas `(c ...)` du tout.
+- `>>` du PE n'ajoute pas de saut de ligne (divergence préexistante).
+
+
 
