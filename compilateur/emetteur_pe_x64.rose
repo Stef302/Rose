@@ -3144,7 +3144,7 @@ fn x_pe($bin: chaine) -> chaine {
   $out = $out + u32le(0)
   $out = $out + u32le($size_image) + u32le(1024) + u32le(0)
   $out = $out + u16le(3) + u16le(33120)          # CUI, 0x8160
-  $out = $out + u64le(1048576) + u64le(4096) + u64le(1048576) + u64le(4096)
+  $out = $out + u64le(67108864) + u64le(1048576) + u64le(1048576) + u64le(4096)
   $out = $out + u32le(0) + u32le(16)
   $out = $out + pe_z(8)
   $out = $out + u32le($rva_data + $imp_off) + u32le(60)  # 2 DLL + descripteur nul
