@@ -46,20 +46,27 @@ jobs:
           Write-Host "--- rose_trace2.exe version (rc=$LASTEXITCODE) :"
           Write-Host $out
 
-      - name: "rose.exe plantage : extraire le décalage fautif (événement Windows)"
+      - name: "rose.exe plantage : dump local et adresse fautive"
         shell: pwsh
         if: always()
         continue-on-error: true
         run: |
+          $dumps = Join-Path $PWD 'dumps'
+          New-Item -ItemType Directory -Path $dumps -Force | Out-Null
+          New-Item -Path 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\rose.exe' -Force | Out-Null
+          Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\rose.exe' -Name DumpFolder -Value $dumps
+          Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\rose.exe' -Name DumpType -Value 1
           & .\rose.exe version *> $null
-          Start-Sleep -Seconds 2
-          $ev = Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000} -MaxEvents 10 -ErrorAction SilentlyContinue |
-                Where-Object { $_.Message -match 'rose\.exe' } | Select-Object -First 1
-          if ($ev) {
-            Write-Host "Application Error :"
-            Write-Host $ev.Message
-            $ev.Properties | ForEach-Object { Write-Host ("  " + $_.Value) }
-          } else { Write-Host "aucun événement 1000 pour rose.exe" }
+          Start-Sleep -Seconds 3
+          Get-ChildItem $dumps | ForEach-Object { Write-Host ("dump : " + $_.Name + " " + $_.Length + " o") }
+
+      - name: Publier le dump
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: dump-rose
+          path: dumps/
 
       - name: rose-shell.exe version (doit dire 0.1.98)
         shell: pwsh
