@@ -28,8 +28,12 @@ jobs:
       - name: rose.exe version (doit dire 0.1.98)
         shell: pwsh
         run: |
+          foreach ($cmd in @('version','info','aide')) {
+            $out = & .\rose.exe $cmd 2>&1 | Out-String
+            Write-Host "--- rose.exe $cmd (rc=$LASTEXITCODE) :"
+            Write-Host $out
+          }
           $out = & .\rose.exe version 2>&1 | Out-String
-          Write-Host $out
           if ($out -notmatch '0\.1\.98') { throw "VERSION INCORRECTE : attendu 0.1.98 dans : $out" }
 
       - name: rose-shell.exe version (doit dire 0.1.98)
