@@ -3261,8 +3261,35 @@ si (nb_arguments() >= 1) {
     # Les étiquettes de primitive doivent exister AVANT la compilation des
     # fonctions : sinon tous les appels retombent sur le label 0, donc sur la
     # PREMIÈRE primitive émise (mesuré : argument/nb_arguments -> longueur).
-    # On ne corrige ici que les deux primitives de cette mission ; les autres
-    # restent sur le label 0 (bug préexistant, hors mission).
+    # TOUTES les étiquettes de primitive doivent exister AVANT la compilation
+    # des fonctions : sinon tous les appels retombent sur le label 0 (la
+    # première primitive émise). C'était le cas mesuré : argument rendait
+    # longueur, et le moteur Windows bouclait (STATUS_STACK_OVERFLOW).
+    $prim_longueur_lbl = x_new()
+    $prim_joindre_lbl = x_new()
+    $prim_sous_lbl = x_new()
+    $prim_chaine_lbl = x_new()
+    $prim_entier_lbl = x_new()
+    $prim_quitter_lbl = x_new()
+    $prim_lire_texte_lbl = x_new()
+    $prim_ordre_lbl = x_new()
+    $prim_ecrire_bytes_lbl = x_new()
+    $prim_inserer_lbl = x_new()
+    $prim_caractere_lbl = x_new()
+    $prim_table_lbl = x_new()
+    $prim_partie_lbl = x_new()
+    $prim_hasard_lbl = x_new()
+    $prim_temps_lbl = x_new()
+    $prim_flottant_lbl = x_new()
+    $prim_graine_lbl = x_new()
+    $prim_erreur_lbl = x_new()
+    $prim_supprimer_lbl = x_new()
+    $prim_ecriretexte_lbl = x_new()
+    $prim_cleexiste_lbl = x_new()
+    $prim_lireoct_lbl = x_new()
+    $prim_ecrirebin_lbl = x_new()
+    $prim_repertoire_lbl = x_new()
+    $prim_creerrep_lbl = x_new()
     $prim_argument_lbl = x_new()
     $prim_nbargs_lbl = x_new()
     x_compile_fonction($principal, $principal, $printl)
