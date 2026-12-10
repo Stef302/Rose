@@ -718,7 +718,7 @@ fn x_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         $k = $k + 1
       }
       # x_make_list : RCX = nombre d'éléments, RDX = adresse des valeurs
-      x_mov(1, 9)
+      x_movimm(1, $k)
       x_mem(141, 2, x_bin_off($d))
       x_call_lbl($x_lst_lbl)
       retour $p + 1
@@ -726,7 +726,7 @@ fn x_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
     # forme vide : (lstvide <ty>) — un seul jeton de type puis ')'.
     si ($head == "lstvide") {
       # RCX = 0 éléments, RDX = adresse du scratch → même x_make_list.
-      x_mov(1, 9)
+      x_movimm(1, 0)
       x_mem(141, 2, x_bin_off($d))
       x_call_lbl($x_lst_lbl)
       $p = $pos + 2
@@ -766,7 +766,7 @@ fn x_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       x_mov(2, 0)                        # RDX = droite étiquetée
       x_mem(139, 1, x_bin_off($d))       # RCX = gauche étiquetée
       x_movimm(8, $code)                 # R8 = opcode
-      x_call_lbl($x_binop_lbl)
+      x_call_lbl($x_bin_lbl[$code])
       retour $p + 1
     }
     si ($head == "app" ou $head == "appel" ou $head == "appel_rir") {
@@ -1106,10 +1106,8 @@ fn x_emit_make_str($lbl: entier, $alloc: entier) -> entier {
   x_mem(137, 1, -8)
   x_mem(137, 2, -16)
   x_mem(137, 8, -24)
-  x_mov(0, 8)
-  x_mem(139, 10, -24)
-  x_add(0, 10)                               # 8 + noct
-  x_addi(0, 7)
+  x_mem(139, 0, -24)                         # noct
+  x_addi(0, 31)                              # 24 + noct, arrondi à 8
   xb(72); xb(131); xb(224); xb(248)          # and rax, -8
   x_mem(137, 0, -32)
   x_mem(139, 1, -32)
@@ -1229,10 +1227,10 @@ fn x_emit_make_list($lbl: entier, $alloc: entier) -> entier {
   x_prologue(96)
   x_mem(137, 1, -8)
   x_mem(137, 2, -16)
-  x_mem(139, 1, -8)
+  x_mem(139, 0, -8)                          # rax = count
   x_addi(0, 8)                               # capacité = count + 8
   x_mem(137, 0, -24)
-  x_mov(1, 0)
+  x_movimm(1, 32)                            # descripteur = 32 octets
   x_call_lbl($alloc)                         # descripteur 32 octets
   x_mem(137, 0, -32)
   x_mem(139, 0, -24)
@@ -1253,6 +1251,7 @@ fn x_emit_make_list($lbl: entier, $alloc: entier) -> entier {
   x_movimm(9, 0)
   $Lloop = x_new()
   $Ldone = x_new()
+  x_mem(139, 2, -16)                         # RDX = src (clobberé par les alloc)
   x_mark($Lloop)
   x_mem(139, 10, -8)
   x_cmp(9, 10)
@@ -1401,22 +1400,24 @@ fn x_emit_bin_helper($code: entier, $lbl: entier, $truth: entier, $concat: entie
   si ($code == 12 ou $code == 13) {
     x_branch(233, $Llog)
   } sinon si ($code >= 6) {
+    # chaîne si les DEUX opérandes ont le tag 1, sinon entier
     x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
-    x_cmp(10, 1)
+    xb(73); xb(131); xb(250); xb(1)
     x_branch(133, $Lint)
     x_mov(10, 2); xb(73); xb(131); xb(226); xb(7)
-    x_cmp(10, 1)
+    xb(73); xb(131); xb(250); xb(1)
     x_branch(133, $Lint)
     x_mem(139, 1, -8)
     x_mov(2, 1)
     x_call_lbl($strcmp)
     x_branch(233, $Lstr)
   } sinon si ($code == 0) {
+    # concaténation si les DEUX opérandes sont des chaînes
     x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
-    x_cmp(10, 1)
+    xb(73); xb(131); xb(250); xb(1)
     x_branch(132, $Lconcat)
     x_mov(10, 2); xb(73); xb(131); xb(226); xb(7)
-    x_cmp(10, 1)
+    xb(73); xb(131); xb(250); xb(1)
     x_branch(132, $Lconcat)
     x_branch(233, $Lint)
   } sinon {
@@ -1424,15 +1425,15 @@ fn x_emit_bin_helper($code: entier, $lbl: entier, $truth: entier, $concat: entie
   }
   x_mark($Lconcat)
   x_mem(139, 1, -8)
-  x_mov(2, 1); xb(73); xb(131); xb(226); xb(7)
-  x_cmp(2, 1)
+  x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
+  xb(73); xb(131); xb(250); xb(1)
   x_branch(132, $Lcl)
   x_call_lbl($chaine)
   x_mem(137, 0, -8)
   x_mark($Lcl)
   x_mem(139, 2, -16)
-  x_mov(2, 1); xb(73); xb(131); xb(226); xb(7)
-  x_cmp(2, 1)
+  x_mov(10, 2); xb(73); xb(131); xb(226); xb(7)
+  xb(73); xb(131); xb(250); xb(1)
   x_branch(132, $Lcr)
   x_call_lbl($chaine)
   x_mem(137, 0, -16)
@@ -1449,10 +1450,8 @@ fn x_emit_bin_helper($code: entier, $lbl: entier, $truth: entier, $concat: entie
   x_shl_rax(3)
   x_branch(233, $Lfin)
   x_mark($Lint)
-  x_mem(139, 0, -8)
-  x_sar_rax(3)
-  x_mem(139, 10, -16)
-  xb(73); xb(131); xb(250); xb(3)
+  x_mem(139, 0, -8); x_sar_rax(3)            # gauche -> entier
+  x_mem(139, 10, -16); xb(73); xb(193); xb(250); xb(3)   # droite -> entier
   si ($code == 0) { x_add(0, 10)
   } sinon si ($code == 1) { x_subreg(0, 10)
   } sinon si ($code == 2) { xb(73); xb(15); xb(175); xb(194)
@@ -1461,8 +1460,8 @@ fn x_emit_bin_helper($code: entier, $lbl: entier, $truth: entier, $concat: entie
   } sinon si ($code == 5) {
     x_movimm(11, 1)
     x_mark($Lpw)
-    x_cmp(10, 0)
-    x_branch(142, $Lpwe)                     # jle
+    xb(73); xb(131); xb(250); xb(0)          # cmp r10, 0
+    x_branch(142, $Lpwe)                    # jle
     xb(76); xb(15); xb(175); xb(216)         # imul r11, rax
     x_subi(10, 1)
     x_branch(233, $Lpw)
@@ -1489,8 +1488,6 @@ fn x_emit_bin_helper($code: entier, $lbl: entier, $truth: entier, $concat: entie
   x_mem(139, 0, -56)
   x_mem(139, 9, -64)
   si ($code == 12) { x_rr(33, 9, 0) } sinon { x_rr(9, 9, 0) }
-  xb(133); xb(192)
-  x_shl_rax(3)
   x_mark($Lfin)
   x_epilogue()
   retour 0
@@ -1499,99 +1496,86 @@ fn x_emit_bin_helper($code: entier, $lbl: entier, $truth: entier, $concat: entie
 # x_sous(RCX=chaîne, RDX=a, R8=b) -> RAX = sous-chaîne (indices en points de code)
 fn x_emit_sous($lbl: entier, $make_str: entier) -> entier {
   x_mark($lbl)
-  x_prologue(112)
+  x_prologue(128)
   x_mem(137, 1, -8)
   x_mem(137, 2, -16)
   x_mem(137, 8, -24)
   $Lca = x_new()
   $Lca2 = x_new()
+  $Lcb = x_new()
   $Lcb2 = x_new()
-  $Lcb3 = x_new()
   $Lscan = x_new()
-  $Lone = x_new()
   $Ltwo = x_new()
   $Lthree = x_new()
   $Lfour = x_new()
   $Lnextcp = x_new()
   $Lseto1 = x_new()
   $Lscanend = x_new()
-  $Lo1ok = x_new()
-  $Lo2ok = x_new()
-  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248)
-  x_mem(137, 0, -32)                         # descripteur
-  x_ldq_rax(10, 8); x_mem(137, 10, -40)      # ncp
-  x_ldq_rax(10, 16); x_mem(137, 10, -48)     # noct
-  x_mem(139, 2, -16); x_sar_rax(3); x_mem(137, 0, -56)   # a
-  x_mem(139, 8, -24); x_sar_rax(3); x_mem(137, 0, -64)   # b
-  x_mem(139, 0, -56)
-  xb(72); xb(133); xb(192)
-  x_branch(141, $Lca)                        # a >= 0
+  $Lno1 = x_new()
+  # descripteur : desc = chaîne & -8 ; ncp = [desc+8] ; noct = [desc+16]
+  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
+  x_mem(137, 0, -32)
+  x_ldq_rax(10, 8); x_mem(137, 10, -40)
+  x_ldq_rax(10, 16); x_mem(137, 10, -48)
+  # a = RDX >> 3 ; b = R8 >> 3
+  x_mem(139, 0, -16); x_sar_rax(3); x_mem(137, 0, -56)
+  x_mem(139, 0, -24); x_sar_rax(3); x_mem(137, 0, -64)
+  # a = max(a, 0)
+  x_mem(139, 0, -56); xb(72); xb(133); xb(192)
+  x_branch(137, $Lca)                        # jns
   x_movimm(0, 0); x_mem(137, 0, -56)
   x_mark($Lca)
-  x_mem(139, 0, -56); x_mem(139, 10, -40)
-  x_cmp(0, 10)
-  x_branch(142, $Lca2)
+  # a = min(a, ncp)
+  x_mem(139, 0, -56); x_mem(139, 10, -40); x_cmp(0, 10)
+  x_branch(142, $Lca2)                       # jle
   x_mem(139, 10, -40); x_mem(137, 0, -56)
   x_mark($Lca2)
-  x_mem(139, 0, -64); x_mem(139, 10, -40)
-  x_cmp(0, 10)
-  x_branch(142, $Lcb2)
+  # b = max(b, a)
+  x_mem(139, 0, -64); x_mem(139, 10, -56); x_cmp(0, 10)
+  x_branch(141, $Lcb)                        # jge
+  x_mem(139, 10, -56); x_mem(137, 0, -64)
+  x_mark($Lcb)
+  # b = min(b, ncp)
+  x_mem(139, 0, -64); x_mem(139, 10, -40); x_cmp(0, 10)
+  x_branch(142, $Lcb2)                       # jle
   x_mem(139, 10, -40); x_mem(137, 0, -64)
   x_mark($Lcb2)
-  x_mem(139, 0, -64); x_mem(139, 10, -56)
-  x_cmp(0, 10)
-  x_branch(141, $Lcb3)
-  x_mem(139, 10, -56); x_mem(137, 0, -64)
-  x_mark($Lcb3)
+  # data = desc + 24
   x_mem(139, 0, -32); x_addi(0, 24); x_mem(137, 0, -88)
-  x_movimm(9, 0)                             # octet courant
-  x_movimm(10, 0)                            # point de code courant
-  x_movimm(11, 0)                            # o1
-  x_mem(137, 11, -72)
+  x_movimm(9, 0)                             # i  (octet)
+  x_movimm(10, 0)                            # cp (point de code)
+  x_movimm(11, 0); x_mem(137, 11, -72)        # o1 = 0
   x_mark($Lscan)
-  x_mem(139, 0, -48); x_cmp(9, 0)
-  x_branch(131, $Lscanend)                   # i >= noct
   x_mem(139, 0, -64); x_cmp(10, 0)
-  x_branch(131, $Lscanend)                   # cp >= b
+  x_branch(141, $Lscanend)                   # cp >= b
   x_mem(139, 0, -56); x_cmp(10, 0)
-  x_branch(133, $Lseto1)
-  x_mem(139, 9, -72); x_mem(137, 11, -72)
+  x_branch(133, $Lseto1)                     # cp != a
+  x_mem(137, 9, -72)                         # o1 = i
   x_mark($Lseto1)
-  x_mem(139, 9, -88)
-  xb(70); xb(138); xb(20); xb(9)             # r10b = [rcx+r9]  (SIB 0x09: index=RCX->R9, base=RCX)
-  x_mov(2, 10); xb(72); xb(131); xb(226); xb(248)
-  x_cmp(2, 240)
-  x_branch(141, $Lfour)
-  x_cmp(2, 224)
-  x_branch(141, $Lthree)
-  x_cmp(2, 192)
-  x_branch(141, $Ltwo)
-  x_branch(233, $Lone)
+  x_mem(139, 1, -88)                         # rcx = data
+  xb(70); xb(15); xb(182); xb(28); xb(9)      # movzx r11, byte [rcx+r9]
+  xb(73); xb(129); xb(251); x_imm32(192); x_branch(141, $Ltwo)     # >= 0xC0
+  xb(73); xb(129); xb(251); x_imm32(224); x_branch(141, $Lthree)   # >= 0xE0
+  xb(73); xb(129); xb(251); x_imm32(240); x_branch(141, $Lfour)    # >= 0xF0
+  x_addi(9, 1); x_branch(233, $Lnextcp)
   x_mark($Lfour); x_addi(9, 4); x_branch(233, $Lnextcp)
   x_mark($Lthree); x_addi(9, 3); x_branch(233, $Lnextcp)
-  x_mark($Ltwo); x_addi(9, 2); x_branch(233, $Lnextcp)
-  x_mark($Lone); x_addi(9, 1)
+  x_mark($Ltwo); x_addi(9, 2)
   x_mark($Lnextcp)
   x_addi(10, 1)
   x_branch(233, $Lscan)
   x_mark($Lscanend)
-  x_mem(139, 10, -56)
-  x_cmp(10, 0)
-  x_branch(141, $Lo1ok)
-  x_mem(139, 0, -48); x_mem(137, 11, -72)
-  x_mark($Lo1ok)
-  x_mem(139, 10, -64)
-  x_cmp(10, 0)
-  x_mem(139, 9, -80)
-  x_branch(142, $Lo2ok)
-  x_mem(139, 0, -48); x_mem(137, 11, -80)
-  x_mark($Lo2ok)
-  x_mem(139, 0, -88); x_mem(139, 11, -72); x_add(0, 11)
-  x_mem(137, 0, -96)
-  x_mem(139, 10, -64); x_mem(139, 11, -56); x_subreg(10, 11)
-  x_mem(137, 10, -104)
-  x_mem(139, 11, -80); x_mem(139, 10, -72); x_subreg(11, 10)
-  x_mem(137, 11, -112)
+  x_mem(137, 9, -80)                         # o2 = i
+  x_mem(139, 0, -56); x_cmp(10, 0)
+  x_branch(133, $Lno1)                       # cp != a
+  x_mem(137, 9, -72)                         # o1 = i (cas a == b ou a == ncp)
+  x_mark($Lno1)
+  # src = data + o1
+  x_mem(139, 0, -88); x_mem(139, 11, -72); x_add(0, 11); x_mem(137, 0, -96)
+  # ncp_sortie = b - a
+  x_mem(139, 10, -64); x_mem(139, 11, -56); x_subreg(10, 11); x_mem(137, 10, -104)
+  # noct_sortie = o2 - o1
+  x_mem(139, 11, -80); x_mem(139, 10, -72); x_subreg(11, 10); x_mem(137, 11, -112)
   x_mem(139, 1, -96)
   x_mem(139, 2, -104)
   x_mem(139, 8, -112)
@@ -1603,10 +1587,11 @@ fn x_emit_sous($lbl: entier, $make_str: entier) -> entier {
 # x_idx(RCX=conteneur, RDX=index) -> RAX = élément étiqueté
 fn x_emit_idx($lbl: entier, $sous: entier) -> entier {
   x_mark($lbl)
-  x_prologue(80)
-  x_mem(137, 1, -8)
-  x_mem(137, 2, -16)
-  x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
+  x_prologue(96)
+  x_mem(137, 1, -8)                          # conteneur étiqueté
+  x_mem(137, 2, -16)                         # index étiqueté
+  x_mem(139, 0, -16); x_sar_rax(3); x_mem(137, 0, -24)   # i = index >> 3
+  x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)          # tag = conteneur & 7
   $Llist = x_new()
   $Ltab = x_new()
   $Lstr = x_new()
@@ -1614,54 +1599,52 @@ fn x_emit_idx($lbl: entier, $sous: entier) -> entier {
   $Lfin = x_new()
   $Ltloop = x_new()
   $Ltfound = x_new()
-  x_cmp(10, 2); x_branch(132, $Llist)
-  x_cmp(10, 3); x_branch(132, $Ltab)
-  x_cmp(10, 1); x_branch(132, $Lstr)
+  xb(73); xb(131); xb(250); xb(2); x_branch(132, $Llist)
+  xb(73); xb(131); xb(250); xb(3); x_branch(132, $Ltab)
+  xb(73); xb(131); xb(250); xb(1); x_branch(132, $Lstr)
   x_branch(233, $Lzero)
+  # ── liste : [0]tag [8]count [16]capacité [24]valeurs 8 o ──
   x_mark($Llist)
-  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248)
-  x_mem(137, 0, -24)
-  x_ldq_rax(10, 8); x_mem(137, 10, -32)      # len
-  x_mem(139, 2, -16); x_sar_rax(3); x_mem(137, 0, -40)   # i
-  x_mem(139, 0, -40)
-  xb(72); xb(133); xb(192)
-  x_branch(141, $Lzero)
-  x_mem(139, 0, -40); x_mem(139, 10, -32)
-  x_cmp(0, 10)
-  x_branch(141, $Lzero)
-  x_ldq_rax(0, 24)
-  x_mem(139, 9, -40)
+  x_mem(139, 0, -8); xb(72); xb(131); xb(224); xb(248)
+  x_mem(137, 0, -32)                         # desc
+  x_ldq_rax(10, 8); x_mem(137, 10, -40)      # n
+  x_mem(139, 0, -24)
+  xb(72); xb(133); xb(192)                   # test i, i
+  x_branch(140, $Lzero)                     # i < 0
+  x_mem(139, 10, -40); x_cmp(0, 10)
+  x_branch(141, $Lzero)                     # i >= n
+  x_mem(139, 0, -32); x_ldq_rax(0, 24)       # data
+  x_mem(139, 9, -24)                         # r9 = i
   xb(74); xb(139); xb(4); xb(200)            # mov rax, [rax+r9*8]
   x_branch(233, $Lfin)
+  # ── table : paires de 16 o (clé +0, valeur +8) ──
   x_mark($Ltab)
-  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248)
-  x_mem(137, 0, -24)
-  x_ldq_rax(10, 8); x_mem(137, 10, -32)
-  x_ldq_rax(0, 24); x_mem(137, 0, -48)
-  x_movimm(9, 0)
+  x_mem(139, 0, -8); xb(72); xb(131); xb(224); xb(248)
+  x_mem(137, 0, -32)
+  x_ldq_rax(10, 8); x_mem(137, 10, -40)      # n
+  x_ldq_rax(10, 24); x_mem(137, 10, -48)     # arr
+  x_movimm(9, 0)                            # k
   x_mark($Ltloop)
-  x_mem(139, 9, -32); x_cmp(9, 0)
-  x_branch(141, $Lzero)
-  x_mem(139, 0, -48)
-  xb(74); xb(139); xb(4); xb(136)            # mov rax, [rax+r9*16]
-  x_mem(139, 10, -16)
-  x_cmp(0, 10)
+  x_mem(139, 0, -40); x_cmp(9, 0)            # cmp k, n
+  x_branch(141, $Lzero)                     # k >= n
+  x_mov(0, 9); x_shl_rax(4)                  # rax = k*16
+  x_mem(139, 11, -48); x_add(0, 11)          # rax = arr + k*16
+  x_ldq_rax(0, 0)                           # clé
+  x_mem(139, 10, -16); x_cmp(0, 10)
   x_branch(132, $Ltfound)
   x_addi(9, 1)
   x_branch(233, $Ltloop)
   x_mark($Ltfound)
-  x_mem(139, 0, -48)
-  xb(74); xb(139); xb(68); xb(136); xb(8)    # mov rax, [rax+r9*16+8]
+  x_mov(0, 9); x_shl_rax(4)
+  x_mem(139, 11, -48); x_add(0, 11)
+  x_ldq_rax(0, 8)                           # valeur
   x_branch(233, $Lfin)
+  # ── chaîne : sous_chaine(s, i, i+1) ──
   x_mark($Lstr)
-  x_mem(139, 2, -16); x_sar_rax(3); x_mem(137, 0, -40)
-  x_mem(139, 0, -40)
-  x_shl_rax(3)
-  x_mov(2, 0)                            # a = i << 3
-  x_addi(2, 8)                           # b = (i+1) << 3
-  x_mov(8, 2)                            # R8 = b
+  x_mem(139, 0, -24); x_shl_rax(3); x_mov(2, 0)   # a = i << 3
+  x_addi(2, 8)                                    # b = (i+1) << 3
+  x_mov(8, 2)
   x_mem(139, 1, -8)
-  x_mov(1, 0)                            # RCX = chaîne
   x_call_lbl($sous)
   x_branch(233, $Lfin)
   x_mark($Lzero)
@@ -2454,14 +2437,14 @@ fn x_emit_print_val($lbl: entier) -> entier {
   $Lstr = x_new()
   $Lnum = x_new()
   $Lfin = x_new()
-  x_mov(0, 1); xb(73); xb(131); xb(226); xb(7)
-  x_cmp(0, 1)
+  x_mov(0, 1); x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
+  xb(73); xb(131); xb(250); xb(1)             # cmp r10, 1 (imm8)
   x_branch(132, $Lstr)
   x_branch(233, $Lnum)
   x_mark($Lstr)
-  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_addi(0, 24)
-  x_mem(137, 0, -24)
+  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
   x_ldq_rax(10, 16); x_mem(137, 10, -32)
+  x_addi(0, 24); x_mem(137, 0, -24)
   xb(185); xb(245); xb(255); xb(255); xb(255)
   x_call_iat(0)
   x_mem(137, 0, -40)
@@ -2492,7 +2475,7 @@ fn x_emit_print_val($lbl: entier) -> entier {
   x_branch(233, $Lc)
   x_mark($Lz)
   x_byte_imm(-97, 48)
-  x_movimm(10, 1)
+  x_mem(141, 10, -97)
   x_movimm(9, 1)
   x_branch(233, $Lwrite)
   x_mark($Lp)
@@ -3246,9 +3229,6 @@ si (nb_arguments() >= 1) {
       $i = $i + 1
     }
     si ($principal < 0) { ecrire_bytes("/dev/stderr", "principal introuvable\n"); quitter(2) }
-    $x_lst_lbl = x_new()
-    $x_idx_lbl = x_new()
-    $x_truth_lbl = x_new()
     $x_prim_defaut_lbl = x_new()
     $i = 0
     tant_que ($i < 14) { joindre($x_bin_lbl, x_new()); $i = $i + 1 }
@@ -3292,6 +3272,14 @@ si (nb_arguments() >= 1) {
     $prim_creerrep_lbl = x_new()
     $prim_argument_lbl = x_new()
     $prim_nbargs_lbl = x_new()
+    # Dispatchs génériques : MÊMES étiquettes que les helpers, allouées AVANT
+    # la compilation des fonctions (sinon les appels enregistrent l'id 0).
+    $h_truth = x_new()
+    $h_idx = x_new()
+    $h_list = x_new()
+    $x_truth_lbl = $h_truth
+    $x_idx_lbl = $h_idx
+    $x_lst_lbl = $h_list
     x_compile_fonction($principal, $principal, $printl)
     $i = 0
     tant_que ($i < $nfn) {
@@ -3303,13 +3291,10 @@ si (nb_arguments() >= 1) {
   $h_free = x_new()
   $h_scan = x_new()
   $h_make_str = x_new()
-  $h_truth = x_new()
   $h_len = x_new()
-  $h_idx = x_new()
   $h_concat = x_new()
   $h_strcmp = x_new()
   $h_sous = x_new()
-  $h_list = x_new()
   $h_chaine = x_new()
   $h_entier = x_new()
   $h_joindre = x_new()
