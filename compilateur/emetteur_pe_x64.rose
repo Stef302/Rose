@@ -1550,11 +1550,10 @@ fn x_emit_bin_helper($code: entier, $lbl: entier, $truth: entier, $concat: entie
   si ($code < 6) { x_shl_rax(3) }
   x_branch(233, $Lfin)
   x_mark($Llog)
-  x_mem(139, 1, -8)
+  x_mem(139, 0, -8)                        # truth attend son argument dans RAX
   x_call_lbl($truth)
   x_mem(137, 0, -56)
-  x_mem(139, 2, -16)
-  x_mem(139, 1, -8)
+  x_mem(139, 0, -16)
   x_call_lbl($truth)
   x_mem(137, 0, -64)
   x_mem(139, 0, -56)
