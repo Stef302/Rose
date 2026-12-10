@@ -587,8 +587,8 @@ fn x_call_lbl($l: entier) -> entier { retour x_branch(232, $l) }
 fn x_stq_rsp($disp: entier, $reg: entier) -> entier {
   $r = 0; si ($reg >= 8) { $r = 1 }
   x_rex(1, $r, 0, 0); xb(137)
-  xb(148 + (($reg % 8) * 8))
-  xb(44)                            # SIB: index=aucun, base=RSP
+  xb(128 + (($reg % 8) * 8) + 4)
+  xb(36)                            # SIB: index=aucun(100), base=RSP(100)
   x_imm32($disp)
   retour 0
 }
