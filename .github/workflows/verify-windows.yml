@@ -46,6 +46,21 @@ jobs:
           Write-Host "--- rose_trace2.exe version (rc=$LASTEXITCODE) :"
           Write-Host $out
 
+      - name: rose.exe plantage : extraire le décalage fautif de l'événement Windows
+        shell: pwsh
+        if: always()
+        continue-on-error: true
+        run: |
+          & .\rose.exe version *> $null
+          Start-Sleep -Seconds 2
+          $ev = Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000} -MaxEvents 10 -ErrorAction SilentlyContinue |
+                Where-Object { $_.Message -match 'rose\.exe' } | Select-Object -First 1
+          if ($ev) {
+            Write-Host "Application Error :"
+            Write-Host $ev.Message
+            $ev.Properties | ForEach-Object { Write-Host ("  " + $_.Value) }
+          } else { Write-Host "aucun événement 1000 pour rose.exe" }
+
       - name: rose-shell.exe version (doit dire 0.1.98)
         shell: pwsh
         run: |
