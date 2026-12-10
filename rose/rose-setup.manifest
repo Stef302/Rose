@@ -6,7 +6,7 @@
      PC": processorArchitecture must be "*", ASCII only, no comment before
      the XML declaration, and only Microsoft's official supportedOS GUIDs. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="Rose.Setup" version="0.1.5.0" processorArchitecture="*"/>
+  <assemblyIdentity type="win32" name="Rose.Setup" version="0.1.98.0" processorArchitecture="*"/>
   <description>Rose Setup</description>
 
   <dependency>
