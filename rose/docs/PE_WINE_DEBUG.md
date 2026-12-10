@@ -354,3 +354,108 @@ Et le programme de contrôle du demandeur, à l'état final : `4308111`, rc=0.
   Mesuré : `$t = table(); inserer($t,"a",5); >> $t["a"]` → illegal instruction,
   rc=29, dans `h_inserer`. Hors du périmètre demandé.
 
+---
+
+# Suite 2 du 10/12/2026 : la famille TABLE
+
+Point de départ : commit `953dbe9` (les 7 correctifs précédents appliqués).
+Critère :
+
+```
+$t = table()
+inserer($t, "a", 5)
+inserer($t, "b", 7)
+>> $t["a"]
+>> cle_existe($t, "b")
+>> $t["b"]
+supprimer($t, "a")
+>> cle_existe($t, "a")
+```
+
+Oracle natif (`rose run`) : `5\nvrai\n7\nfaux\n` (chaque `>>` ajoute un
+saut de ligne ; le PE, lui, n'en ajoute pas : divergence PRÉEXISTANTE).
+
+## Défauts trouvés et corrigés
+
+### T1. `strcmp` faux dès qu'il sert
+
+- `x_mov(10, 1); and rdx, -8` : masquait **rdx** au lieu de rcx ;
+- `xb(233)` au lieu de `xb(225)` : émet `sub rcx, -8` (rcx += 8) au lieu de
+  `and rcx, -8` ;
+- longueur lue à `[rax+16]` alors qu'`rax` n'était jamais chargé depuis rcx ;
+- sortie de préfixe commun : `sub rax, lenB` avec `rax` périmé.
+
+Conséquence mesurée : `>> ("a" == "a")` rendait faux, `>> ("a" == "b")`
+rendait vrai. Réécrit intégralement.
+
+### T2. `inserer` / `cle_existe` / `supprimer`
+
+Même famille de défauts dans les trois :
+- descripteur : `and rcx, -8` puis utilisation d'`rax` jamais chargé ;
+- compteur de boucle **rechargé depuis la longueur** à chaque tour
+  (`mov r9,[rbp-n]` en tête de boucle) → boucle infinie ;
+- paires de 16 octets lues avec un pas de 4 (`[arr + r9*4]`) ;
+- la boucle d'insertion utilisait r9, écrasé par `strcmp` → compteur perdu.
+
+Réécrits : paires de 16 (clé +0, valeur +8), compteur conservé, `r9` sauvé
+autour de la comparaison, croissance ×2 (allocation, recopie, libération,
+mise à jour des champs), décalage à la suppression.
+
+### T3. Égalité des clés par POINTEUR
+
+Les littéraux chaîne sont des descripteurs NEUFS à chaque évaluation :
+`"a"` d'un `inserer` ≠ `"a"` d'un `$t["a"]`. Toutes les recherches échouaient
+même avec T2 correct. Ajout de `xk_eq` : si les deux clés sont des chaînes
+(tag 1), `strcmp` ; sinon comparaison brute. Utilisé par `inserer`,
+`cle_existe`, `supprimer` et la branche table de `idx`.
+
+### T4. Le helper binaire passait l'opérande gauche DEUX fois à strcmp
+
+`x_mov(2, 1)` au lieu de `rdx = [rbp-16]`. Mesuré : `"a" == "b"` rendait vrai.
+
+### T5. Booléens : vrai/faux au lieu de 1/0
+
+Le moteur natif a une représentation booléenne distincte : `>> vrai` →
+`vrai`, `>> 8` → `8`. Le PE n'avait aucun tag booléen. Ajout du tag 4 dans
+l'espace des étiquettes (les entiers sont n<<3, tag 0 : pas de collision) :
+`vrai = 12`, `faux = 4`. Mis à jour : `print` (affiche vrai/faux),
+`truth` (tag 4 → charge la valeur), helpers binaires (`setcc` puis `or rax,4`),
+`non`, littéraux `(b vraie|faux)`, `cle_existe`.
+
+## Série de patches (ordre)
+
+Depuis la racine du dépôt, `patch -p1` sur la version `953dbe9` :
+
+1. `patch_table_1_strcmp.diff` (T1 + T4)
+2. `patch_table_2_tables.diff` (T2 + T3, signatures et sites d'appel)
+3. `patch_table_3_bool.diff` (T5)
+
+Vérifié : les 3 s'appliquent dans cet ordre et redonnent exactement
+`emetteur3_final.rose` (recompilée et rejouée sous Wine).
+
+## Preuves Wine
+
+Sonde : `"a"=="a"`, `"a"=="b"`, puis le critère table (inserer a/b,
+`$t["a"]`, `cle_existe b`, `$t["b"]`, supprimer a, `cle_existe a`).
+
+| état cumulé | rc | sortie |
+|---|---|---|
+| base `953dbe9` | 29 (plantage) | `00` |
+| + 1 strcmp | 29 (plantage) | `10` |
+| + 2 tables | 0 | `105170` |
+| + 3 booléens | 0 | `vraifaux5vrai7faux` |
+
+Le critère seul, à l'état final : `5vrai7faux`, rc=0 (oracle : 5, vrai, 7,
+faux). Autres cas validés : croissance (9 clés → `$t[8]`=80, `$t[0]`=0),
+suppression avec décalage (`a,c` retrouvés, `b` absent), mise à jour en
+place (dernier `inserer` gagne), suppression d'une clé absente (sans effet).
+
+## Limite restante
+
+- `x_eval` ne gère pas le jeton `(c N K)` (variable locale dans une
+  expression) : un `tant_que` en RIR (`bin < (c 0 1) (n 3)`) fait échouer
+  l'émission (`X64 : forme non couverte : c`) → exe de 0 octet. Hors du
+  périmètre table (les boucles ne sont pas nécessaires au critère).
+- `>>` du PE n'ajoute pas de saut de ligne, contrairement à l'oracle natif.
+
+
