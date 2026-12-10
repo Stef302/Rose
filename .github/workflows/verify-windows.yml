@@ -46,7 +46,7 @@ jobs:
           Write-Host "--- rose_trace2.exe version (rc=$LASTEXITCODE) :"
           Write-Host $out
 
-      - name: rose.exe plantage : extraire le décalage fautif de l'événement Windows
+      - name: "rose.exe plantage : extraire le décalage fautif (événement Windows)"
         shell: pwsh
         if: always()
         continue-on-error: true
