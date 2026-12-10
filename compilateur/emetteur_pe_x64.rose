@@ -640,9 +640,11 @@ $prim_chaine_lbl = 0
 $prim_entier_lbl = 0
 $prim_quitter_lbl = 0
 $prim_lire_lbl = 0
+$prim_lire_texte_lbl = 0
 $prim_ordre_lbl = 0
 $prim_argument_lbl = 0
 $prim_ecrire_lbl = 0
+$prim_ecrire_bytes_lbl = 0
 $prim_inserer_lbl = 0
 $prim_caractere_lbl = 0
 $prim_nbargs_lbl = 0
@@ -671,10 +673,10 @@ fn x_prim_lbl($nom: chaine) -> entier {
   si ($nom == "chaine") { retour $prim_chaine_lbl }
   si ($nom == "entier") { retour $prim_entier_lbl }
   si ($nom == "quitter") { retour $prim_quitter_lbl }
-  si ($nom == "lire_texte") { retour $prim_lire_lbl }
+  si ($nom == "lire_texte") { retour $prim_lire_texte_lbl }
   si ($nom == "ordre") { retour $prim_ordre_lbl }
   si ($nom == "argument") { retour $prim_argument_lbl }
-  si ($nom == "ecrire_bytes") { retour $prim_ecrire_lbl }
+  si ($nom == "ecrire_bytes") { retour $prim_ecrire_bytes_lbl }
   si ($nom == "inserer") { retour $prim_inserer_lbl }
   si ($nom == "caractere") { retour $prim_caractere_lbl }
   si ($nom == "nb_arguments") { retour $prim_nbargs_lbl }
