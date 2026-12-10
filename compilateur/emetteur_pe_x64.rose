@@ -471,9 +471,18 @@ fn x_epilogue() -> entier {
 # scratch binaire à la profondeur d : [rbp-144-64d]
 # arguments d'appel à la profondeur d, index i : [rbp-144-64d-8(i+1)]
 fn x_slot_off($k: entier) -> entier { retour -(16 + 8 * $k) }
-fn x_bin_off($d: entier) -> entier { retour -(144 + 64 * $d) }
+fn x_bin_off($d: entier) -> entier { retour -(144 + 1024 + 64 * $d) }
 fn x_arg_off($d: entier, $i: entier) -> entier { retour -(144 + 64 * $d + 8 * ($i + 1)) }
 fn x_frame() -> entier { retour 688 }
+# Cadre d'une fonction COMPILÉE : il doit couvrir ses slots (16+8k), le scratch
+# binaire par profondeur (144+64d), les arguments au-delà de 4 et l'espace
+# d'ombre (32). L'ancien cadre fixe (688) laissait les slots profonds SOUS rsp :
+# mesuré sur n_slots=100 : slot 99 écrit à 7, relu 6 après un appel.
+fn x_frame_fn($f: entier) -> entier {
+  $n = 8 * $x_fnslot[$f] + 48
+  si ($n < 2048) { $n = 2048 }
+  retour $n
+}
 $argregs = [1, 2, 8, 9]    # RCX, RDX, R8, R9
 
 # ── État RIR ───────────────────────────────────────────────────────────────
@@ -906,7 +915,7 @@ fn x_op($op: chaine, $f: entier, $principal: entier, $printl: entier) -> entier 
 
 fn x_compile_fonction($f: entier, $principal: entier, $printl: entier) -> entier {
   x_mark($x_flbl[$f])
-  x_prologue(x_frame())
+  x_prologue(x_frame_fn($f))
   $i = 0
   tant_que ($i < $x_fparam[$f] et $i < 4) {
     x_mem(137, $argregs[$i], x_slot_off($i))
@@ -1115,7 +1124,7 @@ fn x_emit_free($lbl: entier) -> entier {
   x_mem(137, 1, -8)
   x_call_iat(3)
   x_mov(1, 0)
-  x_mov(2, 0)                                # dwFlags = 0
+  xb(72); xb(49); xb(210)                    # xor rdx, rdx : dwFlags = 0
   x_mem(139, 8, -8)
   x_call_iat(5)                              # HeapFree
   x_epilogue()
