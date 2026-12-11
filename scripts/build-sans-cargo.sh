@@ -404,8 +404,21 @@ if [[ $WINDOWS -eq 1 ]]; then
   if [[ $rir_valide -eq 1 ]]; then
     echo "RÉUTILISATION RIR : $(stat -c%s "$WIN/moteur_complet.rir") octets" >> "$TENT"
   else
+    # Parallélisme optionnel : ROSE_SHARDS=K découpe le front-end en K shards
+    # (même RIR au bit près, vérifié contre une référence quand elle existe).
+    if [[ "${ROSE_SHARDS:-0}" -gt 1 ]]; then
+      REF_SH=""
+      [[ -s "$WIN/moteur_complet.rir" ]] && REF_SH=(--reference "$WIN/moteur_complet.rir.old")
+      [[ -s "$WIN/moteur_complet.rir" && ! -s "$WIN/moteur_complet.rir.old" ]] && cp "$WIN/moteur_complet.rir" "$WIN/moteur_complet.rir.old"
+      bash "$ROOT/scripts/build_shards.sh" --c0 "$ELF" --source "$SOURCE" \
+        --sortie "$WIN/moteur_complet.rir" --shards "${ROSE_SHARDS}" \
+        --par "${ROSE_PAR:-4}" --memoire "${ROSE_SHARD_MEMOIRE:-2G}" \
+        --rir-seulement --travail "$WIN/shards_front" "${REF_SH[@]}" \
+        > "$WIN/moteur_complet.rir.err" 2>&1 || rc_rir=$?
+    else
     timeout "$RIR_TIMEOUT" "$ELF" rir "$SOURCE" > "$WIN/moteur_complet.rir" \
         2> "$WIN/moteur_complet.rir.err" || rc_rir=$?
+    fi
     if [[ $rc_rir -eq 0 && -s "$WIN/moteur_complet.rir" ]]; then
       printf '%s\n' "$MD5_SRC" > "$RIR_MD5"
     fi
