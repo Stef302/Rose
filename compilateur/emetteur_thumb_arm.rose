@@ -237,7 +237,7 @@ fn at_bl(off: entier) -> liste<entier> {
   $s = partie_entiere($x / 16777216) % 2
   $i1 = partie_entiere($x / 8388608) % 2
   $i2 = partie_entiere($x / 4194304) % 2
-  $imm10 = partie_entiere($x / 2048) % 1024
+  $imm10 = partie_entiere($x / 4096) % 1024
   $imm11 = partie_entiere($x / 2) % 2048
   $j1 = 1
   si ($i1 != $s) { $j1 = 0 }
@@ -395,7 +395,7 @@ fn at_b_wide(off: entier) -> liste<entier> {
   $s = partie_entiere($x / 16777216) % 2
   $i1 = partie_entiere($x / 8388608) % 2
   $i2 = partie_entiere($x / 4194304) % 2
-  $imm10 = partie_entiere($x / 2048) % 1024
+  $imm10 = partie_entiere($x / 4096) % 1024
   $imm11 = partie_entiere($x / 2) % 2048
   $j1 = 1
   si ($i1 != $s) { $j1 = 0 }

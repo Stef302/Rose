@@ -52,6 +52,10 @@ $ra_diag = [""]          # diagnostics
 $ra_nops_total = [0]     # ops lues
 $ra_nops_abaisse = [0]   # ops réellement abaissées
 $ra_ops_trouees = [0]   # ops avec AU MOINS un trou (diagnostic)
+# Extension APP_CALCULATRICE : fonctions externes + pool littéral.
+$ra_fn_ext = [0]         # 1 = fonction déclarée sans corps (externe)
+$ra_ext_nom = [""]       # noms des symboles externes (index 1..)
+$ra_pool = [0]           # journal par paires : (position du movw, index externe)
 
 fn ra_dit(msg: chaine) -> entier {
   joindre($ra_diag, $msg)
@@ -201,6 +205,10 @@ fn ra_parse(rir: chaine) -> entier {
           si ($curfn > 0) { ra_fin_fn($nops_avant, $nsl, $pn) }
           $curfn = $curfn + 1
           joindre($ra_fn_nom, ra_tk($st+1))
+          # « fonction nom (sans RIR) » = déclaration externe, pas de corps.
+          $ext = 0
+          si (ra_tk($st+2) == "(") { $ext = 1 }
+          joindre($ra_fn_ext, $ext)
           joindre($ra_fn_first, longueur($ra_opstart))
           $pn = 0
           $nsl = 0
@@ -240,6 +248,17 @@ fn ra_find_fn(nom: chaine) -> entier {
     $i = $i + 1
   }
   retour 0
+}
+
+# Index (1..) du symbole externe `nom`, créé au premier usage.
+fn ra_ext_id(nom: chaine) -> entier {
+  $i = 1
+  tant_que ($i < longueur($ra_ext_nom)) {
+    si ($ra_ext_nom[$i] == $nom) { retour $i }
+    $i = $i + 1
+  }
+  joindre($ra_ext_nom, $nom)
+  retour longueur($ra_ext_nom) - 1
 }
 
 fn ra_find_slot(fi: entier, nom: chaine) -> entier {
@@ -477,7 +496,15 @@ fn ra_expr(p: entier, fi: entier, d: entier) -> entier {
       ra_ajoute(at_svc(0))
       retour $q + 1
     }
+    # partie_entiere(x) sur un entier machine : identité (sdiv tronque déjà).
+    si ($nom == "partie_entiere") {
+      $q = ra_expr($p+3, $fi, $d+1)
+      si ($q <= longueur($ra_tok) et ra_tk($q) == ")") { $q = $q + 1 }
+      retour $q
+    }
     $f2 = ra_find_fn($nom)
+    $externe = 0
+    si ($f2 > 0 et $ra_fn_ext[$f2] == 1) { $externe = 1 }
     si ($f2 == 0) {
       ra_dit("appel_non_resolu:" + $nom)
       $q = $p + 3
@@ -499,8 +526,32 @@ fn ra_expr(p: entier, fi: entier, d: entier) -> entier {
       ra_charge_slot($k, $ra_fn_slots[$fi] + $d + $k)
       $k = $k + 1
     }
-    ra_bl(ra_lab_fn($f2))
+    si ($externe == 1) {
+      # Appel externe : movw r3, #:lower16:sym ; movt r3, #:upper16:sym ;
+      # blx r3. Les deux demi-mots portent des relocations
+      # R_ARM_MOVW_ABS_NC / R_ARM_MOVT_ABS vers le symbole (bit Thumb inclus).
+      si ($na >= 4) { ra_dit("externe_4_args_r3_ecrase:" + $nom) }
+      $pos = ra_pos()
+      ra_ajoute(at_movw(3, 0))
+      ra_ajoute(at_movt(3, 0))
+      ra_ajoute(at_blx(3))
+      joindre($ra_pool, $pos)
+      joindre($ra_pool, ra_ext_id($nom))
+    } sinon {
+      ra_bl(ra_lab_fn($f2))
+    }
     retour $q + 1
+  }
+  si ($h == "idx") {
+    # Tableau d'entiers 32 bits : base + index*4 -> ldr.
+    $q = ra_expr($p+2, $fi, $d+1)
+    ra_range_slot(0, $ra_fn_slots[$fi] + $d)
+    $q = ra_expr($q, $fi, $d+1)
+    ra_ajoute(at_lsl_imm(1, 0, 2))
+    ra_charge_slot(0, $ra_fn_slots[$fi] + $d)
+    ra_ajoute(at_ldr_reg(0, 0, 1))
+    si ($q <= longueur($ra_tok) et ra_tk($q) == ")") { $q = $q + 1 }
+    retour $q
   }
   si ($h == "neg") {
     $q = ra_expr($p+2, $fi, $d+1)
@@ -590,10 +641,10 @@ fn ra_fonction(fi: entier) -> entier {
 # position 0, ce qui permet de la nommer sans relocation), puis les autres.
 fn ra_abaisse() -> entier {
   $pr = ra_find_fn("$principal")
-  si ($pr > 0) { ra_fonction($pr) }
+  si ($pr > 0) { si ($ra_fn_ext[$pr] == 0) { ra_fonction($pr) } }
   $fi = 1
   tant_que ($fi <= ra_nfn()) {
-    si ($fi != $pr) { ra_fonction($fi) }
+    si ($fi != $pr et $ra_fn_ext[$fi] == 0) { ra_fonction($fi) }
     $fi = $fi + 1
   }
   retour 0
