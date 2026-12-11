@@ -246,6 +246,164 @@ fn at_bl(off: entier) -> liste<entier> {
   retour at_hw32(61440 + $s * 1024 + $imm10, 53248 + $j1 * 8192 + $j2 * 2048 + $imm11)
 }
 
+# ── 2b. Mémoire : [rn, #imm] et [rn, rm] ───────────────────────────────────
+# Formes 16 bits, registres bas (rt, rn, rm dans r0..r7). Pour les formes
+# immédiates, off est un multiple de la taille de l'accès (4, 2 ou 1).
+
+# ldr rt, [rn, #off] : 0110 1 imm5 rn rt.
+fn at_ldr_imm(rt: entier, rn: entier, off: entier) -> liste<entier> {
+  retour at_hw(26624 + partie_entiere($off / 4) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+
+# str rt, [rn, #off] : 0110 0 imm5 rn rt.
+fn at_str_imm(rt: entier, rn: entier, off: entier) -> liste<entier> {
+  retour at_hw(24576 + partie_entiere($off / 4) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+
+# ldrb rt, [rn, #off] : 0111 1 imm5 rn rt (off 0..31).
+fn at_ldrb_imm(rt: entier, rn: entier, off: entier) -> liste<entier> {
+  retour at_hw(30720 + ($off % 32) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+
+# strb rt, [rn, #off] : 0111 0 imm5 rn rt.
+fn at_strb_imm(rt: entier, rn: entier, off: entier) -> liste<entier> {
+  retour at_hw(28672 + ($off % 32) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+
+# ldrh rt, [rn, #off] : 1000 1 imm5 rn rt (off pair 0..62).
+fn at_ldrh_imm(rt: entier, rn: entier, off: entier) -> liste<entier> {
+  retour at_hw(34816 + partie_entiere($off / 2) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+
+# strh rt, [rn, #off] : 1000 0 imm5 rn rt.
+fn at_strh_imm(rt: entier, rn: entier, off: entier) -> liste<entier> {
+  retour at_hw(32768 + partie_entiere($off / 2) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+
+# Index registre : opcode = base + rm*64 + rn*8 + rt.
+fn at_ldr_reg(rt: entier, rn: entier, rm: entier) -> liste<entier> {
+  retour at_hw(22528 + ($rm % 8) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+fn at_str_reg(rt: entier, rn: entier, rm: entier) -> liste<entier> {
+  retour at_hw(20480 + ($rm % 8) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+fn at_ldrb_reg(rt: entier, rn: entier, rm: entier) -> liste<entier> {
+  retour at_hw(23552 + ($rm % 8) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+fn at_strb_reg(rt: entier, rn: entier, rm: entier) -> liste<entier> {
+  retour at_hw(21504 + ($rm % 8) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+fn at_ldrh_reg(rt: entier, rn: entier, rm: entier) -> liste<entier> {
+  retour at_hw(23040 + ($rm % 8) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+fn at_strh_reg(rt: entier, rn: entier, rm: entier) -> liste<entier> {
+  retour at_hw(20992 + ($rm % 8) * 64 + ($rn % 8) * 8 + ($rt % 8))
+}
+
+# ── 2c. ALU immédiat, décalages, adr, négation, point d'arrêt ──────────────
+
+# adds rd, rn, #imm3 : 0001 110 imm3 rn rd (imm 0..7 seulement).
+# Pour 0..255 avec rd == rn, forme courte T1 (0011 0 rd imm8).
+fn at_adds_imm(rd: entier, rn: entier, v: entier) -> liste<entier> {
+  si ($rd == $rn et $v >= 0 et $v < 256) { retour at_hw(12288 + ($rd % 8) * 256 + at_o($v)) }
+  retour at_hw(7168 + ($v % 8) * 64 + ($rn % 8) * 8 + ($rd % 8))
+}
+
+# Formes courtes explicites rdn : adds rd, #imm8 / subs rd, #imm8.
+fn at_adds_imm8(rd: entier, v: entier) -> liste<entier> {
+  retour at_hw(12288 + ($rd % 8) * 256 + at_o($v))
+}
+fn at_subs_imm8(rd: entier, v: entier) -> liste<entier> {
+  retour at_hw(14336 + ($rd % 8) * 256 + at_o($v))
+}
+
+# subs rd, rn, #imm3 : 0001 111 imm3 rn rd (imm 0..7 seulement).
+# Pour 0..255 avec rd == rn, la forme courte T1 est préférée (mêmes
+# drapeaux, même taille) : c'est aussi celle que choisit llvm-mc.
+fn at_subs_imm(rd: entier, rn: entier, v: entier) -> liste<entier> {
+  si ($rd == $rn et $v >= 0 et $v < 256) { retour at_hw(14336 + ($rd % 8) * 256 + at_o($v)) }
+  retour at_hw(7680 + ($v % 8) * 64 + ($rn % 8) * 8 + ($rd % 8))
+}
+
+# cmp rn, #imm8 : 0010 1 rn imm8.
+fn at_cmp_imm(rn: entier, v: entier) -> liste<entier> {
+  retour at_hw(10240 + ($rn % 8) * 256 + at_o($v))
+}
+
+# lsl/lsr/asr rd, rm, #imm5 : 0000 0/1/10 imm5 rm rd.
+fn at_lsl_imm(rd: entier, rm: entier, n: entier) -> liste<entier> {
+  retour at_hw(($n % 32) * 64 + ($rm % 8) * 8 + ($rd % 8))
+}
+fn at_lsr_imm(rd: entier, rm: entier, n: entier) -> liste<entier> {
+  retour at_hw(2048 + ($n % 32) * 64 + ($rm % 8) * 8 + ($rd % 8))
+}
+fn at_asr_imm(rd: entier, rm: entier, n: entier) -> liste<entier> {
+  retour at_hw(4096 + ($n % 32) * 64 + ($rm % 8) * 8 + ($rd % 8))
+}
+
+# adr rd, #off : 1010 0 rd imm8 = add rd, pc, #imm8*4 (PC aligné sur 4).
+fn at_adr(rd: entier, off: entier) -> liste<entier> {
+  retour at_hw(40960 + ($rd % 8) * 256 + partie_entiere($off / 4))
+}
+
+# negs rd, rm : 0100 0010 0100 rm rd = rsbs rd, rm, #0.
+fn at_negs(rd: entier, rm: entier) -> liste<entier> {
+  retour at_hw(16960 + ($rm % 8) * 8 + ($rd % 8))
+}
+
+# bkpt #imm8 : 1011 1110 imm8 (point d'arrêt ; semi-hébergement qemu).
+fn at_bkpt(v: entier) -> liste<entier> {
+  retour at_hw(48640 + at_o($v))
+}
+
+# nop : 1011 1111 0000 0000.
+fn at_nop() -> liste<entier> {
+  retour at_hw(48896)
+}
+
+# mov imm32 : movw puis movt (registre bas ou haut).
+fn at_mov_imm32(rd: entier, v: entier) -> liste<entier> {
+  $u = v % 4294967296
+  si ($u < 0) { $u = $u + 4294967296 }
+  $r = at_movw($rd, $u % 65536)
+  retour at_cat($r, at_movt($rd, partie_entiere($u / 65536) % 65536))
+}
+
+# ── 2d. Toutes les conditions de saut 16 bits ──────────────────────────────
+# cond : 0 éq, 1 né, 2 carry (cs/hs), 3 pas carry (cc/lo), 4 négatif,
+# 5 positif, 6 débordement, 7 pas de débordement, 8 plus haut,
+# 9 plus bas ou égal, 10 >=, 11 <, 12 >, 13 <=, 14 toujours.
+fn at_bcs(off: entier) -> liste<entier> { retour at_bcond(2, $off) }
+fn at_bcc(off: entier) -> liste<entier> { retour at_bcond(3, $off) }
+fn at_bmi(off: entier) -> liste<entier> { retour at_bcond(4, $off) }
+fn at_bpl(off: entier) -> liste<entier> { retour at_bcond(5, $off) }
+fn at_bvs(off: entier) -> liste<entier> { retour at_bcond(6, $off) }
+fn at_bvc(off: entier) -> liste<entier> { retour at_bcond(7, $off) }
+fn at_bhi(off: entier) -> liste<entier> { retour at_bcond(8, $off) }
+fn at_bls(off: entier) -> liste<entier> { retour at_bcond(9, $off) }
+fn at_bge(off: entier) -> liste<entier> { retour at_bcond(10, $off) }
+fn at_blt(off: entier) -> liste<entier> { retour at_bcond(11, $off) }
+fn at_bgt(off: entier) -> liste<entier> { retour at_bcond(12, $off) }
+fn at_ble(off: entier) -> liste<entier> { retour at_bcond(13, $off) }
+fn at_bal(off: entier) -> liste<entier> { retour at_bcond(14, $off) }
+
+# b.w <off> 32 bits : même déplacement signé 25 bits que bl,
+# hw1 = 11110 S imm10 ; hw2 = 10 J1 1 J2 imm11.
+fn at_b_wide(off: entier) -> liste<entier> {
+  $x = off
+  si ($x < 0) { $x = $x + 33554432 }
+  $s = partie_entiere($x / 16777216) % 2
+  $i1 = partie_entiere($x / 8388608) % 2
+  $i2 = partie_entiere($x / 4194304) % 2
+  $imm10 = partie_entiere($x / 2048) % 1024
+  $imm11 = partie_entiere($x / 2) % 2048
+  $j1 = 1
+  si ($i1 != $s) { $j1 = 0 }
+  $j2 = 1
+  si ($i2 != $s) { $j2 = 0 }
+  retour at_hw32(61440 + $s * 1024 + $imm10, 36864 + $j1 * 8192 + $j2 * 2048 + $imm11)
+}
+
 # ── 3. Affectation de slots et abaissement minimal ─────────────────────────
 # Un slot k = un mot de pile à [sp, #4*k]. Le cadre est réservé par le
 # prologue et libéré par l'épilogue. Temps d'expression : r4 et r5.
@@ -320,5 +478,122 @@ fn at_demo() -> liste<entier> {
   $t = at_cat($r, $bloc); $r = $t
   $t = at_cat($r, at_add_sp(16)); $r = $t
   $t = at_cat($r, at_pop(240, 1)); $r = $t
+  retour $r
+}
+
+# ── 3b. Étiquettes et corrections (fixups) ─────────────────────────────────
+# Un programme se construit par concaténation (at_cat) : un saut vers une
+# étiquette pas encore posée est émis avec un déplacement 0, puis CORRIGÉ
+# quand la position de l'étiquette est connue. Aucune mutation de liste :
+# la correction rend une liste NEUVE (at_ecrit_hw).
+#
+# Table d'étiquettes : liste<entier> de positions d'octets ; l'index dans la
+# liste EST le numéro d'étiquette (index 1 = première étiquette).
+# Une correction tient dans UN entier (le langage n'a pas de tuple) :
+#   p = type*10^7 + etiquette*10^5 + position*10 + condition
+#   type : 0 = b, 1 = bcond, 2 = bl, 3 = adr, 4 = ldr littéral.
+# La condition porte le registre pour adr et ldr (rd dans 0..15).
+
+fn at_pos(l: liste<entier>) -> entier {
+  retour longueur($l) - 1
+}
+
+# Ajoute une étiquette (rend la liste NEUVE).
+fn at_etiq(etq: liste<entier>, pos: entier) -> liste<entier> {
+  $r = [0]
+  $k = 1
+  tant_que ($k < longueur($etq)) { joindre($r, $etq[$k]); $k = $k + 1 }
+  joindre($r, $pos)
+  retour $r
+}
+
+# Position de l'étiquette i, -1 si absente.
+fn at_etiq_pos(etq: liste<entier>, i: entier) -> entier {
+  $v = -1
+  si ($i >= 1 et $i < longueur($etq)) { $v = $etq[$i] }
+  retour $v
+}
+
+# Valeur entière d'un encodage de 2 octets (liste porteuse).
+fn at_val_hw(hw: liste<entier>) -> entier {
+  retour $hw[1] + $hw[2] * 256
+}
+
+# Remplace le demi-mot aux octets pos et pos+1 (pos = indice d'octet).
+fn at_ecrit_hw(code: liste<entier>, pos: entier, h: entier) -> liste<entier> {
+  $r = [0]
+  $k = 1
+  tant_que ($k < longueur($code)) {
+    si ($k == $pos + 1) {
+      joindre($r, at_o($h))
+    } sinon {
+      si ($k == $pos + 2) {
+        joindre($r, at_o(partie_entiere($h / 256)))
+      } sinon {
+        joindre($r, $code[$k])
+      }
+    }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn at_patch(type: entier, etiq: entier, pos: entier, cond: entier) -> entier {
+  retour $type * 10000000 + $etiq * 100000 + $pos * 10 + $cond
+}
+fn at_patch_type(p: entier) -> entier { retour partie_entiere($p / 10000000) % 10 }
+fn at_patch_etiq(p: entier) -> entier { retour partie_entiere($p / 100000) % 100 }
+fn at_patch_pos(p: entier) -> entier { retour partie_entiere($p / 10) % 10000 }
+fn at_patch_cond(p: entier) -> entier { retour $p % 10 }
+
+# Applique UNE correction. Le déplacement est signé, relatif à PC+4
+# (PC aligné sur 4 pour adr et ldr littéral).
+fn at_patch_un(code: liste<entier>, etq: liste<entier>, p: entier) -> liste<entier> {
+  $r = code
+  $c = at_etiq_pos($etq, at_patch_etiq($p))
+  si ($c >= 0) {
+    $pos = at_patch_pos($p)
+    $t = at_patch_type($p)
+    $cond = at_patch_cond($p)
+    $pc = $pos + 4
+    $pca = $pc - $pc % 4
+    si ($t == 0) {
+      $r = at_ecrit_hw($code, $pos, at_val_hw(at_b($c - $pc)))
+    }
+    si ($t == 1) {
+      $r = at_ecrit_hw($code, $pos, at_val_hw(at_bcond($cond, $c - $pc)))
+    }
+    si ($t == 2) {
+      $e = at_bl($c - $pc)
+      $r = at_ecrit_hw($code, $pos, $e[1] + $e[2] * 256)
+      $r = at_ecrit_hw($r, $pos + 2, $e[3] + $e[4] * 256)
+    }
+    si ($t == 3) {
+      $r = at_ecrit_hw($code, $pos, at_val_hw(at_adr($cond, $c - $pca)))
+    }
+    si ($t == 4) {
+      $r = at_ecrit_hw($code, $pos, at_val_hw(at_ldr_pc($cond, $c - $pca)))
+    }
+  }
+  retour $r
+}
+
+# Applique toutes les corrections.
+fn at_patchs(code: liste<entier>, etq: liste<entier>, ps: liste<entier>) -> liste<entier> {
+  $r = code
+  $k = 1
+  tant_que ($k < longueur($ps)) {
+    $t = at_patch_un($r, $etq, $ps[$k]); $r = $t
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# Aligne le tampon sur a octets (a = 2 ou 4) par des zéros.
+fn at_align(code: liste<entier>, a: entier) -> liste<entier> {
+  $r = [0]
+  $k = 1
+  tant_que ($k < longueur($code)) { joindre($r, $code[$k]); $k = $k + 1 }
+  tant_que ((longueur($r) - 1) % $a != 0) { joindre($r, 0) }
   retour $r
 }
