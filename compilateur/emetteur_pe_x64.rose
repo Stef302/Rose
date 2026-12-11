@@ -1622,20 +1622,22 @@ fn x_emit_sous($lbl: entier, $make_str: entier) -> entier {
   x_branch(137, $Lca)                        # jns
   x_movimm(0, 0); x_mem(137, 0, -56)
   x_mark($Lca)
-  # a = min(a, ncp)
+  # a = min(a, ncp) : la borne chargée est dans R10 -> c'est R10 qu'il faut
+  # réécrire (l'ancien code stockait RAX = a inchangé : la borne ne s'appliquait
+  # jamais, d'où lecture hors du descripteur quand b > ncp).
   x_mem(139, 0, -56); x_mem(139, 10, -40); x_cmp(0, 10)
   x_branch(142, $Lca2)                       # jle
-  x_mem(139, 10, -40); x_mem(137, 0, -56)
+  x_mem(139, 10, -40); x_mem(137, 10, -56)
   x_mark($Lca2)
   # b = max(b, a)
   x_mem(139, 0, -64); x_mem(139, 10, -56); x_cmp(0, 10)
   x_branch(141, $Lcb)                        # jge
-  x_mem(139, 10, -56); x_mem(137, 0, -64)
+  x_mem(139, 10, -56); x_mem(137, 10, -64)
   x_mark($Lcb)
   # b = min(b, ncp)
   x_mem(139, 0, -64); x_mem(139, 10, -40); x_cmp(0, 10)
   x_branch(142, $Lcb2)                       # jle
-  x_mem(139, 10, -40); x_mem(137, 0, -64)
+  x_mem(139, 10, -40); x_mem(137, 10, -64)
   x_mark($Lcb2)
   # data = desc + 24
   x_mem(139, 0, -32); x_addi(0, 24); x_mem(137, 0, -88)
@@ -2312,7 +2314,13 @@ fn x_emit_read_file($lbl: entier, $alloc: entier, $pathbuf: entier, $mkstr: enti
   x_epilogue()
   x_mark($Lerr)
   si ($comme_chaine == 1) {
-    x_movimm(0, 0)                   # chaîne vide
+    # Chaîne VIDE étiquetée (tag 1, ncp=0, noct=0) : PAS l'entier 0, qui n'est
+    # pas un descripteur. sous_chaine(0, …) masque 0 et déréférence le
+    # descripteur nul -> AV 0xC0000005 (mesuré : dump page heap 091712, op 1485
+    # du $principal du moteur, sous_chaine(lire_texte(cache), 0, 4)).
+    x_movimm(2, 0)                   # RDX = ncp
+    x_movimm(8, 0)                   # R8  = noct (RCX n'est pas lu si noct = 0)
+    x_call_lbl($mkstr)
   } sinon {
     x_movimm(1, 32 + 8 * 8)
     x_call_lbl($alloc)
