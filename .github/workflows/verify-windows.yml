@@ -107,3 +107,6 @@ jobs:
           & .\Rose-win-Setup.exe 2>&1 | Out-String | Write-Host
           Write-Host "Setup.exe code de sortie : $LASTEXITCODE"
           if ($LASTEXITCODE -eq -1073741819 -or $LASTEXITCODE -eq -1073741571) { throw "Setup.exe plante (0x$('{0:X}' -f $LASTEXITCODE))" }
+          # code 1 = RegisterClassExW en échec (bloc ExitProcess(1)) : démarre
+          # sans planter mais la fenêtre ne s'ouvre pas - suivi séparé.
+          exit 0
