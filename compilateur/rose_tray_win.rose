@@ -210,13 +210,21 @@ fn dcmpedx($imm: entier) -> entier {
   c8(129); c8(250); c32($imm)
   retour 0
 }
+# Aligne .data : Windows PROBE les pointeurs (STATUS_DATATYPE_MISALIGNMENT)
+# alors que x86 user-mode tolère le non-aligné (Wine ne vérifie pas).
+fn dalign($a: entier) -> entier {
+  tant_que (dpos() % $a != 0) { db(0) }
+  retour dpos()
+}
 fn dzero($n: entier) -> entier {
+  dalign(8)
   $off = dpos()
   $i = 0
   tant_que ($i < $n) { db(0); $i = $i + 1 }
   retour $off
 }
 fn dstrw($s: chaine) -> entier {
+  dalign(2)
   $off = dpos()
   $i = 0
   $n = longueur($s)
@@ -772,7 +780,9 @@ fn setup_gui() -> entier {
   cmovrr(1, 3)                  # RegisterClassExW(&wc)
   ccall(1)
   ctestrax()
-  cjz($df)
+  # ATOM > 0 = succès : sauter le bloc d'échec (cjz était inversé :
+  # il sortait en 1 quand l'enregistrement RÉUSSISSAIT).
+  cjnz($df)
   cmovimm32(1, 1); ccall(16); cret()
 
   cxor(1)                       # CreateWindowExW : exStyle = 0
