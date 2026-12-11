@@ -115,6 +115,18 @@ jobs:
           Write-Host "capture : setup_screen.png"
           Get-Process | Where-Object { $_.MainWindowTitle } |
             ForEach-Object { Write-Host ("fenêtre : " + $_.ProcessName + " -> " + $_.MainWindowTitle) }
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public class W {
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+          }
+          "@
+          Get-Process | Where-Object { $_.MainWindowTitle -like '*Rose*' } | ForEach-Object {
+            $r = New-Object W+RECT
+            [void][W]::GetWindowRect($_.MainWindowHandle, [ref]$r)
+            Write-Host ("  rect " + $_.MainWindowTitle + " : " + ($r.R-$r.L) + "x" + ($r.B-$r.T) + " à " + $r.L + "," + $r.T)
+          }
           if (-not $p.HasExited) { Write-Host "Setup vivant après 8 s"; Stop-Process -Id $p.Id -Force }
           else { Write-Host "Setup terminé, code : $($p.ExitCode)" }
           if ($LASTEXITCODE -eq -1073741819 -or $LASTEXITCODE -eq -1073741571) { throw "Setup.exe plante (0x$('{0:X}' -f $LASTEXITCODE))" }
