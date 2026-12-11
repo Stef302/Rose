@@ -5511,18 +5511,45 @@ fn lst_append($l: chaine, $v: chaine) -> chaine {
   retour "l:" + chaine(entier(sous_chaine($p, 0, $i)) + 1) + "|" + sous_chaine($p, $i + 1, longueur($p)) + item_enc($v)
 }
 fn lst_get($l: chaine, $ix: entier) -> chaine {
-  $b = vpay($l)
-  $p = body_off($b) + 1
-  $N = longueur($b)
+  $N = longueur($l)
+  $n = num_at($l, 2)
+  si ($n < 0) { retour "v:" }
+  $p = 2 + longueur(chaine($n)) + 1
   $k = 0
-  tant_que ($p < $N et $k <= $ix) {
-    $j = $p
-    tant_que ($j < $N et ordre($b[$j]) != 58) { $j = $j + 1 }
-    $ln = entier(sous_chaine($b, $p, $j))
-    $val = sous_chaine($b, $j + 1, $j + 1 + $ln)
-    si ($k == $ix) { retour $val }
-    $p = $j + 1 + $ln + 1
-    $k = $k + 1
+  tant_que ($p < $N) {
+    $fin = $p + 64
+    si ($fin > $N) { $fin = $N }
+    $x = sous_chaine($l, $p, $fin)
+    $m = longueur($x)
+    $d = 0
+    $avance = 0
+    $stop = 0
+    tant_que ($d < $m et $stop == 0) {
+      $e = $d
+      tant_que ($e < $m et ordre($x[$e]) >= 48 et ordre($x[$e]) <= 57) { $e = $e + 1 }
+      si ($e >= $m ou $e == $d) { $stop = 1 }
+      sinon {
+        $ln = entier(sous_chaine($x, $d, $e))
+        $f = $e + 1 + $ln + 1
+        si ($f > $m) { $stop = 1 }
+        sinon {
+          si ($k == $ix) { retour sous_chaine($l, $p + $e + 1, $p + $e + 1 + $ln) }
+          $k = $k + 1
+          $d = $f
+          $avance = $d
+        }
+      }
+    }
+    si ($avance == 0) {
+      $ln = num_at($l, $p)
+      si ($ln < 0) { retour "v:" }
+      $q = $p + longueur(chaine($ln)) + 1
+      si ($k == $ix) { retour sous_chaine($l, $q, $q + $ln) }
+      $k = $k + 1
+      $p = $q + $ln + 1
+    } sinon {
+      $p = $p + $avance
+    }
   }
   retour "v:"
 }
@@ -5549,20 +5576,53 @@ fn tab_get($t: chaine, $k: chaine) -> chaine {
   retour "v:"
 }
 fn tab_has($t: chaine, $k: chaine) -> booleen {
-  $b = vpay($t)
-  $p = body_off($b) + 1
-  $N = longueur($b)
+  $N = longueur($t)
+  $n = num_at($t, 2)
+  si ($n < 0) { retour faux }
+  $p = 2 + longueur(chaine($n)) + 1
+  $lk = longueur($k)
   tant_que ($p < $N) {
-    $j = $p
-    tant_que ($j < $N et ordre($b[$j]) != 58) { $j = $j + 1 }
-    $ln = entier(sous_chaine($b, $p, $j))
-    $key = sous_chaine($b, $j + 1, $j + 1 + $ln)
-    si ($key == $k) { retour vrai }
-    $q = $j + 2 + $ln
-    $j2 = $q
-    tant_que ($j2 < $N et ordre($b[$j2]) != 58) { $j2 = $j2 + 1 }
-    $lv = entier(sous_chaine($b, $q, $j2))
-    $p = $j2 + 1 + $lv + 1
+    $fin = $p + 64
+    si ($fin > $N) { $fin = $N }
+    $x = sous_chaine($t, $p, $fin)
+    $m = longueur($x)
+    $d = 0
+    $avance = 0
+    $stop = 0
+    tant_que ($d < $m et $stop == 0) {
+      $e = $d
+      tant_que ($e < $m et ordre($x[$e]) >= 48 et ordre($x[$e]) <= 57) { $e = $e + 1 }
+      si ($e >= $m ou $e == $d) { $stop = 1 }
+      sinon {
+        $lkk = entier(sous_chaine($x, $d, $e))
+        $q = $e + 1
+        si ($lkk == $lk et sous_chaine($x, $q, $q + $lkk) == $k) { retour vrai }
+        $r = $q + $lkk + 1
+        si ($r > $m) { $stop = 1 }
+        sinon {
+          $e2 = $r
+          tant_que ($e2 < $m et ordre($x[$e2]) >= 48 et ordre($x[$e2]) <= 57) { $e2 = $e2 + 1 }
+          si ($e2 >= $m ou $e2 == $r) { $stop = 1 }
+          sinon {
+            $lv = entier(sous_chaine($x, $r, $e2))
+            $f = $e2 + 1 + $lv + 1
+            si ($f > $m) { $stop = 1 } sinon { $d = $f; $avance = $d }
+          }
+        }
+      }
+    }
+    si ($avance == 0) {
+      $lk2 = num_at($t, $p)
+      si ($lk2 < 0) { retour faux }
+      $q = $p + longueur(chaine($lk2)) + 1
+      $r = $q + $lk2 + 1
+      si ($lk2 == $lk et sous_chaine($t, $q, $q + $lk2) == $k) { retour vrai }
+      $lv = num_at($t, $r)
+      si ($lv < 0) { retour faux }
+      $p = $r + longueur(chaine($lv)) + 1 + $lv + 1
+    } sinon {
+      $p = $p + $avance
+    }
   }
   retour faux
 }
