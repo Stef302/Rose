@@ -98,6 +98,20 @@ fn bu_noms_ops() -> liste<chaine> {
   joindre($r, "ljmp_far16")  # code 51 : 66 EA imm16:seg16
   joindre($r, "ljmp_far32")  # code 52 : EA imm32:seg16 (saut far 32 bits)
   joindre($r, "store_idx32") # code 53 : mov [base+idx*4], val32 (sans REX.W)
+  # ── Ops ajoutees pour la cible ARM Thumb (famille 7) ───────────────────
+  joindre($r, "push_mask")   # code 54 : push {reglist} (+ lr)
+  joindre($r, "pop_mask")    # code 55 : pop  {reglist} (+ pc)
+  joindre($r, "sub_sp")      # code 56 : sub sp, #n
+  joindre($r, "add_sp")      # code 57 : add sp, #n
+  joindre($r, "cmp_rr")      # code 58 : cmp rn, rm
+  joindre($r, "beq_rel8")    # code 59 : beq disp (relatif a PC+4)
+  joindre($r, "bne_rel8")    # code 60 : bne disp
+  joindre($r, "b_rel8")      # code 61 : b disp
+  joindre($r, "movw")        # code 62 : movw rd, #imm16
+  joindre($r, "movt")        # code 63 : movt rd, #imm16
+  joindre($r, "svc_imm")     # code 64 : svc #imm8 (EADK)
+  joindre($r, "ldr_sp")      # code 65 : ldr rt, [sp, #off]
+  joindre($r, "str_sp")      # code 66 : str rt, [sp, #off]
   retour $r
 }
 
@@ -126,7 +140,7 @@ $bu_ops_flat = [0]
 $bu_ops_idx = [0]
 
 fn bu_arity(code: entier) -> entier {
-  $a = [0, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 3, 1, 1, 1, 3, 3, 1, 2, 0, 0, 2, 2, 2, 3, 3, 1, 1, 1, 1, 1, 1, 2, 2, 3]
+  $a = [0, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 3, 1, 1, 1, 3, 3, 1, 2, 0, 0, 2, 2, 2, 3, 3, 1, 1, 1, 1, 1, 1, 2, 2, 3, 2, 2, 1, 1, 2, 1, 1, 1, 2, 2, 1, 2, 2]
   si (code < 0 ou code >= longueur($a)) { retour 0 }
   retour $a[code]
 }
@@ -287,6 +301,21 @@ fn bu_cible(nom: chaine) -> liste<chaine> {
     joindre($p, "syscall_opcode=15")    # 0F
     joindre($p, "syscall_code=5")       # 05
     joindre($p, "mode=long")
+  }
+  # ── ARM Thumb (famille 7) : Cortex-M7 / NumWorks Epsilon ────────────────
+  # Cible freestanding, Thumb uniquement, 32 bits, petit-boutiste. Les
+  # demi-mots d'instruction font 2 octets ; l'API EADK est une table de
+  # stubs `svc #N`. Aucune enveloppe : le backend rend des octets de code,
+  # le conteneur `.nwa` est ecrit par la couche ELF separee.
+  si ($nom == "arm_thumb") {
+    $famille = 7
+    $reg = 32
+    $bout = "petit"
+    $mot = 2
+    $nregs = 16
+    $saut = "registre"
+    $io = "svc"
+    $env = "brut"
   }
   joindre($p, "famille=" + chaine($famille))
   joindre($p, "largeur_registre=" + chaine($reg))
@@ -558,6 +587,35 @@ joindre($bu_encoder_table, "6:50:651")
 joindre($bu_encoder_table, "6:51:652")
 joindre($bu_encoder_table, "6:52:653")
 joindre($bu_encoder_table, "6:53:654")
+# ARM Thumb (famille 7) : ops communes 0..14 + ops propres 54..66.
+joindre($bu_encoder_table, "7:0:700")
+joindre($bu_encoder_table, "7:1:701")
+joindre($bu_encoder_table, "7:2:702")
+joindre($bu_encoder_table, "7:3:703")
+joindre($bu_encoder_table, "7:4:704")
+joindre($bu_encoder_table, "7:5:705")
+joindre($bu_encoder_table, "7:6:706")
+joindre($bu_encoder_table, "7:7:707")
+joindre($bu_encoder_table, "7:8:708")
+joindre($bu_encoder_table, "7:9:709")
+joindre($bu_encoder_table, "7:10:710")
+joindre($bu_encoder_table, "7:11:711")
+joindre($bu_encoder_table, "7:12:712")
+joindre($bu_encoder_table, "7:13:713")
+joindre($bu_encoder_table, "7:14:714")
+joindre($bu_encoder_table, "7:54:754")
+joindre($bu_encoder_table, "7:55:755")
+joindre($bu_encoder_table, "7:56:756")
+joindre($bu_encoder_table, "7:57:757")
+joindre($bu_encoder_table, "7:58:758")
+joindre($bu_encoder_table, "7:59:759")
+joindre($bu_encoder_table, "7:60:760")
+joindre($bu_encoder_table, "7:61:761")
+joindre($bu_encoder_table, "7:62:762")
+joindre($bu_encoder_table, "7:63:763")
+joindre($bu_encoder_table, "7:64:764")
+joindre($bu_encoder_table, "7:65:765")
+joindre($bu_encoder_table, "7:66:766")
 
 fn bu_champ(s: chaine, i: entier) -> chaine {
   $n = longueur(s)
@@ -1316,6 +1374,130 @@ fn bu_x86nu_encode(code: entier, a: liste<entier>, p: liste<chaine>) -> liste<en
   retour $r
 }
 
+# ── 8c. Encodeur ARM Thumb (famille 7) ─────────────────────────────────────
+# Cortex-M7 = ARMv7E-M, Thumb uniquement. Chaque instruction 16 bits est un
+# demi-mot PETIT-BOUTISTE (mot_octets = 2 dans le profil). Les registres bas
+# (r0..r7) sont obligatoires pour adds/subs/muls/and/or/eor/ldr/str/cmp ;
+# mov/movw/movt/bx/blx acceptent r0..r15. Aucune relocation : les sauts
+# prennent un déplacement déjà calculé par la couche d'abaissement.
+
+fn bu_arm_hw(dst: liste<entier>, h: entier) -> entier {
+  joindre($dst, bu_octet($h))
+  joindre($dst, bu_octet(partie_entiere($h / 256)))
+  retour longueur($dst) - 1
+}
+
+fn bu_arm_hw32(dst: liste<entier>, h1: entier, h2: entier) -> entier {
+  bu_arm_hw($dst, $h1)
+  bu_arm_hw($dst, $h2)
+  retour longueur($dst) - 1
+}
+
+# imm8/imm11 de saut : déplacement pair signé ramené dans [0, module).
+fn bu_arm_off(off: entier, nb_bits: entier) -> entier {
+  $m = 1
+  $k = 0
+  tant_que ($k < $nb_bits) { $m = $m * 2; $k = $k + 1 }
+  $i = partie_entiere($off / 2) % $m
+  si ($i < 0) { $i = $i + $m }
+  retour $i
+}
+
+fn bu_arm_movw(rd: entier, v: entier, haut: entier) -> liste<entier> {
+  $u = v % 65536
+  si ($u < 0) { $u = $u + 65536 }
+  $imm4 = partie_entiere($u / 4096)
+  $i = partie_entiere($u / 2048) % 2
+  $imm3 = partie_entiere($u / 256) % 8
+  $imm8 = $u % 256
+  $h1 = 62016
+  si ($haut == 1) { $h1 = 62144 }
+  $r = [0]
+  bu_arm_hw32($r, $h1 + $i * 1024 + $imm4, $imm3 * 4096 + ($rd % 16) * 256 + $imm8)
+  retour $r
+}
+
+fn bu_arm_encode(code: entier, a: liste<entier>, p: liste<chaine>) -> liste<entier> {
+  $r = [0]
+  $d = 0
+  $s = 0
+  $t = 0
+  si (longueur($a) > 1) { $d = $a[1] }
+  si (longueur($a) > 2) { $s = $a[2] }
+  si (longueur($a) > 3) { $t = $a[3] }
+  si (code == 0) { bu_arm_hw($r, 48896) }                       # nop : BF00
+  si (code == 1) {                                             # imm dst, val
+    $u = $s % 4294967296
+    si ($u < 0) { $u = $u + 4294967296 }
+    bu_ajoute($r, bu_arm_movw($d, $u % 65536, 0))
+    bu_ajoute($r, bu_arm_movw($d, partie_entiere($u / 65536) % 65536, 1))
+  }
+  si (code == 2) {                                             # mov dst, src
+    $dd = 0
+    si ($d >= 8) { $dd = 128 }
+    bu_arm_hw($r, 17920 + $dd + ($s % 16) * 8 + ($d % 8))
+  }
+  si (code == 3) { bu_arm_hw($r, 6144 + ($t % 8) * 64 + ($s % 8) * 8 + ($d % 8)) }  # adds
+  si (code == 4) { bu_arm_hw($r, 6656 + ($t % 8) * 64 + ($s % 8) * 8 + ($d % 8)) }  # subs
+  si (code == 5) {                                             # mul : mov + muls
+    $dd = 0
+    si ($d >= 8) { $dd = 128 }
+    bu_arm_hw($r, 17920 + $dd + ($s % 16) * 8 + ($d % 8))
+    bu_arm_hw($r, 17216 + ($t % 8) * 8 + ($d % 8))
+  }
+  si (code == 6) {                                             # and : mov + ands
+    $dd = 0
+    si ($d >= 8) { $dd = 128 }
+    bu_arm_hw($r, 17920 + $dd + ($s % 16) * 8 + ($d % 8))
+    bu_arm_hw($r, 16384 + ($t % 8) * 8 + ($d % 8))
+  }
+  si (code == 7) {                                             # or : mov + orrs
+    $dd = 0
+    si ($d >= 8) { $dd = 128 }
+    bu_arm_hw($r, 17920 + $dd + ($s % 16) * 8 + ($d % 8))
+    bu_arm_hw($r, 17152 + ($t % 8) * 8 + ($d % 8))
+  }
+  si (code == 8) {                                             # xor : mov + eors
+    $dd = 0
+    si ($d >= 8) { $dd = 128 }
+    bu_arm_hw($r, 17920 + $dd + ($s % 16) * 8 + ($d % 8))
+    bu_arm_hw($r, 16448 + ($t % 8) * 8 + ($d % 8))
+  }
+  si (code == 9) {                                             # load dst,[base+off]
+    si ($s == 13) {
+      bu_arm_hw($r, 38912 + ($d % 8) * 256 + partie_entiere($t / 4))
+    } sinon {
+      bu_arm_hw($r, 26624 + partie_entiere($t / 4) * 64 + ($s % 8) * 8 + ($d % 8))
+    }
+  }
+  si (code == 10) {                                            # store [base+off],src
+    si ($s == 13) {
+      bu_arm_hw($r, 36864 + ($d % 8) * 256 + partie_entiere($t / 4))
+    } sinon {
+      bu_arm_hw($r, 24576 + partie_entiere($t / 4) * 64 + ($s % 8) * 8 + ($d % 8))
+    }
+  }
+  si (code == 11) { bu_arm_hw($r, 18176 + ($d % 16) * 8) }      # jmp : bx
+  si (code == 12) { bu_arm_hw($r, 18304 + ($d % 16) * 8) }      # call : blx
+  si (code == 13) { bu_arm_hw($r, 18288) }                      # ret : bx lr
+  si (code == 14) { bu_arm_hw($r, 57088 + bu_octet($d)) }       # syscall : svc #n
+  # ── Ops propres à la famille 7 ──────────────────────────────────────────
+  si (code == 54) { bu_arm_hw($r, 46080 + ($s % 2) * 256 + ($d % 256)) }   # push
+  si (code == 55) { bu_arm_hw($r, 48128 + ($s % 2) * 256 + ($d % 256)) }   # pop
+  si (code == 56) { bu_arm_hw($r, 45184 + partie_entiere($d / 4)) }        # sub sp
+  si (code == 57) { bu_arm_hw($r, 45056 + partie_entiere($d / 4)) }        # add sp
+  si (code == 58) { bu_arm_hw($r, 17024 + ($s % 8) * 8 + ($d % 8)) }       # cmp rn,rm
+  si (code == 59) { bu_arm_hw($r, 53248 + bu_arm_off($d, 8)) }             # beq
+  si (code == 60) { bu_arm_hw($r, 53504 + bu_arm_off($d, 8)) }             # bne
+  si (code == 61) { bu_arm_hw($r, 57344 + bu_arm_off($d, 11)) }            # b
+  si (code == 62) { bu_ajoute($r, bu_arm_movw($d, $s, 0)) }                # movw
+  si (code == 63) { bu_ajoute($r, bu_arm_movw($d, $s, 1)) }                # movt
+  si (code == 64) { bu_arm_hw($r, 57088 + bu_octet($d)) }                  # svc imm
+  si (code == 65) { bu_arm_hw($r, 38912 + ($d % 8) * 256 + partie_entiere($s / 4)) }  # ldr sp
+  si (code == 66) { bu_arm_hw($r, 36864 + ($d % 8) * 256 + partie_entiere($s / 4)) }  # str sp
+  retour $r
+}
+
 # ── 9. Traduction générique ────────────────────────────────────────────────
 # AUCUN nom d'architecture ici. La famille vient du profil, la disponibilité
 # d'une opération vient de $bu_encoder_table, le boutisme vient du profil.
@@ -1328,6 +1510,7 @@ fn bu_encode(famille: entier, code: entier, a: liste<entier>, p: liste<chaine>) 
   si ($famille == 3) { retour bu_pile_encode($code, $a, $p) }
   # Familles 4, 5 et 6 : le MÊME encodeur, paramétré par les données du profil.
   si ($famille == 4 ou $famille == 5 ou $famille == 6) { retour bu_x86nu_encode($code, $a, $p) }
+  si ($famille == 7) { retour bu_arm_encode($code, $a, $p) }
   retour $vide
 }
 
