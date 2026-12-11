@@ -4943,6 +4943,12 @@ $cache_val = [""]       # valeurs correspondantes
 # Fenêtre BORNÉE de la mémoïsation : on n'ajoute plus d'entrée au-delà de
 # $cache_cap (append-only, aucune éviction par `lset` qui recopierait tout).
 $cache_cap = 1024      # nombre max d'appels mémoïsés (borne du RSS du cache)
+# Tampons (type `tampon`) : magasin global id -> octets (voir tp_*).
+# "!n" = prochain id, initialisé ici : une lecture de clé ABSENTE rend `vide`,
+# qui n'est pas une chaîne sous l'ABI native (0 étiqueté) et ferait planter
+# `longueur`/la concaténation suivante.
+$mc_tampons = table()
+inserer($mc_tampons, "!n", "0")
 
 fn io_wr_trouver($p: chaine) -> entier {
   $k = longueur($io_wr_cache) - 2
@@ -5809,6 +5815,7 @@ fn val_type($v: chaine) -> chaine {
   si ($t == "b") { retour "booleen" }
   si ($t == "l") { retour "liste" }
   si ($t == "t") { retour "table" }
+  si ($t == "o") { retour "tampon" }
   retour "vide"
 }
 fn val_truth($v: chaine) -> booleen {
@@ -6340,6 +6347,59 @@ fn big_sci($s: chaine) -> chaine {
 }
 
 # ── Primitives (pures) ────────────────────────────────────────────────
+# ── Tampon (bytes mutables partagés) ──────────────────────────────────
+# Valeur = "o:<id>" ; les octets vivent dans la table globale $mc_tampons
+# sous la clé "<id>:<index>" ("<id>:-1" = taille). O(1) par accès, et la
+# table étant native elle est partagée par référence entre les cadres :
+# tampon_pose() est donc visible par l'appelant, comme le Rc<RefCell> de
+# l'oracle. La table sert de magasin à part : une valeur Rose est une
+# chaîne immuable, on ne peut pas y écrire en place.
+fn tp_cle($id: chaine, $ix: entier) -> chaine { retour $id + ":" + chaine($ix) }
+# Paramètre typé : une lecture de table rend un type dynamique `?`, que
+# `longueur`/`entier` refusent en argument direct.
+fn tp_ch($x: chaine) -> chaine { retour $x }
+fn tp_lire($id: chaine, $ix: entier) -> entier {
+  $v = tp_ch($mc_tampons[tp_cle($id, $ix)])
+  si (longueur($v) == 0) { retour 0 }
+  retour entier($v)
+}
+fn tp_ecrire($id: chaine, $ix: entier, $v: entier) -> entier {
+  # L'oracle stocke des OCTETS (Vec<u8>) : 300 -> 44, -1 -> 255.
+  $w = $v % 256
+  si ($w < 0) { $w = $w + 256 }
+  $c = tp_cle($id, $ix)
+  supprimer($mc_tampons, $c)
+  inserer($mc_tampons, $c, chaine($w))
+  retour 0
+}
+fn tp_creer($n: entier) -> chaine {
+  $id = tp_ch($mc_tampons["!n"])
+  si (longueur($id) == 0) { $id = "0" }
+  $k = 0
+  tant_que ($k < $n) {
+    inserer($mc_tampons, tp_cle($id, $k), "0")
+    $k = $k + 1
+  }
+  inserer($mc_tampons, $id + ":-1", chaine($n))
+  supprimer($mc_tampons, "!n")
+  inserer($mc_tampons, "!n", chaine(entier($id) + 1))
+  retour "o:" + $id
+}
+fn tp_taille($t: chaine) -> entier {
+  $id = vpay($t)
+  $v = tp_ch($mc_tampons[$id + ":-1"])
+  si (longueur($v) == 0) { retour 0 }
+  retour entier($v)
+}
+fn tp_verifier($t: chaine, $ix: entier) -> entier {
+  # L'oracle : « Rose : erreur — index hors tampon », rc 1.
+  si ($ix < 0 ou $ix >= tp_taille($t)) {
+    ecrire_bytes("/dev/stderr", "Rose : erreur — index hors tampon\n")
+    quitter(1)
+  }
+  retour 0
+}
+
 fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
   # ── RÉVERSIBILITÉ : refus EXPLICITE (rc=3, cause exacte) ──────────────
   $rev_nb = longueur($a) - 1
@@ -6399,6 +6459,7 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
     si ($t == "s") { retour vi(chaine(longueur($a[1]) - 2)) }  # L10 : pas de vpay (copie O(n))
     si ($t == "l") { retour vi(chaine(lst_len($a[1]))) }
     si ($t == "t") { retour vi(chaine(tab_len($a[1]))) }
+    si ($t == "o") { retour vi(chaine(tp_taille($a[1]))) }
     retour vi("0")
   }
   si ($name == "sous_chaine" ou $name == "sub") {
@@ -6477,6 +6538,25 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
   si ($name == "nb_chiffres" ou $name == "digits") { si ($n < 1) { retour vi("0") }; retour vi(chaine(longueur(babs(vpay($a[1]))))) }
   si ($name == "type" ou $name == "type_de") { si ($n < 1) { retour vs("vide") }; retour vs(val_type($a[1])) }
   si ($name == "table") { retour tab_empty() }
+  si ($name == "tampon") {
+    # tp_creer rend déjà la valeur taguée `o:<id>` : ne PAS l'envelopper
+    # dans vs() (sinon le tampon devient la chaîne "s:o:0", de tag `s` :
+    # longueur 3, type « chaine », et les octets sont rangés sous un autre
+    # id que celui relu par tampon_case/pose).
+    si ($n < 1) { retour tp_creer(0) }
+    retour tp_creer(entier(val_str($a[1])))
+  }
+  si ($name == "tampon_case") {
+    si ($n < 2) { retour vi("0") }
+    tp_verifier(vpay($a[1]), entier(val_str($a[2])))
+    retour vi(chaine(tp_lire(vpay($a[1]), entier(val_str($a[2])))))
+  }
+  si ($name == "tampon_pose") {
+    si ($n < 3) { retour "v:" }
+    tp_verifier(vpay($a[1]), entier(val_str($a[2])))
+    tp_ecrire(vpay($a[1]), entier(val_str($a[2])), entier(val_str($a[3])))
+    retour "v:"
+  }
   si ($name == "inserer") {
     si ($n < 3) { retour "v:" }
     si (vtag($a[1]) != "t") { retour $a[1] }
@@ -8307,7 +8387,12 @@ fn call_fn_direct($m: table, $fi: entier, $args: liste<chaine>) -> liste<chaine>
 fn detecter_acc($fi: entier) -> entier {
   si ($fi < 1 ou $fi >= longueur($fn_nom)) { retour 0 }
   si ($fn_pn[$fi] != 1 ou $fn_nslots[$fi] != 1 ou $fn_nops[$fi] != 3) { retour 0 }
-  si (longueur($glob_nom) != 1) { retour 0 }
+  # Pas de contrôle sur $glob_nom : la forme est STRICTEMENT vérifiée
+  # ci-dessous (3 ops exactement, aucun autre appel, aucun accès global
+  # possible) ; la boucle d'accumulation ne lit ni n'écrit de slot. L'ancien
+  # `si (longueur($glob_nom) != 1) { retour 0 }` refusait la détection dès
+  # que $principal déclarait UNE globale (cas courant) : mesuré sur
+  # somme(180), récursion native -> segfault de pile.
   $first = $fn_first[$fi] + 1
   si ($first + 2 >= longueur($op_start)) { retour 0 }
   si ($op_len[$first] != 10) { retour 0 }
@@ -18078,12 +18163,16 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
           g5_mark($lfound)
           g5_emit(addr(7, 6, 15))         # x7 = source + bo (x15)
           g5_emit(addi(7, 7, 16))
+          # 12 BITS : ldrb w,[xn,#imm] est borné à 4095 ; au-delà, on lit
+          # l'octet à une adresse en registre (immédiat 0).
+          g5_emit(orrr(19, 31, 7))        # x19 = adresse courante
           $li = 0
           tant_que ($li < $nb) {
-            g5_emit(ldrbio(8, 7, $li))
+            g5_emit(ldrbio(8, 19, 0))
             g5_load(9, $boct[$li])
             g5_emit(cmpr(8, 9))
             g5_branch(101, $lfaux)
+            g5_emit(addi(19, 19, 1))
             $li = $li + 1
           }
           g5_load(0, 8)
@@ -18696,10 +18785,16 @@ fn g5_make_str($s: chaine) -> entier {
   g5_emit(stroff(1, 0, 0))
   g5_load(1, $nb)
   g5_emit(stroff(1, 0, 8))
+  # 12 BITS : strb w,[xn,#imm] n'encode qu'un immédiat de 12 bits (0..4095).
+  # `16 + $i` débordait dès l'octet 4080 : l'instruction devenait un ldrb et
+  # les octets au-delà de 4080 n'étaient JAMAIS écrits (mesuré : $s[4080] = 0
+  # sur un littéral de 6000 caractères). Adresse en registre, immédiat 0.
+  g5_emit(addi(2, 0, 16))         # x2 = début des données
   $i = 0
   tant_que ($i < $nb) {
     g5_load(1, $oct[$i])
-    g5_emit(strbio(1, 0, 16 + $i))
+    g5_emit(strbio(1, 2, 0))
+    g5_emit(addi(2, 2, 1))
     $i = $i + 1
   }
   g5_emit(stroff(14, 12, 0))
@@ -19050,10 +19145,14 @@ fn g5_patch() -> liste<entier> {
 }
 
 fn g5_puts($s: chaine) -> entier {
+  # 12 BITS : 64 + $i déborde au 4032e caractère (immédiat de strb borné à
+  # 4095). Adresse en registre, immédiat 0.
+  g5_emit(addi(3, 31, 64))
   $i = 0
   tant_que ($i < longueur($s)) {
     g5_load(1, ordre(sous_chaine($s, $i, $i + 1)))
-    g5_emit(strbio(1, 31, 64 + $i))
+    g5_emit(strbio(1, 3, 0))
+    g5_emit(addi(3, 3, 1))
     $i = $i + 1
   }
   g5_emit(movz(0, 1))
@@ -19065,10 +19164,13 @@ fn g5_puts($s: chaine) -> entier {
 }
 
 fn g5_puts2($s: chaine) -> entier {
+  # 12 BITS : même débordement que g5_puts (64 + $i > 4095).
+  g5_emit(addi(3, 31, 64))
   $i = 0
   tant_que ($i < longueur($s)) {
     g5_load(1, ordre(sous_chaine($s, $i, $i + 1)))
-    g5_emit(strbio(1, 31, 64 + $i))
+    g5_emit(strbio(1, 3, 0))
+    g5_emit(addi(3, 3, 1))
     $i = $i + 1
   }
   g5_emit(movz(0, 2))

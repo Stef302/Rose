@@ -387,7 +387,7 @@ fn x_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       $v = 0
       si ($t[$pos + 2] == "vraie") { $v = 1 }
       x_movimm(0, $v)
-      retour $pos + 3
+      retour $pos + 4
     }
     si ($head == "slot") {
       x_mem(139, 0, x_slot_off(x_ent($t[$pos + 2])))
