@@ -651,7 +651,7 @@ fn emit_pe($subsys: entier, $desc: chaine) -> entier {
   $o = $o + g32(0)
   $o = $o + g32($size_image) + g32(1024) + g32(0)
   $o = $o + g16($subsys) + g16(33120)
-  $o = $o + g64(67108864) + g64(1048576) + g64(1048576) + g64(4096)
+  $o = $o + g64(67108864) + g64(8388608) + g64(1048576) + g64(4096)
   $o = $o + g32(0) + g32(16)
   $o = $o + gz(8) + g32(8192) + g32($imp_end[1])  # dir 1 : imports
   $o = $o + g32($rsrc_rva) + g32($rsrc_len)        # dir 2 : ressources
