@@ -1852,7 +1852,7 @@ fn x_emit_entier($lbl: entier) -> entier {
 # x_joindre(RCX=liste, RDX=valeur) -> RAX = vide étiqueté
 fn x_emit_joindre($lbl: entier, $alloc: entier, $free: entier) -> entier {
   x_mark($lbl)
-  x_prologue(96)
+  x_prologue(128)                         # slots -72 hors espace d'ombre
   x_mem(137, 1, -8)
   x_mem(137, 2, -16)
   x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
@@ -1930,7 +1930,7 @@ fn x_emit_table_new($lbl: entier, $alloc: entier) -> entier {
 # x_inserer(RCX=table, RDX=clé, R8=valeur) -> RAX = vide étiqueté
 fn x_emit_inserer($lbl: entier, $alloc: entier, $free: entier, $strcmp: entier) -> entier {
   x_mark($lbl)
-  x_prologue(128)
+  x_prologue(160)                         # slot -104 hors espace d'ombre
   x_mem(137, 1, -8)                          # table étiquetée
   x_mem(137, 2, -16)                         # clé
   x_mem(137, 8, -24)                         # valeur
@@ -2012,7 +2012,7 @@ fn x_emit_inserer($lbl: entier, $alloc: entier, $free: entier, $strcmp: entier) 
 # x_cle_existe(RCX=table, RDX=clé) -> RAX = booléen étiqueté
 fn x_emit_cle($lbl: entier, $strcmp: entier) -> entier {
   x_mark($lbl)
-  x_prologue(80)
+  x_prologue(112)                         # slot -72 hors espace d'ombre
   x_mem(137, 1, -8)
   x_mem(137, 2, -16)
   x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
@@ -2051,7 +2051,7 @@ fn x_emit_cle($lbl: entier, $strcmp: entier) -> entier {
 # x_supprimer(RCX=table, RDX=clé) -> RAX = booléen étiqueté
 fn x_emit_supprimer($lbl: entier, $strcmp: entier) -> entier {
   x_mark($lbl)
-  x_prologue(112)
+  x_prologue(144)                         # slot -88 hors espace d'ombre
   x_mem(137, 1, -8)
   x_mem(137, 2, -16)
   x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
