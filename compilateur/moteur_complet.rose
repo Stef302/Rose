@@ -5407,6 +5407,45 @@ fn rat_dec($v: chaine) -> chaine {
 }
 
 # ── Listes / tables sérialisées ───────────────────────────────────────
+fn num_at($s: chaine, $q: entier) -> entier {
+  $n = longueur($s)
+  $fin = $q + 8
+  si ($fin > $n) { $fin = $n }
+  $x = sous_chaine($s, $q, $fin)
+  $m = longueur($x)
+  $d = 0
+  $encore = vrai
+  tant_que ($d < $m et $encore) {
+    $c = ordre($x[$d])
+    si ($c < 48 ou $c > 57) { $encore = faux } sinon { $d = $d + 1 }
+  }
+  si ($d == 0) { retour -1 }
+  si ($d == $m et $fin < $n) {
+    # champ de 8 chiffres ou plus : repli sur le balayage lent
+    $j = $q + $d
+    tant_que ($j < $n et ordre($s[$j]) >= 48 et ordre($s[$j]) <= 57) { $j = $j + 1 }
+    retour entier(sous_chaine($s, $q, $j))
+  }
+  retour entier(sous_chaine($x, 0, $d))
+}
+
+fn tv_join($mor: liste<chaine>) -> chaine {
+  $n = longueur($mor)
+  tant_que ($n > 2) {
+    $suiv = [""]
+    $k = 1
+    tant_que ($k + 1 < $n) {
+      joindre($suiv, $mor[$k] + $mor[$k + 1])
+      $k = $k + 2
+    }
+    si ($k < $n) { joindre($suiv, $mor[$k]) }
+    $mor = $suiv
+    $n = longueur($mor)
+  }
+  si ($n == 2) { retour $mor[1] }
+  retour ""
+}
+
 fn item_enc($v: chaine) -> chaine { retour chaine(longueur($v)) + ":" + $v + "|" }
 fn lst_empty() -> chaine { retour "l:0|" }
 fn body_off($p: chaine) -> entier {
@@ -5489,27 +5528,27 @@ fn tab_has($t: chaine, $k: chaine) -> booleen {
   retour faux
 }
 fn tab_set($t: chaine, $k: chaine, $v: chaine) -> chaine {
-  $p = vpay($t)
-  $i = body_off($p)
-  $n = entier(sous_chaine($p, 0, $i))
-  $body = sous_chaine($p, $i + 1, longueur($p))
-  $out = ""
+  $N = longueur($t)
+  $n = num_at($t, 2)
+  si ($n < 0) { retour $t }
+  $q = 2 + longueur(chaine($n)) + 1
+  $mor = [""]
   $cnt = 0
-  $q = 0
-  tant_que ($q < longueur($body)) {
-    $j = $q
-    tant_que ($j < longueur($body) et sous_chaine($body, $j, $j + 1) != ":") { $j = $j + 1 }
-    $ln = entier(sous_chaine($body, $q, $j))
-    $key = sous_chaine($body, $j + 1, $j + 1 + $ln)
-    $r = $j + 2 + $ln
-    $j2 = $r
-    tant_que ($j2 < longueur($body) et sous_chaine($body, $j2, $j2 + 1) != ":") { $j2 = $j2 + 1 }
-    $lv = entier(sous_chaine($body, $r, $j2))
-    $fin = $j2 + 2 + $lv
-    si ($key != $k) { $out = $out + sous_chaine($body, $q, $fin); $cnt = $cnt + 1 }
-    $q = $fin
+  tant_que ($q < $N) {
+    $lk = num_at($t, $q)
+    si ($lk < 0) { $q = $N } sinon {
+      $qk = $q + longueur(chaine($lk)) + 1
+      $key = sous_chaine($t, $qk, $qk + $lk)
+      $qv = $qk + $lk + 1
+      $lv = num_at($t, $qv)
+      $fin = $qv + longueur(chaine($lv)) + 1 + $lv + 1
+      si ($key != $k) { joindre($mor, sous_chaine($t, $q, $fin)); $cnt = $cnt + 1 }
+      $q = $fin
+    }
   }
-  retour "t:" + chaine($cnt + 1) + "|" + $out + item_enc($k) + item_enc($v)
+  joindre($mor, item_enc($k))
+  joindre($mor, item_enc($v))
+  retour "t:" + chaine($cnt + 1) + "|" + tv_join($mor)
 }
 
 # ── Valeurs ───────────────────────────────────────────────────────────
