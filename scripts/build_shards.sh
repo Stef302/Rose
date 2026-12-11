@@ -13,7 +13,7 @@
 #
 # Équivalence prouvée (08/12) : RIR réassemblé octet pour octet identique.
 set -u
-C0="" SOURCE="" SORTIE="" SHARDS=2 PAR=2 MEMOIRE=2G REFERENCE=""
+C0="" SOURCE="" SORTIE="" SHARDS=2 PAR=2 MEMOIRE=2G REFERENCE="" RIR_SEULEMENT=0
 TRAVAIL="${TMPDIR:-/tmp}/opencode/build_shards"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -25,6 +25,7 @@ while [ $# -gt 0 ]; do
     --memoire) MEMOIRE="$2"; shift 2;;
     --reference) REFERENCE="$2"; shift 2;;
     --travail) TRAVAIL="$2"; shift 2;;
+    --rir-seulement) RIR_SEULEMENT=1; shift;;
     *) echo "argument inconnu : $1" >&2; exit 2;;
   esac
 done
@@ -71,6 +72,11 @@ else
   python3 "$ICI/reassembler_rir.py" "$TRAVAIL/assemble.rir" "$TRAVAIL/shards/manifeste.json" $LISTE || exit 1
 fi
 DEB2=$(date +%s)
+if [ "$RIR_SEULEMENT" -eq 1 ]; then
+  cp "$TRAVAIL/assemble.rir" "$SORTIE" || exit 1
+  echo "RIR seul : $SORTIE ($(stat -c%s "$SORTIE") o) ; total $(( $(date +%s) - DEB )) s"
+  exit 0
+fi
 "$C0" aot-rir "$TRAVAIL/assemble.rir" -o "$SORTIE" || exit 1
 chmod +x "$SORTIE" 2>/dev/null
 echo "émission en $(( $(date +%s) - DEB2 )) s ; total $(( $(date +%s) - DEB )) s ; ELF $(stat -c %s "$SORTIE" 2>/dev/null) o"
