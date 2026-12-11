@@ -823,3 +823,377 @@ site d'appel ne change). Fichier diff complet :
 
 Les deux fonctions sont indépendantes (aucune ne s'appelle l'autre) : les
 deux hunks se composent sans interaction.
+
+# 10. Quatrième passe (11/12/2026) : `tab_get`, `tab_set`, `bmul`
+
+Méthode inchangée (§1) : A/B sur ELF natifs compilés par le même C0
+(`fix25.elf`, pipeline `rir` puis `aot-rir`), CPU épinglé (15), médiane de 3
+tirages, jamais de mesure sous l'interpréteur ni sous l'oracle. Copies,
+harnais et moteurs reconstruits : `/tmp/opencode/vitesse4/` (dossier
+volatile). Aucun fichier de code du dépôt modifié ; les trois correctifs
+sont en §10.5.
+
+Trois correctifs indépendants (fonctions disjointes) :
+
+1. `tab_get` : même fenêtre de 64 points de code que `tab_has` (§9) ;
+2. `tab_set` : fenêtre de 64 + copie de TRANCHES contiguës (au lieu d'une
+   copie par entrée gardée) ;
+3. `bmul` : chemin court quand un opérande tient en ≤ 9 chiffres (blocs de
+   8 chiffres natifs, fenêtre W=128, assemblage par liste + `tv_join`).
+
+## 10.1 Micro A/B natif (3 tailles)
+
+A/B entrelacés (A, B, A2, B2), médiane de 3 exécutions par variante,
+construction des données hors chrono. `gain` = min(A,A2) / min(B,B2).
+
+### `tab_get` (W=64), N recherches par tour, 6 tours
+
+| N | A s | A2 s | B s | B2 s | A/A | B/B | gain |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 150 | 0,1587 | 0,1629 | 0,0338 | 0,0377 | 2,6 % | 11,5 % | **×4,69** |
+| 300 | 1,2702 | 1,2704 | 0,1820 | 0,1540 | 0,0 % | 18,2 % | **×8,25** |
+| 500 | 5,9785 | 5,9811 | 0,5391 | 0,5525 | 0,0 % | 2,5 % | **×11,09** |
+
+### `tab_set` (W=64 + tranches), N insertions de clés neuves
+
+| N | A s | A2 s | B s | B2 s | A/A | B/B | gain |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 150 | 0,0301 | 0,0306 | 0,0069 | 0,0076 | 1,6 % | 10,0 % | **×4,37** |
+| 300 | 0,2475 | 0,2439 | 0,0315 | 0,0375 | 1,5 % | 19,0 % | **×7,75** |
+| 500 | 1,1130 | 1,1110 | 0,1263 | 0,1233 | 0,2 % | 2,5 % | **×9,01** |
+
+### `bmul`, factorielle itérative (le domaine « calcul exact »)
+
+B = blocs de 8 seuls ; C = blocs + fenêtre W=128 (variante retenue).
+
+| N | A s | A2 s | B s | C s | C2 s | A/A | C/C | gain B | gain C |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 300 | 0,0074 | 0,0071 | 0,0051 | 0,0041 | 0,0043 | 4,8 % | 4,8 % | ×1,40 | **×1,74** |
+| 800 | 0,1094 | 0,1075 | 0,0801 | 0,0367 | 0,0390 | 1,8 % | 6,4 % | ×1,34 | **×2,93** |
+| 1 500 | 0,6737 | 0,6638 | 0,5529 | 0,1587 | 0,1626 | 1,5 % | 2,5 % | ×1,21 | **×4,18** |
+
+Le gain CROÎT avec N (×1,7 → ×4,2) : signature d'un gain asymptotique (moins
+d'accès O(position) par nombre), pas d'un effet d'adresse. Tuning de W à
+N=1 500 : W=64 ×3,62 ; **W=128 ×4,18** ; W=256 ×3,89 (C/C 25 %).
+
+Contrôle du chemin GÉNÉRAL de `bmul` (deux opérandes > 9 chiffres, L chiffres,
+K produits) : le code exécuté y est identique (seules deux comparaisons de
+longueurs sont ajoutées en tête) et les mesures restent dans le bruit de
+disposition : gain C ≈ 1,0 à 1,3 selon les tirages (L = 100 / 300 / 500),
+avec A/A jusqu'à 31 % et C/C jusqu'à 54 %.
+
+## 10.2 Validation (original contre variante, sorties comparées)
+
+Programmes natifs comparant l'original renommé et la variante sur les mêmes
+valeurs, clés/valeurs hostiles (vides, `:`, `|`, unicode, longues > 64,
+préfixes, doublons, champs à 8 chiffres), dans les deux ordres :
+
+| paire | cas | écarts |
+|---|---:|---:|
+| `tab_get` | 1 173 recherches (60 tables, clés présentes et inventées) | **0** |
+| `tab_set` | 240 écritures (clé existante, neuve, hostile, vide) | **0** |
+| `bmul` | 408 produits (120 paires aléatoires dans les deux ordres, matrice de 12 cas limites, grand nombre ; 1..140 chiffres signés, zéros, zéros de tête, seuils 9/10) | **0** |
+
+Un écart transitoire de `tab_set` a été attribué à un ELF périmé réutilisé
+par le harnais, pas à l'algorithme : après suppression de l'ELF, 0 écart. Le
+`-0` de `bmul` a été corrigé (signe omis quand le résultat normalisé est
+« 0 »).
+
+## 10.3 Non-régression `tests_selfhost/` (144 tests)
+
+Moteurs A (source actuelle) et B (A + les 3 correctifs) reconstruits par le
+même C0 en parallèle (rir 1492 s / 1521 s, aot-rir 90 s / 91 s) :
+
+| paire | identiques | divergents |
+|---|---:|---:|
+| fix25 vs B | **144** | 0 |
+| A vs B | **144** | 0 |
+
+## 10.4 Bout en bout (8 domaines)
+
+Même harnais que §9.4, même session. A = source actuelle reconstruite,
+B = A + les 3 correctifs. Médiane de 3 tirages, CPU épinglé.
+
+| domaine | N | A s | B s | B/A | pic A Mio | pic B Mio |
+|---|---:|---:|---:|---:|---:|---:|
+| boucle | 20 000 | 0,0976 | 0,0903 | 0,93 | 134,3 | 105,0 |
+| appel | 4 000 | 0,0627 | 0,0584 | 0,93 | 21,8 | 21,7 |
+| liste | 500 | 0,0619 | 0,0671 | 1,08 | 39,0 | 38,9 |
+| chaine | 10 000 | 0,1983 | 0,1665 | 0,84 | 212,6 | 212,5 |
+| **table** | 300 | 0,3255 | **0,0842** | **0,26** | 58,3 | **49,9** |
+| recursif | 100 | 0,0212 | 0,0200 | 0,94 | 22,9 | 22,8 |
+| **exact** | 1 500 | 0,5904 | **0,2311** | **0,39** | 292,7 | **163,6** |
+| fibiter | 50 000 | 0,2397 | 0,2148 | 0,90 | 283,7 | 283,6 |
+| crible | 20 000 | 0,5427 | 0,5210 | 0,96 | 620,4 | 592,5 |
+
+Deuxième salve sur les cibles : `table` A 0,3263 → B 0,0869 (**×3,75**) ;
+`exact` A 0,5652 → B 0,2238 (**×2,53**).
+
+Ratios contre l'oracle Rust mesuré dans la même session (démarrage inclus,
+donc indicatifs) : `table` A ×13,1 → B **×3,5** ; `exact` A ×39,2 → B
+**×15,5**. L'oracle lui-même varie fortement d'une session à l'autre
+(`exact` : 0,0056 s en §8.6, 0,0144 s ici) : seul l'avant/après A→B se
+compare.
+
+Lecture : seules les lignes `table` et `exact` sont ATTRIBUABLES aux
+correctifs ; les autres écarts (±10 à 16 %) sont les effets d'ADRESSE déjà
+caractérisés en §8.2 (aucune fonction de ces domaines n'est touchée).
+
+## 10.5 Diffs prêts à appliquer
+
+Fichier `compilateur/moteur_complet.rose`, mêmes noms de fonctions (aucun
+site d'appel ne change). Diff complet :
+`/tmp/opencode/vitesse4/engine/correctifs.diff` (volatile) ; copie
+ci-dessous.
+
+```diff
+--- a/compilateur/moteur_complet.rose
++++ b/compilateur/moteur_complet.rose
+@@ -5166,11 +5166,58 @@
+   si ($neg) { $r = "-" + $r }
+   retour bnorm($r)
+ }
++fn bmul_small_fen($a: chaine, $k: entier) -> chaine {
++  si ($k == 0 ou $a == "0") { retour "0" }
++  $neg = faux
++  $aa = $a
++  si (longueur($aa) > 0 et sous_chaine($aa, 0, 1) == "-") { $neg = vrai; $aa = sous_chaine($aa, 1, longueur($aa)) }
++  $ia = longueur($aa)
++  $carry = 0
++  $mor = [""]
++  tant_que ($ia > 0) {
++    $d = $ia - 128
++    si ($d < 0) { $d = 0 }
++    $x = sous_chaine($aa, $d, $ia)
++    $e = longueur($x)
++    tant_que ($e > 0) {
++      $s = $e - 8
++      si ($s < 0) { $s = 0 }
++      $bloc = entier(sous_chaine($x, $s, $e))
++      $p = $bloc * $k + $carry
++      $carry = $p div 100000000
++      joindre($mor, brib_huit($p % 100000000))
++      $e = $s
++    }
++    $ia = $d
++  }
++  tant_que ($carry > 0) {
++    joindre($mor, brib_huit($carry % 100000000))
++    $carry = $carry div 100000000
++  }
++  $rev = [""]
++  $j = longueur($mor) - 1
++  tant_que ($j >= 1) { joindre($rev, $mor[$j]); $j = $j - 1 }
++  $r = bnorm(tv_join($rev))
++  si ($neg et $r != "0") { $r = "-" + $r }
++  retour $r
++}
+ fn bmul($a: chaine, $b: chaine) -> chaine {
+-  # Superinstruction bigint : produit en limbs base 10^8 avec des entiers
+-  # natifs (< 10^16 par produit, sans débordement du tag G5), puis une
+-  # seule mise en forme décimale. Remplace l'école décimale O(na*nb) en
+-  # chaînes (bmul_small + badd + bcmp par chiffre).
++  $sa = 0
++  si (longueur($a) > 0 et sous_chaine($a, 0, 1) == "-") { $sa = 1 }
++  $sb = 0
++  si (longueur($b) > 0 et sous_chaine($b, 0, 1) == "-") { $sb = 1 }
++  $da = longueur($a) - $sa
++  $db = longueur($b) - $sb
++  si ($db <= 9 et $da > 9) {
++    $r = bmul_small_fen($a, entier(sous_chaine($b, $sb, longueur($b))))
++    si ($sb == 1 et $r != "0") { $r = bneg($r) }
++    retour $r
++  }
++  si ($da > 0 et $da <= 9) {
++    $r = bmul_small_fen($b, entier(sous_chaine($a, $sa, longueur($a))))
++    si ($sa == 1 et $r != "0") { $r = bneg($r) }
++    retour $r
++  }
+   $pa = bi_depuis_chaine($a)
+   $pb = bi_depuis_chaine($b)
+   retour bi_texte(bi_mul($pa, $pb))
+@@ -5556,25 +5603,75 @@
+ fn tab_empty() -> chaine { retour "t:0|" }
+ fn tab_len($t: chaine) -> entier { retour lst_len($t) }
+ fn tab_body($t: chaine) -> chaine { retour lst_body($t) }
++
+ fn tab_get($t: chaine, $k: chaine) -> chaine {
+-  $b = vpay($t)
+-  $p = body_off($b) + 1
+-  $N = longueur($b)
++  $N = longueur($t)
++  $n = num_at($t, 2)
++  si ($n < 0) { retour "v:" }
++  $p = 2 + longueur(chaine($n)) + 1
++  $lk = longueur($k)
+   tant_que ($p < $N) {
+-    $j = $p
+-    tant_que ($j < $N et ordre($b[$j]) != 58) { $j = $j + 1 }
+-    $ln = entier(sous_chaine($b, $p, $j))
+-    $key = sous_chaine($b, $j + 1, $j + 1 + $ln)
+-    $q = $j + 2 + $ln
+-    $j2 = $q
+-    tant_que ($j2 < $N et ordre($b[$j2]) != 58) { $j2 = $j2 + 1 }
+-    $lv = entier(sous_chaine($b, $q, $j2))
+-    $val = sous_chaine($b, $j2 + 1, $j2 + 1 + $lv)
+-    si ($key == $k) { retour $val }
+-    $p = $j2 + 1 + $lv + 1
++    $fin = $p + 64
++    si ($fin > $N) { $fin = $N }
++    $x = sous_chaine($t, $p, $fin)
++    $m = longueur($x)
++    $d = 0
++    $avance = 0
++    $stop = 0
++    tant_que ($d < $m et $stop == 0) {
++      $e = $d
++      tant_que ($e < $m et ordre($x[$e]) >= 48 et ordre($x[$e]) <= 57) { $e = $e + 1 }
++      si ($e >= $m ou $e == $d) { $stop = 1 }
++      sinon {
++        $lkk = entier(sous_chaine($x, $d, $e))
++        $q = $e + 1
++        si ($lkk == $lk et sous_chaine($x, $q, $q + $lkk) == $k) {
++          $r = $q + $lkk + 1
++          $e2 = $r
++          tant_que ($e2 < $m et ordre($x[$e2]) >= 48 et ordre($x[$e2]) <= 57) { $e2 = $e2 + 1 }
++          si ($e2 < $m et $e2 > $r) {
++            $lv = entier(sous_chaine($x, $r, $e2))
++            si ($e2 + 1 + $lv <= $m) { retour sous_chaine($x, $e2 + 1, $e2 + 1 + $lv) }
++          }
++          $rv = $p + $r
++          $lv = num_at($t, $rv)
++          $dv = longueur(chaine($lv))
++          retour sous_chaine($t, $rv + $dv + 1, $rv + $dv + 1 + $lv)
++        }
++        $r = $q + $lkk + 1
++        si ($r > $m) { $stop = 1 }
++        sinon {
++          $e2 = $r
++          tant_que ($e2 < $m et ordre($x[$e2]) >= 48 et ordre($x[$e2]) <= 57) { $e2 = $e2 + 1 }
++          si ($e2 >= $m ou $e2 == $r) { $stop = 1 }
++          sinon {
++            $lv = entier(sous_chaine($x, $r, $e2))
++            $f = $e2 + 1 + $lv + 1
++            si ($f > $m) { $stop = 1 } sinon { $d = $f; $avance = $d }
++          }
++        }
++      }
++    }
++    si ($avance == 0) {
++      $ln = num_at($t, $p)
++      si ($ln < 0) { retour "v:" }
++      $q = $p + longueur(chaine($ln)) + 1
++      si ($ln == $lk et sous_chaine($t, $q, $q + $ln) == $k) {
++        $rv = $q + $ln + 1
++        $lv = num_at($t, $rv)
++        $dv = longueur(chaine($lv))
++        retour sous_chaine($t, $rv + $dv + 1, $rv + $dv + 1 + $lv)
++      }
++      $lv = num_at($t, $q + $ln + 1)
++      si ($lv < 0) { retour "v:" }
++      $p = $q + $ln + 1 + longueur(chaine($lv)) + 1 + $lv + 1
++    } sinon {
++      $p = $p + $avance
++    }
+   }
+   retour "v:"
+ }
++
+ fn tab_has($t: chaine, $k: chaine) -> booleen {
+   $N = longueur($t)
+   $n = num_at($t, 2)
+@@ -5626,29 +5723,81 @@
+   }
+   retour faux
+ }
++
+ fn tab_set($t: chaine, $k: chaine, $v: chaine) -> chaine {
+   $N = longueur($t)
+   $n = num_at($t, 2)
+   si ($n < 0) { retour $t }
+   $q = 2 + longueur(chaine($n)) + 1
+   $mor = [""]
+-  $cnt = 0
++  $cnt = $n
++  $lk = longueur($k)
++  $run = $q
+   tant_que ($q < $N) {
+-    $lk = num_at($t, $q)
+-    si ($lk < 0) { $q = $N } sinon {
+-      $qk = $q + longueur(chaine($lk)) + 1
+-      $key = sous_chaine($t, $qk, $qk + $lk)
+-      $qv = $qk + $lk + 1
+-      $lv = num_at($t, $qv)
+-      $fin = $qv + longueur(chaine($lv)) + 1 + $lv + 1
+-      si ($key != $k) { joindre($mor, sous_chaine($t, $q, $fin)); $cnt = $cnt + 1 }
+-      $q = $fin
+-    }
+-  }
++    $fin = $q + 64
++    si ($fin > $N) { $fin = $N }
++    $x = sous_chaine($t, $q, $fin)
++    $m = longueur($x)
++    $d = 0
++    $avance = 0
++    $stop = 0
++    tant_que ($d < $m et $stop == 0) {
++      $d0 = $d
++      $e = $d
++      tant_que ($e < $m et ordre($x[$e]) >= 48 et ordre($x[$e]) <= 57) { $e = $e + 1 }
++      si ($e >= $m ou $e == $d) { $stop = 1 }
++      sinon {
++        $lkk = entier(sous_chaine($x, $d, $e))
++        $qk = $e + 1
++        si ($qk + $lkk >= $m) { $stop = 1 }
++        sinon {
++          $r = $qk + $lkk + 1
++          $e2 = $r
++          tant_que ($e2 < $m et ordre($x[$e2]) >= 48 et ordre($x[$e2]) <= 57) { $e2 = $e2 + 1 }
++          si ($e2 >= $m ou $e2 == $r) { $stop = 1 }
++          sinon {
++            $lv = entier(sous_chaine($x, $r, $e2))
++            $f = $e2 + 1 + $lv + 1
++            si ($f > $m) { $stop = 1 }
++            sinon {
++              $d = $f
++              $avance = $d
++              si ($lkk == $lk et sous_chaine($x, $qk, $qk + $lkk) == $k) {
++                $abs_deb = $q + $d0
++                $abs_fin = $q + $f
++                si ($abs_deb > $run) { joindre($mor, sous_chaine($t, $run, $abs_deb)) }
++                $run = $abs_fin
++                $cnt = $cnt - 1
++              }
++            }
++          }
++        }
++      }
++    }
++    si ($avance == 0) {
++      $lk2 = num_at($t, $q)
++      si ($lk2 < 0) { $q = $N } sinon {
++        $qk = $q + longueur(chaine($lk2)) + 1
++        $qv = $qk + $lk2 + 1
++        $lv = num_at($t, $qv)
++        $f = $qv + longueur(chaine($lv)) + 1 + $lv + 1
++        si ($lk2 == $lk et sous_chaine($t, $qk, $qk + $lk2) == $k) {
++          si ($q > $run) { joindre($mor, sous_chaine($t, $run, $q)) }
++          $run = $f
++          $cnt = $cnt - 1
++        }
++        $q = $f
++      }
++    } sinon {
++      $q = $q + $avance
++    }
++  }
++  si ($N > $run) { joindre($mor, sous_chaine($t, $run, $N)) }
+   joindre($mor, item_enc($k))
+   joindre($mor, item_enc($v))
+   retour "t:" + chaine($cnt + 1) + "|" + tv_join($mor)
+ }
++
+ 
+ # ── Valeurs ───────────────────────────────────────────────────────────
+ fn val_type($v: chaine) -> chaine {
+```
