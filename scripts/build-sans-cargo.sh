@@ -154,6 +154,11 @@ ELF="$OUT/moteur.elf"
 ERR="$OUT/moteur.err"
 MD5_C0="$(md5sum "$C0" | cut -d' ' -f1)"
 MD5_SRC="$(md5sum "$SOURCE" | cut -d' ' -f1)"
+# Cache du RIR du moteur : le RIR ne dépend que du source, mais la clé
+# contient AUSSI l'empreinte de C0 (on ne réutilise que ce qu'on a produit).
+RIR_ELF="$OUT/moteur.rir"
+RIR_ELF_MD5="$OUT/moteur.rir.md5"
+RIR_CLE="$MD5_SRC|$MD5_C0"
 
 # ── 1. Compilation du moteur par C0, sous garde-fou mémoire ─────────────
 # Cache d'ELF : si l'ELF déjà produit a été généré depuis EXACTEMENT la même
@@ -175,14 +180,54 @@ else
   # (allocateur bump sans libération) : > 12 Gio sur le moteur complet, tué par
   # l'OOM. En DEUX processus (rir puis aot-rir, le RIR transite par un fichier)
   # le pic est 1,24 Gio + 1,36 Gio. On préfère ce chemin quand C0 l'expose.
+  rir_reutilise=0
+  if [[ -s "$RIR_ELF" && -s "$RIR_ELF_MD5" ]] &&
+     [[ "$(cat "$RIR_ELF_MD5")" == "$RIR_CLE" ]]; then
+    rir_reutilise=1
+    echo "RÉUTILISATION RIR ELF : $(stat -c%s "$RIR_ELF") octets"
+  elif [[ $WINDOWS -eq 1 && -s "$OUT/moteur_complet.rir" && -s "$OUT/moteur_complet.rir.md5" ]] &&
+       [[ "$(cat "$OUT/moteur_complet.rir.md5")" == "$MD5_SRC" ]]; then
+    # Le RIR déjà produit pour le PE (même source) sert aussi à l'ELF : le RIR
+    # est identique qu'il soit produit par C0 ou par l'ELF auto-hébergé
+    # (mesuré sur les 3 programmes + le moteur complet ; voir RAM_COMPILATION.md).
+    cp "$OUT/moteur_complet.rir" "$RIR_ELF"
+    printf '%s\n' "$RIR_CLE" > "$RIR_ELF_MD5"
+    rir_reutilise=1
+    echo "RÉUTILISATION RIR ELF depuis le RIR Windows"
+  fi
   if "$C0" aide 2>/dev/null | grep -q 'rir prog.rose'; then
-    ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 6000000 \
-        timeout "$TLIMIT" "$C0" rir "$SOURCE" > "$OUT/moteur.rir" 2> "$ERR" )
-    crc=$?
+    # Front-end shardé optionnel (même RIR au bit près, garde-fou si une
+    # référence de la MÊME source existe déjà) : mesuré dans
+    # rose/docs/RAM_COMPILATION.md (K=4 par=4 : 922 MiB agrégé contre le
+    # monolithique, et ~5x plus rapide (283 s contre 1 436 s)).
+    if [[ $rir_reutilise -eq 1 ]]; then
+      crc=0
+    elif [[ "${ROSE_SHARDS:-0}" -gt 1 ]]; then
+      REF_SH=()
+      REF_RIR="$OUT/ref_$(md5sum "$SOURCE" | cut -d' ' -f1).rir"
+      [[ -s "$REF_RIR" ]] && REF_SH=(--reference "$REF_RIR")
+      bash "$ROOT/scripts/build_shards.sh" --c0 "$C0" --source "$SOURCE" \
+        --sortie "$OUT/moteur.rir" --shards "${ROSE_SHARDS}" \
+        --par "${ROSE_PAR:-4}" --memoire "${ROSE_SHARD_MEMOIRE:-2G}" \
+        --rir-seulement --travail "$OUT/shards_front_elf" "${REF_SH[@]}" \
+        > "$ERR" 2>&1
+      crc=$?
+    else
+      ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 6000000 \
+          timeout "$TLIMIT" "$C0" rir "$SOURCE" > "$OUT/moteur.rir" 2> "$ERR" )
+      crc=$?
+    fi
     if [[ $crc -eq 0 && -s "$OUT/moteur.rir" ]]; then
+      printf '%s\n' "$RIR_CLE" > "$RIR_ELF_MD5"
       ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 6000000 \
           timeout "$TLIMIT" "$C0" aot-rir "$OUT/moteur.rir" -o "$ELF.tmp" 2>> "$ERR" )
       crc=$?
+      # Un seul front-end par source : le RIR validé qui vient de servir à
+      # l'ELF alimente aussi le cache du RIR Windows (section 5).
+      if [[ $WINDOWS -eq 1 && $crc -eq 0 ]]; then
+        cp "$OUT/moteur.rir" "$OUT/moteur_complet.rir"
+        printf '%s\n' "$MD5_SRC" > "$OUT/moteur_complet.rir.md5"
+      fi
     fi
   else
     ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
