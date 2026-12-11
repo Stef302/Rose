@@ -113,6 +113,8 @@ jobs:
           $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
           $b.Save("$PWD\setup_screen.png")
           Write-Host "capture : setup_screen.png"
+          Get-Process | Where-Object { $_.MainWindowTitle } |
+            ForEach-Object { Write-Host ("fenêtre : " + $_.ProcessName + " -> " + $_.MainWindowTitle) }
           if (-not $p.HasExited) { Write-Host "Setup vivant après 8 s"; Stop-Process -Id $p.Id -Force }
           else { Write-Host "Setup terminé, code : $($p.ExitCode)" }
           if ($LASTEXITCODE -eq -1073741819 -or $LASTEXITCODE -eq -1073741571) { throw "Setup.exe plante (0x$('{0:X}' -f $LASTEXITCODE))" }
