@@ -269,18 +269,36 @@ fn cmovstk32($off: entier, $v: entier) -> entier {
   c8(199); c8(68); c8(36); c8($off); c32($v)
   retour 0
 }
+# ⚠ cmovstk32 n'écrit que 4 octets : les arguments PILE 64 bits (HWND parent,
+# HMENU, LPVOID, hInstance) gardaient la moitié haute de la pile = POUBELLE
+# (mesuré au relais Wine : CreateWindowExW recevait hWndParent=0x6fff00000000).
+# mov qword ptr [rsp+off], imm32 (sign-extended) écrit les 8 octets.
+fn cmovstk64($off: entier, $v: entier) -> entier {
+  c8(72); c8(199); c8(68); c8(36); c8($off); c32($v)
+  retour 0
+}
+fn cmovstkz($off: entier) -> entier { retour cmovstk64($off, 0) }
 fn cmovldstk($reg: entier, $off: entier) -> entier {
   c8(72); c8(139); c8(68 + 8 * $reg); c8(36); c8($off)
   retour 0
 }
+# ⚠ CORRECTION : la base du calcul RIP-relative doit être le DÉBUT de
+# l'instruction ($at), pas clen() déjà avancé de 3 octets d'opcode. L'ancienne
+# formule ((8192+$off)-(4096+clen()+7)) visait $off-3 : le store et le load
+# étaient tous deux décalés, donc « cohérents » entre eux mais ils ÉCRASSAIENT
+# les 3 derniers octets du slot voisin et relisaient 3 octets du voisin.
+# Mesuré sous wine : movq %rcx,[$wh] puis movq [$hdc],%rax (HDC) faisait
+# relire $wh = 0 -> GetClientRect(0) -> rien de peint.
 fn cmovld($reg: entier, $off: entier) -> entier {
+  $at = 4096 + clen()
   c8(72); c8(139); c8(5 + 8 * $reg)
-  c32((8192 + $off) - (4096 + clen() + 7))
+  c32((8192 + $off) - ($at + 7))
   retour 0
 }
 fn cmovst($off: entier, $reg: entier) -> entier {
+  $at = 4096 + clen()
   c8(72); c8(137); c8(5 + 8 * $reg)
-  c32((8192 + $off) - (4096 + clen() + 7))
+  c32((8192 + $off) - ($at + 7))
   retour 0
 }
 fn cmovldidx($reg: entier, $base: entier, $off: entier) -> entier {
@@ -728,13 +746,21 @@ fn wp_quit() -> entier {
   cret()
   retour 0
 }
-fn wp_paint($ps: entier, $rect: entier, $txt: entier, $hdc: entier) -> entier {
+fn wp_paint($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
+             $wh: entier) -> entier {
+  # ⚠ RCX (= hwnd) est VOLATILE : BeginPaint puis DrawTextW l'écrasent. Sans
+  # sauvegarde, GetClientRect et EndPaint recevaient un HWND poubelle :
+  # GetClientRect échouait (rect {0,0,0,0}) -> DrawTextW ne dessinait RIEN
+  # et le DC de BeginPaint n'était jamais rendu. Mesuré sous Wine+Xvfb :
+  # fenêtre « Rose Setup » 632x453 entièrement noire avant ce correctif.
+  cmovst($wh, 1)                # mémoire .data = hwnd d'entrée
   clea(2, $ps)                  # BeginPaint(hwnd, &ps)
   ccall(12)
   # ⚠ GetClientRect rend BOOL dans EAX : sans sauvegarde, le HDC rendu par
   # BeginPaint était écrasé et DrawTextW recevait 1 au lieu d'un HDC valide.
   clea(2, $hdc)
   cstmem(2, 0, 0)               # mémorise le HDC
+  cmovld(1, $wh)               # RCX = hwnd (BeginPaint a clobberé RCX)
   clea(2, $rect)                # GetClientRect(hwnd, &rect)
   ccall(15)
   clea(2, $hdc)
@@ -744,6 +770,7 @@ fn wp_paint($ps: entier, $rect: entier, $txt: entier, $hdc: entier) -> entier {
   clea(9, $rect)                # R9 = &rect
   cmovstk32(32, 37)             # DT_CENTER|DT_VCENTER|DT_SINGLELINE
   ccall(14)                     # DrawTextW
+  cmovld(1, $wh)               # RCX = hwnd (DrawTextW a clobberé RCX)
   clea(2, $ps)                  # EndPaint(hwnd, &ps)
   ccall(13)
   cxor(0)
@@ -760,7 +787,7 @@ fn wp_default() -> entier {
   retour 0
 }
 fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
-                $dq: entier, $dd: entier) -> entier {
+                $wh: entier, $dq: entier, $dd: entier) -> entier {
   csubrsp(40)
   dcmpedx(2)                    # WM_DESTROY
   cjz(6 + 2 + 6 + 2 + $dd)
@@ -770,7 +797,7 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   cjz($dd + $dq)                # default + quit avant le bloc paint
   wp_default()
   wp_quit()
-  wp_paint($ps, $rect, $txt, $hdc)
+  wp_paint($ps, $rect, $txt, $hdc, $wh)
   retour 0
 }
 # ── Utilitaires de l'INSTALLATEUR AUTONOME (site → disque → lancement) ──
@@ -940,6 +967,7 @@ fn setup_gui() -> entier {
   $hicon = dzero(8)
   $hwnd = dzero(8)
   $hdc = dzero(8)
+  $wh = dzero(8)                # hwnd courant du WndProc (sauvegarde volatile)
   $hres = dzero(8); $hgbl = dzero(8); $ptr = dzero(8)
   $szres = dzero(8)
   $wr = dzero(8); $hf = dzero(8)
@@ -993,7 +1021,7 @@ fn setup_gui() -> entier {
   wp_quit()
   $dq = probe_delta($m)
   $m = probe_mark()
-  wp_paint($ps, $rect, $txt, $hdc)
+  wp_paint($ps, $rect, $txt, $hdc, $wh)
   $dp = probe_delta($m)
   $m = probe_mark()
   wp_default()
@@ -1007,7 +1035,7 @@ fn setup_gui() -> entier {
   setdry(0)
   # WndProc FIRST : son adresse est donc 0x140001000 (image base + .text).
   $wp = 4096
-  emit_wndproc($ps, $rect, $txt, $hdc, $dq, $dd)
+  emit_wndproc($ps, $rect, $txt, $hdc, $wh, $dq, $dd)
   setentry(clen())
 
   # CreateWindowExW a 12 arguments : les 8e..12e sont passés sur la pile en
@@ -1034,6 +1062,10 @@ fn setup_gui() -> entier {
   clea(2, $hinst); cldmem(1, 2, 0); cstmem(3, 24, 1)
   clea(2, $hicon); cldmem(1, 2, 0); cstmem(3, 32, 1)
   clea(1, $cls); cstmem(3, 64, 1)
+  # hbrBackground = (HBRUSH)(COLOR_WINDOW+1) : sans brosse, DefWindowProc ne
+  # gère pas WM_ERASEBKGND et le fond reste NON PEINT (mesuré : noir).
+  cmovimm32(0, 6)              # COLOR_WINDOW (5) + 1
+  cstmem(3, 48, 0)
   cmovrr(1, 3)                  # RegisterClassExW(&wc)
   ccall(1)
   ctestrax()
@@ -1047,18 +1079,18 @@ fn setup_gui() -> entier {
   clea(2, $cls)                 # RDX = classe
   clea(8, $titre)               # R8 = "Rose Setup" (titre réel de la fenêtre)
   cmovimm32r(9, 13565952)       # WS_OVERLAPPEDWINDOW 0x00CF0000
-  cmovstk32(32, 100)            # x
-  cmovstk32(40, 100)            # y
-  cmovstk32(48, 640)            # largeur
-  cmovstk32(56, 480)            # hauteur
-  cmovstk32(64, 0)              # parent
-  cmovstk32(72, 0)              # menu
+  cmovstk64(32, 100)            # x
+  cmovstk64(40, 100)            # y
+  cmovstk64(48, 640)            # largeur
+  cmovstk64(56, 480)            # hauteur
+  cmovstkz(64)                 # parent  (HWND 64 bits)
+  cmovstkz(72)                 # menu    (HMENU 64 bits)
   # ⚠ Charger hInstance avec RCX/RDX comme scratch écrasait exStyle (RCX) et
   # lpClassName (RDX) : CreateWindowExW recevait une classe vide -> HWND nul.
   clea(0, $hinst)               # RAX = &hinst
   cldmem(0, 0, 0)               # RAX = hInstance (sans abîmer RCX/RDX)
   cmovstk(80, 0)                # 10e argument : hInstance
-  cmovstk32(88, 0)              # paramètre de création
+  cmovstkz(88)                 # paramètre de création (LPVOID 64 bits)
   ccall(2)
   clea(2, $hwnd); cstmem(2, 0, 0)
   cmovrr(1, 0); cmovimm32(2, 1); ccall(8)   # ShowWindow(SW_SHOWNORMAL)
