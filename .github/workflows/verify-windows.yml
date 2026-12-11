@@ -55,6 +55,13 @@ jobs:
           Invoke-WebRequest -Uri 'https://download.sysinternals.com/files/Procdump.zip' -OutFile Procdump.zip
           Expand-Archive Procdump.zip -DestinationPath procdump -Force
           New-Item -ItemType Directory -Path dumps -Force | Out-Null
+          # Page heap complet sur rose.exe : Windows détecte la corruption au
+          # moment de l'écriture fautive (adresse DANS rose.exe) au lieu du
+          # nettoyage de sortie.
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\rose.exe'
+          New-Item -Path $k -Force | Out-Null
+          Set-ItemProperty -Path $k -Name GlobalFlag -Value 0x02000000 -Type DWord
+          Set-ItemProperty -Path $k -Name PageHeapFlags -Value 0x3 -Type DWord
           Set-Content -Path 'essai2.rose' -Value @('>> 2 + 2')
           & .\procdump\procdump64.exe -accepteula -e -1 -ma -x dumps .\rose.exe version
           & .\procdump\procdump64.exe -accepteula -e -1 -ma -x dumps .\rose.exe info
