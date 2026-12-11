@@ -1,0 +1,258 @@
+# elf_nwa.rose — conteneur ELF32 ARM relogeable `.nwa`, écrit en ROSE PUR.
+#
+# Se concatène après arm_thumb.rose (qui fournit les encodeurs Thumb).
+# Produit un ELF ET_REL, Machine ARM (40), petit-boutiste, avec :
+#   .text                    code Thumb émis en Rose (symbole main)
+#   .rodata.eadk_app_name    nom de l'app (lu par `nwlink nwa-name`)
+#   .rodata.eadk_api_level   niveau d'API (uint32)
+#   .rodata.eadk_app_icon    icône NWI (LZ4 de RGB565 55x56)
+#   .symtab / .strtab / .shstrtab
+# Le code du `main` appelle l'EADK par `svc #0x14` (affichage).
+#
+# Même règle de portabilité que arm_thumb.rose : jamais de mutation d'un
+# paramètre, l'appelant écrit `$t = f($r, …) ; $r = $t`.
+
+# ── 1. Code d'une vraie app EADK, émis en Rose ─────────────────────────────
+# main : rectangle plein écran rouge puis boucle infinie (le crt0 fait
+# `b.w main` : un retour sauterait à une LR invalide, convention void main).
+#   eadk_display_push_rect_uniform(rect, couleur) : r0:r1 = rect (4 uint16),
+#   r2 = couleur RGB565, puis svc #0x14 (numéro mesuré sur eadk.o).
+fn at_main_nwa() -> liste<entier> {
+  $r = at_movw(2, 63488)             # couleur 0xF800 (rouge RGB565)
+  $t = at_cat($r, at_movt(2, 0)); $r = $t
+  $t = at_cat($r, at_movw(1, 320)); $r = $t   # rect : largeur 320
+  $t = at_cat($r, at_movt(1, 240)); $r = $t   #        hauteur 240
+  $t = at_cat($r, at_movs_imm(0, 0)); $r = $t # rect : x = 0, y = 0
+  $t = at_cat($r, at_svc(20)); $r = $t        # svc #0x14 : eadk_display_push_rect_uniform
+  $t = at_cat($r, at_b(-4)); $r = $t          # b . : boucle infinie
+  retour $r
+}
+
+# ── 2. Icône NWI : RGB565 55x56 (rouge), bloc LZ4 littéral ─────────────────
+
+fn at_icon_brut() -> liste<entier> {
+  $r = [0]
+  $k = 0
+  tant_que ($k < 3080) {             # 55 * 56 pixels
+    joindre($r, 0)                   # 0xF800 petit-boutiste : 0x00 puis 0xF8
+    joindre($r, 248)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# Bloc LZ4 d'une seule séquence littérale finale (aucun match) :
+#   token = min(n,15) << 4 ; si n >= 15 : (n-15) en base 255 ; littéraux.
+fn at_lz4_litteral(brut: liste<entier>) -> liste<entier> {
+  $n = longueur($brut) - 1
+  $r = [0]
+  $t = $n
+  si ($t > 15) { $t = 15 }
+  joindre($r, $t * 16)
+  si ($n >= 15) {
+    $reste = $n - 15
+    tant_que ($reste >= 255) {
+      joindre($r, 255)
+      $reste = $reste - 255
+    }
+    joindre($r, $reste)
+  }
+  retour at_cat($r, $brut)
+}
+
+# ── 3. Utilitaires d'écriture ELF (tous rendent une liste NEUVE) ───────────
+
+fn en_pad(dst: liste<entier>, align: entier) -> liste<entier> {
+  $r = [0]
+  $k = 1
+  tant_que ($k < longueur($dst)) { joindre($r, $dst[$k]); $k = $k + 1 }
+  tant_que ((longueur($r) - 1) % $align != 0) { joindre($r, 0) }
+  retour $r
+}
+
+fn en_txt(dst: liste<entier>, l: liste<entier>) -> liste<entier> {
+  $r = [0]
+  $k = 1
+  tant_que ($k < longueur($dst)) { joindre($r, $dst[$k]); $k = $k + 1 }
+  $k = 0
+  tant_que ($k < longueur($l)) { joindre($r, $l[$k] % 256); $k = $k + 1 }
+  retour $r
+}
+
+fn en_txtz(dst: liste<entier>, l: liste<entier>) -> liste<entier> {
+  $r = en_txt($dst, $l)
+  joindre($r, 0)
+  retour $r
+}
+
+fn en_off(dst: liste<entier>, v: entier) -> liste<entier> {
+  retour at_cat($dst, at_mot32($v))
+}
+
+# Symbole ELF32 (16 octets) : nom, valeur, taille, info, shndx.
+fn en_sym(dst: liste<entier>, nom: entier, valeur: entier, taille: entier, info: entier, shndx: entier) -> liste<entier> {
+  $r = en_off($dst, $nom)
+  $t = en_off($r, $valeur); $r = $t
+  $t = en_off($r, $taille); $r = $t
+  joindre($r, $info)
+  joindre($r, 0)
+  joindre($r, $shndx % 256)
+  joindre($r, partie_entiere($shndx / 256) % 256)
+  retour $r
+}
+
+# En-tête de section ELF32 (40 octets).
+fn en_sh(dst: liste<entier>, nom: entier, typ: entier, drapeaux: entier, off: entier, taille: entier, lien: entier, info: entier, align: entier, ent: entier) -> liste<entier> {
+  $r = en_off($dst, $nom)
+  $t = en_off($r, $typ); $r = $t
+  $t = en_off($r, $drapeaux); $r = $t
+  $t = en_off($r, 0); $r = $t          # sh_addr
+  $t = en_off($r, $off); $r = $t
+  $t = en_off($r, $taille); $r = $t
+  $t = en_off($r, $lien); $r = $t
+  $t = en_off($r, $info); $r = $t
+  $t = en_off($r, $align); $r = $t
+  $t = en_off($r, $ent); $r = $t
+  retour $r
+}
+
+# ── 4. Construction du `.nwa` ─────────────────────────────────────────────
+# 8 sections : 0 NULL, 1 .text, 2 nom, 3 api, 4 icône, 5 symtab,
+# 6 strtab, 7 shstrtab. `nom` est une liste d'octets (Rose n'a pas de
+# conversion caractère -> code). Rend la taille du fichier écrit.
+fn at_elf_nwa(chemin: chaine, code: liste<entier>, nom: liste<entier>, api: entier) -> entier {
+  $corps = [0]
+
+  # .text (section 1)
+  $off_text = longueur($corps) - 1
+  $t = at_cat($corps, $code)
+  $corps = $t
+  $taille_text = longueur($corps) - 1 - $off_text
+  $t = en_pad($corps, 4)
+  $corps = $t
+
+  # .rodata.eadk_app_name (section 2), NUL final
+  $off_name = longueur($corps) - 1
+  $t = en_txtz($corps, $nom)
+  $corps = $t
+  $taille_name = longueur($corps) - 1 - $off_name
+
+  # .rodata.eadk_api_level (section 3)
+  $t = en_pad($corps, 4)
+  $corps = $t
+  $off_api = longueur($corps) - 1
+  $t = at_cat($corps, at_mot32($api))
+  $corps = $t
+  $taille_api = 4
+
+  # .rodata.eadk_app_icon (section 4) : icône NWI
+  $off_icon = longueur($corps) - 1
+  $t = at_cat($corps, at_lz4_litteral(at_icon_brut()))
+  $corps = $t
+  $taille_icon = longueur($corps) - 1 - $off_icon
+
+  # .strtab (section 6) : noms des symboles
+  $str = [0, 0]
+  $n_main = longueur($str) - 1
+  $t = en_txtz($str, [109, 97, 105, 110])
+  $str = $t
+  $n_name = longueur($str) - 1
+  $t = en_txtz($str, [101, 97, 100, 107, 95, 97, 112, 112, 95, 110, 97, 109, 101])
+  $str = $t
+  $n_api = longueur($str) - 1
+  $t = en_txtz($str, [101, 97, 100, 107, 95, 97, 112, 105, 95, 108, 101, 118, 101, 108])
+  $str = $t
+  $n_icon = longueur($str) - 1
+  $t = en_txtz($str, [101, 97, 100, 107, 95, 97, 112, 112, 95, 105, 99, 111, 110])
+  $str = $t
+
+  # .symtab (section 5) : null, main, eadk_app_name, eadk_api_level, eadk_app_icon
+  $t = en_pad($corps, 4)
+  $corps = $t
+  $off_sym = longueur($corps) - 1
+  $t = en_sym($corps, 0, 0, 0, 0, 0)
+  $corps = $t
+  $corps = en_sym($corps, $n_main, 1, $taille_text, 18, 1)   # GLOBAL FUNC
+  $corps = en_sym($corps, $n_name, 0, $taille_name, 17, 2)   # GLOBAL OBJECT
+  $corps = en_sym($corps, $n_api, 0, $taille_api, 17, 3)     # GLOBAL OBJECT
+  $corps = en_sym($corps, $n_icon, 0, $taille_icon, 17, 4)   # GLOBAL OBJECT
+  $taille_sym = longueur($corps) - 1 - $off_sym
+
+  # .strtab
+  $off_str = longueur($corps) - 1
+  $t = at_cat($corps, $str)
+  $corps = $t
+  $taille_str = longueur($corps) - 1 - $off_str
+
+  # .shstrtab (section 7)
+  $shs = [0, 0]
+  $s_text = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 116, 101, 120, 116])
+  $shs = $t
+  $s_name = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 114, 111, 100, 97, 116, 97, 46, 101, 97, 100, 107, 95, 97, 112, 112, 95, 110, 97, 109, 101])
+  $shs = $t
+  $s_api = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 114, 111, 100, 97, 116, 97, 46, 101, 97, 100, 107, 95, 97, 112, 105, 95, 108, 101, 118, 101, 108])
+  $shs = $t
+  $s_icon = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 114, 111, 100, 97, 116, 97, 46, 101, 97, 100, 107, 95, 97, 112, 112, 95, 105, 99, 111, 110])
+  $shs = $t
+  $s_sym = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 115, 121, 109, 116, 97, 98])
+  $shs = $t
+  $s_str = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 115, 116, 114, 116, 97, 98])
+  $shs = $t
+  $s_shstr = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 115, 104, 115, 116, 114, 116, 97, 98])
+  $shs = $t
+  $off_shstr = longueur($corps) - 1
+  $t = at_cat($corps, $shs)
+  $corps = $t
+  $taille_shstr = longueur($corps) - 1 - $off_shstr
+
+  # Table des en-têtes de sections (8 entrées de 40 octets), à la fin.
+  $t = en_pad($corps, 4)
+  $corps = $t
+  $off_sh = longueur($corps) - 1
+  $corps = en_sh($corps, 0, 0, 0, 0, 0, 0, 0, 0, 0)                                   # 0 NULL
+  $corps = en_sh($corps, $s_text, 1, 6, 52 + $off_text, $taille_text, 0, 0, 2, 0)     # 1 .text
+  $corps = en_sh($corps, $s_name, 1, 2, 52 + $off_name, $taille_name, 0, 0, 1, 0)     # 2 nom
+  $corps = en_sh($corps, $s_api, 1, 2, 52 + $off_api, $taille_api, 0, 0, 4, 0)        # 3 api
+  $corps = en_sh($corps, $s_icon, 1, 2, 52 + $off_icon, $taille_icon, 0, 0, 1, 0)     # 4 icône
+  $corps = en_sh($corps, $s_sym, 2, 0, 52 + $off_sym, $taille_sym, 6, 1, 4, 16)       # 5 symtab
+  $corps = en_sh($corps, $s_str, 3, 0, 52 + $off_str, $taille_str, 0, 0, 1, 0)        # 6 strtab
+  $corps = en_sh($corps, $s_shstr, 3, 0, 52 + $off_shstr, $taille_shstr, 0, 0, 1, 0)  # 7 shstrtab
+
+  # En-tête ELF (52 octets), e_shoff connu maintenant.
+  $h = [0]
+  joindre($h, 127); joindre($h, 69); joindre($h, 76); joindre($h, 70)
+  joindre($h, 1); joindre($h, 1); joindre($h, 1); joindre($h, 0)
+  $z = 0
+  tant_que ($z < 8) { joindre($h, 0); $z = $z + 1 }
+  joindre($h, 1); joindre($h, 0)        # e_type = ET_REL
+  joindre($h, 40); joindre($h, 0)       # e_machine = EM_ARM
+  $h = at_cat($h, at_mot32(1))            # e_version
+  $h = at_cat($h, at_mot32(0))            # e_entry
+  $h = at_cat($h, at_mot32(0))            # e_phoff
+  $h = at_cat($h, at_mot32(52 + $off_sh)) # e_shoff
+  $t = at_cat($h, at_mot32(83887104))     # e_flags = 0x05000400 (EABI5, hard-float)
+  $h = $t
+  joindre($h, 52 % 256); joindre($h, 0)          # e_ehsize
+  joindre($h, 0); joindre($h, 0)                 # e_phentsize
+  joindre($h, 0); joindre($h, 0)                 # e_phnum
+  joindre($h, 40); joindre($h, 0)                # e_shentsize
+  joindre($h, 8); joindre($h, 0)                 # e_shnum
+  joindre($h, 7); joindre($h, 0)                 # e_shstrndx
+
+  $final = at_cat($h, $corps)
+  $s = ""
+  $k = 1
+  tant_que ($k < longueur($final)) {
+    $s = $s + octet_brut($final[$k] % 256)
+    $k = $k + 1
+  }
+  ecrire_bytes($chemin, $s)
+  retour longueur($final) - 1
+}
