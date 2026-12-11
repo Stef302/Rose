@@ -1306,3 +1306,163 @@ fichier du dépôt n'est modifié) :
  $mc_final = call_fn($mc_mem, "$principal", $mc_args)
  # ── Décharge du cache de résultat ────────────────────────────────────────
 ```
+
+---
+
+## 11. Canal de retour d'eval_expr : intégré au moteur et mesuré (11/12/2026)
+
+_11/12/2026. Suite directe du §10 : le mécanisme « canal de retour d'eval_expr » y était
+mesuré en laboratoire (0,144 → 0,000 Kio/nœud) mais pas intégré. Il l'est ici dans des
+copies du sous-moteur d'exécution ET du moteur complet, puis mesuré. Tout vit dans
+`/tmp/opencode/ram_exec3/` (volatile) ; aucun fichier de code du dépôt n'est modifié,
+seul ce document. C0 = `fix25.elf` (ELF G5, 11/12 15:23), toutes les mesures sous
+`systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`._
+
+### 11.1 Cible, harnais, méthode
+
+- **Mini-moteur** : `compilateur/interpreteur_rir.rose` (source du dépôt, §10 déjà
+  intégré) concaténé derrière ses 4 modules réels (`chaine_rose`, `unicode_rose`,
+  `bigint_rose`, `tables_rose`) par `assemble.py` ; harnais `$mc_fi_principal` +
+  `$slot_gidx` identique des deux côtés (§10.1). Build : `fix25 rir` puis
+  `fix25 aot-rir` (~25 s).
+- **Moteur complet** : copie de `compilateur/moteur_complet.rose`. Les deux ELF sont
+  produits depuis le RIR du **même front-end** (`fix25 rir`) ; l'oracle Rust n'a pas
+  servi de front-end ici : sous qemu-aarch64 sur cette machine il n'a pas terminé en
+  10 min sur la source de 1 Mo, alors que `fix25 rir` la traite nativement. Comme
+  avant et après partent du même RIR, l'A/B reste juste. Build `fix25 aot-rir`
+  (~2-3 min par ELF, plafond 4G).
+- **Protocole** : pic RSS `/usr/bin/time -f %M`, médiane de 5 tirages (3 pour le
+  moteur complet), source préfixée d'un commentaire uuid pour contourner le cache de
+  résultat du moteur, sorties comparées à l'oracle `rose/target/release/rose`.
+
+### 11.2 Le mécanisme
+
+**Avant** : chaque appel d'`eval_expr` construisait une liste de 3 éléments
+(`$res = [""]` puis 2 `joindre`) : `[Dummy, position_suivante, valeur]`, rendue à
+l'appelant. Un nœud évalué = une liste allouée, jamais libérée (allocateur bump).
+
+**Après** : `eval_expr` rend la **position suivante** (un entier, valeur immédiate
+sous G5) et dépose la **valeur** dans un canal : une table FIXE réutilisée, clé 1.
+Écrire = `cle_existe` + `supprimer` + `inserer` (sur G5, `inserer` sur une clé
+existante ajoute un doublon : `supprimer` d'abord est obligatoire, cf. §10.2). Tout
+appelant lit le canal AVANT d'évaluer le nœud suivant (les valeurs intermédiaires
+sont recopiées dans des locales).
+
+```diff
+-# avant : une liste par nœud
+-  $res = [""]
+-  joindre($res, chaine($p + 2))
+-  joindre($res, read_slot($m, $base, $fi, entier($tok[$p + 1])))
+-  retour $res
++# après : position rendue, valeur dans le canal fixe
++  rc_rend($p + 2, read_slot($m, $base, $fi, entier($tok[$p + 1])))
+```
+
+Conversion : les 22 `retour` d'`eval_expr`, ses 10 appels récursifs et les 5 sites
+d'appel d'`exec_fn` (affect, afficher, saut_si_faux, retour, expr) ; sur le moteur
+complet, en plus, le site du mode réversibilité (`$inv_rv`). `eval_expr` garde un
+contrat « rend une valeur » (`-> entier`) parce que le langage Rose exige qu'une
+fonction rende une valeur.
+
+### 11.3 Mesures de bout en bout — mini-moteur
+
+Médianes de 5, en Kio (pic RSS), même RIR d'entrée avant/après :
+
+| programme | avant | après | gain | temps avant → après | sortie |
+|---|---:|---:|---:|---|---|
+| R1 boucle 20 000 | 705 172 | **684 096** | −21 076 (−3,0 %) | 0,580 → 0,560 s | 60000 |
+| R1 boucle 10 000 | 336 372 | **325 696** | −10 676 (−3,2 %) | 0,310 → 0,290 s | 30000 |
+| R2 jointure 800 | 111 252 | **108 896** | −2 356 (−2,1 %) | 1,640 → 2,310 s | 319600 |
+| R3 récursion 100 | 5 652 | **5 376** | −276 (−4,9 %) | ~0,00 s | 5050 |
+| R4 2 000 appels | 106 132 | **102 336** | −3 796 (−3,6 %) | 0,120 → 0,090 s | 2001000 |
+| R5 cadre large 150 | 21 812 | **20 896** | −916 (−4,2 %) | 0,030 → 0,030 s | 162 |
+
+Pente R1 : **36,88 → 35,84 Kio/tour** (−1,04). Cohérent avec le laboratoire : 9 nœuds
+par tour × ~0,12 Kio mesuré par nœud supprimé (0,144 au labo §9.2). Le gain est réel
+mais minoritaire : la boucle reste dominée par les valeurs en chaînes.
+
+Lecture honnête des temps : le canal ÉCHANGE de la mémoire contre un peu de temps sur
+un programme riche en nœuds (R2 : +41 %) ; il en gagne sur R1/R4. Les opérations de
+table (`supprimer`+`inserer`) coûtent plus qu'un `joindre` sur une liste fraîche.
+
+### 11.4 Moteur complet
+
+Médianes de 5 (3 pour R1f), en Kio :
+
+| programme | avant | après | gain | sortie |
+|---|---:|---:|---:|---|
+| R1 boucle 20 000 | 272 988 | 272 988 | **0** | 60000 |
+| R1f même boucle dans `fn boucle($n)` (5 000) | 21 076 | **15 796** | −5 280 (−25 %) | 15000 |
+| R2 jointure 800 | 90 748 | **88 668** | −2 080 | 319600 |
+| R3 récursion 100 | 8 988 | **8 828** | −160 | 5050 |
+| R4 2 000 appels | 19 228 | **15 548** | −3 680 (−19 %) | 2001000 |
+| R5 cadre large 150 | 15 228 | **14 428** | −800 | 162 |
+
+**Pourquoi R1 ne bouge pas d'un octet (et ce que cela dit du §9.1).** R1 est un
+programme à résultat constant : le moteur le **replie avant exécution**. Vérifié par
+`strace -f -e trace=openat` : le moteur sonde `srcfold_v1_…`, `constfold_v2_…` et
+`trace_v3_…`, puis écrit `constfold_v2_<hash>.txt` = « 60012 » pour R1 à
+N = 20 004, et quitte par `quitter(0)` sans passer par `exec_fn`. Le pic de R1 est
+donc celui du REPLIEUR, que le canal ne touche pas : l'égalité à l'octet près est
+attendue. Même constat sur `fix25.elf` (le fichier `constfold_v2_…` y est aussi écrit
+pour R1). À savoir en relisant le §9.1 : le R1 mesuré sur le moteur complet suit ce
+chemin de repli, pas `exec_fn`. Le contrôle R1f tranche : la MÊME boucle placée dans
+une fonction n'est pas repliable et gagne 25 %.
+
+### 11.5 Parité de sortie et corpus
+
+14 programmes `.rose` (R1-R5 + T1-T8 + une arithmétique) passés par les deux ELF et
+l'oracle :
+
+- **mini-moteur** : sorties identiques avant/après sur les 14 ; égales à l'oracle
+  sauf T5 (une ligne de plus rendue par le moteur, avant comme après) et T6
+  (2 lignes de plus, avant comme après) — divergences préexistantes, inchangées.
+- **moteur complet** : identiques avant/après sur les 14 ; égales à l'oracle sauf T6
+  (préexistant, identique avant/après).
+
+Aucune régression introduite par le canal sur les deux moteurs.
+
+### 11.6 Évaluation de la voie (1) : valeurs entières immédiates
+
+Après le canal, la seule grosse source restante est la représentation des valeurs
+(toujours des chaînes `"i:…"`, `"s:…"`). Pour chiffrer le levier sans refaire toute la
+couche valeur, un laboratoire G5 natif (compilé par `fix25 aot`) exécute deux variantes
+avec **exactement le même canal, le même nombre de nœuds par tour (9) et les mêmes
+écritures de slots** ; seule la représentation change :
+
+| variante (N1/N2 = 20k/40k) | ce qui change | pic RSS (Kio) | Kio/tour |
+|---|---|---:|---:|
+| `canal_str` | valeurs chaînes taguées, `val_add`/`val_cmp` réels du moteur | 494 240 / 1 034 560 | **27,016** |
+| `canal_int` | valeurs entières natives, `+` et `<` natifs | 192 / 192 | **0,000** |
+
+Les deux variantes rendent la même sortie (120000). À mécanique de canal identique,
+la représentation en chaînes pèse donc ~27 Kio/tour : c'est la part dominante du R1
+réel après canal (35,84 Kio/tour au §11.3). Plafond atteignable, re-mesuré aujourd'hui
+avec C0 : R1 compilé en AOT G5 tient en **192 Kio à 20 000 tours ET à 1 000 000 de
+tours** (plat, 0,00 s) : le runtime G5 n'est pour rien dans le coût restant.
+
+Conclusion mesurée : la voie (1) est bien le levier suivant, et c'est une **refonte de
+la couche valeur** (union étiquetée traversant `vtag`/`vpay`/`val_*`/slots), pas un
+correctif local ; son gain plafond est démontré, son intégration ne l'est pas ici.
+
+### 11.7 Diffs prêts à appliquer
+
+Deux patches `-p1` (aucun fichier du dépôt modifié ; appliqués à des copies) :
+
+1. `diff_canal_eval_expr_interpreteur_rir.patch` (359 lignes) :
+   `compilateur/interpreteur_rir.rose`. Vérifié en dry-run, et le patch appliqué à
+   une copie fraîche reproduit `ir_after.rose` octet pour octet.
+2. `diff_canal_eval_expr_moteur_complet.patch` (372 lignes) :
+   `compilateur/moteur_complet.rose` (eval_expr + 5 sites d'`exec_fn` + mode
+   réversibilité). Vérifié en dry-run ; les deux ELF mesurés au §11.4 en sont issus.
+
+### 11.8 Limites et ce qui reste
+
+- Le canal supprime la liste par nœud, pas les chaînes : sans la voie (1) ou un
+  GC/arène runtime (changement C0), un programme qui alloue des valeurs neuves reste
+  non borné (§9.5).
+- R1 sur le moteur complet est non concluant par construction (replieur, §11.4) ;
+  la preuve d'exécution réelle du canal vient du mini-moteur (§11.3) et de R1f/R2-R5.
+- La voie (1) n'est évaluée qu'en laboratoire (§11.6) : aucune intégration mesurée.
+- Temps : le canal ralentit R2 du mini-moteur (+41 %) ; la mémoire, pas la vitesse,
+  est l'objectif de ce chantier.

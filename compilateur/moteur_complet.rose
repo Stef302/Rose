@@ -6603,45 +6603,47 @@ fn show($v: chaine) -> entier {
 
 # ── Évaluation pure d'une expression ──────────────────────────────────
 # rend [Dummy, position_suivante, valeur]
-fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> liste<chaine> {
-  $res = [""]
+# ── Canal de retour d'eval_expr ────────────────────────────────────────
+# MÉMOIRE : eval_expr rendait [Dummy, position_suivante, valeur], une LISTE de
+# 3 éléments allouée à CHAQUE nœud évalué (0,144 Kio/nœud mesuré au labo G5).
+# Désormais eval_expr rend la POSITION (un entier, valeur immédiate sous G5) et
+# dépose la VALEUR dans un canal : une table FIXE réutilisée, clé 1. Écrire =
+# supprimer puis insérer (sinon la table accumule des doublons et fuit).
+# Tout appelant lit le canal AVANT d'évaluer le nœud suivant.
+$rc = table()
+fn rc_pose($i: entier, $v: chaine) {
+  si (cle_existe($rc, $i)) { supprimer($rc, $i) }
+  inserer($rc, $i, $v)
+}
+fn rc_rend($pos: entier, $v: chaine) -> entier {
+  rc_pose(1, $v)
+  retour $pos
+}
+fn rc_val() -> chaine { retour chaine($rc[1]) }
+# ── Évaluation pure d'une expression ──────────────────────────────────
+# Rend la position suivante ; la valeur est dans le canal (clé 1).
+fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> entier {
   $t = $tok[$p]
   si ($t == "slot") {
-    joindre($res, chaine($p + 2))
-    joindre($res, read_slot($m, $base, $fi, entier($tok[$p + 1])))
-    retour $res
+    retour rc_rend($p + 2, read_slot($m, $base, $fi, entier($tok[$p + 1])))
   }
-  si ($t == "entier") { joindre($res, chaine($p + 2)); joindre($res, vi(bnorm($tok[$p + 1]))); retour $res }
-  si ($t == "flottant") { joindre($res, chaine($p + 2)); joindre($res, vf($tok[$p + 1])); retour $res }
+  si ($t == "entier") { retour rc_rend($p + 2, vi(bnorm($tok[$p + 1]))) }
+  si ($t == "flottant") { retour rc_rend($p + 2, vf($tok[$p + 1])) }
   si ($t != "(") {
-    joindre($res, chaine($p + 1))
-    si (digits_only($t)) { joindre($res, vi(bnorm($t))) } sinon { joindre($res, vi("0")) }
-    retour $res
+    si (digits_only($t)) { retour rc_rend($p + 1, vi(bnorm($t))) } sinon { retour rc_rend($p + 1, vi("0")) }
   }
   $h = $tok[$p + 1]
-  si ($h == "n") { joindre($res, chaine($p + 4)); joindre($res, vi(bnorm($tok[$p + 2]))); retour $res }
-  si ($h == "f") { joindre($res, chaine($p + 4)); joindre($res, vf($tok[$p + 2])); retour $res }
-  si ($h == "s") { joindre($res, chaine($p + 4)); joindre($res, vs($tok[$p + 2])); retour $res }
+  si ($h == "n") { retour rc_rend($p + 4, vi(bnorm($tok[$p + 2]))) }
+  si ($h == "f") { retour rc_rend($p + 4, vf($tok[$p + 2])) }
+  si ($h == "s") { retour rc_rend($p + 4, vs($tok[$p + 2])) }
   si ($h == "b") {
-    joindre($res, chaine($p + 4))
-    si ($tok[$p + 2] == "vraie") { joindre($res, vb(vrai)) } sinon { joindre($res, vb(faux)) }
-    retour $res
+    si ($tok[$p + 2] == "vraie") { retour rc_rend($p + 4, vb(vrai)) } sinon { retour rc_rend($p + 4, vb(faux)) }
   }
   # CORR6 — littéral de fonction : `(fn carre)` -> valeur `n:carre`.
-  # Allowing a function to be stored in a slot/variable and passed as an
-  # argument is what makes "paramètres-fonctions" representable in RIR.
   si ($h == "fn" ou $h == "fonction") {
-    joindre($res, chaine($p + 4))
-    joindre($res, "n:" + $tok[$p + 2])
-    retour $res
+    retour rc_rend($p + 4, "n:" + $tok[$p + 2])
   }
   # CORR6 — dispatch de surcharge (arité + types).
-  # `(surcharge f args...)` cherche, dans l'ordre :
-  #   f@<arité>@<codes-de-types>  (ex. f@1@ec)
-  #   f@<arité>                   (ex. f@2)
-  #   f                           (repli nom nu)
-  # Les corps surchargés sont émis sous ces noms manglés ; le choix est fait
-  # ici, à l'exécution, d'après les valeurs réellement passées.
   si ($h == "surcharge" ou $h == "appel_surcharge") {
     $bname = $tok[$p + 2]
     $q = $p + 3
@@ -6649,14 +6651,13 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> liste<chaine>
     $codes = ""
     $guard = 0
     tant_que ($q < longueur($tok) et $tok[$q] != ")" et $guard < 100000) {
-      $rv = eval_expr($q, $m, $base, $fi)
-      joindre($sargs, $rv[2])
-      $tv = vtag($rv[2])
-      si ($tv == "n") { $codes = $codes + "n" } sinon { $codes = $codes + sous_chaine(val_type($rv[2]), 0, 1) }
-      $q = entier($rv[1])
+      $q = eval_expr($q, $m, $base, $fi)
+      $vv = rc_val()
+      joindre($sargs, $vv)
+      $tv = vtag($vv)
+      si ($tv == "n") { $codes = $codes + "n" } sinon { $codes = $codes + sous_chaine(val_type($vv), 0, 1) }
       $guard = $guard + 1
     }
-    joindre($res, chaine($q + 1))
     $arity = longueur($sargs) - 1
     $cand = $bname + "@" + chaine($arity)
     $sel = ""
@@ -6668,15 +6669,15 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> liste<chaine>
     }
     si ($sel == "") { $sel = $bname }
     $pr = call_fn($m, $sel, $sargs)
-    joindre($res, $pr[1])
-    retour $res
+    retour rc_rend($q + 1, $pr[1])
   }
-  si ($h == "v") { joindre($res, chaine($p + 4)); joindre($res, read_var($m, $base, $fi, $tok[$p + 2])); retour $res }
+  si ($h == "v") { retour rc_rend($p + 4, read_var($m, $base, $fi, $tok[$p + 2])) }
   si ($h == "bin" ou $h == "binaire") {
     $op = $tok[$p + 2]
-    $r1 = eval_expr($p + 3, $m, $base, $fi); $x = $r1[2]
-    $r2 = eval_expr(entier($r1[1]), $m, $base, $fi); $y = $r2[2]
-    joindre($res, chaine(entier($r2[1]) + 1))
+    $q1 = eval_expr($p + 3, $m, $base, $fi)
+    $x = rc_val()
+    $q2 = eval_expr($q1, $m, $base, $fi)
+    $y = rc_val()
     $v = vi("0")
     si ($op == "+") { $v = val_add($x, $y) }
     si ($op == "-") { $v = val_sub($x, $y) }
@@ -6696,15 +6697,14 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> liste<chaine>
     si ($op == "!=") { $v = vb(non val_eq($x, $y)) }
     si ($op == "et") { $v = vb(val_truth($x) et val_truth($y)) }
     si ($op == "ou") { $v = vb(val_truth($x) ou val_truth($y)) }
-    joindre($res, $v)
-    retour $res
+    retour rc_rend($q2 + 1, $v)
   }
   si ($h == "neg" ou $h == "non" ou $h == "uni" ou $h == "fact" ou $h == "term") {
     $pp = $p + 2
     $uop = ""
     si ($h == "uni") { $uop = $tok[$p + 2]; $pp = $p + 3 }
-    $r1 = eval_expr($pp, $m, $base, $fi); $x = $r1[2]
-    joindre($res, chaine(entier($r1[1]) + 1))
+    $q1 = eval_expr($pp, $m, $base, $fi)
+    $x = rc_val()
     $v = $x
     si ($h == "neg" ou $uop == "-" ou $uop == "neg") { $v = val_neg($x) }
     si ($h == "non" ou $uop == "non") { $v = vb(non val_truth($x)) }
@@ -6713,22 +6713,21 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> liste<chaine>
       $nn = entier(val_str($x))
       $v = vi(bdiv(bmul(chaine($nn), chaine($nn + 1)), "2"))
     }
-    joindre($res, $v)
-    retour $res
+    retour rc_rend($q1 + 1, $v)
   }
   si ($h == "mfact") {
     $k = entier($tok[$p + 2])
-    $r1 = eval_expr($p + 3, $m, $base, $fi); $x = $r1[2]
-    joindre($res, chaine(entier($r1[1]) + 1))
+    $q1 = eval_expr($p + 3, $m, $base, $fi)
+    $x = rc_val()
     $nn = entier(val_str($x)); $r = "1"; $j = $nn
     tant_que ($j > 0) { $r = bmul($r, chaine($j)); $j = $j - $k }
-    joindre($res, vi($r))
-    retour $res
+    retour rc_rend($q1 + 1, vi($r))
   }
   si ($h == "idx") {
-    $r1 = eval_expr($p + 2, $m, $base, $fi); $x = $r1[2]
-    $r2 = eval_expr(entier($r1[1]), $m, $base, $fi); $y = $r2[2]
-    joindre($res, chaine(entier($r2[1]) + 1))
+    $q1 = eval_expr($p + 2, $m, $base, $fi)
+    $x = rc_val()
+    $q2 = eval_expr($q1, $m, $base, $fi)
+    $y = rc_val()
     $tx = vtag($x)
     $v = "v:"
     si ($tx == "s") {
@@ -6736,72 +6735,53 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> liste<chaine>
     }
     si ($tx == "l") { $v = lst_get($x, entier(val_str($y))) }
     si ($tx == "t") { $v = tab_get($x, val_str($y)) }
-    joindre($res, $v)
-    retour $res
+    retour rc_rend($q2 + 1, $v)
   }
   si ($h == "lst" ou $h == "lstvide") {
     $r = lst_empty()
-    si ($h == "lstvide") { joindre($res, chaine($p + 4)); joindre($res, $r); retour $res }
+    si ($h == "lstvide") { retour rc_rend($p + 4, $r) }
     $q = $p + 2
     $guard = 0
     tant_que ($q < longueur($tok) et $tok[$q] != ")" et $guard < 100000) {
-      $rv = eval_expr($q, $m, $base, $fi)
-      $r = lst_append($r, $rv[2])
-      $q = entier($rv[1])
+      $q = eval_expr($q, $m, $base, $fi)
+      $r = lst_append($r, rc_val())
       $guard = $guard + 1
     }
-    joindre($res, chaine($q + 1))
-    joindre($res, $r)
-    retour $res
+    retour rc_rend($q + 1, $r)
   }
   si ($h == "app" ou $h == "appel_rir" ou $h == "appel") {
     $name = $tok[$p + 2]
     $q = $p + 3
-    # CORR6 — calleur dynamique : `(appel_rir (v fn) args...)` ou
-    # `(appel_rir (fn carre) args...)`. Le token après l'en-tête est alors une
-    # expression (il commence par '(') et non un nom de fonction. On l'évalue
-    # puis on extrait le nom de la valeur `n:<nom>` ; la voie statique
-    # `(appel_rir carre (v y))` reste inchangée (aucun dump existant ne bouge).
+    # CORR6 — calleur dynamique : le token après l'en-tête est une expression.
     si ($name == "(") {
-      $cr = eval_expr($p + 2, $m, $base, $fi)
-      $cv = $cr[2]
-      $q = entier($cr[1])
+      $q = eval_expr($p + 2, $m, $base, $fi)
+      $cv = rc_val()
       si (vtag($cv) == "n") { $name = vpay($cv) } sinon { $name = "" }
     }
     $args = [""]
     $guard = 0
     tant_que ($q < longueur($tok) et $tok[$q] != ")" et $guard < 100000) {
-      $rv = eval_expr($q, $m, $base, $fi)
-      joindre($args, $rv[2])
-      $q = entier($rv[1])
+      $q = eval_expr($q, $m, $base, $fi)
+      joindre($args, rc_val())
       $guard = $guard + 1
     }
-    joindre($res, chaine($q + 1))
-    # CORR3 : flottant(x) sur un flottant est l'identité. Sans cette porte,
-    # call_prim() repasserait vpay() (« 3/2 ») dans vf() et le transformerait
-    # en rationnel.
+    # CORR3 : flottant(x) sur un flottant est l'identité.
     si ($name == "flottant" et longueur($args) >= 2) {
       si (vtag($args[1]) == "f") {
-        joindre($res, $args[1])
-        retour $res
+        retour rc_rend($q + 1, $args[1])
       }
     }
-    # CORR3 : approx() = Stirling, rendu « m.dddddeE » exactement comme
-    # factorial_approx() du moteur Rust (chaine, exposition SANS signe '+').
-    # Calcul en virgule fixe décimale sur 24 chiffres : ln via la série
-    # atanh après réduction dans [1,2), exp via Taylor après réduction par ln2.
+    # CORR3 : approx() = Stirling (calcul inchangé).
     si (($name == "approx" ou $name == "factorial_approx") et longueur($args) >= 2) {
       $an = bnorm(vpay($args[1]))
       si (longueur($an) > 0 et sous_chaine($an, 0, 1) == "-") { $an = "0" }
       si (bcmp($an, "1") <= 0) {
-        joindre($res, vs("1"))
-        retour $res
+        retour rc_rend($q + 1, vs("1"))
       }
       $SC = "1000000000000000000000000"
       $LN2 = "693147180559945309417232"
       $LN10 = "2302585092994045684017991"
       $LN2PI = "1837877066409345444578941"
-      # ln(x) en virgule fixe
       $lxnum = $an
       $lxden = "1"
       $k2 = 0
@@ -6820,19 +6800,16 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> liste<chaine>
         $kk = $kk + 1
       }
       $lnn = badd(bmul_small($sum, 2), bmul(chaine($k2), $LN2))
-      # ln(n!) ≈ n·ln n − n + ½ln(2πn) + 1/(12n) − 1/(360n³) + 1/(1260n⁵)
       $lnf = bsub(bmul($an, $lnn), bmul($an, $SC))
       $demi = bdiv(badd(badd($LN2PI, $lnn), "1"), "2")
       $lnf = badd($lnf, $demi)
       $lnf = badd($lnf, bdiv(badd($SC, bdiv(bmul("12", $an), "2")), bmul("12", $an)))
       $lnf = bsub($lnf, bdiv(badd($SC, bdiv(bmul("360", bpow($an, 3)), "2")), bmul("360", bpow($an, 3))))
       $lnf = badd($lnf, bdiv(badd($SC, bdiv(bmul("1260", bpow($an, 5)), "2")), bmul("1260", bpow($an, 5))))
-      # log10(n!) puis exposant et mantisse
       $l10 = bdiv(badd(bmul($lnf, $SC), bdiv($LN10, "2")), $LN10)
       $expo = entier(bdiv($l10, $SC))
       $fr = bsub($l10, bmul(chaine($expo), $SC))
       $x = bdiv(badd(bmul($fr, $LN10), bdiv($SC, "2")), $SC)
-      # exp(x) : x ∈ [0, ln10) → k ∈ {0,1,2}
       $kexp = entier(bdiv($x, $LN2))
       $r = bsub($x, bmul(chaine($kexp), $LN2))
       $eterm = $SC
@@ -6851,22 +6828,19 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> liste<chaine>
       $lm = longueur($m6)
       si ($lm <= 6) { $m6 = sous_chaine("000000", 0, 6 - $lm) + $m6; $lm = 6 }
       $approx_txt = sous_chaine($m6, 0, $lm - 6) + "." + sous_chaine($m6, $lm - 6, $lm) + "e" + chaine($expo)
-      joindre($res, vs($approx_txt))
-      retour $res
+      retour rc_rend($q + 1, vs($approx_txt))
     }
     $ff = find_fn($name)
     si ($ff > 0) {
       $pr = call_fn($m, $name, $args)
-      joindre($res, $pr[1])
+      retour rc_rend($q + 1, $pr[1])
     } sinon {
-      joindre($res, call_prim($name, $args))
+      retour rc_rend($q + 1, call_prim($name, $args))
     }
-    retour $res
   }
-  joindre($res, chaine($p + 1))
-  joindre($res, vi("0"))
-  retour $res
+  retour rc_rend($p + 1, vi("0"))
 }
+
 
 # ── Exécution : rend [Dummy, valeur_de_retour, mémoire...] ────────────
 fn pack_ret($v: chaine, $m: table) -> liste<chaine> {
@@ -7901,8 +7875,8 @@ fn exec_fn($m0: table, $base: entier, $fi: entier) -> liste<chaine> {
           $inv_expr = $st + 9
         }
         si (longueur($inv_sgn) > 0) {
-          $inv_rv = eval_expr($inv_expr, $m, $base, $fi)
-          $inv_val = $inv_rv[2]
+          eval_expr($inv_expr, $m, $base, $fi)
+          $inv_val = rc_val()
           $inv_k = inv_pay($inv_val)
           si (inv_tag($inv_val) == "i" et inv_est_entier($inv_k)) {
             si ($inv_sgn == "+") { $inv_code = inv_code_add(inv_abs_slot($base, $fi, $inv_ix), $inv_k) }
@@ -7960,16 +7934,15 @@ fn exec_fn($m0: table, $base: entier, $fi: entier) -> liste<chaine> {
     }
     si ($kw == "affect" ou $kw == "affect_ast") {
       $ix = entier($tok[$st + 2])
-      $rv = eval_expr($st + 4, $m, $base, $fi)
-      $m = write_slot($m, $base, $fi, $ix, $rv[2])
+      eval_expr($st + 4, $m, $base, $fi)
+      $m = write_slot($m, $base, $fi, $ix, rc_val())
       $pc = $pc + 1
     } sinon si ($kw == "afficher" ou $kw == "afficher_abstrait") {
       $q = $st + 1
       $g2 = 0
       tant_que ($q <= $en et $g2 < 100000) {
-        $rv = eval_expr($q, $m, $base, $fi)
-        show($rv[2])
-        $q = entier($rv[1])
+        $q = eval_expr($q, $m, $base, $fi)
+        show(rc_val())
         $g2 = $g2 + 1
       }
       $pc = $pc + 1
@@ -7986,12 +7959,12 @@ fn exec_fn($m0: table, $base: entier, $fi: entier) -> liste<chaine> {
       $pc = $pc + 1
     } sinon si ($kw == "saut_si_faux" ou $kw == "saut_si_faux_abstrait") {
       $cible = entier($tok[$st + 1])
-      $rv = eval_expr($st + 2, $m, $base, $fi)
-      si (non val_truth($rv[2])) { $pc = $cible } sinon { $pc = $pc + 1 }
+      eval_expr($st + 2, $m, $base, $fi)
+      si (non val_truth(rc_val())) { $pc = $cible } sinon { $pc = $pc + 1 }
     } sinon si ($kw == "retour" ou $kw == "retour_abstrait") {
       si ($st + 1 <= $en) {
-        $rv = eval_expr($st + 1, $m, $base, $fi)
-        retour pack_ret($rv[2], $m)
+        eval_expr($st + 1, $m, $base, $fi)
+        retour pack_ret(rc_val(), $m)
       }
       retour pack_ret("v:", $m)
     } sinon si ($kw == "expr") {
@@ -8007,13 +7980,14 @@ fn exec_fn($m0: table, $base: entier, $fi: entier) -> liste<chaine> {
       }
       $old = ""
       si ($mut) { $old = read_var($m, $base, $fi, $mvar) }
-      $rv = eval_expr($app, $m, $base, $fi)
+      eval_expr($app, $m, $base, $fi)
+      $vv = rc_val()
       si ($mut) {
-        $m = write_var($m, $base, $fi, $mvar, $rv[2])
+        $m = write_var($m, $base, $fi, $mvar, $vv)
         si (vtag($old) == "l") {
           $z = 1
           tant_que ($z < mem_sp($m)) {
-            si ($m[$z] == $old) { $m = mem_set($m, $z, $rv[2]) }
+            si ($m[$z] == $old) { $m = mem_set($m, $z, $vv) }
             $z = $z + 1
           }
         }
