@@ -74,9 +74,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dump-rose
-          path: |
-            dumps/
-            setup_screen.png
+          path: dumps/
 
       - name: rose-shell.exe version (doit dire 0.1.98)
         shell: pwsh
@@ -121,3 +119,11 @@ jobs:
           # code 1 = RegisterClassExW en échec (bloc ExitProcess(1)) : démarre
           # sans planter mais la fenêtre ne s'ouvre pas - suivi séparé.
           exit 0
+
+      - name: Publier la capture du Setup
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: capture-setup
+          path: setup_screen.png
