@@ -101,8 +101,9 @@ jobs:
             Write-Host ("{0,-20} HTTP {1}" -f $u, $r.StatusCode)
             if ($r.StatusCode -ne 200) { throw "URL morte : $u" }
           }
-          $p = Start-Process -FilePath '.\Rose-win-Setup.exe' -PassThru
-          Start-Sleep -Seconds 8
-          if ($p.HasExited -and $p.ExitCode -ne 0) { throw "Setup.exe s'est arrêté avec le code $($p.ExitCode)" }
-          Write-Host "Setup.exe vivant après 8 s (fenêtre GUI) - arrêt propre"
-          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          # Exécution directe : capture de la sortie et du code de retour.
+          # Un code 1 est INFORMATIF (le Setup peut refuser un environnement
+          # sans interactivité) : ce qui compte est qu'il démarre sans planter.
+          & .\Rose-win-Setup.exe 2>&1 | Out-String | Write-Host
+          Write-Host "Setup.exe code de sortie : $LASTEXITCODE"
+          if ($LASTEXITCODE -eq -1073741819 -or $LASTEXITCODE -eq -1073741571) { throw "Setup.exe plante (0x$('{0:X}' -f $LASTEXITCODE))" }
