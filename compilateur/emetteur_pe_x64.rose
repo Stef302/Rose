@@ -499,6 +499,11 @@ fn x_frame() -> entier { retour 688 }
 fn x_frame_fn($f: entier) -> entier {
   $n = 8 * $x_fnslot[$f] + 48
   si ($n < 2048) { $n = 2048 }
+  # ABI Win64 : RSP doit être 16-aligné AU POINT D'APPEL. Le prologue fait
+  # push rbp (8 octets) puis sub rsp, n : n doit donc être multiple de 16,
+  # sinon tous les appels de la fonction (et de ses callees) sont décalés de 8.
+  $r = $n % 16
+  si ($r != 0) { $n = $n + 16 - $r }
   retour $n
 }
 $argregs = [1, 2, 8, 9]    # RCX, RDX, R8, R9
@@ -3227,9 +3232,9 @@ fn x_pe($bin: chaine) -> chaine {
   $text_raw = partie_entiere(($text_len + 511) / 512) * 512
   $off_text = 1024
   $off_data = $off_text + $text_raw
-  $off_pdata = $off_data + 512
+  $off_pdata = $off_data + $data_sz
   $off_rsrc = $off_pdata + 512
-  $rva_pdata = partie_entiere(($rva_data + 512 + 4095) / 4096) * 4096
+  $rva_pdata = partie_entiere(($rva_data + $data_sz + 4095) / 4096) * 4096
   $rva_rsrc = $rva_pdata + 4096
   $size_image = $rva_rsrc + 4096
 
