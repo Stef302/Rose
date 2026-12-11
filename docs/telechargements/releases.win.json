@@ -1,253 +1,13 @@
 [
   {
-    "PackageId": "Rose-0.1.96-full.nupkg",
-    "Version": "0.1.96",
+    "PackageId": "Rose-0.1.4-full.nupkg",
+    "Version": "0.1.4",
     "Type": "Full",
-    "FileName": "Rose-0.1.96-full.nupkg",
-    "SHA1": "aff3fcafff2e9ecbef9d87cb2d3f968246b047a1",
-    "SHA256": "5f022779047c6556291a9c06f63c7c804c5d6158b4169d7abc21cec81db91ccf",
-    "SHA512": "H5OK7/JoclKFTejCMBmFfZ+pkcYIY8HP6Es/v5el7o4e8DUh2QGaZLv5jGRsfy69KBhPeFtShbjV62wV7pCyqQ==",
-    "Size": 2428251
-  },
-  {
-    "PackageId": "Rose-0.1.94-full.nupkg",
-    "Version": "0.1.94",
-    "Type": "Full",
-    "FileName": "Rose-0.1.94-full.nupkg",
-    "SHA1": "9c0feed307924b704b5d35f38765bff8c664389d",
-    "SHA256": "eda542b56b06d3fc9bef24a19d9374e62bd93a19703b9b8ac9ca70a3fee6e71c",
-    "SHA512": "0Rx6/+cJbYUBhoPST8C0+EW9OHjPZRPy1dgv1Tf+1E+aTAbMKSnbioztL8cw5hAwLiXYnpDreoQt7M0enoCbtA==",
-    "Size": 11577361
-  },
-  {
-    "PackageId": "Rose-0.1.93-full.nupkg",
-    "Version": "0.1.93",
-    "Type": "Full",
-    "FileName": "Rose-0.1.93-full.nupkg",
-    "SHA1": "6a98085aa0439a175aaca113194e3e9ee791d58e",
-    "SHA256": "8e83e05240f94d3dd941d90b8ab786e3f8d4f4f5353d7594eec63a1ff7fb4807",
-    "SHA512": "d4updd5RD28GH+7wCB2qFNRfa3t737W2mzV8ivSBteRRDqqoI41iVLNBZGgErtEZ1cx1NHbaUhR5NOYnmfJgiA==",
-    "Size": 11577363
-  },
-  {
-    "PackageId": "Rose-0.1.92-full.nupkg",
-    "Version": "0.1.92",
-    "Type": "Full",
-    "FileName": "Rose-0.1.92-full.nupkg",
-    "SHA1": "e4ef0168f76baac79dea0ad7aee62e2fe8738fa0",
-    "SHA256": "db77d2f604204c0ddba3a3ba76fd158317b70213b1d2dd77b474d47fc7a70766",
-    "SHA512": "Hc4eP0+qZviAmk24lpmlxqdpdhPpVw+RyT1nKj6PqWSt2nt1HsA5/tSNnipAm4mjoEDB8wVNdN452Wri3AB9Jg==",
-    "Size": 11576955
-  },
-  {
-    "PackageId": "Rose-0.1.91-full.nupkg",
-    "Version": "0.1.91",
-    "Type": "Full",
-    "FileName": "Rose-0.1.91-full.nupkg",
-    "SHA1": "b5c4dd5cb51006cf1c2583cc55fcb905b5e67682",
-    "SHA256": "35db4ce564158db7f25f337f97b333e3e0de2d31f9abfbeaf015ec34bc958682",
-    "SHA512": "Xjco5H8mY+i5dJgX1N8NhjVK2Gjx03kFNs8FXVweGTHsXMV3FCRQf1QPdXDFS+AiDZASC9pPl61CrqmXaLGMlQ==",
-    "Size": 11781990
-  },
-  {
-    "PackageId": "Rose-0.1.90-full.nupkg",
-    "Version": "0.1.90",
-    "Type": "Full",
-    "FileName": "Rose-0.1.90-full.nupkg",
-    "SHA1": "116f3feadf648dfa9ff44c8835e6feeb32a8278f",
-    "SHA256": "0c9ae05a4ebde9d334d2ef15cbf85199cc602749875b0272840c5ea9fe1f9985",
-    "SHA512": "wnAHMXY+65mmtxV6J8REcb/fA1jn//Co35/X+m+azTP5pWocQS7BHxgFUU88VZEg/Mj/JNMfptelyE4v2ArodA==",
-    "Size": 1957123
-  },
-  {
-    "PackageId": "Rose-0.1.89-full.nupkg",
-    "Version": "0.1.89",
-    "Type": "Full",
-    "FileName": "Rose-0.1.89-full.nupkg",
-    "SHA1": "543cbf40101a984f543fec170636e01b779c5840",
-    "SHA256": "05910edc9d2ce155649c292a7c3d9ace2e88776550dda711fdd82e463dd920c5",
-    "SHA512": "aHyuZseYfc4dPZNYAwX0gCJbgT/frCRwfPfkdyLhawNdl3YT7lPFS6S3zuuBFR/luhERoO6vt3t7d/MP0y1CVQ==",
-    "Size": 1956136
-  },
-  {
-    "PackageId": "Rose-0.1.88-full.nupkg",
-    "Version": "0.1.88",
-    "Type": "Full",
-    "FileName": "Rose-0.1.88-full.nupkg",
-    "SHA1": "abf4faafec00debe5b85ce4fbd56122f6f805e30",
-    "SHA256": "581bb9b51b51db060659900c96a8bf5a4cee249e5ec4da2f30a34ff9a3c9e553",
-    "SHA512": "uVN+Xm3cLUxCNaefjkFZPvMwUz9GvAT3brXi/ZaN5ZDw1uE887GAs7GK9SfCtcG9SoNVkRd8vzUuSeuuh/Uu0Q==",
-    "Size": 1957124
-  },
-  {
-    "PackageId": "Rose-0.1.87-full.nupkg",
-    "Version": "0.1.87",
-    "Type": "Full",
-    "FileName": "Rose-0.1.87-full.nupkg",
-    "SHA1": "15538426f1854869c30ede5cf91482e1c1de3b08",
-    "SHA256": "50a5160c7e9ca0e3baae3dc1df87cf434864dab2436a7f065bdeca1e1242fa7a",
-    "SHA512": "bQFk/l3kr0qbFKZLkHmb/BjHSX5bcG/vZLdWye4HGAM31r0CGgnCVJEmhrEHh9kyS8WHkvUe5w9pZIGLDsWfTw==",
-    "Size": 1955423
-  },
-  {
-    "PackageId": "Rose-0.1.86-full.nupkg",
-    "Version": "0.1.86",
-    "Type": "Full",
-    "FileName": "Rose-0.1.86-full.nupkg",
-    "SHA1": "96c7a09852c0e0ff44d9adc3d818a682aba1ccab",
-    "SHA256": "b4906c252a161aac54d0f6bc4b73aae723e699805d84c1d34e5fb19c71c4ca56",
-    "SHA512": "5qklQH6pns94kZ0/0E5ve3bPgvbpiGFtTce3k7gHxUVCvs6I1DuKIFNf+qpuQkn9eoKXn78wTTQvg+1gcA5XTA==",
-    "Size": 1953988
-  },
-  {
-    "PackageId": "Rose-0.1.85-full.nupkg",
-    "Version": "0.1.85",
-    "Type": "Full",
-    "FileName": "Rose-0.1.85-full.nupkg",
-    "SHA1": "65c5444648379c978dcfdd7f6c97186904305c37",
-    "SHA256": "f9a14010101cec094d430cfef7887123023dc97a7c505637b2cb17ddf9022f00",
-    "SHA512": "78EMbA9zoAJ2GxnQHpkT9NG7B4i9Etgoq2eimIOGOd6Cpdzzh73qGdu+wgadMwEzTQh3Cdw97zN05NZ8aH5cNw==",
-    "Size": 1945998
-  },
-  {
-    "PackageId": "Rose-0.1.84-full.nupkg",
-    "Version": "0.1.84",
-    "Type": "Full",
-    "FileName": "Rose-0.1.84-full.nupkg",
-    "SHA1": "ce8e1e11984fb957d3d400372bc593b1e8c14933",
-    "SHA256": "e5036cf9addc5111aaff24c6fdc729c40536266d0a590ebbc1522ac8ddcf7614",
-    "SHA512": "EuMlU4529nkronjK5ksMya+yMjtN9K4C+H8CKXzJ0NGko7YxwXR7byld5/4ftSfk8ScZ4+D5wBLTHadYwUMNKQ==",
-    "Size": 1939585
-  },
-  {
-    "PackageId": "Rose-0.1.83-full.nupkg",
-    "Version": "0.1.83",
-    "Type": "Full",
-    "FileName": "Rose-0.1.83-full.nupkg",
-    "SHA1": "97a4d243cb16d83524a8b82f1d1a39534559115a",
-    "SHA256": "e4dc15fff18af49036e51f8ec068e150728614dc754312cc4216858c49613dc6",
-    "SHA512": "55MvOtApWrWo8+lgs/tAllf47t/SFrmMmTz66MVuZgU49riBimeizqrZnpb0cZIW8STC42eHmmCNUzYPjLS1hQ==",
-    "Size": 1863581
-  },
-  {
-    "PackageId": "Rose-0.1.82-full.nupkg",
-    "Version": "0.1.82",
-    "Type": "Full",
-    "FileName": "Rose-0.1.82-full.nupkg",
-    "SHA1": "83d6035013dd90bc2913fc7f39a791c7461069f8",
-    "SHA256": "8f3c02dd797374d009f4cc926f3a3b759db984a38c0e574a47ea3584f3bb6788",
-    "SHA512": "+mCeJdCp3GhPE3AafR+4dfkWxyx+zNT9HXf8uWNsC0lRNW7u0NY/EfbSvJrmuuAlepnAi/dQp065TlPqms0PJQ==",
-    "Size": 1837287
-  },
-  {
-    "PackageId": "Rose-0.1.81-full.nupkg",
-    "Version": "0.1.81",
-    "Type": "Full",
-    "FileName": "Rose-0.1.81-full.nupkg",
-    "SHA1": "eae9e847eaf592a9efa6e923597aecc5d9ff6e8f",
-    "SHA256": "7fb34946544662ee26e8c6927c949b84427d450c038f6e7abfc1aa866f289a9a",
-    "SHA512": "GgDvPT7Neb11I0OAIRHqBxvkqyTKD9j5Dd/QthHyP+N79AiZPA5Gyhcp8paBCdSrOYyuF6aoIpkpCss/RLdPsQ==",
-    "Size": 1832086
-  },
-  {
-    "PackageId": "Rose-0.1.80-full.nupkg",
-    "Version": "0.1.80",
-    "Type": "Full",
-    "FileName": "Rose-0.1.80-full.nupkg",
-    "SHA1": "a7212de4b2c3b5028306f4b7efb05ea944e4aee3",
-    "SHA256": "e1976ffaf8051ab99f37f6ada34873bbc301ab652c82357a7dd1d1f054fdc680",
-    "SHA512": "5F3blL8mD4zGhsRvxHGwgZ8A1EWiRp9a+JHP/DjOVznnjssIyy3TMckF4NhUMkrCX09BTdq22pPHp+iT9ym6mA==",
-    "Size": 1832082
-  },
-  {
-    "PackageId": "Rose-0.1.79-full.nupkg",
-    "Version": "0.1.79",
-    "Type": "Full",
-    "FileName": "Rose-0.1.79-full.nupkg",
-    "SHA1": "f874723fc662f1fc05851587d6163ac8a9c3b10f",
-    "SHA256": "c13c4e88d995373a009fa99f4680b0670d0f7cfab09db7e6e66fd2ca34d59672",
-    "SHA512": "tyv0oabxJ2e7v65XxWDOKVHkJaqX9j//2jePolNy7vwXS2RdlY37Y2Zt/KOcS4YTKlYmYbqvKr+2xc4ijI/0SQ==",
-    "Size": 1831254
-  },
-  {
-    "PackageId": "Rose-0.1.78-full.nupkg",
-    "Version": "0.1.78",
-    "Type": "Full",
-    "FileName": "Rose-0.1.78-full.nupkg",
-    "SHA1": "ab1fe065f15ca47159cb9103c2d68cf7c6decc48",
-    "SHA256": "997c1765bfa07802fcb4c60fc2f42b4858e65c48db3bd1d93e1ac9ca2e7ee7a9",
-    "SHA512": "zfo6xJ++GyBLFvub2jOkKq2R0fNBtO+o6/n3JgkxxE1VXLfxSKAVxesZHan6WEzvLDWl4cu1StxxsAxB4vLhtA==",
-    "Size": 1831254
-  },
-  {
-    "PackageId": "Rose-0.1.77-full.nupkg",
-    "Version": "0.1.77",
-    "Type": "Full",
-    "FileName": "Rose-0.1.77-full.nupkg",
-    "SHA1": "cf140f0c1cff76b7e7977c20076249ceaf02f5d6",
-    "SHA256": "db02d7afc4a3918cab8074bc95ba0f56d17d1ae69c08b7ba6726d9ef5161970d",
-    "SHA512": "feO7mLN7oOZf/gzSmF5OVn31NLkMG3I+d2n3/FScDCQz2GPZDxjljXKkBO4lXzUMB0X7i5ftEuTW96Ycrpg7Jg==",
-    "Size": 1831253
-  },
-  {
-    "PackageId": "Rose-0.1.76-full.nupkg",
-    "Version": "0.1.76",
-    "Type": "Full",
-    "FileName": "Rose-0.1.76-full.nupkg",
-    "SHA1": "ba2b133aa44825dd45c424405f4a829198967787",
-    "SHA256": "c18573081550b09612fa2456f355eb78a7bab9e41dabba85c64b635c5d3fe491",
-    "SHA512": "0eG5Tx53lADKg7oKkrmFEMCKPi8CmYKRKs3tKufDymQjjaXT++F+qJxeAQciU4PLIuEgwwjAWP4XrlOzjlmxNQ==",
-    "Size": 11413518
-  },
-  {
-    "PackageId": "Rose-0.1.75-full.nupkg",
-    "Version": "0.1.75",
-    "Type": "Full",
-    "FileName": "Rose-0.1.75-full.nupkg",
-    "SHA1": "1f5b91eb934f30643f717caaa8aca58f6d2e7fab",
-    "SHA256": "eee2c8ee5c7c5a959672a83b804fb3feda9f4e1c90d8967f0c74522a87706616",
-    "SHA512": "5vgzMs8BljPZTps+1mf24g1XbCxePwnPivMFjzei+o3bW6Qpn7i4kTLsE7NvBg4KMHhnlDiN6xRdYTK5PsGsyQ==",
-    "Size": 11371944
-  },
-  {
-    "PackageId": "Rose-0.1.74-full.nupkg",
-    "Version": "0.1.74",
-    "Type": "Full",
-    "FileName": "Rose-0.1.74-full.nupkg",
-    "SHA1": "02aa32f83163c7ef5c17f72eb6879561afc09ce0",
-    "SHA256": "1142872619e09b34077fc26a1efd17480e8ac3850853a9e78b2983b26b3c5214",
-    "SHA512": "80IaJvaF5QP11DCqMYx/aG4n4VnlT7JeIyZA7c+hzGEPvrtY2YS0Wkr7N+ZIa+QIM3DCAmWR+BOyO6qDGtd57A==",
-    "Size": 11227323
-  },
-  {
-    "PackageId": "Rose-0.1.73-full.nupkg",
-    "Version": "0.1.73",
-    "Type": "Full",
-    "FileName": "Rose-0.1.73-full.nupkg",
-    "SHA1": "19510b3ae0113d925f72449e24c8d9612f058f0a",
-    "SHA256": "08c61bdae4090d9aac77491c14c5cd6d1dbe9e4adbd94be2c8858e180bb5b434",
-    "SHA512": "iVyFolvLrC4cHuBbyU2T1qxJuv7C0D5hwxxRIH45KFxRaiTA2Ic2QZxnEY/1SXoKH2sKLCHe6GKuCT54+3Py4w==",
-    "Size": 11218818
-  },
-  {
-    "PackageId": "Rose-0.1.72-full.nupkg",
-    "Version": "0.1.72",
-    "Type": "Full",
-    "FileName": "Rose-0.1.72-full.nupkg",
-    "SHA1": "87a6cdf6fd8f90a2c49633367ea38eb03de4929a",
-    "SHA256": "ad7ce6e936307bbe17ebd9e6b975c9b6d6d85b2423fb9850c5ebef93c447569b",
-    "SHA512": "virwB8AqbkR8N38JxeEr2YHB9nLSbfKYQ+8K0svlgT9dlclktMEQ2AAmomkwnFopOeJoMeyP8XM9cWmTwHyxfQ==",
-    "Size": 10829433
-  },
-  {
-    "PackageId": "Rose-0.1.7-full.nupkg",
-    "Version": "0.1.7",
-    "Type": "Full",
-    "FileName": "Rose-0.1.7-full.nupkg",
-    "SHA1": "aeab5630f3e6c9216e6fd40a2fe6c87012dd7618",
-    "SHA256": "ffc7ca02d4f1861f8c7180d5c593fe5eeb00cf1e75feaecd6d385d0ffaa0e2c8",
-    "SHA512": "MtSj3JQaovKN4bcvFv+Ha2H9km65AzIJmNgcg+ac04Se6+gcqNbY2kgXR8G3E1KMD0gz6YtgS1xsgz1pHnqhNw==",
-    "Size": 10280238
+    "FileName": "Rose-0.1.4-full.nupkg",
+    "SHA1": "c2eff6a96b41cebad639802e2397a7547a7a391c",
+    "SHA256": "c523068306dda489f54387184e141e22e94d1d2f1a9e7be32c39c03578bfaa2d",
+    "SHA512": "8+svqeRpu0Gle0BskPSFFZMz4QGKwPnnGjgVGB5kqnbq8JGBpqLTTOt3v6ABEjz9VA7+SKM4qkGoZxn695+PwA==",
+    "Size": 5255132
   },
   {
     "PackageId": "Rose-0.1.5-full.nupkg",
@@ -260,13 +20,263 @@
     "Size": 8740427
   },
   {
-    "PackageId": "Rose-0.1.4-full.nupkg",
-    "Version": "0.1.4",
+    "PackageId": "Rose-0.1.7-full.nupkg",
+    "Version": "0.1.7",
     "Type": "Full",
-    "FileName": "Rose-0.1.4-full.nupkg",
-    "SHA1": "c2eff6a96b41cebad639802e2397a7547a7a391c",
-    "SHA256": "c523068306dda489f54387184e141e22e94d1d2f1a9e7be32c39c03578bfaa2d",
-    "SHA512": "8+svqeRpu0Gle0BskPSFFZMz4QGKwPnnGjgVGB5kqnbq8JGBpqLTTOt3v6ABEjz9VA7+SKM4qkGoZxn695+PwA==",
-    "Size": 5255132
+    "FileName": "Rose-0.1.7-full.nupkg",
+    "SHA1": "aeab5630f3e6c9216e6fd40a2fe6c87012dd7618",
+    "SHA256": "ffc7ca02d4f1861f8c7180d5c593fe5eeb00cf1e75feaecd6d385d0ffaa0e2c8",
+    "SHA512": "MtSj3JQaovKN4bcvFv+Ha2H9km65AzIJmNgcg+ac04Se6+gcqNbY2kgXR8G3E1KMD0gz6YtgS1xsgz1pHnqhNw==",
+    "Size": 10280238
+  },
+  {
+    "PackageId": "Rose-0.1.72-full.nupkg",
+    "Version": "0.1.72",
+    "Type": "Full",
+    "FileName": "Rose-0.1.72-full.nupkg",
+    "SHA1": "87a6cdf6fd8f90a2c49633367ea38eb03de4929a",
+    "SHA256": "ad7ce6e936307bbe17ebd9e6b975c9b6d6d85b2423fb9850c5ebef93c447569b",
+    "SHA512": "virwB8AqbkR8N38JxeEr2YHB9nLSbfKYQ+8K0svlgT9dlclktMEQ2AAmomkwnFopOeJoMeyP8XM9cWmTwHyxfQ==",
+    "Size": 10829433
+  },
+  {
+    "PackageId": "Rose-0.1.73-full.nupkg",
+    "Version": "0.1.73",
+    "Type": "Full",
+    "FileName": "Rose-0.1.73-full.nupkg",
+    "SHA1": "19510b3ae0113d925f72449e24c8d9612f058f0a",
+    "SHA256": "08c61bdae4090d9aac77491c14c5cd6d1dbe9e4adbd94be2c8858e180bb5b434",
+    "SHA512": "iVyFolvLrC4cHuBbyU2T1qxJuv7C0D5hwxxRIH45KFxRaiTA2Ic2QZxnEY/1SXoKH2sKLCHe6GKuCT54+3Py4w==",
+    "Size": 11218818
+  },
+  {
+    "PackageId": "Rose-0.1.74-full.nupkg",
+    "Version": "0.1.74",
+    "Type": "Full",
+    "FileName": "Rose-0.1.74-full.nupkg",
+    "SHA1": "02aa32f83163c7ef5c17f72eb6879561afc09ce0",
+    "SHA256": "1142872619e09b34077fc26a1efd17480e8ac3850853a9e78b2983b26b3c5214",
+    "SHA512": "80IaJvaF5QP11DCqMYx/aG4n4VnlT7JeIyZA7c+hzGEPvrtY2YS0Wkr7N+ZIa+QIM3DCAmWR+BOyO6qDGtd57A==",
+    "Size": 11227323
+  },
+  {
+    "PackageId": "Rose-0.1.75-full.nupkg",
+    "Version": "0.1.75",
+    "Type": "Full",
+    "FileName": "Rose-0.1.75-full.nupkg",
+    "SHA1": "1f5b91eb934f30643f717caaa8aca58f6d2e7fab",
+    "SHA256": "eee2c8ee5c7c5a959672a83b804fb3feda9f4e1c90d8967f0c74522a87706616",
+    "SHA512": "5vgzMs8BljPZTps+1mf24g1XbCxePwnPivMFjzei+o3bW6Qpn7i4kTLsE7NvBg4KMHhnlDiN6xRdYTK5PsGsyQ==",
+    "Size": 11371944
+  },
+  {
+    "PackageId": "Rose-0.1.76-full.nupkg",
+    "Version": "0.1.76",
+    "Type": "Full",
+    "FileName": "Rose-0.1.76-full.nupkg",
+    "SHA1": "ba2b133aa44825dd45c424405f4a829198967787",
+    "SHA256": "c18573081550b09612fa2456f355eb78a7bab9e41dabba85c64b635c5d3fe491",
+    "SHA512": "0eG5Tx53lADKg7oKkrmFEMCKPi8CmYKRKs3tKufDymQjjaXT++F+qJxeAQciU4PLIuEgwwjAWP4XrlOzjlmxNQ==",
+    "Size": 11413518
+  },
+  {
+    "PackageId": "Rose-0.1.77-full.nupkg",
+    "Version": "0.1.77",
+    "Type": "Full",
+    "FileName": "Rose-0.1.77-full.nupkg",
+    "SHA1": "cf140f0c1cff76b7e7977c20076249ceaf02f5d6",
+    "SHA256": "db02d7afc4a3918cab8074bc95ba0f56d17d1ae69c08b7ba6726d9ef5161970d",
+    "SHA512": "feO7mLN7oOZf/gzSmF5OVn31NLkMG3I+d2n3/FScDCQz2GPZDxjljXKkBO4lXzUMB0X7i5ftEuTW96Ycrpg7Jg==",
+    "Size": 1831253
+  },
+  {
+    "PackageId": "Rose-0.1.78-full.nupkg",
+    "Version": "0.1.78",
+    "Type": "Full",
+    "FileName": "Rose-0.1.78-full.nupkg",
+    "SHA1": "ab1fe065f15ca47159cb9103c2d68cf7c6decc48",
+    "SHA256": "997c1765bfa07802fcb4c60fc2f42b4858e65c48db3bd1d93e1ac9ca2e7ee7a9",
+    "SHA512": "zfo6xJ++GyBLFvub2jOkKq2R0fNBtO+o6/n3JgkxxE1VXLfxSKAVxesZHan6WEzvLDWl4cu1StxxsAxB4vLhtA==",
+    "Size": 1831254
+  },
+  {
+    "PackageId": "Rose-0.1.79-full.nupkg",
+    "Version": "0.1.79",
+    "Type": "Full",
+    "FileName": "Rose-0.1.79-full.nupkg",
+    "SHA1": "f874723fc662f1fc05851587d6163ac8a9c3b10f",
+    "SHA256": "c13c4e88d995373a009fa99f4680b0670d0f7cfab09db7e6e66fd2ca34d59672",
+    "SHA512": "tyv0oabxJ2e7v65XxWDOKVHkJaqX9j//2jePolNy7vwXS2RdlY37Y2Zt/KOcS4YTKlYmYbqvKr+2xc4ijI/0SQ==",
+    "Size": 1831254
+  },
+  {
+    "PackageId": "Rose-0.1.80-full.nupkg",
+    "Version": "0.1.80",
+    "Type": "Full",
+    "FileName": "Rose-0.1.80-full.nupkg",
+    "SHA1": "a7212de4b2c3b5028306f4b7efb05ea944e4aee3",
+    "SHA256": "e1976ffaf8051ab99f37f6ada34873bbc301ab652c82357a7dd1d1f054fdc680",
+    "SHA512": "5F3blL8mD4zGhsRvxHGwgZ8A1EWiRp9a+JHP/DjOVznnjssIyy3TMckF4NhUMkrCX09BTdq22pPHp+iT9ym6mA==",
+    "Size": 1832082
+  },
+  {
+    "PackageId": "Rose-0.1.81-full.nupkg",
+    "Version": "0.1.81",
+    "Type": "Full",
+    "FileName": "Rose-0.1.81-full.nupkg",
+    "SHA1": "eae9e847eaf592a9efa6e923597aecc5d9ff6e8f",
+    "SHA256": "7fb34946544662ee26e8c6927c949b84427d450c038f6e7abfc1aa866f289a9a",
+    "SHA512": "GgDvPT7Neb11I0OAIRHqBxvkqyTKD9j5Dd/QthHyP+N79AiZPA5Gyhcp8paBCdSrOYyuF6aoIpkpCss/RLdPsQ==",
+    "Size": 1832086
+  },
+  {
+    "PackageId": "Rose-0.1.82-full.nupkg",
+    "Version": "0.1.82",
+    "Type": "Full",
+    "FileName": "Rose-0.1.82-full.nupkg",
+    "SHA1": "83d6035013dd90bc2913fc7f39a791c7461069f8",
+    "SHA256": "8f3c02dd797374d009f4cc926f3a3b759db984a38c0e574a47ea3584f3bb6788",
+    "SHA512": "+mCeJdCp3GhPE3AafR+4dfkWxyx+zNT9HXf8uWNsC0lRNW7u0NY/EfbSvJrmuuAlepnAi/dQp065TlPqms0PJQ==",
+    "Size": 1837287
+  },
+  {
+    "PackageId": "Rose-0.1.83-full.nupkg",
+    "Version": "0.1.83",
+    "Type": "Full",
+    "FileName": "Rose-0.1.83-full.nupkg",
+    "SHA1": "97a4d243cb16d83524a8b82f1d1a39534559115a",
+    "SHA256": "e4dc15fff18af49036e51f8ec068e150728614dc754312cc4216858c49613dc6",
+    "SHA512": "55MvOtApWrWo8+lgs/tAllf47t/SFrmMmTz66MVuZgU49riBimeizqrZnpb0cZIW8STC42eHmmCNUzYPjLS1hQ==",
+    "Size": 1863581
+  },
+  {
+    "PackageId": "Rose-0.1.84-full.nupkg",
+    "Version": "0.1.84",
+    "Type": "Full",
+    "FileName": "Rose-0.1.84-full.nupkg",
+    "SHA1": "ce8e1e11984fb957d3d400372bc593b1e8c14933",
+    "SHA256": "e5036cf9addc5111aaff24c6fdc729c40536266d0a590ebbc1522ac8ddcf7614",
+    "SHA512": "EuMlU4529nkronjK5ksMya+yMjtN9K4C+H8CKXzJ0NGko7YxwXR7byld5/4ftSfk8ScZ4+D5wBLTHadYwUMNKQ==",
+    "Size": 1939585
+  },
+  {
+    "PackageId": "Rose-0.1.85-full.nupkg",
+    "Version": "0.1.85",
+    "Type": "Full",
+    "FileName": "Rose-0.1.85-full.nupkg",
+    "SHA1": "65c5444648379c978dcfdd7f6c97186904305c37",
+    "SHA256": "f9a14010101cec094d430cfef7887123023dc97a7c505637b2cb17ddf9022f00",
+    "SHA512": "78EMbA9zoAJ2GxnQHpkT9NG7B4i9Etgoq2eimIOGOd6Cpdzzh73qGdu+wgadMwEzTQh3Cdw97zN05NZ8aH5cNw==",
+    "Size": 1945998
+  },
+  {
+    "PackageId": "Rose-0.1.86-full.nupkg",
+    "Version": "0.1.86",
+    "Type": "Full",
+    "FileName": "Rose-0.1.86-full.nupkg",
+    "SHA1": "96c7a09852c0e0ff44d9adc3d818a682aba1ccab",
+    "SHA256": "b4906c252a161aac54d0f6bc4b73aae723e699805d84c1d34e5fb19c71c4ca56",
+    "SHA512": "5qklQH6pns94kZ0/0E5ve3bPgvbpiGFtTce3k7gHxUVCvs6I1DuKIFNf+qpuQkn9eoKXn78wTTQvg+1gcA5XTA==",
+    "Size": 1953988
+  },
+  {
+    "PackageId": "Rose-0.1.87-full.nupkg",
+    "Version": "0.1.87",
+    "Type": "Full",
+    "FileName": "Rose-0.1.87-full.nupkg",
+    "SHA1": "15538426f1854869c30ede5cf91482e1c1de3b08",
+    "SHA256": "50a5160c7e9ca0e3baae3dc1df87cf434864dab2436a7f065bdeca1e1242fa7a",
+    "SHA512": "bQFk/l3kr0qbFKZLkHmb/BjHSX5bcG/vZLdWye4HGAM31r0CGgnCVJEmhrEHh9kyS8WHkvUe5w9pZIGLDsWfTw==",
+    "Size": 1955423
+  },
+  {
+    "PackageId": "Rose-0.1.88-full.nupkg",
+    "Version": "0.1.88",
+    "Type": "Full",
+    "FileName": "Rose-0.1.88-full.nupkg",
+    "SHA1": "abf4faafec00debe5b85ce4fbd56122f6f805e30",
+    "SHA256": "581bb9b51b51db060659900c96a8bf5a4cee249e5ec4da2f30a34ff9a3c9e553",
+    "SHA512": "uVN+Xm3cLUxCNaefjkFZPvMwUz9GvAT3brXi/ZaN5ZDw1uE887GAs7GK9SfCtcG9SoNVkRd8vzUuSeuuh/Uu0Q==",
+    "Size": 1957124
+  },
+  {
+    "PackageId": "Rose-0.1.89-full.nupkg",
+    "Version": "0.1.89",
+    "Type": "Full",
+    "FileName": "Rose-0.1.89-full.nupkg",
+    "SHA1": "543cbf40101a984f543fec170636e01b779c5840",
+    "SHA256": "05910edc9d2ce155649c292a7c3d9ace2e88776550dda711fdd82e463dd920c5",
+    "SHA512": "aHyuZseYfc4dPZNYAwX0gCJbgT/frCRwfPfkdyLhawNdl3YT7lPFS6S3zuuBFR/luhERoO6vt3t7d/MP0y1CVQ==",
+    "Size": 1956136
+  },
+  {
+    "PackageId": "Rose-0.1.90-full.nupkg",
+    "Version": "0.1.90",
+    "Type": "Full",
+    "FileName": "Rose-0.1.90-full.nupkg",
+    "SHA1": "116f3feadf648dfa9ff44c8835e6feeb32a8278f",
+    "SHA256": "0c9ae05a4ebde9d334d2ef15cbf85199cc602749875b0272840c5ea9fe1f9985",
+    "SHA512": "wnAHMXY+65mmtxV6J8REcb/fA1jn//Co35/X+m+azTP5pWocQS7BHxgFUU88VZEg/Mj/JNMfptelyE4v2ArodA==",
+    "Size": 1957123
+  },
+  {
+    "PackageId": "Rose-0.1.91-full.nupkg",
+    "Version": "0.1.91",
+    "Type": "Full",
+    "FileName": "Rose-0.1.91-full.nupkg",
+    "SHA1": "b5c4dd5cb51006cf1c2583cc55fcb905b5e67682",
+    "SHA256": "35db4ce564158db7f25f337f97b333e3e0de2d31f9abfbeaf015ec34bc958682",
+    "SHA512": "Xjco5H8mY+i5dJgX1N8NhjVK2Gjx03kFNs8FXVweGTHsXMV3FCRQf1QPdXDFS+AiDZASC9pPl61CrqmXaLGMlQ==",
+    "Size": 11781990
+  },
+  {
+    "PackageId": "Rose-0.1.92-full.nupkg",
+    "Version": "0.1.92",
+    "Type": "Full",
+    "FileName": "Rose-0.1.92-full.nupkg",
+    "SHA1": "e4ef0168f76baac79dea0ad7aee62e2fe8738fa0",
+    "SHA256": "db77d2f604204c0ddba3a3ba76fd158317b70213b1d2dd77b474d47fc7a70766",
+    "SHA512": "Hc4eP0+qZviAmk24lpmlxqdpdhPpVw+RyT1nKj6PqWSt2nt1HsA5/tSNnipAm4mjoEDB8wVNdN452Wri3AB9Jg==",
+    "Size": 11576955
+  },
+  {
+    "PackageId": "Rose-0.1.93-full.nupkg",
+    "Version": "0.1.93",
+    "Type": "Full",
+    "FileName": "Rose-0.1.93-full.nupkg",
+    "SHA1": "6a98085aa0439a175aaca113194e3e9ee791d58e",
+    "SHA256": "8e83e05240f94d3dd941d90b8ab786e3f8d4f4f5353d7594eec63a1ff7fb4807",
+    "SHA512": "d4updd5RD28GH+7wCB2qFNRfa3t737W2mzV8ivSBteRRDqqoI41iVLNBZGgErtEZ1cx1NHbaUhR5NOYnmfJgiA==",
+    "Size": 11577363
+  },
+  {
+    "PackageId": "Rose-0.1.94-full.nupkg",
+    "Version": "0.1.94",
+    "Type": "Full",
+    "FileName": "Rose-0.1.94-full.nupkg",
+    "SHA1": "9c0feed307924b704b5d35f38765bff8c664389d",
+    "SHA256": "eda542b56b06d3fc9bef24a19d9374e62bd93a19703b9b8ac9ca70a3fee6e71c",
+    "SHA512": "0Rx6/+cJbYUBhoPST8C0+EW9OHjPZRPy1dgv1Tf+1E+aTAbMKSnbioztL8cw5hAwLiXYnpDreoQt7M0enoCbtA==",
+    "Size": 11577361
+  },
+  {
+    "PackageId": "Rose-0.1.96-full.nupkg",
+    "Version": "0.1.96",
+    "Type": "Full",
+    "FileName": "Rose-0.1.96-full.nupkg",
+    "SHA1": "aff3fcafff2e9ecbef9d87cb2d3f968246b047a1",
+    "SHA256": "5f022779047c6556291a9c06f63c7c804c5d6158b4169d7abc21cec81db91ccf",
+    "SHA512": "H5OK7/JoclKFTejCMBmFfZ+pkcYIY8HP6Es/v5el7o4e8DUh2QGaZLv5jGRsfy69KBhPeFtShbjV62wV7pCyqQ==",
+    "Size": 2428251
+  },
+  {
+    "PackageId": "Rose-0.1.98-full.nupkg",
+    "Version": "0.1.98",
+    "Type": "Full",
+    "FileName": "Rose-0.1.98-full.nupkg",
+    "SHA1": "b5b5fbd10409cd52565b28be1bd6203b0156f712",
+    "SHA256": "cc2a98d3c0cc826053a9cceb01fd5435a97b7e9caa059e08437042f52332f49a",
+    "SHA512": "fPRUAVI33qrnBpFQYmuR2uwBs7sTsLwBmDf5BSqQW1PHPTpLbQjAHBY6mtufLqO9v58yX8eRJ57e/vXnZelb8Q==",
+    "Size": 567488
   }
 ]
