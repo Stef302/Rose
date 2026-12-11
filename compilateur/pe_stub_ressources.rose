@@ -213,13 +213,24 @@ fn dcmpedx($imm: entier) -> entier {
   c8(129); c8(250); c32($imm)
   retour 0
 }
+# Aligne le flux .data sur $a octets : Windows (win32k) PROBE les pointeurs
+# utilisateur avec une exigence d'alignement (STATUS_DATATYPE_MISALIGNMENT) --
+# WNDCLASSEXW sur 4, chaînes WCHAR sur 2 -- alors que x86 tolère le non-aligné
+# en user mode. Sans cet alignement, $wc et $cls tombaient à des offsets
+# IMPAIRS et RegisterClassExW rendait 0 sur Windows (Wine ne vérifie pas).
+fn dalign($a: entier) -> entier {
+  tant_que (dpos() % $a != 0) { db(0) }
+  retour dpos()
+}
 fn dzero($n: entier) -> entier {
+  dalign(8)
   $off = dpos()
   $i = 0
   tant_que ($i < $n) { db(0); $i = $i + 1 }
   retour $off
 }
 fn dstrw($s: chaine) -> entier {
+  dalign(2)
   $off = dpos()
   $i = 0
   $n = longueur($s)
