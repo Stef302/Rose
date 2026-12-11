@@ -412,7 +412,7 @@ if [[ $WINDOWS -eq 1 ]]; then
       # changées (mesuré 11/12 : 1 divergence = pack_ret, après un patch
       # volontaire). Référence par empreinte de source ; si elle manque, on
       # le dit et on continue (l'ELF produit est validé ensuite).
-      REF_SH=""
+      REF_SH=()
       REF_RIR="$WIN/ref_$(md5sum "$SOURCE" | cut -d' ' -f1).rir"
       if [[ -s "$REF_RIR" ]]; then
         REF_SH=(--reference "$REF_RIR")
