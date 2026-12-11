@@ -55,7 +55,10 @@ jobs:
           Invoke-WebRequest -Uri 'https://download.sysinternals.com/files/Procdump.zip' -OutFile Procdump.zip
           Expand-Archive Procdump.zip -DestinationPath procdump -Force
           New-Item -ItemType Directory -Path dumps -Force | Out-Null
+          Set-Content -Path 'essai2.rose' -Value @('>> 2 + 2')
           & .\procdump\procdump64.exe -accepteula -e -1 -ma -x dumps .\rose.exe version
+          & .\procdump\procdump64.exe -accepteula -e -1 -ma -x dumps .\rose.exe info
+          & .\procdump\procdump64.exe -accepteula -e -1 -ma -x dumps .\rose.exe essai2.rose
           Get-ChildItem dumps | ForEach-Object { Write-Host ("dump : " + $_.Name + " " + $_.Length + " o") }
 
       - name: Publier le dump
