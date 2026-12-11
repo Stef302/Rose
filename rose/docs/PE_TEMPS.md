@@ -1,8 +1,10 @@
 # Émission PE x64 : où partent les ~90 minutes (temps)
 
-**Horodatage** : 2026-12-11, worktree `fork-rose-0198-release` (HEAD `2cfd506`).
+**Horodatage** : 2026-12-11, worktree `fork-rose-0198-release` (HEAD `2cfd506` au moment des mesures).
 **Constat daté, pas une consigne** : les chiffres ci-dessous sont des mesures de ce
 jour ; ils sont à re-mesurer après tout changement de moteur, de RIR ou de machine.
+Le worktree est partagé : HEAD a bougé depuis (`319d07b` à 09:17, travail concurrent),
+donc re-mesurer sur la source courante avant de réutiliser ces chiffres.
 
 **Résultat principal** : le temps d'émission du PE du moteur n'est pas lié aux
 tables de noms ni aux listes de code, mais à **`sous_chaine`/indexation de chaîne,
@@ -14,9 +16,8 @@ O(n²) :
 | `x_lignes` | découpe du RIR en lignes | 31 s sur un RIR de 329 Ko | ~1 s sur 1,65 Mo |
 | `pe_raw` | conversion du PE en octets bruts | 210 s sur un PE de 617 Ko | ~5 s sur un PE de 2,77 Mo |
 
-Sur le RIR complet du moteur (1 648 473 o), l'émission passe de **~90 min
-(91 min documentés ; ~84 min par extrapolation de nos mesures)** à **8,58 s**
-(md5 du PE identique à l'émetteur de référence, cf. §6).
+Sur le RIR complet du moteur (1 648 473 o), l'émission passe de **1 h 28 min 03 s**
+(mesuré, 5 282 s) à **8,58 s** (md5 du PE identique, cf. §6) : **616×**.
 
 ---
 
@@ -130,13 +131,14 @@ mémoire, seulement le temps).
 | `p256.rir` (329 Ko) | `2528757cdf9c1aff7d276f4ec6c0d539` | idem |
 | `pe_stub_ressources.elf.rir` (65 Ko) | `89d658263f7fcfc37dba676c7a0128b5` | idem |
 | `emetteur_pe_x64.elf.rir` (198 Ko) | `7b539b8e99afcbe9a16cd5c97326daee` | idem |
-| RIR complet | `ctrl_full.exe` (A/B en cours) | `fa67abce462a06794bbd55e120b97368` |
+| RIR complet | `fa67abce462a06794bbd55e120b97368` | idem |
 
-Sur le RIR complet, `fix2_full.exe` fait 2 773 504 o (même taille que
-`rose_complet.exe`) et `file` le lit `PE32+ executable (console) x86-64`.
-L'émetteur de référence du 10/12 (`rose_complet.exe`, `3ff96146…`) ne diffère
-que de 7 octets : c'est l'écart de source entre le 10/12 et HEAD `2cfd506`,
-pas un effet des correctifs.
+Sur le RIR complet, `fix2_full.exe` fait 2 773 504 o et `file` le lit
+`PE32+ executable (console) x86-64, for MS Windows`. L'émetteur de référence du
+10/12 (`rose_complet.exe`) n'est pas utilisé comme base d'A/B : au 11/12 07:27 il
+valait `3ff96146…` et ne différait que de 7 octets de la sortie de HEAD, puis le
+fichier a changé en cours de session (md5 `3d56982c…` à 09:57) : `/tmp/opencode`
+est partagé et volatile, seul l'A/B `ctrl` contre `fix2` fait foi.
 
 ## 7. Avant / après
 
@@ -145,12 +147,13 @@ pas un effet des correctifs.
 | `p0.rir` | 110 Ko | 34,0 s | 0,26 s | 131× |
 | `p128.rir` | 210 Ko | 82,8 s | 0,48 s | 172× |
 | `p256.rir` | 329 Ko | 238,2 s | 0,91 s | 262× |
-| RIR complet | 1,65 Mo | ~91 min (documenté) / ~84 min extrapolé | **8,58 s** | ~600× |
+| RIR complet | 1,65 Mo | **1 h 28 min 03 s** (5 282 s) | **8,58 s** | 616× |
 
-Extrapolation du « avant » complet depuis les mesures : `pe_raw` O(n²) sur le PE
-(210 s × (2 773/617)² ≈ 4 240 s) + `x_parse` O(n²) sur le RIR
-(31 s × (1 647/329)² ≈ 780 s) ≈ 5 020 s ≈ 84 min, cohérent avec les 91 min
-documentés de la chaîne Windows.
+Le « avant » complet est mesuré, pas extrapolé : `ctrl.elf` sur `pref1331.rir` a
+rendu `1:28:03` (5 282,3 s de CPU, pic RSS 1 070 880 Kio), et son PE a le même
+md5 que celui de `fix2.elf`. L'extrapolation faite avant la fin du run donnait
+~84 min (`pe_raw` O(n²) sur le PE : 210 s × (2 773/617)² ≈ 4 240 s, plus
+`x_parse` O(n²) sur le RIR : 31 s × (1 647/329)² ≈ 780 s) : cohérente à 5 %.
 
 ## 8. Diff prouvé
 
@@ -228,12 +231,12 @@ Les deux fichiers complets sont reproductibles dans `/tmp/opencode/pe_temps/`
 
 ## 9. Limites
 
-- Le gain est prouvé par md5 identique sur `math`, `p0`, `p128`, `p256` ; l'A/B
-  sur le RIR complet est en cours au moment de la rédaction et sa ligne est
-  remplie dès qu'il rend.
+- Le gain est prouvé par md5 identique sur `math`, `p0`, `p128`, `p256`,
+  `pe_stub_ressources.elf.rir`, `emetteur_pe_x64.elf.rir` et le RIR complet.
 - Le temps restant (8,58 s) se répartit en `pe_raw` 5 s, puis `x_parse`,
   compilation et `x_patch` 1 s chacun : on pourrait encore réduire `pe_raw`
   (découpage récursif à l'intérieur d'un bloc), mais il n'est plus le facteur
   limitant du chantier.
 - Le pic mémoire n'est pas amélioré par ces correctifs (1,06 Gio) : voir
-  `PE_MEMOIRE.md` pour la partie mémoire.
+  `PE_MEMOIRE.md` pour la partie mémoire. C'est le même compromis mesuré :
+  1 070 880 Kio (avant) contre 1 088 096 Kio (après), à ±2 %.

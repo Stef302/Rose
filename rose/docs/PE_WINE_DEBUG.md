@@ -605,6 +605,602 @@ Défauts corrigés (7 patches ordonnés) :
   plantage/ corruption mémoire du runtime PE ; elles sont nécessaires
   mais peut-être pas suffisantes pour l'AV finale.
 
+---
+
+# Suite 5 du 10/12/2026 : incohérence `fe59e7e` tranchée
+
+Constat : sur
+
+```
+$a = "a"
+$b = "b"
+>> $a + $b
+```
+
+le PE produit par l'émetteur « aux 7 patches » plante sous wine :
+`Unhandled illegal instruction at address 000000014000182B`, rc=29,
+aucune sortie.
+
+## Ni (a) ni (b) : les patches ne sont pas dans la source du dépôt
+
+`git show --stat fe59e7e` : le commit ne contient QUE
+`rose/docs/PE_WINE_DEBUG.md` (+92 lignes). `compilateur/emetteur_pe_x64.rose`
+est inchangé (md5 source `34c917eb…`), donc sans les 7 correctifs runtime.
+
+Preuve décisive : recompiler l'émetteur DEPUIS LA SOURCE DU DÉPÔT par la
+chaîne self-host (`fix23.elf rir` + `aot-rir`) redonne **exactement**
+l'ELF du demandeur :
+
+```
+56a9fa08280245121b8a70f977c96953  emetteur.elf
+```
+
+L'émetteur du demandeur est donc bien celui de la source NON patchée.
+Reproduction : `emetteur.elf cc.rir > cc.exe` → wine →
+`illegal instruction à 0x14000182B`, rc=29. Désassemblage : dans `concat`,
+juste après `callq alloc`, `movq %r10,(%rax)` : la taille avait été calculée
+depuis `rax = r8` non initialisé (`x_mov(0, 8)`), `HeapAlloc` a échoué, `rax`
+est invalide.
+
+Hypothèse (a) réfutée : toutes mes preuves précédentes ont été faites avec
+des émetteurs compilés par la MÊME chaîne self-host (`fix23.elf rir` +
+`aot-rir`), jamais avec l'oracle `rose run emetteur.rose`.
+Hypothèse (b) non nécessaire : les formes en jeu (`affect_ast slot`,
+`bin + slot slot`) étaient déjà couvertes ; le plantage est entièrement
+expliqué par l'ancien `concat`.
+
+## Preuve exigée : self-host + source patchée → `ab`
+
+7 patches appliqués à une copie de la source du dépôt
+(`/tmp/opencode/wine_dbg/verif2/`), puis :
+
+```
+fix23.elf rir compilateur/emetteur_pe_x64.rose > emetteur_p.rir
+fix23.elf aot-rir emetteur_p.rir -o emetteur_p.elf     # md5 c18d57a5…
+emetteur_p.elf cc.rir > cc_patched.exe
+wine cc_patched.exe  →  "ab", rc=0   (oracle : "ab")
+```
+
+## Diff prêt à appliquer
+
+Les 7 patches déjà livrés, dans l'ordre, dans `/tmp/opencode/wine_dbg/` :
+
+`patch_runtime_01_concat.diff`, `02_joindre`, `03_chaine`, `04_entier`,
+`05_ordre`, `06_caractere`, `07_partie_entiere`.
+
+Ils s'appliquent sur la source du dépôt actuelle et redonnent
+`emetteur5_final.rose`. C'est le seul correctif : rien à changer dans la
+chaîne self-host, qui compile correctement l'émetteur quand la source est
+patchée.
+
+---
+
+# Suite 6 du 10/12/2026 : localiser l'AV du moteur complet
+
+Point de départ : `f2d2c89` (7 patches réellement commités). L'exe complet
+reconstruit avec l'émetteur validé (`md5 c18d57a5`) AV toujours sur le
+runner Windows natif (`rose.exe version/info/aide` →
+`0xC0000005`), sans sortie.
+
+## Cause probable trouvée : `x_stq_rsp` encode une adresse de pile absurde
+
+`x_stq_rsp($disp, $reg)` doit émettre `mov [rsp+disp], reg`. Il émettait :
+
+- ModRM `148 + (reg%8)*8` : le champ registre est compté DEUX fois
+  (148 contient déjà `reg=2`), donc `r10` devient `r12` ;
+- SIB `0x2C` : index = rbp (101) au lieu de « aucun index » (100).
+
+Résultat mesuré : `movq %r12, 0x20(%rsp,%rbp)` = écriture à
+`rsp + rbp + 32` (≈ le DOUBLE de l'adresse de pile) :
+
+```
+140002e89: 4c 89 a4 2c 20 00 00 00   movq %r12,0x20(%rsp,%rbp)
+```
+
+Or `x_stq_rsp` sert pour le 5e argument et au-delà de CHAQUE appel
+(`x_charger_args`) et pour l'argument `lpOverlapped` de `WriteFile`
+(`print`, `ecrire_std`, `ecrire_file`). Sur Windows, l'adresse doublée tombe
+hors de la pile mappée → violation d'accès au premier appel ≥5 arguments
+ou à la première écriture. Sous wine, l'espace d'adressage étant différent,
+l'écriture n'a pas planté : elle a corrompu la pile et bloqué.
+
+Correctif (patch 08) :
+
+```diff
+-  xb(148 + (($reg % 8) * 8))
+-  xb(44)                            # SIB: index=aucun, base=RSP
++  xb(128 + (($reg % 8) * 8) + 4)
++  xb(36)                            # SIB: index=aucun(100), base=RSP(100)
+```
+
+Preuve wine (`ecrire_bytes("/dev/stdout","Y\n")` puis `>> 1`) :
+avant : rc=137 (timeout, rien) ; après : rc=0, `1` affiché.
+Régression complète après correctif : `1049`, `5vrai7faux`, `abc2`,
+`301298298`, `4308111`, sonde primitives rc=0.
+
+## Analyse de $principal (initialisation)
+
+Les ops 0..131 (avant dispatch) sont de la DONNÉE pure : listes, tables,
+boucle `joindre` de 256 tables (ops 36-39), grosses concaténations (ops 30,
+31), arguments (124-127) et `sc_horloge_secondes` (128). Aucun
+registre / GetTempPathA / CreateDirectoryA / GetCurrentDirectoryA dans
+l'initialisation : l'AV ne vient pas d'un appel Windows de démarrage mais
+des helpers du runtime (joindre/concat/table/...) ou de `x_stq_rsp`.
+
+## PE tracé prêt pour le runner
+
+`/tmp/opencode/wine_dbg/moteur_trace.rir` = RIR complet avec 8 traces
+`afficher_abstrait entier N` insérées dans `$principal` (les cibles de saut
+sont renumérotées ; 438 sauts vérifiés, 0 erreur) :
+
+| marqueur | op d'origine | signification |
+|---|---|---|
+| 9100 | 0 | entrée de $principal |
+| 9101 | 64 | après le premier bloc d'init |
+| 9102 | 124 | avant la mise en place des arguments |
+| 9103 | 132 | début du dispatch de commande |
+| 9104 | 133 | branche `aide` |
+| 9105 | 136 | branche `version` |
+| 9106 | 156 | branche `info` |
+| 9107 | 1591 | fin de $principal |
+
+`/tmp/opencode/wine_dbg/rose_trace.exe` est généré avec l'émetteur corrigé
+(compilation longue). À tester sur le runner Windows :
+
+```
+rose_trace.exe version
+```
+
+Le dernier marqueur affiché sur stdout avant l'AV localise la zone :
+9103 sans 9105 = AV dans le dispatch ; 9105 sans sortie = AV dans
+`cli_banniere`/`ecrire_bytes` ; 9100 seul = AV dans l'initialisation.
+
+Sous wine, un PE de niveau 0 (seul $principal réel, tout le reste en stubs)
+a affiché `9100` puis s'est arrêté (rc=29) : la trace d'entrée fonctionne.
+
+## Limites
+
+- L'AV n'est PAS reproduite sous wine ; le mécanisme `x_stq_rsp` est fortement
+  suspecté mais la preuve finale est le runner Windows.
+- Le PE tracé est compilé avec l'émetteur incluant le correctif 08 : s'il ne
+  plante plus sur Windows, c'est que 08 suffisait ; s'il plante, les
+  marqueurs localisent.
+- Les marqueurs s'affichent sans saut de ligne (`>>` du PE).
+
+---
+
+# Suite 7 du 10/12/2026 : incohérence du md5 56a9fa, et bugs de cadre de pile
+
+## L'émetteur md5 56a9fa était compilé depuis une source sans les patches
+
+Recompiler la source du dépôt (!) par `fix23 rir` + `aot-rir` a redonné
+exactement `56a9fa08280245121b8a70f977c96953`. Ce n'est donc ni (a) (les
+preuves ne venaient pas de l'oracle : elles utilisaient la même chaîne
+self-host) ni (b) (formes RIR non couvertes) : à ce moment-là la source
+n'avait pas encore les 7 correctifs.
+
+État actuel : la source du dépôt (`5c2ce50`, 7 correctifs + `x_stq_rsp`)
+recompilée par self-host donne `md5 1b906091228427af7a5297456dc387cc`, et
+la sonde :
+
+```
+$a = "a"
+$b = "b"
+>> $a + $b
+```
+
+produit sous wine `ab`, rc=0. Avant (source non patchée, md5 56a9fa) :
+`illegal instruction à 0x14000182B`, rc=29, aucune sortie (dans `concat`,
+`movq %r10,(%rax)` juste après `callq alloc`, taille calculée depuis
+`rax = r8` non initialisé).
+
+## Nouveaux défauts trouvés en traçant l'AV (patchs 09 et 10)
+
+Tracé dense de `$principal` : une trace `afficher_abstrait entier 92NN`
+après chaque op. Résultat : boucle 36-39 correcte (255 tours), puis
+plantage à l'op 51.
+
+- **Cadre de pile fixe (688 o)** : `x_slot_off(k) = -(16+8k)` ; pour
+  `$principal` (281 slots) le slot 280 tombe à -2256, SOUS `rsp`
+  (`sub rsp, 688`) → les appels écrasent les slots. Mesuré avec
+  `n_slots 100` : `affect slot 99 = 7 ; ecrire_bytes(…) ; afficher slot 99`
+  → `6` au lieu de `7`. Correctif : `x_frame_fn($f) = max(8*n_slots+48, 2048)`.
+- **Scratch de liste** : `x_bin_off(d) = -(144+64d)` et les éléments de liste
+  s'empilaient VERS le haut (`+8k`) : au-delà de 18 éléments on traversait
+  `rbp` (literal de 50 éléments dans l'init). Correctif : réserve de 1024 o
+  (`x_bin_off(d) = -(144+1024+64d)`). Mesuré : `[1..50]` → `$l[0]=1`,
+  `$l[49]=50`, `longueur=50`.
+- **`h_free`** : `x_mov(2, 0)` = `mov rdx, rax` : `dwFlags` recevait le
+  pointeur de tas au lieu de 0. Correctif : `xor rdx, rdx`.
+
+Effet mesuré sur le moteur réduit (niveau 0, `$principal` seul réel, tout le
+reste en stubs) : avant, plantage après l'op 50 ; avec 09+10, il traverse
+l'initialisation jusqu'à la mise en place des arguments (op 124) puis
+dépasse le temps imparti (lenteur d'émulation), sans plantage.
+
+## Diffs prêts à appliquer (sur `5c2ce50`)
+
+1. `patch_runtime_09_free_flags.diff`
+2. `patch_runtime_10_cadre_et_scratch.diff`
+
+Vérifiés : appliqués dans l'ordre sur une copie vierge, ils redonnent
+`emetteur6_final.rose` ; régression complète repassée sous wine avec ce
+build (`1049`, `5vrai7faux`, `abc2`, `301298298`, `4308111`, `bcd`, `78`,
+`111`, `222`).
+
+## Limites
+
+- La réserve de 1024 o est une constante : elle couvre des listes jusqu'à
+  ~128 éléments et une profondeur d'expression raisonnable, pas un schéma
+  général d'allocation du scratch.
+- L'AV du runner Windows n'est toujours pas reproduite sous wine ; ces
+  défauts de pile en sont des causes plausibles supplémentaires.
+
+---
+
+# Suite 10 du 10/12/2026 : AV à -1 dans ntdll — cause trouvée (prim_lbl)
+
+ProcDump (runner) : LECTURE à `0xffffffffffffffff` dans ntdll, appelée depuis
+le code Rose. Pile : +0x8be0c, +0x15aa5, +0x2a351b, +0x2a1c29, +0x2a232f,
++0x2a4d6d.
+
+## Corrélation sur la vraie exe (18:21, /tmp/opencode/win_build/rose.exe)
+
+- +0x8be0c : fin de la fonction Rose contenant
+  `expr (app ecrire_bytes (s "/dev/stderr") (bin + (v msg) (s "\n")))`
+  (ligne 4230 de moteur_complet.rir, un loggeur d'erreurs).
+- +0x2a4d5d : petit wrapper qui appelle +0x2a34a0, lequel fait
+  `CreateFileA(chemin, GENERIC_READ=0x80000000, FILE_SHARE_READ,
+  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL)` puis `GetFileSize` et `ReadFile`
+  (IAT vérifiée : 0x2a6138=CreateFileA, 0x2a6150=GetFileSize,
+  0x2a6140=ReadFile). C'est le chemin LECTURE pour une opération
+  d'ÉCRITURE.
+
+## Cause exacte
+
+`x_prim_lbl` renvoyait :
+
+```
+si ($nom == "lire_texte")   { retour $prim_lire_lbl }     # jamais affecté -> 0
+si ($nom == "ecrire_bytes") { retour $prim_ecrire_lbl }   # jamais affecté -> 0
+```
+
+alors que `main` crée `$prim_lire_texte_lbl` et `$prim_ecrire_bytes_lbl`.
+Les deux noms retombaient donc sur l'étiquette 0, marquée par accident au
+premier des deux corps émis (le corps LECTURE) : tous les appels
+`lire_texte` ET `ecrire_bytes` exécutaient le code de lecture de fichier.
+Sur Windows, `ecrire_bytes("/dev/stderr", …)` ouvre donc un chemin
+inexistant, récupère un handle invalide (-1) et les appels ntdll sur ce
+handle lisent à `0xffffffffffffffff` → AV. Cela explique aussi l'absence
+totale de sortie.
+
+## Preuve wine (émetteur compilé par le self-host)
+
+Sonde `ecrire_bytes("Z:\\tmp\\…\\out2.txt", "XYZ")` puis `>> 1` :
+
+| | rc | stdout | out2.txt |
+|---|---|---|---|
+| avant | 0 | `1` | absent |
+| après | 0 | `1` | `XYZ` |
+
+`lire_texte("Z:\\tmp\\…\\tl.txt")` → `hello` (rc=0) après.
+
+## Diff prêt à appliquer
+
+`patch_runtime_12_prim_lbl.diff` (2 déclarations + 2 lignes de `x_prim_lbl`),
+appliqué sur la source du dépôt actuelle et vérifié.
+
+## Limites
+
+- `ecrire_bytes("/dev/stdout"/"/dev/stderr", …)` échoue encore (rc=1, rien
+  d'écrit) : défaut distinct dans `x_emit_write_std`, non corrigé ici.
+- Le mécanisme AV est cohérent avec la pile et les registres du dump, mais
+  la frame ntdll exacte n'est pas reconstruite ; la preuve finale reste le
+  runner natif.
+
+---
+
+# Suite 11 du 11/12/2026 : helper à 0x2a4ce0 = `quitter`, pas `free`
+
+Exe dumpté : `/tmp/opencode/win_build/rose.exe`, md5
+`3ff96146133cad2b9a5df886e60cacde` (identique à celui du ProcDump).
+
+## Identification
+
+`1402a4ce0` : `mov -0x8(%rbp),%rcx ; sub $-0x8,%rcx ; mov %rax,%rcx ;
+callq *0x1419(%rip)` → cible `0x1402a6118` = IAT[2] = **ExitProcess**
+(ImportAddressTableRVA 0x2A6108 vérifiée par llvm-readobj). C'est le
+wrapper de la primitive `quitter`, PAS `h_free`.
+
+## (a), (b) ou (c) ? → (c) : l'exe reflète fidèlement la source
+
+La source actuelle contient littéralement :
+
+```
+} sinon si ($nom == "quitter") {
+    x_mem(139, 1, -8); xb(72); xb(131); xb(233); xb(248); x_mov(1, 0)
+    x_call_iat(2)
+```
+
+`xb(233)` = 0xE9 = groupe 1 /5 = **SUB** (et non AND, /4 = 0xE1). Il n'y a
+donc aucune méscompilation de C0 : le `sub $-8` du dump est l'octet écrit
+par la source. Les deux bizarreries (`sub` sur `[rbp-8]` jamais écrit)
+sont SANS effet : `x_mov(1, 0)` écrase rcx par rax juste après.
+
+Preuve reproductible : émetteur recompilé depuis la source du dépôt par
+fix23 (rir+aot-rir), puis PE produit sur `quitter(3)` :
+
+- motif `48 8b 8d f8ffffff 48 83 e9 f8 48 8b c8 ff 15` présent ;
+- wine : code de sortie **24** (= 3 << 3, valeur étiquetée).
+
+## Correctif (patch 13)
+
+`x_sar_rax(3)` avant `x_mov(1, 0)` : code de sortie dé-taggé.
+
+Après : ancien motif absent, `48 c1 f8 03 48 8b c8 ff 15` présent, wine →
+`quitter(3)` sort en **3**. Patch `patch_runtime_13_quitter.diff` (s'applique
+sur la source actuelle).
+
+## Où est l'AV, alors ?
+
+Elle est DANS le nettoyage d'ExitProcess (lecture à -1 dans KERNELBASE,
+registres rcx/r8/r9 = pointeurs de pile) : état corrompu à la sortie du
+processus, pas dans la logique du wrapper `quitter`.
+
+Stress sous wine avec l'émetteur corrigé :
+- 300 `inserer`/`supprimer` dans une table → `299vraivrai`, rc=0 ;
+- 500 concaténations + `joindre` (croissances et libérations) → `13501`,
+  rc=0.
+
+Aucune corruption de tas reproduite sous wine. L'AV de sortie n'est donc
+toujours pas expliquée ; piste restante : un handle/une structure Win32
+laissée invalide par le moteur (registre, threads) que wine libère
+autrement.
+
+## Limites
+
+- Le correctif 13 répare le code de sortie, pas l'AV de sortie.
+- L'exe complet n'a pas été reconstruit ici (≈90 min).
+
+---
+
+# Suite 12 du 11/12/2026 : audit des débordements et espace d'ombre
+
+Contexte : patch 13 commité (61516aa) ; l'AV reste dans le nettoyage
+d'ExitProcess.
+
+## Audit des tailles (angle 1)
+
+Vérifié helper par helper : allocation vs écriture maximale.
+- chaîne : `make_str` (noct+31)&-8 ≥ 24+noct ; `concat` (24+n1+n2+7)&-8 ;
+  `chaine_lit` (24+nb+7)/8*8 ; `sous` → make_str. Toutes cohérentes.
+- liste : descripteur 32 o ; tableau capacité×8 ; `joindre` recopie len puis
+  écrit à len ; croissance ×2. Cohérent.
+- table : descripteur 32 o, tableau capacité×16 ; `inserer` croissance ×2,
+  recopie n, écrit la paire n. Cohérent.
+- `pathbuf` alloue noct+1 et écrit noct+1 (NUL) ; `scan`/`argument` écrivent
+  au plus strlen ; `print` et `chaine` restent au-dessus de leur zone d'ombre.
+Aucun débordement résiduel identifié par cette lecture.
+
+## Défaut restant trouvé : valeurs vivantes dans l'espace d'ombre
+
+L'ABI Win64 réserve 32 octets à `[rsp, rsp+32)` que le CALLEE peut utiliser
+pour déverser ses arguments. Quatre helpers y gardaient une valeur vivante
+pendant un appel :
+- `joindre` : −72 (nouveau tableau) pendant HeapFree (cadre 96 → ombre −96..−65) ;
+- `inserer` : −104 (k) pendant strcmp (cadre 128) ;
+- `cle_existe` : −72 (k) pendant strcmp (cadre 80) ;
+- `supprimer` : −88 (k) pendant strcmp (cadre 112).
+
+Sous wine les callees n'écrivent pas leur zone d'ombre, donc les tests
+passent ; sous Windows ntdll peut y déverser ses arguments, ce qui écraserait
+ces valeurs (compteur de boucle perdu, pointeur de tableau remplacé par du
+garbage → corruption de tas). Correctif `patch_runtime_14_shadow.diff` :
+cadres 96→128, 128→160, 80→112, 112→144.
+
+Régression wine après correctif (émetteur recompilé par fix23) : `1049`,
+`5vrai7faux`, `abc2`, `4308111`, `bcd`, `301298298`, `299vraivrai`,
+`13501`, sonde primitives rc=0.
+
+## Contournement TerminateProcess : NON fait (justifié)
+
+L'IAT actuelle n'a ni GetCurrentProcess ni TerminateProcess. L'ajouter
+impose de renuméroter une structure entièrement tassée et codée en dur :
+ILT KERNEL32 96..232, ILT2 232..264, IAT 264..400, IAT2 400..432, table des
+noms à 432 (19×24 → finit exactement à 888 = début des noms de DLL),
+`$x_nkernel=16`, `$x_iat_size=168`, et les indices ADVAPI32 dérivés. Deux
+imports de plus exigent de recalculer une dizaine de constantes
+interdépendantes et de décaler les indices ADVAPI32. Trop invasif au regard
+du risque ; non réalisé, comme la consigne le permet.
+
+## Limites
+
+- L'AV de sortie n'est toujours pas reproduite sous wine ; le correctif 14
+  supprime une corruption latente réelle mais pas forcément l'AV.
+- L'exe complet n'est pas reconstruit ici.
+
+---
+
+# Suite 13 du 11/12/2026 : info et exécution d'un programme
+
+Runner (exe md5 fa67abce) : `version` et `aide` affichent puis AV à la
+sortie ; `info` et `rose.exe essai.rose` n'affichent RIEN puis AV.
+
+## Boucle wine sur PE réduit : info fonctionne sous wine
+
+`red_after.exe` = `$principal` complet + `cli_info`, `cli_banniere`,
+`cli_aide`, `sc_horloge_secondes` réels (1326 stubs), avec un marqueur
+`afficher_abstrait entier` APRÈS chaque op 118..168 (donc jamais sauté par
+une cible de saut).
+
+- `version` : marqueurs 94118..94135, puis la bannière, puis 94136.
+- `info` : marqueurs 94118..94128, 94155, puis le texte info complet, puis
+  94156.
+
+Les deux empruntent le MÊME helper d'écriture (0x140057320 dans ce PE) ;
+les seuls appels différents sont `cli_banniere` (0x14004172f) contre
+`cli_info` (0x140041b89), deux constructeurs de littéral. Sous wine, info
+s'affiche donc parfaitement : l'échec est spécifique à Windows.
+
+## Le descripteur de cli_info est exact
+
+Littéral RIR de cli_info : 420 points de code, 432 octets UTF-8. Le texte
+imprimé par le PE entre les marqueurs 94155 et 94156 fait 432 octets et est
+IDENTIQUE octet pour octet au littéral. Aucun débordement de descripteur.
+
+## Ce qui reste
+
+L'AV de `info` (et de l'exécution) n'est pas discriminable sous wine : le
+chemin complet passe. Deux AV restent possibles et non tranchées :
+- l'AV de sortie (commune aux 4 commandes) : `info` et `essai` n'affichent
+  rien peut-être parce que leur sortie est écrite puis perdue lors de l'AV de
+  sortie, ou parce que l'AV est antérieure ;
+- une cause Windows seulement (contenu, console, handle).
+
+Expérience discriminante proposée (à builder par le demandeur) : une
+variante où `cli_info` renvoie une chaîne courte (« INFO »). Si `info`
+affiche « INFO » puis AV, l'AV est celle de la sortie ; s'il n'affiche
+toujours rien, l'AV est dans le chemin de dispatch avant l'écriture.
+
+## Limites
+
+- Aucun diff prouvé pour ce point dans cette session : sous wine tout le
+  chemin info (descripteur, écriture) est correct.
+- L'exe complet n'est pas reconstruit ici.
+
+---
+
+# Suite 8 du 10/12/2026 : zone de l'AV entre 9102 et 9103
+
+Runner Windows natif sur `rose_trace.exe` : `9100 9101 9102`, puis mort
+(rc=8 = AV 0xC0000005).
+
+## Correction du découpage : la zone est [op 124, op 136)
+
+Le marqueur 9103 (posé avant l'op 132 d'origine) est INATTEIGNABLE : l'op 129
+(`saut_si_faux 132`) saute justement à l'op 132, donc au-delà de la trace
+insérée AVANT elle. Idem pour le cas sans argument (il part dans l'aide puis
+`quitter`). La preuve du runner borne donc seulement : AV après 9102, et
+avant 9105 (branche version). Zone réelle : ops 124..135 de $principal.
+
+## Ce que fait la zone
+
+```
+0124 affect_ast slot 120 = (app nb_arguments)          # mc_n
+0125 affect_ast slot 121 = (s "")                       # mc_cmd
+0126 saut_si_faux_abstrait 128 (bin >= slot 120 entier 1)
+0127 affect_ast slot 121 = (app argument (n 0))         # mc_cmd = argument(0)
+0128 affect_ast slot 122 = (app sc_horloge_secondes)    # mc_t0
+0129 saut_si_faux_abstrait 132 (bin == slot 120 entier 0)
+0130 expr (app ecrire_bytes (s "/dev/stderr") (app cli_aide))
+0131 expr (app quitter (n 1))
+      132..135 : dispatch mc_cmd == "aide" / "version" / "help" / "info"
+```
+
+Accès mémoire : h_scan sur GetCommandLineA (deux fois), HeapAlloc +
+make_str (argument(0)), GetTickCount64 + division (horloge), helpers
+binaires `>=`/`==`, puis `strcmp(mc_cmd, littéral)`.
+
+## Cause n°1: les slots 120-122 étaient SOUS rsp (patch 10)
+
+`x_slot_off(120) = -(16+8*120) = -976`, alors que l'ancien cadre fixe était
+688 o : les slots 120 à 280 étaient sous `rsp`. Or la zone elle-même appelle
+`argument(0)` et `sc_horloge_secondes` : leurs cadres écrasent `mc_cmd`
+(slot 121) et `mc_t0` (slot 122) ; le dispatch fait ensuite
+`strcmp` sur un `mc_cmd` corrompu → AV.
+
+Preuve (banc `iso_frame`, n_slots=100) : `affect slot 99 = 7 ;
+ecrire_bytes(...) ; afficher slot 99` → `6` avant le patch 10, `7` après.
+Si le PE testé sur le runner contient déjà le patch 10, cette cause est
+écartée et il reste les autres.
+
+## Ce qui a été écarté sous wine
+
+- `h_scan` : testé avec des arguments pleins de barres obliques et de
+  guillemets (`a\b`, `C:\x y`, `"q"`, `\\`, `x\"y`, `\`) et depuis un chemin
+  d'exe contenant une espace (donc ligne de commande quotée avec des
+  antislashs comme sous Windows) : résultats identiques à l'oracle natif.
+- `argument(i)`, `nb_arguments()`, `chaine`, `entier`, `ordre`, `caractere`,
+  `concat`, `joindre`, `sous_chaine`, tables : validés sous wine.
+
+## RIR tracé plus fin, prêt à reconstruire
+
+`/tmp/opencode/wine_dbg/moteur_trace2.rir` : marqueurs `93124`..`93135`
+(5 chiffres : 93 + n° d'op) insérés AVANT CHACUNE des ops 124..135 (plus
+`9100` à l'entrée). 438 sauts renumérotés et vérifiés indépendamment
+(0 erreur). À reconstruire avec l'émetteur courant puis tester
+`rose_trace2.exe version` sur le runner : le dernier marqueur affiché donne
+l'op exacte de l'AV.
+
+Mesure sous wine sur un PE réduit (niveau 0, $principal seul réel) :
+`9100 93124 93125 93126 93127 93128 93129` puis poursuite lente sans AV en
+90 s. Les ops 124..128 (nb_arguments, argument(0), horloge) s'exécutent donc
+sans faute sous wine ; l'AV du runner n'y est pas reproduite.
+
+## Limites
+
+- L'AV n'est pas reproduite sous wine (GetCommandLineA, tas et adressage
+  différents) ; le runner reste le juge.
+- Le build complet du nouveau PE tracé n'est pas refait ici (≈90 min).
+
+---
+
+# Suite 9 du 10/12/2026 : blocage sous wine de la zone 129-132
+
+Runner : `9100 93124 … 93129` puis AV. Sous wine, `rose_trace2.exe
+version` affiche les mêmes marqueurs puis SE BLOQUE (600 s).
+
+## Faits mesurés
+
+- `(1 == 0)` → `faux` et `si (1 == 0)` → `222` : la comparaison de l'op 129 et
+  son saut fonctionnent isolément.
+- PE réduit `red_zone3.exe` ($principal complet + `cli_aide` +
+  `sc_horloge_secondes` réels, 1328 stubs, marqueurs avant chaque op
+  124..145) : `9100 93124 … 93129 93136 93137` puis blocage.
+  Donc sous wine le flux dépasse l'op 129 (le saut EST pris), reconnaît la
+  branche `version` (op 136) et atteint `quitter(0)` (op 137), puis se
+  bloque dans la sortie du processus. Un PE minimal `>> 1 ; quitter(0)`
+  sort proprement (rc=0) : le blocage vient de l'état accumulé/des threads
+  à l'arrêt sous qemu, pas de `quitter` lui-même.
+- `ecrire_bytes` et `quitter` ne sont donc pas bloquants en soi dans cette
+  zone.
+
+## Bug réel corrigé : opérandes de `et`/`ou`
+
+Dans le helper binaire des opérateurs logiques, les opérandes étaient
+chargés dans **RCX** avant `x_call_lbl($truth)`, alors que `truth` lit son
+argument dans **RAX** : les deux appels testaient un registre arbitraire.
+
+```diff
+   x_mark($Llog)
+-  x_mem(139, 1, -8)
++  x_mem(139, 0, -8)                        # truth attend son argument dans RAX
+   x_call_lbl($truth)
+   x_mem(137, 0, -56)
+-  x_mem(139, 2, -16)
+-  x_mem(139, 1, -8)
++  x_mem(139, 0, -16)
+   x_call_lbl($truth)
+```
+
+Mesure : `si (vrai ou vrai) { >> 1 }` → `2` avant, `1` après. Patch
+`patch_runtime_11_log_ops.diff` ; régressions repassées (`1049`,
+`5vrai7faux`, `abc2`, `4308111`, `bcd`).
+
+## Limites
+
+- Un cas résiduel reste faux : `faux ou vrai` → faux (attendu vrai). Non
+  expliqué à ce stade ; le chemin log émis est pourtant
+  `truth(gauche) | truth(droite)` avec les bons slots.
+- Le blocage réduit se produit à la sortie du processus (threads/synchro
+  sous qemu), pas dans le code Rose de la zone ; l'AV Windows, elle, est
+  antérieure au marqueur 9105. Le lien entre les deux n'est pas établi.
+- Aucun fichier du dépôt modifié hors cette doc ; rien commité.
+
+
+
+
+
 
 
 

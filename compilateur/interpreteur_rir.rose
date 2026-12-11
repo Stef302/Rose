@@ -1477,10 +1477,11 @@ fn eval_expr($p: entier, $m: liste<chaine>, $base: entier, $fi: entier) -> liste
 
 # ── Exécution : rend [Dummy, valeur_de_retour, mémoire...] ────────────
 fn pack_ret($v: chaine, $m: liste<chaine>) -> liste<chaine> {
+  # MÉMOIRE : tous les appelants ne lisent que $pr[1] (la valeur de retour) ;
+  # recopier toute la mémoire $m derrière coûtait O(|m|) ajouts alloués à
+  # CHAQUE retour de fonction.
   $r = [""]
   joindre($r, $v)
-  $k = 1
-  tant_que ($k < longueur($m)) { joindre($r, $m[$k]); $k = $k + 1 }
   retour $r
 }
 fn unpack_mem($p: liste<chaine>) -> liste<chaine> {
