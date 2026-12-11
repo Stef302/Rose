@@ -5056,21 +5056,60 @@ fn bcmp($a: chaine, $b: chaine) -> entier {
   si ($sa == 1) { $c = 0 - $c }
   retour $c
 }
+fn brib_huit($x: entier) -> chaine {
+  # bloc de 8 chiffres, zéros de tête compris (sous_chaine court = O(8))
+  $s = chaine($x)
+  retour sous_chaine("00000000", 0, 8 - longueur($s)) + $s
+}
 fn badd_pos($a: chaine, $b: chaine) -> chaine {
-  $i = longueur($a) - 1
-  $j = longueur($b) - 1
-  $carry = 0
-  $r = ""
-  tant_que ($i >= 0 ou $j >= 0 ou $carry > 0) {
-    $s = $carry
-    si ($i >= 0) { $s = $s + digit_at($a, $i) }
-    si ($j >= 0) { $s = $s + digit_at($b, $j) }
-    $r = chaine($s % 10) + $r
-    $carry = $s ÷ 10
-    $i = $i - 1
-    $j = $j - 1
+  $la = longueur($a)
+  $lb = longueur($b)
+  si ($la < 17 ou $lb < 17) {
+    # petits nombres : boucle chiffre d'origine
+    $i = $la - 1
+    $j = $lb - 1
+    $carry = 0
+    $r = ""
+    tant_que ($i >= 0 ou $j >= 0 ou $carry > 0) {
+      $s = $carry
+      si ($i >= 0) { $s = $s + digit_at($a, $i) }
+      si ($j >= 0) { $s = $s + digit_at($b, $j) }
+      $r = chaine($s % 10) + $r
+      $carry = $s ÷ 10
+      $i = $i - 1
+      $j = $j - 1
+    }
+    retour $r
   }
-  retour $r
+  # blocs de 8 chiffres lus en entiers natifs, du moins significatif au plus
+  # significatif ; assemblage par liste (O(k)) au lieu de concat à gauche.
+  $ia = $la
+  $ib = $lb
+  $carry = 0
+  $mor = [""]
+  tant_que ($ia > 0 ou $ib > 0 ou $carry > 0) {
+    $da = 0
+    si ($ia > 0) {
+      $d = $ia - 8
+      si ($d < 0) { $d = 0 }
+      $da = entier(sous_chaine($a, $d, $ia))
+      $ia = $d
+    }
+    $db = 0
+    si ($ib > 0) {
+      $d = $ib - 8
+      si ($d < 0) { $d = 0 }
+      $db = entier(sous_chaine($b, $d, $ib))
+      $ib = $d
+    }
+    $s = $da + $db + $carry
+    $carry = $s ÷ 100000000
+    joindre($mor, brib_huit($s % 100000000))
+  }
+  $rev = [""]
+  $k = longueur($mor) - 1
+  tant_que ($k >= 1) { joindre($rev, $mor[$k]); $k = $k - 1 }
+  retour bnorm(tv_join($rev))
 }
 fn bsub_pos($a: chaine, $b: chaine) -> chaine {
   $i = longueur($a) - 1
@@ -9898,14 +9937,18 @@ fn bi_huit_chiffres(x: entier) -> chaine {
   retour $z + $s
 }
 
-fn bi_texte(v: liste<entier>) -> chaine {
+fn bi_texte($v: liste<entier>) -> chaine {
+  # Assemblage LINÉAIRE : mêmes morceaux que l'original, mais accumulés dans
+  # une liste puis joints par tv_join (O(total·log k)) au lieu de
+  # $s = $s + morceau (O(n²) octets copiés pour n limbs).
   $cnt = v[1]
-  $s = chaine(v[2 + $cnt - 1])
+  $mor = [""]
   $k = $cnt - 2
   tant_que ($k >= 0) {
-    $s = $s + bi_huit_chiffres(v[2 + $k])
+    joindre($mor, bi_huit_chiffres(v[2 + $k]))
     $k = $k - 1
   }
+  $s = chaine(v[2 + $cnt - 1]) + tv_join($mor)
   si (v[0] < 0 et $cnt == 1 et v[2] == 0) {
     # zéro signé :: jamais produit par l'API, garde-fou déterministe
     retour "0"
