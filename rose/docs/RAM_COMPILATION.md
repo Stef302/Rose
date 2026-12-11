@@ -306,3 +306,104 @@ Windows déjà produit), amorçage du cache Windows par le RIR validé de l'ELF.
   la mémoire, elle, est cohérente (1,04 GiB contre 1,06 GiB documentés).
 - `aot-rir` reste à 1,30 GiB : c'est le prochain chantier, avec la piste des
   corps de fonctions (§5, ~763 Kio par fonction). Non traité ici.
+
+## 9. Émission ELF et PE : tables de noms, jetons, métadonnées sparse (mesuré)
+
+**Constat daté** : 2026-12-11 (soir), worktree `fork-rose-0198-release`. Même
+protocole que les sections précédentes : C0 `fix25.elf`, scope 4G, `/usr/bin/time -v`,
+au plus deux runs lourds en parallèle. Variantes en COPIES dans
+`/tmp/opencode/ram_emission2/` (volatil) ; **aucun fichier du dépôt modifié**.
+RIR d'entrée : `/tmp/opencode/win_build/moteur_complet.rir` (1 650 268 o, md5
+`c30228a9…`, 1 333 fonctions, 24 552 ops) ; c'est le RIR dont `aot-rir` reproduit
+`fix25.elf` OCTET POUR OCTET, ce qui sert de référence d'identité.
+
+### Résultat en une page
+
+| étape | avant | après | gain | ELF/PE |
+|---|---:|---:|---:|---|
+| `aot-rir` moteur (ELF) | 1 359 664 Kio (1,30 Gio) | **842 748 Kio** | −505 Mio (−38,0 %) | identique au md5 |
+| + jetons (ELF) | 842 748 Kio | **767 064 Kio** | −579 Mio au total (−43,6 %) | identique au md5 |
+| émission PE moteur | 1 088 644 Kio | **1 036 020 Kio** | −51 Mio (−4,8 %) | identique au md5 |
+| + jetons (PE) | 1 036 020 Kio | **960 896 Kio** | −125 Mio au total (−11,7 %) | identique au md5 |
+
+ELF produit : md5 `3a8ecc40497f1d237506baae03541b5c` dans les quatre cas de
+l'ELF (c'est `fix25.elf` lui-même). PE produit :
+`f26399f1f4833a1857dd2e656b653a2c` (identique à `win_build/rose_complet.exe`).
+Temps : `aot-rir` 88,0 s → 48,9 s (la table de noms supprime aussi du temps
+quadratique) ; PE 8,03 s → 8,30 s (les jetons ne coûtent rien, la métadonnée
+sparse +6 %).
+
+**Conséquence sur les chaînes** : le pic de la chaîne ELF n'est plus `aot-rir`
+mais le front-end shardé (922 Mio à K=4 par=4, 631 Mio à par=2). La chaîne
+Windows est `max(front-end ; PE)` = 938 Mio.
+
+### 9.1 Où partait le 1,30 Gio (sonde de phases)
+
+Une copie instrumentée de `moteur_complet.rose` (sonde lisant
+`/proc/self/status` aux frontières de phases, ELF produit identique au md5)
+donne, en RSS échantillonné toutes les 50 ms :
+
+| phase | RSS à la sortie | delta |
+|---|---:|---:|
+| début | 4 Mio | — |
+| `g5_parse` du RIR | 207 Mio | +203 Mio |
+| compilation des corps (1 333 fonctions) | 1 002 Mio | +795 Mio (dont `$principal` seul : 230 Mio) |
+| routines runtime G5 | 1 002 Mio | ~0 |
+| `g5_patch` | 1 209 Mio | +207 Mio |
+| `g5_elf` | 1 209 Mio | ~0 à l'échantillon |
+
+(`/usr/bin/time` est autoritaire pour le total : 1 359 MiB ; l'échantillonneur
+manque les pics des 0,2 s finales.) Le budget est dominé par la compilation des
+corps, puis le parse et le patch. L'allocateur G5 (`g5_alloc_inline`, bump) **ne
+libère jamais** : le pic est la SOMME de toutes les allocations du processus, donc
+chaque allocation retirée se retrouve intégralement dans le pic.
+
+### 9.2 Cause n° 1 : résolution des noms quadratique (diff C)
+
+`g5_slot_of` rebalayait la chaîne `noms` de la fonction à CHAQUE référence
+`(v …)` (et `g5_global_id` refaisait la même chose sur les globales), en
+matérialisant des sous-chaînes par entrée : coût quadratique en descripteurs
+jamais libérés.
+
+Attribution sans changer l'émetteur : RIR du moteur avec toutes les lignes
+`noms` vidées → **807 356 Kio** au lieu de 1 359 664 Kio (−539 Mio).
+
+Correctif (même motif que celui déjà en place dans l'émetteur PE,
+`x_noms_tab`) : une table `nom -> slot` construite UNE fois par fonction dans
+`g5_parse`, et une table pour les globales ; `g5_slot_of`/`g5_global_id`
+deviennent des lookups. Équivalence vérifiée recherche par recherche (7 720
+références locales + 281 globales, 0 écart) sur le RIR complet.
+
+**Piège mesuré (bootstrap)** : le conteneur doit être une TABLE, pas une liste.
+`joindre($liste, …)` peut remplacer le descripteur de la liste ; le runtime ne
+réécrit le slot global que si le nom est déclaré dans le RIR D'ENTRÉE. Une liste
+globale NOUVELLE (absente de l'ancien RIR) perd donc ses ajouts au premier
+agrandissement : mesuré avec un conteneur liste, ELF du moteur différent
+(md5 `0ed63eb7…` au lieu de `3a8ecc40…`) pour 840 248 Kio.
+Une table met à jour son descripteur en place : aucun ajout perdu, quel que
+soit le RIR d'entrée.
+
+### 9.3 Cause n° 2 : jetons (diff D, diff F)
+
+`g5_tokens` (ELF) et `x_tokens` (PE) faisaient cinq `sous_chaine` par
+caractère : une pour le caractère, quatre pour le comparer à `(`, `)`, espace,
+tabulation. Réécrits avec un seul `sous_chaine` par caractère et des
+comparaisons d'ORDINAUX (entiers). Mesuré sur le RIR du moteur : −74 Mio
+(ELF) et −73 Mio (PE), sorties identiques au md5.
+
+### 9.4 Émetteur PE : métadonnées sparse (diff E)
+
+`$x_meta` avait une entrée par OCTET émis (2,77 M pour le moteur), chaque entrée
+matérialisant le littéral `""`. Remplacé par deux listes sparse (offset, marque)
+pour les seuls sauts/appels IAT, consommées par un curseur séquentiel dans
+`x_patch` (les positions sont croissantes). PE identique au md5 ; −51 Mio pour
++6 % de temps. C'est le même gain que la piste `$x_meta` creuse de la section 6
+(51 Mio) mais SANS le coût 9× de la table `cle_existe` par octet.
+
+### 9.5 Diffs prêts à appliquer
+
+Fichiers : `/tmp/opencode/ram_emission2/diffs/{C,D,E,F}_*.diff` (volatils).
+C et D s'appliquent sur `compilateur/moteur_complet.rose`
+(md5 `ce7b6e04…`), E sur `compilateur/emetteur_pe_x64.rose`, F après E.
+`patch -p1 --dry-run` passe pour C, D et E sur les fichiers actuels.
+

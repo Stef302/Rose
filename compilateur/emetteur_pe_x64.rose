@@ -195,20 +195,23 @@ fn x_nu_op($ligne: chaine) -> chaine {
   retour sous_chaine($ligne, $i, $n)
 }
 fn x_tokens($s: chaine) -> liste<chaine> {
+  # RAM : un SEUL sous-chaine par caractere ; delimiteurs compares par ORDINAL.
   $r = [0 : chaine]
   $i = 0
   $n = longueur($s)
   tant_que ($i < $n) {
     $c = x_sub($s, $i, $i + 1)
-    si ($c == "(" ou $c == ")") { joindre($r, $c); $i = $i + 1
-    } sinon si ($c == " " ou $c == "\t") { $i = $i + 1
-    } sinon si ($c == "\"") {
+    $oc = ordre($c)
+    si ($oc == 40 ou $oc == 41) { joindre($r, $c); $i = $i + 1
+    } sinon si ($oc == 32 ou $oc == 9) { $i = $i + 1
+    } sinon si ($oc == 34) {
       $j = $i + 1
       $fin = 0
       tant_que ($j < $n et $fin == 0) {
         $d = x_sub($s, $j, $j + 1)
-        si ($d == "\\") { $j = $j + 2
-        } sinon si ($d == "\"") { $j = $j + 1; $fin = 1
+        $od = ordre($d)
+        si ($od == 92) { $j = $j + 2
+        } sinon si ($od == 34) { $j = $j + 1; $fin = 1
         } sinon { $j = $j + 1 }
       }
       si ($j > $n) { $j = $n }
@@ -216,7 +219,13 @@ fn x_tokens($s: chaine) -> liste<chaine> {
       $i = $j
     } sinon {
       $j = $i
-      tant_que ($j < $n et x_sub($s, $j, $j + 1) != "(" et x_sub($s, $j, $j + 1) != ")" et x_sub($s, $j, $j + 1) != " " et x_sub($s, $j, $j + 1) != "\t") { $j = $j + 1 }
+      $encore = 1
+      tant_que ($j < $n et $encore == 1) {
+        $cj = x_sub($s, $j, $j + 1)
+        $oj = ordre($cj)
+        si ($oj == 40 ou $oj == 41 ou $oj == 32 ou $oj == 9) { $encore = 0 }
+        si ($encore == 1) { $j = $j + 1 }
+      }
       joindre($r, x_sub($s, $i, $j))
       $i = $j
     }
@@ -226,7 +235,12 @@ fn x_tokens($s: chaine) -> liste<chaine> {
 
 # ── Buffer de code (listes parallèles, index 0 =入场 dummy) ─────────────────
 $x_code = [0 : entier]
-$x_meta = [0 : chaine]
+# RAM : métadonnées SPARSE (une entrée par saut/appel IAT, pas par octet).
+# L'ancien $x_meta avait une entrée par octet émis (2,77 M pour le moteur),
+# chacune matérialisant un littéral "" au runtime. Les positions sont
+# croissantes : x_patch les consomme avec un curseur séquentiel.
+$x_rel_off = [0]
+$x_rel_meta = [""]
 $x_lbl = [0 : chaine]
 $x_lbl_tab = table()                       # id de label -> offset (O(1))
 $x_ctr = [0]
@@ -237,7 +251,6 @@ fn x_fail($m: chaine) -> entier { joindre($x_err, $m); retour -1 }
 fn x_off() -> entier { retour longueur($x_code) }
 fn xb($b: entier) -> entier {
   joindre($x_code, $b % 256)
-  joindre($x_meta, "")
   retour 0
 }
 fn x_imm32($v: entier) -> entier {
@@ -294,19 +307,19 @@ fn x_label($l: entier) -> entier {
 fn x_branch($op2: entier, $l: entier) -> entier {
   si ($op2 == 232 ou $op2 == 233) { xb($op2)
   } sinon { xb(15); xb($op2) }
-  joindre($x_code, 0)
-  joindre($x_meta, "B" + chaine($l))
   $k = 0
-  tant_que ($k < 3) { joindre($x_code, 0); joindre($x_meta, "s"); $k = $k + 1 }
+  tant_que ($k < 4) { joindre($x_code, 0); $k = $k + 1 }
+  joindre($x_rel_off, longueur($x_code) - 4)
+  joindre($x_rel_meta, "B" + chaine($l))
   retour 0
 }
 # Appel via IAT : FF 15 disp32. Le disp32 est marqué "I<idx>".
 fn x_call_iat($idx: entier) -> entier {
   xb(255); xb(21)
-  joindre($x_code, 0)
-  joindre($x_meta, "I" + chaine($idx))
   $k = 0
-  tant_que ($k < 3) { joindre($x_code, 0); joindre($x_meta, "s"); $k = $k + 1 }
+  tant_que ($k < 4) { joindre($x_code, 0); $k = $k + 1 }
+  joindre($x_rel_off, longueur($x_code) - 4)
+  joindre($x_rel_meta, "I" + chaine($idx))
   retour 0
 }
 
@@ -3155,19 +3168,22 @@ fn x_patch() -> chaine {
   $parts = [""]
   $i = 0
   $n = x_off()
+  $ri = 1
   tant_que ($i < $n) {
-    $m = $x_meta[$i]
-    si (longueur($m) > 0 et sous_chaine($m, 0, 1) == "B") {
-      $l = x_ent(x_sub($m, 1, longueur($m)))
-      $t = x_label($l)
-      si ($t < 0) { $t = 0 }
-      joindre($parts, u32le($t - $i - 4))
+    si ($ri < longueur($x_rel_off) et $i == $x_rel_off[$ri]) {
+      $m = $x_rel_meta[$ri]
+      si (sous_chaine($m, 0, 1) == "B") {
+        $l = x_ent(x_sub($m, 1, longueur($m)))
+        $t = x_label($l)
+        si ($t < 0) { $t = 0 }
+        joindre($parts, u32le($t - $i - 4))
+      } sinon {
+        $idx = x_ent(x_sub($m, 1, longueur($m)))
+        $cible = x_iat_addr($idx)
+        joindre($parts, u32le($cible - ($rva_text + $i + 4)))
+      }
       $i = $i + 4
-    } sinon si (longueur($m) > 0 et sous_chaine($m, 0, 1) == "I") {
-      $idx = x_ent(x_sub($m, 1, longueur($m)))
-      $cible = x_iat_addr($idx)
-      joindre($parts, u32le($cible - ($rva_text + $i + 4)))
-      $i = $i + 4
+      $ri = $ri + 1
     } sinon {
       joindre($parts, u8le($x_code[$i]))
       $i = $i + 1
