@@ -571,3 +571,255 @@ pour k de 0 vers 9 { $b = $b + chaine(k) }
 SIGILL. Avec `pour j` à la seconde boucle : `RESULT:20`, correct. Contournement :
 noms de variables distincts. Ce n'est pas un problème de vitesse, mais il piège
 tout harnais de mesure qui réutilise un compteur.
+# 9. Troisième passe (11/12/2026) : fenêtres de balayage pour `lst_get` et `tab_has`
+
+Méthode inchangée (§1) : A/B sur ELF natifs produits par le même C0, CPU
+épinglé, médiane de tirages, jamais de mesure sous l'interpréteur ni sous
+l'oracle. C0 de cette passe : `fix25.elf` (pipeline `rir` puis `aot-rir`).
+Copies, harnais et moteurs reconstruits : `/tmp/opencode/vitesse3/` (dossier
+volatile). Aucun fichier de code du dépôt modifié ; les diffs sont en §9.5.
+
+## 9.1 Le principe : plusieurs éléments par accès O(position)
+
+Toute lecture de chaîne G5 (`sous_chaine`, `$s[$i]`) coûte O(position) : le
+runtime compte les points de code depuis le début de la chaîne. Les balayages
+de `lst_get`/`tab_has` enchaînaient un accès par caractère de longueur, donc
+O(longueur) accès chacun O(position), et de proche en proche O(n³) pour n
+éléments.
+
+Les variantes retenues lisent une FENÊTRE de 64 points de code en UN accès
+O(position), puis analysent plusieurs éléments ENTIÈREMENT dans la fenêtre
+(`$x[$e]` sur 64 caractères coûte O(e) ≤ 64, négligeable devant O(position)).
+Le nombre d'accès O(position) est divisé par le nombre d'éléments qui tiennent
+dans la fenêtre (~6 à 8 pour des entrées de 8 à 10 caractères). W=64 a été
+choisi par criblage à N=300 (`tab_has` : W=32 ×5,74, **W=64 ×7,12**,
+W=128 ×6,43 ; au-delà, le coût local O(W²) par fenêtre reprend).
+
+Garde-fous de la fenêtre :
+- un élément qui ne tient pas dans la fenêtre n'est jamais coupé : on avance
+  jusqu'à son début et on refait une fenêtre ; si le PREMIER élément ne tient
+  toujours pas (valeur très longue, bigint…), repli sur le chemin scalaire
+  d'origine (`num_at` + `sous_chaine`), qui avance d'un élément ;
+- aucun élément n'est copié tant qu'il n'est pas celui qu'on cherche ;
+- aucune allocation par élément analysé : la fenêtre est réutilisée.
+
+## 9.2 Micro A/B natif (3 tailles)
+
+Banc : construction DIRECTE de la valeur sérialisée (hors chrono), puis 8
+tours de N accès. A = source actuelle, B = variante en fenêtre (W=64),
+A2/B2 = répétitions entrelacées pour contrôler l'effet d'adresse (§8.2).
+
+### `tab_has` (N clés présentes, N recherches par tour)
+
+| N | A s | B s | A/A | B/B | gain |
+|---:|---:|---:|---:|---:|---:|
+| 150 | 0,2388 | 0,0543 | 0,14 % | 0,48 % | **×4,39** |
+| 300 | 1,9306 | 0,2738 | 0,02 % | 0,71 % | **×7,05** |
+| 500 | 9,1586 | 0,9487 | 0,09 % | 1,62 % | **×9,64** |
+
+### `lst_get` (N éléments, N accès par tour)
+
+| N | A s | B s | A/A | B/B | gain |
+|---:|---:|---:|---:|---:|---:|
+| 150 | 0,0660 | 0,0203 | 0,96 % | 0,74 % | **×3,22** |
+| 300 | 0,4870 | 0,0918 | 0,08 % | 1,39 % | **×5,30** |
+| 500 | 2,2428 | 0,2954 | 0,01 % | 0,74 % | **×7,65** |
+
+Le gain CROÎT avec N : c'est la signature d'un gain asymptotique (moins de
+fenêtres par recherche), pas d'un effet d'adresse (qui ne dépend pas de N).
+
+`tab_get` a été criblé séparément : sa variante « longueurs par `num_at`, sans
+`vpay` » (sans fenêtre) donne ×1,47 aux trois tailles, mais elle n'est pas
+retenue ici (2 cibles sur 3 autorisées ; le même principe de fenêtre s'y
+appliquerait tel quel).
+
+## 9.3 Validation
+
+1. Programme de validation aléatoire (80 cas, n = 3 à 25 éléments) comparant
+   l'original renommé et la variante sur les MÊMES valeurs, sous fix25 :
+   clés et valeurs hostiles (vides, `:`, `|`, chiffres, unicode, longueurs
+   > 64 et champs de 8 chiffres), indices −2 … n+2 pour `lst_get`, clés
+   présentes et inventées pour `tab_has`, listes et tables vides.
+   Résultat : **0 écart**.
+2. Non-régression `tests_selfhost/` (144 tests) sur les moteurs reconstruits
+   par le MÊME C0 (`rir` + `aot-rir`, 1498 s / 1521 s en parallèle) :
+
+| paire | identiques | divergents |
+|---|---:|---:|
+| fix25 vs A (source du dépôt inchangée) | **144** | 0 |
+| fix25 vs B (source + fenêtres) | **144** | 0 |
+| A vs B | **144** | 0 |
+
+## 9.4 Bout en bout (8 domaines)
+
+Même harnais que §8.6, même session. Rust = oracle du dépôt ; fix25 = moteur
+publié ; A = source actuelle reconstruite ; B = A + fenêtres. Médiane de 3
+tirages, CPU épinglé. L'oracle inclut ~10 ms de démarrage : les × absolus
+restent indicatifs, seul l'avant/après se compare.
+
+| domaine | N | Rust s | fix25 s | A s | B s | ×Rust A | ×Rust B | B/A |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| boucle | 20 000 | 0,0055 | 0,1055 | 0,1603 | 0,0881 | 29,1 | 16,0 | 0,55 |
+| appel | 4 000 | 0,0182 | 0,0544 | 0,0565 | 0,0557 | 3,1 | 3,1 | 0,99 |
+| liste | 500 | 0,0053 | 0,4966 | 0,5027 | **0,1007** | 94,8 | **19,0** | **0,20** |
+| chaine | 10 000 | 0,0039 | 0,1931 | 0,2621 | 0,1904 | 67,2 | 48,8 | 0,73 |
+| table | 300 | 0,0078 | 0,6624 | 0,6456 | **0,4177** | 82,8 | **53,6** | **0,65** |
+| recursif | 100 | 0,0029 | 0,0399 | 0,0443 | 0,0475 | 15,3 | 16,4 | 1,07 |
+| exact | 1 500 | 0,0239 | 1,0255 | 0,6918 | 0,7380 | 28,9 | 30,9 | 1,07 |
+| fibiter | 50 000 | 0,0022 | 0,2621 | 0,2399 | 0,2761 | 109,0 | 125,5 | 1,15 |
+| crible | 20 000 | 0,0192 | 0,4892 | 0,5573 | 0,6157 | 29,0 | 32,1 | 1,10 |
+
+Confirmation sur les deux domaines ciblés (5 tirages, A/B entrelacés) :
+`table` A 0,6633 / 0,6565 → B 0,4334 / 0,4262 (**×1,53**) ; `liste`
+A 0,5031 / 0,5062 → B 0,0815 / 0,1040 (**×4,8 à ×6,2 selon le tirage**).
+
+Lecture :
+- **liste ×5** et **table ×1,5** sont ATTRIBUABLES aux fenêtres : `liste` passe
+  de ×95 à ×19 du Rust, `table` de ×83 à ×54.
+- Les autres lignes ne bougent pas d'algorithme : leurs écarts (±10 à 45 %)
+  sont les effets d'ADRESSE déjà caractérisés en §8.2 (code identique à
+  l'instruction près, disposition différente). `boucle` en est le cas extrême :
+  A y est un outlier lent (fix25 0,1055, A 0,1603, B 0,0881) alors qu'aucune
+  fonction de boucle n'est touchée. `crible` garde sa divergence connue
+  (`tampon`), antérieure et inchangée.
+- Mémoire : `table` 49,4 → 59,6 Mio (+21 %), `liste` 36,6 → 40,5 Mio
+  (+11 %) : les fenêtres allouent des chaînes transitoires que l'allocateur
+  bump de G5 ne libère pas. Compromis accepté pour ×1,5 et ×5.
+
+## 9.5 Diffs
+
+Appliqués à `compilateur/moteur_complet.rose` (mêmes noms de fonctions : aucun
+site d'appel ne change). Fichier diff complet :
+`/tmp/opencode/vitesse3/engine/correctifs.diff` (volatile) ; copie ci-dessous.
+
+```diff
+--- a/compilateur/moteur_complet.rose
++++ b/compilateur/moteur_complet.rose
+@@ -5511,18 +5511,45 @@
+   retour "l:" + chaine(entier(sous_chaine($p, 0, $i)) + 1) + "|" + sous_chaine($p, $i + 1, longueur($p)) + item_enc($v)
+ }
+ fn lst_get($l: chaine, $ix: entier) -> chaine {
+-  $b = vpay($l)
+-  $p = body_off($b) + 1
+-  $N = longueur($b)
++  $N = longueur($l)
++  $n = num_at($l, 2)
++  si ($n < 0) { retour "v:" }
++  $p = 2 + longueur(chaine($n)) + 1
+   $k = 0
+-  tant_que ($p < $N et $k <= $ix) {
+-    $j = $p
+-    tant_que ($j < $N et ordre($b[$j]) != 58) { $j = $j + 1 }
+-    $ln = entier(sous_chaine($b, $p, $j))
+-    $val = sous_chaine($b, $j + 1, $j + 1 + $ln)
+-    si ($k == $ix) { retour $val }
+-    $p = $j + 1 + $ln + 1
+-    $k = $k + 1
++  tant_que ($p < $N) {
++    $fin = $p + 64
++    si ($fin > $N) { $fin = $N }
++    $x = sous_chaine($l, $p, $fin)
++    $m = longueur($x)
++    $d = 0
++    $avance = 0
++    $stop = 0
++    tant_que ($d < $m et $stop == 0) {
++      $e = $d
++      tant_que ($e < $m et ordre($x[$e]) >= 48 et ordre($x[$e]) <= 57) { $e = $e + 1 }
++      si ($e >= $m ou $e == $d) { $stop = 1 }
++      sinon {
++        $ln = entier(sous_chaine($x, $d, $e))
++        $f = $e + 1 + $ln + 1
++        si ($f > $m) { $stop = 1 }
++        sinon {
++          si ($k == $ix) { retour sous_chaine($l, $p + $e + 1, $p + $e + 1 + $ln) }
++          $k = $k + 1
++          $d = $f
++          $avance = $d
++        }
++      }
++    }
++    si ($avance == 0) {
++      $ln = num_at($l, $p)
++      si ($ln < 0) { retour "v:" }
++      $q = $p + longueur(chaine($ln)) + 1
++      si ($k == $ix) { retour sous_chaine($l, $q, $q + $ln) }
++      $k = $k + 1
++      $p = $q + $ln + 1
++    } sinon {
++      $p = $p + $avance
++    }
+   }
+   retour "v:"
+ }
+@@ -5549,20 +5576,53 @@
+   retour "v:"
+ }
+ fn tab_has($t: chaine, $k: chaine) -> booleen {
+-  $b = vpay($t)
+-  $p = body_off($b) + 1
+-  $N = longueur($b)
++  $N = longueur($t)
++  $n = num_at($t, 2)
++  si ($n < 0) { retour faux }
++  $p = 2 + longueur(chaine($n)) + 1
++  $lk = longueur($k)
+   tant_que ($p < $N) {
+-    $j = $p
+-    tant_que ($j < $N et ordre($b[$j]) != 58) { $j = $j + 1 }
+-    $ln = entier(sous_chaine($b, $p, $j))
+-    $key = sous_chaine($b, $j + 1, $j + 1 + $ln)
+-    si ($key == $k) { retour vrai }
+-    $q = $j + 2 + $ln
+-    $j2 = $q
+-    tant_que ($j2 < $N et ordre($b[$j2]) != 58) { $j2 = $j2 + 1 }
+-    $lv = entier(sous_chaine($b, $q, $j2))
+-    $p = $j2 + 1 + $lv + 1
++    $fin = $p + 64
++    si ($fin > $N) { $fin = $N }
++    $x = sous_chaine($t, $p, $fin)
++    $m = longueur($x)
++    $d = 0
++    $avance = 0
++    $stop = 0
++    tant_que ($d < $m et $stop == 0) {
++      $e = $d
++      tant_que ($e < $m et ordre($x[$e]) >= 48 et ordre($x[$e]) <= 57) { $e = $e + 1 }
++      si ($e >= $m ou $e == $d) { $stop = 1 }
++      sinon {
++        $lkk = entier(sous_chaine($x, $d, $e))
++        $q = $e + 1
++        si ($lkk == $lk et sous_chaine($x, $q, $q + $lkk) == $k) { retour vrai }
++        $r = $q + $lkk + 1
++        si ($r > $m) { $stop = 1 }
++        sinon {
++          $e2 = $r
++          tant_que ($e2 < $m et ordre($x[$e2]) >= 48 et ordre($x[$e2]) <= 57) { $e2 = $e2 + 1 }
++          si ($e2 >= $m ou $e2 == $r) { $stop = 1 }
++          sinon {
++            $lv = entier(sous_chaine($x, $r, $e2))
++            $f = $e2 + 1 + $lv + 1
++            si ($f > $m) { $stop = 1 } sinon { $d = $f; $avance = $d }
++          }
++        }
++      }
++    }
++    si ($avance == 0) {
++      $lk2 = num_at($t, $p)
++      si ($lk2 < 0) { retour faux }
++      $q = $p + longueur(chaine($lk2)) + 1
++      $r = $q + $lk2 + 1
++      si ($lk2 == $lk et sous_chaine($t, $q, $q + $lk2) == $k) { retour vrai }
++      $lv = num_at($t, $r)
++      si ($lv < 0) { retour faux }
++      $p = $r + longueur(chaine($lv)) + 1 + $lv + 1
++    } sinon {
++      $p = $p + $avance
++    }
+   }
+   retour faux
+ }
+```
+
+Les deux fonctions sont indépendantes (aucune ne s'appelle l'autre) : les
+deux hunks se composent sans interaction.
