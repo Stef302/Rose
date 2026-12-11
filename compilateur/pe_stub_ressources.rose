@@ -1003,7 +1003,9 @@ fn setup_gui() -> entier {
   # [rsp+0x20..0x58]. 40 octets ne réservaient que les 4 emplacements
   # d'ombre + 1 : les arguments de création débordaient hors du cadre et
   # CreateWindowExW recevait des valeurs corrompues (HWND nul).
-  csubrsp(96)
+  # ALIGNEMENT (11/12) : entrée rsp ≡ 8 (mod 16) ; 96 laissait rsp ≡ 8 au
+  # point d'appel (movaps non alignés dans ntdll). 104 -> rsp ≡ 0.
+  csubrsp(104)
   cxor(1)                       # GetModuleHandleW(NULL)
   ccall(11)
   clea(2, $hinst)
