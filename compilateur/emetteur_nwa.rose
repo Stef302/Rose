@@ -120,7 +120,17 @@ fn en_sh(dst: liste<entier>, nom: entier, typ: entier, drapeaux: entier, off: en
 # 8 sections : 0 NULL, 1 .text, 2 nom, 3 api, 4 icône, 5 symtab,
 # 6 strtab, 7 shstrtab. `nom` est une liste d'octets (Rose n'a pas de
 # conversion caractère -> code). Rend la taille du fichier écrit.
+# Version historique, sans relocation.
 fn at_elf_nwa(chemin: chaine, code: liste<entier>, nom: liste<entier>, api: entier) -> entier {
+  retour at_elf_nwa_rel($chemin, $code, $nom, $api, -1, [0])
+}
+
+# Avec une relocation R_ARM_ABS32 éventuelle dans .text :
+#   rel_off = octet de .text à reloger (-1 = aucune),
+#   rel_nom = nom du symbole visé (octets), déclaré GLOBAL NOTYPE indéfini.
+# Le symbole est résolu par l'éditeur de liens (script de l'EADK : la
+# trampoline, ou un stub de test sous qemu).
+fn at_elf_nwa_rel(chemin: chaine, code: liste<entier>, nom: liste<entier>, api: entier, rel_off: entier, rel_nom: liste<entier>) -> entier {
   $corps = [0]
 
   # .text (section 1)
@@ -165,6 +175,12 @@ fn at_elf_nwa(chemin: chaine, code: liste<entier>, nom: liste<entier>, api: enti
   $n_icon = longueur($str) - 1
   $t = en_txtz($str, [101, 97, 100, 107, 95, 97, 112, 112, 95, 105, 99, 111, 110])
   $str = $t
+  $n_rel = 0
+  si ($rel_off >= 0) {
+    $n_rel = longueur($str) - 1
+    $t = en_txtz($str, $rel_nom)
+    $str = $t
+  }
 
   # .symtab (section 5) : null, main, eadk_app_name, eadk_api_level, eadk_app_icon
   $t = en_pad($corps, 4)
@@ -176,6 +192,9 @@ fn at_elf_nwa(chemin: chaine, code: liste<entier>, nom: liste<entier>, api: enti
   $corps = en_sym($corps, $n_name, 0, $taille_name, 17, 2)   # GLOBAL OBJECT
   $corps = en_sym($corps, $n_api, 0, $taille_api, 17, 3)     # GLOBAL OBJECT
   $corps = en_sym($corps, $n_icon, 0, $taille_icon, 17, 4)   # GLOBAL OBJECT
+  si ($rel_off >= 0) {
+    $corps = en_sym($corps, $n_rel, 0, 0, 16, 0)             # GLOBAL NOTYPE, UND
+  }
   $taille_sym = longueur($corps) - 1 - $off_sym
 
   # .strtab
@@ -207,12 +226,29 @@ fn at_elf_nwa(chemin: chaine, code: liste<entier>, nom: liste<entier>, api: enti
   $s_shstr = longueur($shs) - 1
   $t = en_txtz($shs, [46, 115, 104, 115, 116, 114, 116, 97, 98])
   $shs = $t
+  $s_rel = 0
+  si ($rel_off >= 0) {
+    $s_rel = longueur($shs) - 1
+    $t = en_txtz($shs, [46, 114, 101, 108, 46, 116, 101, 120, 116])   # .rel.text
+    $shs = $t
+  }
   $off_shstr = longueur($corps) - 1
   $t = at_cat($corps, $shs)
   $corps = $t
   $taille_shstr = longueur($corps) - 1 - $off_shstr
 
-  # Table des en-têtes de sections (8 entrées de 40 octets), à la fin.
+  # .rel.text (section 8) : une entrée REL de 8 octets (r_offset, r_info).
+  # r_info = index_symbole * 256 + type ; R_ARM_ABS32 = 2.
+  $off_rel = 0
+  si ($rel_off >= 0) {
+    $t = en_pad($corps, 4)
+    $corps = $t
+    $off_rel = longueur($corps) - 1
+    $t = en_off($corps, $rel_off); $corps = $t
+    $t = en_off($corps, 5 * 256 + 2); $corps = $t
+  }
+
+  # Table des en-têtes de sections (8 ou 9 entrées de 40 octets), à la fin.
   $t = en_pad($corps, 4)
   $corps = $t
   $off_sh = longueur($corps) - 1
@@ -224,6 +260,9 @@ fn at_elf_nwa(chemin: chaine, code: liste<entier>, nom: liste<entier>, api: enti
   $corps = en_sh($corps, $s_sym, 2, 0, 52 + $off_sym, $taille_sym, 6, 1, 4, 16)       # 5 symtab
   $corps = en_sh($corps, $s_str, 3, 0, 52 + $off_str, $taille_str, 0, 0, 1, 0)        # 6 strtab
   $corps = en_sh($corps, $s_shstr, 3, 0, 52 + $off_shstr, $taille_shstr, 0, 0, 1, 0)  # 7 shstrtab
+  si ($rel_off >= 0) {
+    $corps = en_sh($corps, $s_rel, 9, 0, 52 + $off_rel, 8, 5, 1, 4, 8)               # 8 .rel.text
+  }
 
   # En-tête ELF (52 octets), e_shoff connu maintenant.
   $h = [0]
@@ -243,7 +282,9 @@ fn at_elf_nwa(chemin: chaine, code: liste<entier>, nom: liste<entier>, api: enti
   joindre($h, 0); joindre($h, 0)                 # e_phentsize
   joindre($h, 0); joindre($h, 0)                 # e_phnum
   joindre($h, 40); joindre($h, 0)                # e_shentsize
-  joindre($h, 8); joindre($h, 0)                 # e_shnum
+  $nsec = 8
+  si ($rel_off >= 0) { $nsec = 9 }
+  joindre($h, $nsec); joindre($h, 0)             # e_shnum
   joindre($h, 7); joindre($h, 0)                 # e_shstrndx
 
   $final = at_cat($h, $corps)
