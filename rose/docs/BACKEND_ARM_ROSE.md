@@ -406,3 +406,161 @@ qemu-arm-static ./mini_hote.elf ; echo $?        # somme = 55, rc 55
 /tmp/opencode/nwa/nwlink/bin/nwlink nwa-name mini_eadk.nwa
 /tmp/opencode/nwa/nwlink/bin/nwlink nwa-bin  mini_eadk.nwa mini_eadk.bin
 ```
+
+## 9. Extension du 11/12/2026 (nuit) : ops RIR fréquentes et abaissement RIR → ARM
+
+_Portée : `compilateur/emetteur_thumb_arm.rose` étendu dans une COPIE
+(`/tmp/opencode/arm3/`, 736 l. contre 599) + un NOUVEL abaissement
+`rir_arm.rose` (600 l.). Diffs prêts : `/tmp/opencode/arm3/emetteur_thumb_arm.patch`
+(`git apply --check` OK sur le vrai fichier). Aucun fichier du dépôt modifié
+hormis ce document. Moteur : C0 0.1.98 (`fix25.elf`), exécution par `aot`._
+
+### 9.1 Ce qui est ajouté à l'émetteur
+
+| Groupe | Fonctions | Encodage |
+|---|---|---|
+| Saut conditionnel long | `at_bcond_wide` | 32 bits `11110 S cond imm6` / `10 J1 0 J2 imm11` (±1 Mo) |
+| Division | `at_sdiv`, `at_udiv`, `at_mls` | 32 bits `1111 1011 1001/1011 Rn` / `1111 Rd 1111 Rm` ; `mls` = `Ra Rd 001 Rm` |
+| Comparaison à zéro | `at_tst` | `0100 0010 0000 rm rn` |
+| Saut si nul | `at_cbz`, `at_cbnz` | `1011 0/1 i 1 imm5 rn` |
+| Cadre AAPCS | `at_cadre`, `at_prologue`, `at_epilogue` | `push {r4-r7,lr}` ; `sub sp,#n` avec `n ≡ 4 (mod 8)` ; `pop {r4-r7,pc}` |
+| Ops RIR | `at_rir_affect_slot`, `at_rir_affect_lit`, `at_rir_bin` (op 0 +, 1 -, 2 *, 3 /, 4 %), `at_rir_cond_slot` (==, !=, <, <=, >, >=), `at_rir_saut_si_faux`, `at_rir_saut`, `at_rir_appel`, `at_rir_retour` | compositions des encodeurs ci-dessus et de §2 |
+
+La forme 16 bits de `b<cond>` reste la forme par défaut ; `at_bcond_wide`
+sert quand la taille du corps n'est pas connue avant émission (abaissement
+RIR, §9.5).
+
+### 9.2 Bug réel trouvé et corrigé dans la copie
+
+`at_patch` rangeait la condition de saut dans **une seule décimale**
+(`p = type*10^7 + etiq*10^5 + pos*10 + cond`). Or `blt/bgt/ble/bge` valent
+10 à 13 : `cond=11` débordait sur la position (`pos*10+11`), la correction
+s'écrivait **un octet trop loin** avec `cond=1` (bne) et le programme partait
+en saut mi-décalé. Trouvé en abaissant un `si` du RIR de `fib`.
+Correction : `p = type*10^8 + etiq*10^6 + pos*100 + cond` (deux décimales).
+Régression : `at_demo()` garde md5 `f646e11d370f2eb88852696aa0fdca5c`
+(56 o, identique à l'original avant modification).
+
+### 9.3 Preuves d'encodage : octet pour octet avec llvm-mc
+
+Groupes assemblés par Llvm (`llvm-mc --triple=thumbv7`, `.arch armv7e-m`) et
+émis par Rose : `cmp` = 0 pour chaque groupe.
+
+| Groupe | Contenu | Taille | md5 |
+|---|---|---|---|
+| `bw_nouveau.bin` | `bgt.w #0x40`, `ble.w #-8`, `bhs.w #0x20`, `bne.w #0x100` | 16 o | `3e104cdba1d47ec7dc338a826494c225` |
+| `div_nouveau.bin` | `sdiv r2,r3,r4`, `udiv r5,r6,r7`, `mls r0,r1,r2,r3` | 12 o | `b8698ab8b3c4c12f542dedd1a2fd7f60` |
+| `cbz_nouveau.bin` | `cbz r0,#16`, `cbnz r1,#6`, `cbz r7,#0`, `tst r2,r3` | 8 o | `1a8d9465d3473c6347c511ed3aa38b42` |
+
+Détail mesuré du `b.w` conditionnel (T3) : contrairement à `bl`/`b.w`
+inconditionnel (T4), les bits `J1/J2` sont **les bits 19/18 de l'offset
+sans complémentation**. Exemple : `bgt.w #0x40` = `F300 8020` (llvm-mc).
+La division exige `.arch armv7e-m` (feature `divide`) : le Cortex-M7 la
+fournit.
+
+### 9.4 Mini-programme étendu : 4 fonctions, boucle, récursion, comparaisons
+
+`tests_prog.rose` construit par concaténation (`at_cat` + étiquettes +
+corrections) un programme de **96 octets** : `somme(10)` (boucle,
+`cmp`/`beq`), `fib(7)` (récursif, `blt`, deux `bl`), `pgcd(48,36)` (boucle,
+`beq`/`bgt`), `main` qui somme les trois résultats et sort.
+
+- Séquence de **43 instructions IDENTIQUE** à l'assemblage Llvm du même
+  programme (`prog_ref.s`), comparée par désassemblage normalisé
+  (`llvm-objdump -d --triple=thumbv7` des deux ELF liés à `0x10000`).
+- Exécution qemu : `qemu-arm-static ./prog.elf` → **code de sortie 80**,
+  exactement la valeur calculée par Rose : `somme(10)+fib(7)+pgcd(48,36)`
+  = 55+13+12 = **80** (`>>` du pilote Rose).
+
+### 9.5 Abaissement RIR → ARM réel (`rir_arm.rose`)
+
+`rir_arm.rose` lit le RIR textuel de `rose rir F.rose` (même format que
+`abaisser_nu.rose`), le tokenise, et abaisse chaque op en Thumb. Modèle :
+`r0..r3` arguments/retour, `r4..r6` temps, slots `[sp,#4k]`, cadre
+`at_prologue`. Les expressions binaires sont évaluées en pile d'expressions
+dans des slots de grattoir (jamais de mutation de paramètre) ; les appels
+RIR utilisent `bl` et la convention AAPCS (r0-r3).
+
+Preuve de bout en bout sur `mini2.rose` (6 fonctions : `carre`, `fib`,
+`impair`, `somme_carres`, `somme_impairs`, `$principal` ; boucle, `et`,
+`%`, `==`, `<`, `<=`, `>`, récursion) :
+
+```
+$ fix25.elf mini2.rose                 # 93
+$ fix25.elf rir mini2.rose              # 21 ops dans 6 fonctions
+$ cat emetteur_thumb_arm.rose rir_arm.rose tests_rir.rose > prog_rir.rose
+$ fix25.elf aot prog_rir.rose -o prog_rir_aot && ./prog_rir_aot
+fonctions : 6   ops : 21 (abaissees : 21)   taille : 534   diag : (vide)
+$ qemu-arm-static ./rir_prog.elf ; echo $?
+93
+```
+
+Le code ARM exécuté par qemu rend **93**, la même valeur que le moteur Rose
+qui exécute `mini2.rose`. Les 21 ops passent sans aucun diagnostic.
+
+### 9.6 Couverture sur un vrai programme, et ce qui reste
+
+RIR de l'émetteur lui-même (`fix25.elf rir emetteur_thumb_arm.rose`) passé dans
+le même abaissement : **96 fonctions, 305 ops**, 11 824 o de Thumb émis,
+**76 ops sur 305 (25 %) ont au moins un trou**, tous de MÊME nature : appels à
+des primitives du langage (`longueur`, `joindre`, `partie_entiere`,
+`caractere`), littéral de liste `[...]`, indexation `x[i]` et littéral de
+chaîne. Ce ne sont pas des ops RIR mais des VALEURS d'exécution : elles
+demandent une bibliothèque d'exécution, pas un encodeur.
+
+Vocabulaire d'ops RIR de la version 0.1.98 (`cli_rose.rose`) : **11 formes**
+(`affect`, `affect_ast`, `afficher`, `afficher_abstrait`, `expr`, `lire`,
+`retour`, `retour_abstrait`, `saut`, `saut_si_faux`, `saut_si_faux_abstrait`).
+L'abaissement en couvre **10 sur 11** ; seule `lire` manque (entrée : exige un
+appel système ou EADK).
+
+Chiffrage des murs restants :
+
+- **Encodeur ARM** : la table du backend universel n'a pas changé ici. Elle
+  porte toujours **67 ops abstraites, 28 disponibles en famille 7**, donc
+  **39 ops sans encodeur ARM** (§8.6). Les encodeurs ajoutés en §9.1 sont au
+  niveau de l'émetteur autonome (`emetteur_thumb_arm.rose`), pas de
+  `$bu_encoder_table`.
+- **Runtime des valeurs** : le vrai mur. L'abaissement ne connaît que des
+  entiers machine dans des slots. Il faudrait : valeurs taguées
+  (entier/rationnel/chaîne/liste/bigint), tas, GC, `lire`, les primitives
+  ci-dessus. Mesures de taille existantes : interpréteur arithmétique en C
+  1 966 o de `.text`, `bigint_rose.rose` 795 l., `gc_rose.rose` 243 l.,
+  `moteur_complet.rose` 27 912 l. ; le moteur complet `fix25.elf` pèse
+  3 944 589 o (aarch64), ~18× le budget de 220 Kio de l'app.
+- **Allocation de registres** : toujours aucune (slots + r4-r6). Un
+  allocateur linéaire disposerait de ~11 registres (r0-r12 moins r9/r11),
+  mais chaque valeur Rose restant taguée, le gain reste marginal devant le
+  runtime.
+- **Convention d'appel** : le squelette AAPCS (r0-r3, callee-saved, pile 8)
+  est en place ; il manque les arguments au-delà de 4 (signalés par
+  diagnostic) et les valeurs flottantes (VFP), non supportées.
+
+Quirk mesuré : l'AOT 0.1.98 **tronque les littéraux de chaîne longs** (un
+littéral de 5 722 o est rendu à la bonne longueur mais rempli de NUL à partir
+de l'octet 4 080). Le RIR embarqué est donc découpé en morceaux de 3 000 o
+concaténés à l'exécution (11 morceaux pour 32 204 o).
+
+### 9.7 Reproduire
+
+```sh
+cd /tmp/opencode/arm3
+FIX=/home/clausake/.local/share/opencode/rose-release-0198-build/fix25.elf
+SCOPE="systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0"
+# encodeurs nouveaux (identique à llvm-mc)
+cat emetteur_thumb_arm.rose tests_nouveaux.rose > prog_nouveaux.rose
+$SCOPE $FIX aot prog_nouveaux.rose -o prog_nouveaux_aot && ./prog_nouveaux_aot
+llvm-mc --triple=thumbv7 -filetype=obj bw_nouveau.s -o bw_nouveau.o
+llvm-objcopy -O binary --only-section=.text bw_nouveau.o bw_nouveau.att.bin
+cmp bw_nouveau.bin bw_nouveau.att.bin
+# mini-programme ARM étendu (4 fonctions) -> qemu 80
+cat emetteur_thumb_arm.rose tests_prog.rose > prog_prog.rose
+$SCOPE $FIX aot prog_prog.rose -o prog_prog_aot && ./prog_prog_aot
+llvm-mc --triple=thumbv7 -filetype=obj prog_inc.s -o prog_inc.o
+ld.lld -Ttext=0x10000 -e main prog_inc.o -o prog.elf && qemu-arm-static ./prog.elf ; echo $?
+# RIR réel -> ARM -> qemu (93)
+cat emetteur_thumb_arm.rose rir_arm.rose tests_rir.rose > prog_rir.rose
+$SCOPE $FIX aot prog_rir.rose -o prog_rir_aot && ./prog_rir_aot
+llvm-mc --triple=thumbv7 -filetype=obj rir_inc.s -o rir_inc.o
+ld.lld -Ttext=0x10000 -e main rir_inc.o -o rir_prog.elf && qemu-arm-static ./rir_prog.elf ; echo $?
+```

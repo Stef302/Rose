@@ -538,13 +538,17 @@ fn at_ecrit_hw(code: liste<entier>, pos: entier, h: entier) -> liste<entier> {
   retour $r
 }
 
+# CORRIGÉ le 11/12/2026 : la condition tenait sur UNE décimale (0..9), donc
+# at_bcond pour blt/bgt/ble/bge (10..13) corrompait la position et la
+# condition (bug trouvé en abaissant un `si` RIR). Deux décimales désormais :
+#   p = type*10^8 + etiquette*10^6 + position*100 + condition
 fn at_patch(type: entier, etiq: entier, pos: entier, cond: entier) -> entier {
-  retour $type * 10000000 + $etiq * 100000 + $pos * 10 + $cond
+  retour $type * 100000000 + $etiq * 1000000 + $pos * 100 + $cond
 }
-fn at_patch_type(p: entier) -> entier { retour partie_entiere($p / 10000000) % 10 }
-fn at_patch_etiq(p: entier) -> entier { retour partie_entiere($p / 100000) % 100 }
-fn at_patch_pos(p: entier) -> entier { retour partie_entiere($p / 10) % 10000 }
-fn at_patch_cond(p: entier) -> entier { retour $p % 10 }
+fn at_patch_type(p: entier) -> entier { retour partie_entiere($p / 100000000) % 10 }
+fn at_patch_etiq(p: entier) -> entier { retour partie_entiere($p / 1000000) % 100 }
+fn at_patch_pos(p: entier) -> entier { retour partie_entiere($p / 100) % 10000 }
+fn at_patch_cond(p: entier) -> entier { retour $p % 100 }
 
 # Applique UNE correction. Le déplacement est signé, relatif à PC+4
 # (PC aligné sur 4 pour adr et ldr littéral).
@@ -597,3 +601,136 @@ fn at_align(code: liste<entier>, a: entier) -> liste<entier> {
   tant_que ((longueur($r) - 1) % $a != 0) { joindre($r, 0) }
   retour $r
 }
+
+# ── 2e. Encodeurs ajoutés pour les ops RIR fréquentes (11/12/2026) ────────
+# Chaque forme est recoupée avec llvm-mc --triple=thumbv7 (.arch armv7e-m
+# pour la division) ; preuves dans BACKEND_ARM_ROSE.md §9.
+
+# tst rn, rm : 0100 0010 0000 rm rn.
+fn at_tst(rn: entier, rm: entier) -> liste<entier> {
+  retour at_hw(16896 + ($rm % 8) * 8 + ($rn % 8))
+}
+
+# cbz / cbnz rn, <off> : 1011 0/1 i 1 imm5 rn (off pair, relatif à PC+4).
+fn at_cbz(rn: entier, off: entier) -> liste<entier> {
+  $imm6 = partie_entiere($off / 2) % 64
+  si ($imm6 < 0) { $imm6 = $imm6 + 64 }
+  $i = partie_entiere($imm6 / 32)
+  retour at_hw(45312 + $i * 512 + ($imm6 % 32) * 8 + ($rn % 8))
+}
+
+fn at_cbnz(rn: entier, off: entier) -> liste<entier> {
+  $imm6 = partie_entiere($off / 2) % 64
+  si ($imm6 < 0) { $imm6 = $imm6 + 64 }
+  $i = partie_entiere($imm6 / 32)
+  retour at_hw(47360 + $i * 512 + ($imm6 % 32) * 8 + ($rn % 8))
+}
+
+# sdiv / udiv rd, rn, rm : 32 bits.
+#   hw1 = 1111 1011 1001/1011 Rn ; hw2 = 1111 Rd 1111 Rm.
+fn at_sdiv(rd: entier, rn: entier, rm: entier) -> liste<entier> {
+  retour at_hw32(64400 + ($rn % 16), 61680 + ($rd % 16) * 256 + ($rm % 16))
+}
+fn at_udiv(rd: entier, rn: entier, rm: entier) -> liste<entier> {
+  retour at_hw32(64432 + ($rn % 16), 61680 + ($rd % 16) * 256 + ($rm % 16))
+}
+
+# mls rd, rn, rm, ra : rd = ra - rn*rm. hw1 = 1111 1011 0001 Rn ;
+# hw2 = Ra Rd 00 1 Rm.
+fn at_mls(rd: entier, rn: entier, rm: entier, ra: entier) -> liste<entier> {
+  retour at_hw32(64256 + ($rn % 16), ($ra % 16) * 4096 + ($rd % 16) * 256 + 16 + ($rm % 16))
+}
+
+# b<cond>.w : 32 bits, déplacement signé 21 bits, relatif à PC+4.
+#   hw1 = 11110 S cond imm6 ; hw2 = 10 J1 0 J2 imm11.
+# Mesuré : pour T3, J1/J2 sont les bits 19/18 de x SANS la complémentation
+# du T4 (contrairement à bl/b.w inconditionnel) : bgt.w #0x40 = F300 8020.
+fn at_bcond_wide(cond: entier, off: entier) -> liste<entier> {
+  $x = off
+  si ($x < 0) { $x = $x + 2097152 }        # 2^21
+  $s = partie_entiere($x / 1048576) % 2
+  $j1 = partie_entiere($x / 524288) % 2
+  $j2 = partie_entiere($x / 262144) % 2
+  $imm6 = partie_entiere($x / 4096) % 64
+  $imm11 = partie_entiere($x / 2) % 2048
+  retour at_hw32(61440 + $s * 1024 + ($cond % 16) * 64 + $imm6, 32768 + $j1 * 8192 + $j2 * 2048 + $imm11)
+}
+
+# ── 2f. Convention d'appel et cadre (AAPCS, pile 8 octets) ────────────────
+# Prologue : push {r4-r7, lr} puis sub sp, #cadre. Le cadre contient les
+# slots [sp, #4k] et un grattoir au-dessus. 8 octets d'alignement : après
+# le push (20 o), le cadre doit valoir 4 modulo 8.
+fn at_cadre(nslots: entier) -> entier {
+  $f = $nslots * 4 + 8 * 4           # slots + 8 mots de grattoir
+  si ($f % 8 != 4) { $f = $f + 4 }
+  retour $f
+}
+
+fn at_prologue(nslots: entier) -> liste<entier> {
+  $r = at_push(240, 1)               # push {r4-r7, lr}
+  $t = at_cat($r, at_sub_sp(at_cadre($nslots))); $r = $t
+  retour $r
+}
+
+fn at_epilogue(nslots: entier) -> liste<entier> {
+  $r = at_add_sp(at_cadre($nslots))
+  $t = at_cat($r, at_pop(240, 1)); $r = $t
+  retour $r
+}
+
+# ── 2g. Ops RIR fréquentes abaissées en Thumb ──────────────────────────────
+# Vocabulaire minimal d'un abaissement RIR -> ARM : affectation de slot,
+# binaire (+ - * / %), comparaison, saut conditionnel, appel, retour.
+# Les slots sont des mots de pile [sp, #4k] ; r4/r5/r6 sont les temps.
+
+# affect dst = src.
+fn at_rir_affect_slot(dst: entier, src: entier) -> liste<entier> {
+  $r = at_slot_load(4, $src)
+  $t = at_cat($r, at_slot_store($dst, 4)); $r = $t
+  retour $r
+}
+
+# affect dst = entier v.
+fn at_rir_affect_lit(dst: entier, v: entier) -> liste<entier> {
+  retour at_lit($dst, $v)
+}
+
+# affect dst = a OP b ; op : 0 +, 1 -, 2 *, 3 /, 4 %.
+fn at_rir_bin(dst: entier, a: entier, op: entier, b: entier) -> liste<entier> {
+  $r = at_slot_load(4, $a)
+  $t = at_cat($r, at_slot_load(5, $b)); $r = $t
+  si ($op == 0) { $t = at_cat($r, at_adds_rrr(4, 4, 5)) }
+  si ($op == 1) { $t = at_cat($r, at_subs_rrr(4, 4, 5)) }
+  si ($op == 2) { $t = at_cat($r, at_muls(4, 5)) }
+  si ($op == 3) { $t = at_cat($r, at_sdiv(4, 4, 5)) }
+  si ($op == 4) {
+    $t = at_cat($r, at_sdiv(6, 4, 5))          # r6 = a / b
+    $t = at_cat($t, at_mls(4, 6, 5, 4))        # r4 = a - (a/b)*b
+  }
+  $r = $t
+  $t = at_cat($r, at_slot_store($dst, 4)); $r = $t
+  retour $r
+}
+
+# dst = (a COND b) ? 1 : 0 ; cond : 0 ==, 1 !=, 2 <, 3 <=, 4 >, 5 >=.
+fn at_rir_cond_slot(dst: entier, cond: entier, a: entier, b: entier) -> liste<entier> {
+  $inv = [0, 1, 0, 10, 12, 13, 11]
+  $r = at_cmp_slots($a, $b)
+  $t = at_cat($r, at_bcond($inv[$cond + 1], 2)); $r = $t   # si FAUX : saute le 1
+  $t = at_cat($r, at_movs_imm(4, 1)); $r = $t
+  $t = at_cat($r, at_b(0)); $r = $t
+  $t = at_cat($r, at_movs_imm(4, 0)); $r = $t
+  $t = at_cat($r, at_slot_store($dst, 4)); $r = $t
+  retour $r
+}
+
+# saut_si_faux COND, off : branche si COND est faux. Même table inverse.
+fn at_rir_saut_si_faux(cond: entier, off: entier) -> liste<entier> {
+  $inv = [0, 1, 0, 10, 12, 13, 11]
+  retour at_bcond($inv[$cond + 1], $off)
+}
+
+# saut / appel / retour.
+fn at_rir_saut(off: entier) -> liste<entier> { retour at_b($off) }
+fn at_rir_appel(off: entier) -> liste<entier> { retour at_bl($off) }
+fn at_rir_retour() -> liste<entier> { retour at_bx(14) }
