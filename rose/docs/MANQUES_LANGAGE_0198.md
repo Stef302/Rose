@@ -139,3 +139,19 @@ Reste à faire :
 
 C'est la même brique qui débloque l'émission WASM fiable (type « octets » brut,
 `X86_64_TOOLCHAIN_ROSE.md` § 7) : un tampon natif est le type octets manquant.
+
+## 5. Chaînes longues : lecture au-delà de ~4080 caractères (mesuré 11/12)
+
+**Constat daté.** Sur le moteur auto-hébergé (fix25), une chaîne littérale de
+6 000 caractères a bien `longueur` = 6 000, mais `sous_chaine($s, 4080, 4096)`
+et au-delà rendent du vide (ou des zéros), et `$s[4080]` rend 0. En deçà de
+~4080 tout est correct. Seuil de l'ordre de 0x1000 : probablement un champ
+d'offset ou de décalage borné à 12 bits dans le chemin d'accès aux chaînes.
+
+**Contournement employé** (émetteur `.nwa`, commit du 11/12) : découper les
+gros littéraux en morceaux de moins de 4 096 caractères et les traiter
+séparément. C'est ce qui a permis d'intégrer l'icône NWI officielle (5 640
+caractères hexadécimaux, découpée en 4 morceaux de 1 410).
+
+**Non corrigé** : le correctif de fond est dans le chemin d'accès aux chaînes
+du moteur (à localiser dans `g5_emit_sous` / l'helper d'indexation).
