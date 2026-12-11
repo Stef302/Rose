@@ -407,9 +407,18 @@ if [[ $WINDOWS -eq 1 ]]; then
     # Parallélisme optionnel : ROSE_SHARDS=K découpe le front-end en K shards
     # (même RIR au bit près, vérifié contre une référence quand elle existe).
     if [[ "${ROSE_SHARDS:-0}" -gt 1 ]]; then
+      # La référence du garde-fou doit être un RIR de la MÊME source : un RIR
+      # d'une autre version diverge par construction sur les fonctions
+      # changées (mesuré 11/12 : 1 divergence = pack_ret, après un patch
+      # volontaire). Référence par empreinte de source ; si elle manque, on
+      # le dit et on continue (l'ELF produit est validé ensuite).
       REF_SH=""
-      [[ -s "$WIN/moteur_complet.rir" ]] && REF_SH=(--reference "$WIN/moteur_complet.rir.old")
-      [[ -s "$WIN/moteur_complet.rir" && ! -s "$WIN/moteur_complet.rir.old" ]] && cp "$WIN/moteur_complet.rir" "$WIN/moteur_complet.rir.old"
+      REF_RIR="$WIN/ref_$(md5sum "$SOURCE" | cut -d' ' -f1).rir"
+      if [[ -s "$REF_RIR" ]]; then
+        REF_SH=(--reference "$REF_RIR")
+      else
+        echo "GARDE-FOU shards : pas de RIR de référence pour cette version de source (généré une fois par version, jamais forcé ici)." >&2
+      fi
       bash "$ROOT/scripts/build_shards.sh" --c0 "$ELF" --source "$SOURCE" \
         --sortie "$WIN/moteur_complet.rir" --shards "${ROSE_SHARDS}" \
         --par "${ROSE_PAR:-4}" --memoire "${ROSE_SHARD_MEMOIRE:-2G}" \
