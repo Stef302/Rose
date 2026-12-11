@@ -3017,7 +3017,7 @@ fn x_emit_prim($nom: chaine, $lbl: entier) -> entier {
   } sinon si ($nom == "ordre") { x_call_lbl($h_ordre)
   } sinon si ($nom == "caractere") { x_call_lbl($h_car)
   } sinon si ($nom == "quitter") {
-    x_mem(139, 1, -8); xb(72); xb(131); xb(233); xb(248); x_mov(1, 0)
+    x_mem(139, 1, -8); x_sar_rax(3); x_mov(1, 0)   # code de sortie dé-taggé
     x_call_iat(2)
   } sinon si ($nom == "temps") {
     x_call_lbl($h_clock)
