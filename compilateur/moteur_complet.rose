@@ -15202,6 +15202,14 @@ $g5_ctr = [0]
 $g5_fn = [0 : chaine]
 $g5_fnslot = [0 : entier]
 $g5_fnam = [0 : chaine]
+# RAM : table nom -> slot par fonction, construite UNE fois au parse.
+# L'ancien g5_slot_of rebalayait la chaîne de noms à chaque référence
+# (allocations jamais libérées : mesuré 539 Mio sur le RIR du moteur).
+# CONTENEUR = TABLE (pas liste) : une table met à jour son descripteur en
+# place ; une liste remplacée par joindre laisserait le slot global sur
+# l'ancien descripteur (mesuré en auto-compilation croisée).
+$g5_fsl = table()
+$g5_gtab = table()
 $g5_fop = [0 : entier]
 $g5_fnop = [0 : entier]
 $g5_flbl = [0 : entier]
@@ -18496,22 +18504,11 @@ fn g5_gaddr($ix: entier, $rd: entier) -> entier {
 }
 
 fn g5_global_id($nom: chaine) -> entier {
+  # longueur(table) = nombre de paires (pas de sentinelle) : borne <=.
   $k = 1
-  tant_que ($k < longueur($g5_gnams)) {
-    $t = $g5_gnams[$k]
-    $n = longueur($t)
-    $i = 0
-    tant_que ($i < $n) {
-      # RAM (09/12) : même correctif que g5_slot_of (copie du suffixe O(N²)).
-      $pbar = mc_scan_pos($t, "|", $i)
-      si ($pbar < 0) { $fin = $n - $i } sinon { $fin = $pbar - $i }
-      $ent = g5_sub($t, $i, $i + $fin)
-      $sep = g4_pos($ent, ":")
-      si ($sep >= 0) {
-        si (g5_sub($ent, $sep + 1, longueur($ent)) == $nom) { retour g4_entier_ou_zero(g5_sub($ent, 0, $sep)) }
-      }
-      $i = $i + $fin + 1
-    }
+  tant_que ($k <= longueur($g5_gtab)) {
+    $t = $g5_gtab[$k]
+    si (cle_existe($t, $nom)) { retour g4_entier_ou_zero(chaine($t[$nom])) }
     $k = $k + 1
   }
   retour -1
@@ -19014,7 +19011,9 @@ fn g5_parse($src: chaine) -> entier {
       si ($nm == "$principal") { g5_set_globaux($noms, $globaux) }
       joindre($g5_fn, $nm)
       joindre($g5_fnslot, $slot)
-      joindre($g5_fnam, g5_noms($noms))
+      $nmstr = g5_noms($noms)
+      joindre($g5_fnam, $nmstr)
+      inserer($g5_fsl, longueur($g5_fn) - 1, g5_table_noms($nmstr))
       joindre($g5_fop, longueur($g5_ops))
       joindre($g5_fnop, longueur($ops))
       joindre($g5_flbl, $lc); $lc = $lc + 1
@@ -19151,6 +19150,7 @@ fn g5_set_globaux($noms: chaine, $gl: chaine) -> entier {
     } sinon { $p = $p + 1 }
   }
   joindre($g5_gnams, $res)
+  inserer($g5_gtab, longueur($g5_gtab) + 1, g5_table_noms($res))
   retour 0
 }
 
@@ -19169,21 +19169,31 @@ fn g5_skip_expr($t: liste<chaine>, $p0: entier) -> entier {
   retour $p
 }
 
-fn g5_slot_of($f: entier, $nom: chaine) -> entier {
-  $t = $g5_fnam[$f]
-  $n = longueur($t)
+fn g5_table_noms($s: chaine) -> table {
+  # Même parcours que l'ancien g5_slot_of, mais UNE seule fois par fonction :
+  # nom -> index de slot. La première occurrence d'un nom gagne (même
+  # sémantique que le scan linéaire d'origine).
+  $t = table()
+  $n = longueur($s)
   $i = 0
   tant_que ($i < $n) {
-    # RAM (09/12) : même correctif que g5_global_id (copie du suffixe O(N²)).
-    $pbar = mc_scan_pos($t, "|", $i)
+    $pbar = mc_scan_pos($s, "|", $i)
     si ($pbar < 0) { $fin = $n - $i } sinon { $fin = $pbar - $i }
-    $ent = g5_sub($t, $i, $i + $fin)
+    $ent = g5_sub($s, $i, $i + $fin)
     $sep = g4_pos($ent, ":")
     si ($sep >= 0) {
-      si (g5_sub($ent, $sep + 1, longueur($ent)) == $nom) { retour g4_entier_ou_zero(g5_sub($ent, 0, $sep)) }
+      $nm = g5_sub($ent, $sep + 1, longueur($ent))
+      si (non cle_existe($t, $nm)) { inserer($t, $nm, g4_entier_ou_zero(g5_sub($ent, 0, $sep))) }
     }
     $i = $i + $fin + 1
   }
+  retour $t
+}
+
+fn g5_slot_of($f: entier, $nom: chaine) -> entier {
+  si ($f < 0 ou non cle_existe($g5_fsl, $f)) { retour -1 }
+  $t = $g5_fsl[$f]
+  si (cle_existe($t, $nom)) { retour g4_entier_ou_zero(chaine($t[$nom])) }
   # G5-R (SH10) : une variable non locale est une GLOBALE du RIR. Elle est
   # cherchée dans $g5_gnam par les helpers ci-dessous ; -1 = ni locale ni
   # globale connue (on conserve alors le repli historique à zéro).
@@ -19214,23 +19224,28 @@ fn g5_tagbits($rd: entier, $rn: entier) -> entier { retour 2453669888 + $rn * 32
 fn g5_tmpoff($d: entier) -> entier { retour 16 + 8 * (128 + 64 * $d) }
 
 fn g5_tokens($s: chaine) -> liste<chaine> {
+  # RAM : un SEUL sous-chaîne par caractère (l'ancien balayage en faisait 5 :
+  # la comparaison aux délimiteurs matérialisait 4 sous-chaînes par caractère).
+  # Les délimiteurs sont reconnus par leur ORDINAL (entier), pas par chaîne.
   $r = [0 : chaine]
   $i = 0
   $n = longueur($s)
   tant_que ($i < $n) {
     $c = g5_sub($s, $i, $i + 1)
-    si ($c == "(" ou $c == ")") { joindre($r, $c); $i = $i + 1 }
-    sinon si ($c == " " ou $c == "\t") { $i = $i + 1 }
-    sinon si ($c == "\"") {
+    $oc = ordre($c)
+    si ($oc == 40 ou $oc == 41) { joindre($r, $c); $i = $i + 1 }
+    sinon si ($oc == 32 ou $oc == 9) { $i = $i + 1 }
+    sinon si ($oc == 34) {
       # G5-R : un littéral de chaîne est UN seul jeton, y compris ses espaces,
       # ses parenthèses et ses échappements.
       $j = $i + 1
       $fin = 0
       tant_que ($j < $n et $fin == 0) {
         $d = g5_sub($s, $j, $j + 1)
-        si ($d == "\\") { $j = $j + 2
-        } sinon si ($d == "\"") { $j = $j + 1; $fin = 1
-        } sinon { $j = $j + 1 }
+        $od = ordre($d)
+        si ($od == 92) { $j = $j + 2 }
+        sinon si ($od == 34) { $j = $j + 1; $fin = 1 }
+        sinon { $j = $j + 1 }
       }
       si ($j > $n) { $j = $n }
       joindre($r, g5_sub($s, $i, $j))
@@ -19238,7 +19253,13 @@ fn g5_tokens($s: chaine) -> liste<chaine> {
     }
     sinon {
       $j = $i
-      tant_que ($j < $n et g5_sub($s, $j, $j + 1) != "(" et g5_sub($s, $j, $j + 1) != ")" et g5_sub($s, $j, $j + 1) != " " et g5_sub($s, $j, $j + 1) != "\t") { $j = $j + 1 }
+      $encore = 1
+      tant_que ($j < $n et $encore == 1) {
+        $cj = g5_sub($s, $j, $j + 1)
+        $oj = ordre($cj)
+        si ($oj == 40 ou $oj == 41 ou $oj == 32 ou $oj == 9) { $encore = 0 }
+        si ($encore == 1) { $j = $j + 1 }
+      }
       joindre($r, g5_sub($s, $i, $j))
       $i = $j
     }
