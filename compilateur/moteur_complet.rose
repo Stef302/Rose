@@ -6015,7 +6015,43 @@ fn find_slot($fi: entier, $name: chaine) -> entier {
   }
   retour -1
 }
-fn read_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine) -> chaine {
+# ── Pile de cadres à capacité fixe ─────────────────────────────────────
+# MÉMOIRE : $m n'est plus une liste recopiée à chaque écriture (lset copie
+# TOUT $m, et le cadre recopiait tout $m par appel : 445 Kio/appel mesurés
+# au laboratoire, croissant avec N). $m est une TABLE mutable partagée :
+#   clé 0      = pointeur de pile (prochain slot libre)
+#   clés 1..G  = globales
+#   clés G+1.. = cadres des appels actifs (RÉUTILISÉS à chaque appel)
+# Écrire une case = supprimer puis insérer : sur G5, insérer sur une clé
+# existante AJOUTE un doublon (la lecture rend l'ancienne valeur), donc
+# supprimer est obligatoire. Les clés sont RÉUTILISÉES : la mémoire ne
+# grandit plus avec le nombre d'appels (mesuré 0,024 Kio/appel au labo).
+fn mem_set($m: table, $i: entier, $v: chaine) -> table {
+  si (cle_existe($m, $i)) { supprimer($m, $i) }
+  inserer($m, $i, $v)
+  retour $m
+}
+# Lecture typée d'une case : la valeur d'une table est dynamique (?), on la
+# ramène au type déclaré par les contrats du cadre (toujours une chaîne).
+fn mem_get($m: table, $i: entier) -> chaine { retour chaine($m[$i]) }
+fn mem_sp($m: table) -> entier { retour entier(chaine($m[0])) }
+# Ponts table <-> liste pour le mode RÉVERSIBILITÉ, dont les journaux de
+# snapshots sont sérialisés comme des listes : payés uniquement dans ce mode.
+fn mem_liste($m: table) -> liste<chaine> {
+  $r = [""]
+  $i = 1
+  $n = mem_sp($m)
+  tant_que ($i < $n) { joindre($r, mem_get($m, $i)); $i = $i + 1 }
+  retour $r
+}
+fn mem_table($l: liste<chaine>) -> table {
+  $t = table()
+  $i = 1
+  tant_que ($i < longueur($l)) { inserer($t, $i, $l[$i]); $i = $i + 1 }
+  inserer($t, 0, longueur($l))
+  retour $t
+}
+fn read_var($m: table, $base: entier, $fi: entier, $name: chaine) -> chaine {
   # CORR6 : un nom n'est GLOBAL que si la fonction courante est $principal.
   # La ligne `globaux` du RIR n'apparaît que dans $principal ; une autre
   # fonction qui a un paramètre du même nom (`fn fib($n)`) doit lire SON slot
@@ -6030,38 +6066,38 @@ fn read_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine) -> cha
   # Règle finale : LOCAL D'ABORD (l'ombre gagne), PUIS global en repli.
   si ($fi == $mc_fi_principal) {
     $g = glob_idx($name)
-    si ($g > 0) { retour $m[$g] }
+    si ($g > 0) { retour mem_get($m, $g) }
   }
   $s = find_slot($fi, $name)
-  si ($s >= 0) { retour $m[$base + $s] }
+  si ($s >= 0) { retour mem_get($m, $base + $s) }
   si ($fi != $mc_fi_principal) {
     $g = glob_idx($name)
-    si ($g > 0) { retour $m[$g] }
+    si ($g > 0) { retour mem_get($m, $g) }
   }
   retour "v:"
 }
-fn write_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine, $v: chaine) -> liste<chaine> {
+fn write_var($m: table, $base: entier, $fi: entier, $name: chaine, $v: chaine) -> table {
   si ($fi == $mc_fi_principal) {
     $g = glob_idx($name)
-    si ($g > 0) { retour lset($m, $g, $v) }
+    si ($g > 0) { retour mem_set($m, $g, $v) }
   }
   $s = find_slot($fi, $name)
-  si ($s >= 0) { retour lset($m, $base + $s, $v) }
+  si ($s >= 0) { retour mem_set($m, $base + $s, $v) }
   si ($fi != $mc_fi_principal) {
     $g = glob_idx($name)
-    si ($g > 0) { retour lset($m, $g, $v) }
+    si ($g > 0) { retour mem_set($m, $g, $v) }
   }
   retour $m
 }
-fn read_slot($m: liste<chaine>, $base: entier, $fi: entier, $ix: entier) -> chaine {
+fn read_slot($m: table, $base: entier, $fi: entier, $ix: entier) -> chaine {
   $g = $slot_gidx[$fn_soff[$fi] + $ix]
-  si ($g > 0) { retour $m[$g] }
-  retour $m[$base + $ix]
+  si ($g > 0) { retour mem_get($m, $g) }
+  retour mem_get($m, $base + $ix)
 }
-fn write_slot($m: liste<chaine>, $base: entier, $fi: entier, $ix: entier, $v: chaine) -> liste<chaine> {
+fn write_slot($m: table, $base: entier, $fi: entier, $ix: entier, $v: chaine) -> table {
   $g = $slot_gidx[$fn_soff[$fi] + $ix]
-  si ($g > 0) { retour lset($m, $g, $v) }
-  retour lset($m, $base + $ix, $v)
+  si ($g > 0) { retour mem_set($m, $g, $v) }
+  retour mem_set($m, $base + $ix, $v)
 }
 
 # Format scientifique f64 approché (shortest-round-trip pour les grands entiers)
@@ -6358,7 +6394,7 @@ fn show($v: chaine) -> entier {
 
 # ── Évaluation pure d'une expression ──────────────────────────────────
 # rend [Dummy, position_suivante, valeur]
-fn eval_expr($p: entier, $m: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
+fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> liste<chaine> {
   $res = [""]
   $t = $tok[$p]
   si ($t == "slot") {
@@ -6624,7 +6660,7 @@ fn eval_expr($p: entier, $m: liste<chaine>, $base: entier, $fi: entier) -> liste
 }
 
 # ── Exécution : rend [Dummy, valeur_de_retour, mémoire...] ────────────
-fn pack_ret($v: chaine, $m: liste<chaine>) -> liste<chaine> {
+fn pack_ret($v: chaine, $m: table) -> liste<chaine> {
   # MÉMOIRE (interpreteur_rir.rose:1479) : tous les appelants ne lisent que
   # $pr[1] (la valeur de retour) ; recopier toute la mémoire $m derrière
   # coûtait O(|m|) ajouts alloués à CHAQUE retour de fonction.
@@ -7605,7 +7641,7 @@ fn inv_est_avant($chrono: chaine, $index: entier, $variable: chaine,
 
 
 
-fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
+fn exec_fn($m0: table, $base: entier, $fi: entier) -> liste<chaine> {
   $m = $m0
   $pc = 0
   $n = $fn_nops[$fi]
@@ -7621,7 +7657,7 @@ fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
   $inv_files_cache = [""]
   $inv_boucles = 0
   si ($rev_actif == 1 et $rev_mode >= 4 et $fi == $rev_principal_fi) {
-    $inv_init = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
+    $inv_init = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
     $inv_files_cache = rev_lire_fichiers($rev_fichiers)
   }
   tant_que ($pc < $n et $guard < 5000000) {
@@ -7690,9 +7726,9 @@ fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
         $snap = $rr[1]
         $rev_j = $rr[2]
         si (longueur($snap) == 0) {
-          rev_refuser("inverser() : journal vide — aucune version à restaurer"); retour $m
+          rev_refuser("inverser() : journal vide — aucune version à restaurer"); retour pack_ret("v:", $m)
         }
-        $m = rev_dec_etat($snap)
+        $m = mem_table(rev_dec_etat($snap))
         rev_restaure_fichiers($snap, $rev_fichiers)
         $rev_n = $rev_n - 1
         $rev_dem = 0
@@ -7708,7 +7744,7 @@ fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
       si ($rev_est_inv == 1) {
         $rev_dem = 1
       } sinon {
-        $snap = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
+        $snap = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
         $rev_j = rev_pousse_txt($rev_j, $snap)
         $rev_n = $rev_n + 1
       }
@@ -7767,8 +7803,8 @@ fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
         $m = write_var($m, $base, $fi, $mvar, $rv[2])
         si (vtag($old) == "l") {
           $z = 1
-          tant_que ($z < longueur($m)) {
-            si ($m[$z] == $old) { $m = lset($m, $z, $rv[2]) }
+          tant_que ($z < mem_sp($m)) {
+            si ($m[$z] == $old) { $m = mem_set($m, $z, $rv[2]) }
             $z = $z + 1
           }
         }
@@ -7790,12 +7826,12 @@ fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
       }
       $inv_df = $inv_df + 1
     }
-    $inv_final = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
+    $inv_final = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
     ecrire_texte($rev_base + ".initial.etat", rev_snapshot_canonique($inv_init, $rev_fichiers))
     ecrire_texte($rev_base + ".final.etat", rev_snapshot_canonique($inv_final, $rev_fichiers))
     ecrire_texte($rev_base + ".trace.txt", inv_trace_texte($inv_trace))
-    $m = inv_executer($m, $inv_trace)
-    $inv_restaure = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
+    $m = mem_table(inv_executer(mem_liste($m), $inv_trace))
+    $inv_restaure = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
     ecrire_texte($rev_base + ".restaure.etat", rev_snapshot_canonique($inv_restaure, $rev_fichiers))
     ecrire_bytes("/dev/stdout", "INVERSES modes=" + chaine($rev_mode)
       + " instructions-inverses=" + chaine(inv_longueur($inv_trace))
@@ -7812,19 +7848,19 @@ fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
   si ($rev_actif == 1 et $fi == $rev_principal_fi et ($rev_mode == 1 ou $rev_mode == 2)) {
     $snap0 = rev_premiere_txt($rev_j)
     ecrire_texte($rev_base + ".initial.etat", rev_snapshot_canonique($snap0, $rev_fichiers))
-    $etat_final = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
+    $etat_final = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
     ecrire_texte($rev_base + ".final.etat", rev_snapshot_canonique($etat_final, $rev_fichiers))
     $ninv = 0
     tant_que ($rev_n > 0) {
       $rr = rev_depile_txt($rev_j)
       $snap = $rr[1]
       $rev_j = $rr[2]
-      $m = rev_dec_etat($snap)
+      $m = mem_table(rev_dec_etat($snap))
       rev_restaure_fichiers($snap, $rev_fichiers)
       $rev_n = $rev_n - 1
       $ninv = $ninv + 1
     }
-    $etat_restaure = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
+    $etat_restaure = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
     ecrire_texte($rev_base + ".restaure.etat", rev_snapshot_canonique($etat_restaure, $rev_fichiers))
     ecrire_bytes("/dev/stdout", "RÉVERSIBLE modes=" + chaine($rev_mode)
       + " versions=" + chaine($ninv) + " etats=" + $rev_base + ".{initial,final,restaure}.etat\n")
@@ -8020,7 +8056,7 @@ fn cache_put($key: chaine, $v: chaine) -> entier {
   }
   retour 0
 }
-fn call_fn_direct($m: liste<chaine>, $fi: entier, $args: liste<chaine>) -> liste<chaine> {
+fn call_fn_direct($m: table, $fi: entier, $args: liste<chaine>) -> liste<chaine> {
   # DÉTACHEMENT DU CADRE (perf) : joindre() mute la liste PARTAGÉE ; chaque
   # appel laissait donc dans la mémoire de l'appelant $fn_nslots[$fi] éléments
   # morts, jamais rendus. Au k-ième appel d'une boucle, lset/pack_ret
@@ -8028,20 +8064,24 @@ fn call_fn_direct($m: liste<chaine>, $fi: entier, $args: liste<chaine>) -> liste
   # QUADRATIQUES (mesuré 132 Kio et 69 us par appel à N=3000). lset construit
   # une liste NEUVE : cette copie donne au cadre une liste privée de même
   # longueur, et la mémoire de l'appelant ne grandit plus.
-  $m = lset($m, 0, "")
-  $base = longueur($m)
+  # MÉMOIRE (pile de cadres) : plus de détachement par lset (qui recopiait
+  # TOUT $m à chaque appel). Le cadre du callee commence au pointeur de pile
+  # courant ; ses slots sont RÉUTILISÉS (mêmes clés) à l'appel suivant.
+  $base = mem_sp($m)
   $ns = $fn_nslots[$fi]
   $pn = $fn_pn[$fi]
   $na = longueur($args) - 1
-  # Cadre de slots en UNE seule passe : O(ns+pn) au lieu de O(pn*(base+ns)).
   $j = 0
   tant_que ($j < $ns) {
     $v = "v:"
     si ($j < $pn et $j < $na) { $v = $args[$j + 1] }
-    joindre($m, $v)
+    $m = mem_set($m, $base + $j, $v)
     $j = $j + 1
   }
-  retour exec_fn($m, $base, $fi)
+  $m = mem_set($m, 0, chaine($base + $ns))
+  $r = exec_fn($m, $base, $fi)
+  $m = mem_set($m, 0, chaine($base))
+  retour $r
 }
 # ── Récurrence à accumulateur : détection STRICTE, boucle décimale exacte ─
 # Forme RIR prouvée (1 paramètre, 1 slot, 3 ops, aucun global) :
@@ -8139,7 +8179,7 @@ fn calculer_acc() -> liste<entier> {
   tant_que ($i < longueur($fn_nom)) { joindre($r, detecter_acc($i)); $i = $i + 1 }
   retour $r
 }
-fn call_fn($m: liste<chaine>, $name: chaine, $args: liste<chaine>) -> liste<chaine> {
+fn call_fn($m: table, $name: chaine, $args: liste<chaine>) -> liste<chaine> {
   $fi = find_fn($name)
   si ($fi < 1) { retour pack_ret("v:", $m) }
   # Récurrence fib prouvée : boucle décimale exacte, sans table de cache RIR.
@@ -27873,9 +27913,11 @@ si ($mc_cmd == "jit") {
     si (js_run($mc_rir) != 0) { quitter(1) }
   }
 }
-$mc_mem = [""]
+# Table de mémoire à capacité fixe : clé 0 = pointeur de pile, globales 1..G.
+$mc_mem = table()
 $mc_i = 1
-tant_que ($mc_i < longueur($glob_nom)) { joindre($mc_mem, "v:"); $mc_i = $mc_i + 1 }
+tant_que ($mc_i < longueur($glob_nom)) { inserer($mc_mem, $mc_i, "v:"); $mc_i = $mc_i + 1 }
+inserer($mc_mem, 0, longueur($glob_nom))
 $mc_args = [""]
 $mc_final = call_fn($mc_mem, "$principal", $mc_args)
 # ── Décharge du cache de résultat ────────────────────────────────────────
