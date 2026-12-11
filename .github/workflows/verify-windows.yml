@@ -107,7 +107,7 @@ jobs:
           # Capture d'écran pendant que le Setup tourne (le runner a un bureau).
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $p = Start-Process -FilePath '.\Rose-win-Setup.exe' -PassThru
-          Start-Sleep -Seconds 8
+          Start-Sleep -Seconds 2
           $b = New-Object Drawing.Bitmap([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width, [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
           $g = [Drawing.Graphics]::FromImage($b)
           $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
