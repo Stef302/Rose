@@ -676,7 +676,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       $v = 0
       si ($t[$pos + 2] == "vraie") { $v = 1 }
       g5_load(0, $v)
-      retour $pos + 3
+      retour $pos + 4
     }
     si ($head == "non") {
       $p = g5_eval($t, $pos + 2, $d + 1, $f)

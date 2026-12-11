@@ -749,7 +749,11 @@ fn x_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       $v = 4
       si ($t[$pos + 2] == "vraie") { $v = 12 }  # booléen étiqueté (tag 4)
       x_movimm(0, $v)
-      retour $pos + 3
+      # `(b vraie)` = 4 jetons '(' 'b' 'vraie' ')'. Renvoyer $pos+3 laisse
+      # le ')' comme jeton courant : l'opérande droite d'un `bin`, ou la
+      # boucle d'arguments d'un `app`, s'arrête là (même défaut déjà corrigé
+      # dans l'émetteur G5 de moteur_complet.rose).
+      retour $pos + 4
     }
     si ($head == "s") {
       x_emit_chaine_lit($t[$pos + 2])

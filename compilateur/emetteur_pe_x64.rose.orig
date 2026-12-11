@@ -1,0 +1,3548 @@
+# emetteur_pe_x64.rose — Émetteur PE32+ x86-64 (AMD64) en Rose pur, version
+# NATIVE C0 (jalon §5.1 de rose/docs/RELEASE_SANS_CARGO.md).
+#
+# Dérivé de compilateur/emetteur_x64.rose (backend RIR → PE AMD64) avec les
+# quatre correctifs mesurés dans rose/docs/J2_PE_NATIF.md et
+# rose/docs/PE_X64_NATIF.md pour que l'émetteur compilé par C0 en ELF AArch64
+# produise les mêmes octets que la voie interprétée :
+#   1. `x_elt_ch()` — indexation BORNÉE des listes : le backend G5 natif
+#      n'évalue pas `et`/`ou` en court-circuit (contrairement à Rust) ;
+#   2. `u32le()` — normalisation 32 bits AVANT la décomposition : le natif
+#      tronque `partie_entiere(negatif/256)` vers zéro (rel32 -44 émis
+#      `d4 00 00 00` au lieu de `d4 ff ff ff`) ;
+#   3. `x_imm64()` — complément à 2 par chunks 16 bits : la constante 2^64
+#      est tronquée à 0 en natif (>> -47 donnait `movabsq $0xd1`) ;
+#   4. `octet_brut()` + `pe_raw()` — construction du PE avec `caractere()`
+#      (UTF-8 valide, `longueur()` = points de code), conversion en octets
+#      bruts au dernier moment juste avant `ecrire_bytes`.
+# ⚠ Le correctif 3 déclenche un bug du JIT de la graine Rust sur le programme
+#   émetteur (`index sur une valeur qui n'est pas une liste`) : utiliser
+#   `ROSE_SANS_JIT=1 rose interprete` pour la voie interprétée. Le C0 natif,
+#   cible de ce fichier, n'est pas concerné.
+#
+# Chaîne (C0 = /tmp/opencode/C0_h.elf) :
+#   C0 compilateur/emetteur_pe_x64.rose > emetteur_pe_x64_nat.elf
+#   ./emetteur_pe_x64_nat.elf prog.rir > prog.exe
+#
+# Cible : x86_64-pc-windows-msvc / x86_64-pc-windows-gnu. JAMAIS i686.
+# Sous-ensemble couvert (RIR) : entiers 64 bits, + - * / % ^ et comparaisons,
+# variables (slots), appels de fonctions (récursion incluse, >4 arguments via
+# la pile), sauts, affectations, afficher, ET les formes `s` (littéral
+# chaîne), `lst` (littéral liste), `idx` (indexation) et `app` des primitives.
+#
+# ABI DES VALEURS (identique à celle du backend G5 aarch64, adaptée en x64) :
+#   entier / booléen : n << 3        (bits bas 000)
+#   chaîne           : pointeur | 1  (descripteur [1][ncp][noct][octets…])
+#   liste            : pointeur | 2  (descripteur [2][len][cap][valeurs…])
+#   table            : pointeur | 3  (descripteur [3][len][cap][clé,valeur…])
+# Le tas est obtenu par GetProcessHeap + HeapAlloc (HeapFree est importé).
+# Les descripteurs sont alignés 8 par HeapAlloc : les 3 bits bas sont libres.
+#
+# Writer PE32+ complet : DOS, COFF Machine=0x8664, OptionalHeader 0x20B,
+# sections .text/.data/.pdata, 12 imports KERNEL32 via IAT (GetStdHandle,
+# WriteFile, ExitProcess, GetProcessHeap, HeapAlloc, HeapFree, CreateFileA,
+# ReadFile, CloseHandle, GetFileSize, GetCommandLineA, GetTickCount64),
+# conventions MS x64 (RCX/RDX/R8/R9, shadow space, RSP aligné 16),
+# RUNTIME_FUNCTION + UNWIND_INFO dans .pdata.
+#
+# ⚠ Wine présent ici est AARCH64 (wine-9.0, hôte aarch64) : aucun PE AMD64
+#   ne peut être lancé (pas de WoW64). Validation STRUCTURELLE (file,
+#   llvm-readobj, llvm-objdump) + égalité octet pour octet avec la voie
+#   interprétée.
+
+# ── Utilitaires little-endian ──────────────────────────────────────────────
+fn u8le($v: entier) -> chaine {
+  retour caractere($v % 256)
+}
+fn u16le($v: entier) -> chaine {
+  $b0 = $v % 256
+  $b1 = partie_entiere($v / 256) % 256
+  retour caractere($b0) + caractere($b1)
+}
+fn u32le($v: entier) -> chaine {
+  # Normalisation 32 bits AVANT la décomposition : sous le backend G5 natif,
+  # `partie_entiere(negatif / 256)` tronque vers zéro au lieu de plancher,
+  # ce qui donne 00 00 00 au lieu de FF FF FF pour un rel32 négatif
+  # (mesuré : jmp -44 émis d4 00 00 00 au lieu de d4 ff ff ff).
+  $u = $v % 4294967296
+  si ($u < 0) { $u = $u + 4294967296 }
+  $b0 = $u % 256
+  $v1 = partie_entiere($u / 256)
+  $b1 = $v1 % 256
+  $v2 = partie_entiere($v1 / 256)
+  $b2 = $v2 % 256
+  $v3 = partie_entiere($v2 / 256)
+  $b3 = $v3 % 256
+  retour caractere($b0) + caractere($b1) + caractere($b2) + caractere($b3)
+}
+fn u64le($v: entier) -> chaine {
+  $r = ""
+  $u = $v
+  $k = 0
+  tant_que ($k < 8) {
+    $r = $r + caractere($u % 256)
+    $u = partie_entiere($u / 256)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# OCTET_BRUT : sous le backend G5 natif (C0) `caractere(n)` encode un point
+# de code UTF-8 (0x80 -> c2 80), ce qui corrompt l'en-tête PE. Le dispatch G5
+# intercepte `octet_brut` ($g5_octetll) et écrit l'octet brut ; sous
+# l'interpréteur Rust c'est équivalent à `caractere($v % 256)`.
+fn octet_brut($v: entier) -> chaine {
+  retour caractere($v % 256)
+}
+
+# x_elt_ch — indexation BORNÉE d'une liste de chaînes. Le backend G5 natif
+# évalue `et`/`ou` AVANT de tester la première branche : une condition
+# `$i < longueur(l) et l[$i] ...` déréférence `l[i]` hors bornes en fin de
+# boucle (segfault mesuré sur l'émetteur PE ARM64 natif, pc 0x42d988).
+fn x_elt_ch($l: liste<chaine>, $i: entier) -> chaine {
+  si ($i < 0 ou $i >= longueur($l)) { retour "" }
+  retour $l[$i]
+}
+
+# ── Chaînes ────────────────────────────────────────────────────────────────
+fn x_pos($s: chaine, $mot: chaine) -> entier {
+  $p = 0
+  $ln = longueur($s)
+  $lm = longueur($mot)
+  si ($lm == 0) { retour 0 }
+  tant_que ($p + $lm <= $ln et sous_chaine($s, $p, $p + $lm) != $mot) { $p = $p + 1 }
+  si ($p + $lm > $ln) { retour -1 }
+  retour $p
+}
+fn x_trim($s: chaine) -> chaine {
+  $r = $s
+  $n = longueur($r)
+  tant_que ($n > 0 et sous_chaine($r, 0, 1) == " ") { $r = sous_chaine($r, 1, $n); $n = longueur($r) }
+  tant_que ($n > 0 et sous_chaine($r, $n - 1, $n) == " ") { $r = sous_chaine($r, 0, $n - 1); $n = longueur($r) }
+  retour $r
+}
+fn x_ent($s: chaine) -> entier {
+  $t = x_trim($s)
+  $n = longueur($t)
+  si ($n == 0) { retour 0 }
+  $neg = 0
+  $i = 0
+  si (sous_chaine($t, 0, 1) == "-") { $neg = 1; $i = 1 }
+  $ok = 1
+  tant_que ($i < $n) {
+    $c = sous_chaine($t, $i, $i + 1)
+    si ($c < "0" ou $c > "9") { $ok = 0 }
+    $i = $i + 1
+  }
+  si ($ok == 0) { retour 0 }
+  $deb = 0
+  si ($neg == 1) { $deb = 1 }
+  $v = entier(sous_chaine($t, $deb, $n))
+  si ($neg == 1) { retour -$v }
+  retour $v
+}
+fn x_sub($s: chaine, $a: entier, $b: entier) -> chaine {
+  $n = longueur($s)
+  $fin = $b
+  si ($fin > $n) { $fin = $n }
+  $deb = $a
+  si ($deb > $n) { $deb = $n }
+  si ($a < 0 ou $b < 0 ou $a > $b) { retour "" }
+  retour sous_chaine($s, $deb, $fin)
+}
+fn x_lignes($s: chaine) -> liste<chaine> {
+  $res = [0 : chaine]
+  # TEMPS (11/12) : sous_chaine($s,$i,$i+1) coûte O(i) -> O(n²) sur tout le
+  # texte. Lecture par blocs de ~racine(n) : sous_chaine ne rebalaye qu'un bloc.
+  $n = longueur($s)
+  $B = 64
+  tant_que ($B * $B < $n) { $B = $B * 2 }
+  $i = 0
+  $ligne = ""
+  tant_que ($i < $n) {
+    $fin = $i + $B
+    si ($fin > $n) { $fin = $n }
+    $bloc = sous_chaine($s, $i, $fin)
+    $m = longueur($bloc)
+    $j = 0
+    $seg = 0
+    tant_que ($j < $m) {
+      si (sous_chaine($bloc, $j, $j + 1) == "\n") {
+        $ligne = $ligne + sous_chaine($bloc, $seg, $j)
+        $ln = longueur($ligne)
+        si ($ln > 0 et sous_chaine($ligne, $ln - 1, $ln) == "\r") { $ligne = sous_chaine($ligne, 0, $ln - 1) }
+        joindre($res, $ligne)
+        $ligne = ""
+        $seg = $j + 1
+      }
+      $j = $j + 1
+    }
+    $ligne = $ligne + sous_chaine($bloc, $seg, $m)
+    $i = $fin
+  }
+  $ln = longueur($ligne)
+  si ($ln > 0 et sous_chaine($ligne, $ln - 1, $ln) == "\r") { $ligne = sous_chaine($ligne, 0, $ln - 1) }
+  joindre($res, $ligne)
+  retour $res
+}
+fn x_nu_op($ligne: chaine) -> chaine {
+  $n = longueur($ligne)
+  $i = 0
+  tant_que ($i < $n et sous_chaine($ligne, $i, $i + 1) == " ") { $i = $i + 1 }
+  $j = 0
+  tant_que ($i < $n et $j < 4 et sous_chaine($ligne, $i, $i + 1) >= "0" et sous_chaine($ligne, $i, $i + 1) <= "9") { $i = $i + 1; $j = $j + 1 }
+  tant_que ($i < $n et sous_chaine($ligne, $i, $i + 1) == " ") { $i = $i + 1 }
+  retour sous_chaine($ligne, $i, $n)
+}
+fn x_tokens($s: chaine) -> liste<chaine> {
+  # RAM : un SEUL sous-chaine par caractere ; delimiteurs compares par ORDINAL.
+  $r = [0 : chaine]
+  $i = 0
+  $n = longueur($s)
+  tant_que ($i < $n) {
+    $c = x_sub($s, $i, $i + 1)
+    $oc = ordre($c)
+    si ($oc == 40 ou $oc == 41) { joindre($r, $c); $i = $i + 1
+    } sinon si ($oc == 32 ou $oc == 9) { $i = $i + 1
+    } sinon si ($oc == 34) {
+      $j = $i + 1
+      $fin = 0
+      tant_que ($j < $n et $fin == 0) {
+        $d = x_sub($s, $j, $j + 1)
+        $od = ordre($d)
+        si ($od == 92) { $j = $j + 2
+        } sinon si ($od == 34) { $j = $j + 1; $fin = 1
+        } sinon { $j = $j + 1 }
+      }
+      si ($j > $n) { $j = $n }
+      joindre($r, x_sub($s, $i, $j))
+      $i = $j
+    } sinon {
+      $j = $i
+      $encore = 1
+      tant_que ($j < $n et $encore == 1) {
+        $cj = x_sub($s, $j, $j + 1)
+        $oj = ordre($cj)
+        si ($oj == 40 ou $oj == 41 ou $oj == 32 ou $oj == 9) { $encore = 0 }
+        si ($encore == 1) { $j = $j + 1 }
+      }
+      joindre($r, x_sub($s, $i, $j))
+      $i = $j
+    }
+  }
+  retour $r
+}
+
+# ── Buffer de code (listes parallèles, index 0 =入场 dummy) ─────────────────
+$x_code = [0 : entier]
+# RAM : métadonnées SPARSE (une entrée par saut/appel IAT, pas par octet).
+# L'ancien $x_meta avait une entrée par octet émis (2,77 M pour le moteur),
+# chacune matérialisant un littéral "" au runtime. Les positions sont
+# croissantes : x_patch les consomme avec un curseur séquentiel.
+$x_rel_off = [0]
+$x_rel_meta = [""]
+$x_lbl = [0 : chaine]
+$x_lbl_tab = table()                       # id de label -> offset (O(1))
+$x_ctr = [0]
+$x_err = [0 : chaine]
+
+fn x_new() -> entier { joindre($x_ctr, 0); retour longueur($x_ctr) - 1 }
+fn x_fail($m: chaine) -> entier { joindre($x_err, $m); retour -1 }
+fn x_off() -> entier { retour longueur($x_code) }
+fn xb($b: entier) -> entier {
+  joindre($x_code, $b % 256)
+  retour 0
+}
+fn x_imm32($v: entier) -> entier {
+  $u = $v % 4294967296
+  si ($u < 0) { $u = $u + 4294967296 }
+  xb($u % 256)
+  xb(partie_entiere($u / 256) % 256)
+  xb(partie_entiere($u / 65536) % 256)
+  xb(partie_entiere($u / 16777216) % 256)
+  retour 0
+}
+fn x_imm64($v: entier) -> entier {
+  # Complément à 2 sur 64 bits CHUNK PAR CHUNK : aucune constante > 2^48
+  # (l'ABI G5 n'en conserve que 61 bits ; 2^64 y devient 0).
+  $u = $v
+  $neg = 0
+  si ($u < 0) { $neg = 1; $u = -$u }
+  $c0 = $u % 65536
+  $c1 = partie_entiere($u / 65536) % 65536
+  $c2 = partie_entiere($u / 4294967296) % 65536
+  $c3 = partie_entiere($u / 281474976710656) % 65536
+  si ($neg == 1) {
+    $c0 = 65536 - $c0
+    $c1 = 65535 - $c1
+    $c2 = 65535 - $c2
+    $c3 = 65535 - $c3
+    si ($c0 >= 65536) { $c0 = $c0 - 65536; $c1 = $c1 + 1 }
+    si ($c1 >= 65536) { $c1 = $c1 - 65536; $c2 = $c2 + 1 }
+    si ($c2 >= 65536) { $c2 = $c2 - 65536; $c3 = $c3 + 1 }
+    si ($c3 >= 65536) { $c3 = $c3 - 65536 }
+  }
+  $k = 0
+  tant_que ($k < 4) {
+    $w = $c0
+    si ($k == 1) { $w = $c1 }
+    si ($k == 2) { $w = $c2 }
+    si ($k == 3) { $w = $c3 }
+    xb($w % 256)
+    xb(partie_entiere($w / 256) % 256)
+    $k = $k + 1
+  }
+  retour 0
+}
+fn x_mark($l: entier) -> entier {
+  inserer($x_lbl_tab, $l, x_off())           # table d'indexation directe
+  joindre($x_lbl, chaine($l) + "|" + chaine(x_off()))
+  retour 0
+}
+fn x_label($l: entier) -> entier {
+  si (cle_existe($x_lbl_tab, $l)) { retour x_ent(chaine($x_lbl_tab[$l])) }
+  retour -1
+}
+# Saut rel32 : 0xE8/0xE9 (5 o) ou 0F 8x (6 o). Le champ rel32 est marqué.
+fn x_branch($op2: entier, $l: entier) -> entier {
+  si ($op2 == 232 ou $op2 == 233) { xb($op2)
+  } sinon { xb(15); xb($op2) }
+  $k = 0
+  tant_que ($k < 4) { joindre($x_code, 0); $k = $k + 1 }
+  joindre($x_rel_off, longueur($x_code) - 4)
+  joindre($x_rel_meta, "B" + chaine($l))
+  retour 0
+}
+# Appel via IAT : FF 15 disp32. Le disp32 est marqué "I<idx>".
+fn x_call_iat($idx: entier) -> entier {
+  xb(255); xb(21)
+  $k = 0
+  tant_que ($k < 4) { joindre($x_code, 0); $k = $k + 1 }
+  joindre($x_rel_off, longueur($x_code) - 4)
+  joindre($x_rel_meta, "I" + chaine($idx))
+  retour 0
+}
+
+# ── Encodeurs x86-64 ───────────────────────────────────────────────────────
+fn x_rex($w: entier, $r: entier, $xx: entier, $b: entier) -> entier {
+  xb(64 + 8 * $w + 4 * $r + 2 * $xx + $b)
+  retour 0
+}
+# opcode /r, reg et rm sont des registres 64 bits (mod=11).
+fn x_rr($opcode: entier, $reg: entier, $rm: entier) -> entier {
+  $r = 0; si ($reg >= 8) { $r = 1 }
+  $b = 0; si ($rm >= 8) { $b = 1 }
+  x_rex(1, $r, 0, $b)
+  xb($opcode)
+  xb(192 + (($reg % 8) * 8) + ($rm % 8))
+  retour 0
+}
+# opcode /r avec adresse [rbp + disp32] (mod=10, rm=101).
+fn x_mem($opcode: entier, $reg: entier, $disp: entier) -> entier {
+  $r = 0; si ($reg >= 8) { $r = 1 }
+  x_rex(1, $r, 0, 0)
+  xb($opcode)
+  xb(128 + (($reg % 8) * 8) + 5)
+  x_imm32($disp)
+  retour 0
+}
+fn x_mov($dst: entier, $src: entier) -> entier { retour x_rr(139, $dst, $src) }
+fn x_add($dst: entier, $src: entier) -> entier { retour x_rr(1, $src, $dst) }
+fn x_subreg($dst: entier, $src: entier) -> entier { retour x_rr(41, $src, $dst) }
+fn x_cmp($a: entier, $b: entier) -> entier { retour x_rr(57, $b, $a) }
+fn x_movimm($reg: entier, $v: entier) -> entier {
+  $b = 0; si ($reg >= 8) { $b = 1 }
+  x_rex(1, 0, 0, $b)
+  xb(184 + ($reg % 8))
+  x_imm64($v)
+  retour 0
+}
+# add r64, imm8 / sub r64, imm8
+fn x_addi($reg: entier, $v: entier) -> entier {
+  $b = 0; si ($reg >= 8) { $b = 1 }
+  x_rex(1, 0, 0, $b); xb(131); xb(192 + ($reg % 8)); xb($v % 256)
+  retour 0
+}
+fn x_subi($reg: entier, $v: entier) -> entier {
+  $b = 0; si ($reg >= 8) { $b = 1 }
+  x_rex(1, 0, 0, $b); xb(131); xb(232 + ($reg % 8)); xb($v % 256)
+  retour 0
+}
+fn x_byte_imm($disp: entier, $v: entier) -> entier {
+  xb(198); xb(133); x_imm32($disp); xb($v % 256)
+  retour 0
+}
+# ── Encodeurs supplémentaires pour le tas et les valeurs étiquetées ───────
+# mov byte [rax+disp32], imm8  (C6 80 disp32 imm8)
+fn x_stb_rax($disp: entier, $v: entier) -> entier {
+  xb(198); xb(128); x_imm32($disp); xb($v % 256)
+  retour 0
+}
+# mov qword [rax+disp32], reg64  (REX.W 89 /r mod=10 rm=000)
+fn x_stq_rax($disp: entier, $reg: entier) -> entier {
+  $r = 0; si ($reg >= 8) { $r = 1 }
+  x_rex(1, $r, 0, 0); xb(137)
+  xb(128 + (($reg % 8) * 8))
+  x_imm32($disp)
+  retour 0
+}
+# mov reg64, qword [rax+disp32]  (REX.W 8B /r mod=10 rm=000)
+fn x_ldq_rax($reg: entier, $disp: entier) -> entier {
+  $r = 0; si ($reg >= 8) { $r = 1 }
+  x_rex(1, $r, 0, 0); xb(139)
+  xb(128 + (($reg % 8) * 8))
+  x_imm32($disp)
+  retour 0
+}
+# shl rax, imm8 / sar rax, imm8  (REX.W C1 /4|/7)
+fn x_shl_rax($n: entier) -> entier { xb(72); xb(193); xb(224); xb($n % 256); retour 0 }
+fn x_sar_rax($n: entier) -> entier { xb(72); xb(193); xb(248); xb($n % 256); retour 0 }
+
+# ── Encodeurs génériques (helpers Win32, chantier UNIVERSALITE) ────────────
+# and reg64, imm8  (REX.W 83 /4 imm8). Sert à retirer le tag d'une valeur.
+fn x_and_imm8($reg: entier, $v: entier) -> entier {
+  $b = 0; si ($reg >= 8) { $b = 1 }
+  x_rex(1, 0, 0, $b); xb(131); xb(224 + ($reg % 8)); xb($v % 256)
+  retour 0
+}
+# shl / shr / sar reg64, imm8  (REX.W C1 /4, /5, /7)
+fn x_shl($reg: entier, $n: entier) -> entier {
+  $b = 0; si ($reg >= 8) { $b = 1 }
+  x_rex(1, 0, 0, $b); xb(193); xb(224 + ($reg % 8)); xb($n % 256)
+  retour 0
+}
+fn x_shr($reg: entier, $n: entier) -> entier {
+  $b = 0; si ($reg >= 8) { $b = 1 }
+  x_rex(1, 0, 0, $b); xb(193); xb(232 + ($reg % 8)); xb($n % 256)
+  retour 0
+}
+fn x_sar($reg: entier, $n: entier) -> entier {
+  $b = 0; si ($reg >= 8) { $b = 1 }
+  x_rex(1, 0, 0, $b); xb(193); xb(248 + ($reg % 8)); xb($n % 256)
+  retour 0
+}
+# mov eax, eax : zéro-extension du résultat 32 bits d'un appel Win32.
+fn x_zext_eax() -> entier { xb(137); xb(192); retour 0 }
+# mov reg64, qword [base + disp32]  (REX.W 8B /r, mod=10)
+fn x_ldq($reg: entier, $base: entier, $disp: entier) -> entier {
+  $r = 0; si ($reg >= 8) { $r = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(1, $r, 0, $b); xb(139)
+  xb(128 + ($reg % 8) * 8 + ($base % 8))
+  x_imm32($disp)
+  retour 0
+}
+# mov qword [base + disp32], reg64  (REX.W 89 /r, mod=10)
+fn x_stq($base: entier, $disp: entier, $reg: entier) -> entier {
+  $r = 0; si ($reg >= 8) { $r = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(1, $r, 0, $b); xb(137)
+  xb(128 + ($reg % 8) * 8 + ($base % 8))
+  x_imm32($disp)
+  retour 0
+}
+# movzx dst32, byte [base + idx]  (0F B6 /r, SIB scale=1)
+fn x_ldbyte_idx($dst: entier, $base: entier, $idx: entier) -> entier {
+  $r = 0; si ($dst >= 8) { $r = 1 }
+  $x = 0; si ($idx >= 8) { $x = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(0, $r, $x, $b); xb(15); xb(182)
+  xb(4 + ($dst % 8) * 8)
+  xb(($idx % 8) * 8 + ($base % 8))
+  retour 0
+}
+# mov byte [base + idx], src8  (88 /r, SIB scale=1)
+fn x_stbyte_idx($base: entier, $idx: entier, $src: entier) -> entier {
+  $r = 0; si ($src >= 8) { $r = 1 }
+  $x = 0; si ($idx >= 8) { $x = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(0, $r, $x, $b); xb(136)
+  xb(4 + ($src % 8) * 8)
+  xb(($idx % 8) * 8 + ($base % 8))
+  retour 0
+}
+# mov reg64, qword [base + idx*8]  (REX.W 8B /r, SIB scale=8)
+fn x_ldq_idx($reg: entier, $base: entier, $idx: entier) -> entier {
+  $r = 0; si ($reg >= 8) { $r = 1 }
+  $x = 0; si ($idx >= 8) { $x = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(1, $r, $x, $b); xb(139)
+  xb(4 + ($reg % 8) * 8)
+  xb(192 + ($idx % 8) * 8 + ($base % 8))
+  retour 0
+}
+# mov qword [base + idx*8], reg64  (REX.W 89 /r, SIB scale=8)
+fn x_stq_idx($base: entier, $idx: entier, $src: entier) -> entier {
+  $r = 0; si ($src >= 8) { $r = 1 }
+  $x = 0; si ($idx >= 8) { $x = 1 }
+  $b = 0; si ($base >= 8) { $b = 1 }
+  x_rex(1, $r, $x, $b); xb(137)
+  xb(4 + ($src % 8) * 8)
+  xb(192 + ($idx % 8) * 8 + ($base % 8))
+  retour 0
+}
+# test al, imm8  (A8 imm8)
+fn x_test_al($m: entier) -> entier { xb(168); xb($m % 256); retour 0 }
+fn x_prologue($frame: entier) -> entier {
+  xb(85)                     # push rbp
+  xb(72); xb(137); xb(229)   # mov rbp, rsp
+  xb(72); xb(129); xb(236)   # sub rsp, imm32
+  x_imm32($frame)
+  retour 0
+}
+fn x_epilogue() -> entier {
+  xb(72); xb(137); xb(236)   # mov rsp, rbp
+  xb(93)                     # pop rbp
+  xb(195)                    # ret
+  retour 0
+}
+
+# ── Layout des slots / scratch ─────────────────────────────────────────────
+# slots utilisateur : [rbp-16-8k]
+# scratch binaire à la profondeur d : [rbp-144-64d]
+# arguments d'appel à la profondeur d, index i : [rbp-144-64d-8(i+1)]
+fn x_slot_off($k: entier) -> entier { retour -(16 + 8 * $k) }
+fn x_bin_off($d: entier) -> entier { retour -(144 + 1024 + 64 * $d) }
+fn x_arg_off($d: entier, $i: entier) -> entier { retour -(144 + 64 * $d + 8 * ($i + 1)) }
+fn x_frame() -> entier { retour 688 }
+# Cadre d'une fonction COMPILÉE : il doit couvrir ses slots (16+8k), le scratch
+# binaire par profondeur (144+64d), les arguments au-delà de 4 et l'espace
+# d'ombre (32). L'ancien cadre fixe (688) laissait les slots profonds SOUS rsp :
+# mesuré sur n_slots=100 : slot 99 écrit à 7, relu 6 après un appel.
+fn x_frame_fn($f: entier) -> entier {
+  $n = 8 * $x_fnslot[$f] + 48
+  si ($n < 2048) { $n = 2048 }
+  # ABI Win64 : RSP doit être 16-aligné AU POINT D'APPEL. Le prologue fait
+  # push rbp (8 octets) puis sub rsp, n : n doit donc être multiple de 16,
+  # sinon tous les appels de la fonction (et de ses callees) sont décalés de 8.
+  $r = $n % 16
+  si ($r != 0) { $n = $n + 16 - $r }
+  retour $n
+}
+$argregs = [1, 2, 8, 9]    # RCX, RDX, R8, R9
+
+# ── État RIR ───────────────────────────────────────────────────────────────
+$x_fn = [0 : chaine]
+$x_fnslot = [0 : entier]
+$x_fnam = [0 : table]                   # f -> table(nom -> index de slot)
+$x_fop = [0 : entier]
+$x_fnop = [0 : entier]
+$x_flbl = [0 : entier]
+$x_endlbl = [0 : entier]
+$x_fparam = [0 : entier]
+$x_ops = [0 : chaine]
+$x_oplbl = [0 : entier]
+
+fn x_noms($s: chaine) -> chaine {
+  $n = longueur($s)
+  $p = 0
+  $res = ""
+  tant_que ($p < $n) {
+    si (x_sub($s, $p, $p + 1) == "[") {
+      $q = $p + 1
+      tant_que ($q < $n et x_sub($s, $q, $q + 1) != "]") { $q = $q + 1 }
+      $ix = x_sub($s, $p + 1, $q)
+      $p = $q + 1
+      tant_que ($p < $n et x_sub($s, $p, $p + 1) == " ") { $p = $p + 1 }
+      $q = $p
+      tant_que ($q < $n et x_sub($s, $q, $q + 1) != " ") { $q = $q + 1 }
+      $nm = x_sub($s, $p, $q)
+      si (longueur($res) > 0) { $res = $res + "|" }
+      $res = $res + $ix + ":" + $nm
+      $p = $q
+    } sinon { $p = $p + 1 }
+  }
+  retour $res
+}
+# x_noms_tab — même parcours que x_noms, mais construit la TABLE nom -> index
+# une seule fois : x_slot_of devient un lookup O(1) sans aucune copie de
+# suffixe ni de chaîne intermédiaire (l'ancien x_slot_of matérialisait tout le
+# suffixe restant à chaque entrée : O(n²) par recherche, mesuré 1 250 816 Kio
+# de RSS sur $principal contre 87 776 Kio avec la table noms tronquée).
+fn x_noms_tab($s: chaine) -> table {
+  $n = longueur($s)
+  $p = 0
+  $res = table()
+  tant_que ($p < $n) {
+    si (x_sub($s, $p, $p + 1) == "[") {
+      $q = $p + 1
+      tant_que ($q < $n et x_sub($s, $q, $q + 1) != "]") { $q = $q + 1 }
+      $ix = x_sub($s, $p + 1, $q)
+      $p = $q + 1
+      tant_que ($p < $n et x_sub($s, $p, $p + 1) == " ") { $p = $p + 1 }
+      $q = $p
+      tant_que ($q < $n et x_sub($s, $q, $q + 1) != " ") { $q = $q + 1 }
+      $nm = x_sub($s, $p, $q)
+      # même sémantique que le scan : la PREMIÈRE occurrence d'un nom gagne.
+      si (non cle_existe($res, $nm)) { inserer($res, $nm, $ix) }
+      $p = $q
+    } sinon { $p = $p + 1 }
+  }
+  retour $res
+}
+fn x_slot_of($f: entier, $nom: chaine) -> entier {
+  $t = $x_fnam[$f]
+  si (cle_existe($t, $nom)) { retour x_ent(chaine($t[$nom])) }
+  retour -1
+}
+fn x_func_lbl($nom: chaine) -> entier {
+  $i = 0
+  tant_que ($i < longueur($x_fn)) {
+    si ($x_fn[$i] == $nom) { retour $x_flbl[$i] }
+    $i = $i + 1
+  }
+  retour -1
+}
+fn x_cible($f: entier, $tok: chaine) -> entier {
+  $c = x_ent($tok)
+  si ($c >= $x_fnop[$f]) { retour $x_endlbl[$f] }
+  retour $x_oplbl[$x_fop[$f] + $c]
+}
+fn x_cond($op: chaine) -> entier {
+  # 0 = sete, 1 = setne, 4 = setl, 5 = setge, 6 = setg, 7 = setle
+  si ($op == "==") { retour 148 }
+  si ($op == "!=") { retour 149 }
+  si ($op == "<") { retour 156 }
+  si ($op == ">=") { retour 157 }
+  si ($op == ">") { retour 159 }
+  si ($op == "<=") { retour 158 }
+  retour -1
+}
+fn x_jcc_cond($op: chaine) -> entier {
+  # Codes 0F 8x pour l'enregistrement des conditions dans x_op.
+  si ($op == "==") { retour 132 }
+  si ($op == "!=") { retour 133 }
+  si ($op == "<") { retour 140 }
+  si ($op == ">=") { retour 141 }
+  si ($op == ">") { retour 143 }
+  si ($op == "<=") { retour 142 }
+  retour 132
+}
+
+# ── Valeurs étiquetées : tables de dispatch et petits encodeurs ────────────
+$x_lst_lbl = 0
+$x_idx_lbl = 0
+$x_binop_lbl = 0
+$x_truth_lbl = 0
+$x_prim_defaut_lbl = 0
+$x_prim_inconnues = [0 : chaine]
+
+fn x_call_lbl($l: entier) -> entier { retour x_branch(232, $l) }
+# mov qword [rsp+disp32], reg64  (REX.W 89 /r, SIB sans index)
+fn x_stq_rsp($disp: entier, $reg: entier) -> entier {
+  $r = 0; si ($reg >= 8) { $r = 1 }
+  x_rex(1, $r, 0, 0); xb(137)
+  xb(128 + (($reg % 8) * 8) + 4)
+  xb(36)                            # SIB: index=aucun(100), base=RSP(100)
+  x_imm32($disp)
+  retour 0
+}
+# Arguments 5..n sur la pile : [rsp+40+8*(i-4)] (shadow space = [rsp+8..39]).
+fn x_charger_args($d: entier, $k: entier) -> entier {
+  $i = 0
+  tant_que ($i < $k et $i < 4) {
+    x_mem(139, $argregs[$i], x_arg_off($d, $i))
+    $i = $i + 1
+  }
+  tant_que ($i < $k) {
+    x_mem(139, 10, x_arg_off($d, $i))
+    x_stq_rsp(40 + 8 * ($i - 4), 10)
+    $i = $i + 1
+  }
+  retour 0
+}
+fn x_binop_code($op: chaine) -> entier {
+  si ($op == "+") { retour 0 }
+  si ($op == "-") { retour 1 }
+  si ($op == "*") { retour 2 }
+  si ($op == "/" ou $op == "//" ou $op == "div") { retour 3 }
+  si ($op == "%") { retour 4 }
+  si ($op == "^") { retour 5 }
+  si ($op == "==") { retour 6 }
+  si ($op == "!=") { retour 7 }
+  si ($op == "<") { retour 8 }
+  si ($op == "<=") { retour 9 }
+  si ($op == ">") { retour 10 }
+  si ($op == ">=") { retour 11 }
+  si ($op == "et") { retour 12 }
+  si ($op == "ou") { retour 13 }
+  retour -1
+}
+# Primitives du catalogue RIR : une étiquette émise par primitive.
+$prim_longueur_lbl = 0
+$prim_joindre_lbl = 0
+$prim_sous_lbl = 0
+$prim_chaine_lbl = 0
+$prim_entier_lbl = 0
+$prim_quitter_lbl = 0
+$prim_lire_lbl = 0
+$prim_lire_texte_lbl = 0
+$prim_ordre_lbl = 0
+$prim_argument_lbl = 0
+$prim_ecrire_lbl = 0
+$prim_ecrire_bytes_lbl = 0
+$prim_inserer_lbl = 0
+$prim_caractere_lbl = 0
+$prim_nbargs_lbl = 0
+$prim_table_lbl = 0
+$prim_partie_lbl = 0
+$prim_hasard_lbl = 0
+$prim_temps_lbl = 0
+$prim_flottant_lbl = 0
+$prim_graine_lbl = 0
+$prim_erreur_lbl = 0
+$prim_supprimer_lbl = 0
+$prim_ecriretexte_lbl = 0
+$prim_cleexiste_lbl = 0
+$prim_lireoct_lbl = 0
+$prim_ecrirebin_lbl = 0
+$prim_repertoire_lbl = 0
+$prim_creerrep_lbl = 0
+$x_helper_pathbuf = 0
+$x_helper_alloc = 0
+$x_helper_mkstr = 0
+
+fn x_prim_lbl($nom: chaine) -> entier {
+  si ($nom == "longueur") { retour $prim_longueur_lbl }
+  si ($nom == "joindre") { retour $prim_joindre_lbl }
+  si ($nom == "sous_chaine") { retour $prim_sous_lbl }
+  si ($nom == "chaine") { retour $prim_chaine_lbl }
+  si ($nom == "entier") { retour $prim_entier_lbl }
+  si ($nom == "quitter") { retour $prim_quitter_lbl }
+  si ($nom == "lire_texte") { retour $prim_lire_texte_lbl }
+  si ($nom == "ordre") { retour $prim_ordre_lbl }
+  si ($nom == "argument") { retour $prim_argument_lbl }
+  si ($nom == "ecrire_bytes") { retour $prim_ecrire_bytes_lbl }
+  si ($nom == "inserer") { retour $prim_inserer_lbl }
+  si ($nom == "caractere") { retour $prim_caractere_lbl }
+  si ($nom == "nb_arguments") { retour $prim_nbargs_lbl }
+  si ($nom == "table") { retour $prim_table_lbl }
+  si ($nom == "partie_entiere") { retour $prim_partie_lbl }
+  si ($nom == "hasard") { retour $prim_hasard_lbl }
+  si ($nom == "temps") { retour $prim_temps_lbl }
+  si ($nom == "flottant") { retour $prim_flottant_lbl }
+  si ($nom == "graine") { retour $prim_graine_lbl }
+  si ($nom == "afficher_erreur") { retour $prim_erreur_lbl }
+  si ($nom == "supprimer") { retour $prim_supprimer_lbl }
+  si ($nom == "ecrire_texte") { retour $prim_ecriretexte_lbl }
+  si ($nom == "cle_existe") { retour $prim_cleexiste_lbl }
+  si ($nom == "lire_octets") { retour $prim_lireoct_lbl }
+  si ($nom == "ecrire_binaire") { retour $prim_ecrirebin_lbl }
+  si ($nom == "repertoire") { retour $prim_repertoire_lbl }
+  si ($nom == "creer_repertoire") { retour $prim_creerrep_lbl }
+  retour -1
+}
+
+# ── Évaluateur d'expressions : résultat dans RAX ───────────────────────────
+fn x_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
+  si (longueur($x_err) > 0) { retour -1 }
+  $n = longueur($t)
+  si ($pos >= $n) { retour x_fail("expression vide") }
+  $tk = $t[$pos]
+  si ($tk == "(") {
+    $head = $t[$pos + 1]
+    si ($head == "n" ou $head == "entier" ou $head == "f" ou $head == "flottant") {
+      x_movimm(0, 8 * x_ent($t[$pos + 2]))   # entier étiqueté n<<3
+      retour $pos + 4
+    }
+    si ($head == "b") {
+      $v = 4
+      si ($t[$pos + 2] == "vraie") { $v = 12 }  # booléen étiqueté (tag 4)
+      x_movimm(0, $v)
+      retour $pos + 3
+    }
+    si ($head == "s") {
+      x_emit_chaine_lit($t[$pos + 2])
+      retour $pos + 4
+    }
+    # (c R I) = complexe R + I·i : littéral constant. Le moteur self-host n'a
+    # pas de type complexe (l'émetteur ELF ne le gère pas non plus) : on rend
+    # la FORME AFFICHABLE du moteur natif sous forme de chaîne, et un entier
+    # quand la partie imaginaire est nulle. L'arithmétique sur ces valeurs
+    # n'est pas celle des complexes (limite documentée).
+    si ($head == "c") {
+      $cr = x_ent($t[$pos + 2])
+      $ci = x_ent($t[$pos + 3])
+      si ($ci == 0) { x_movimm(0, 8 * $cr) }
+      sinon {
+        $txt = ""
+        si ($cr != 0) { $txt = chaine($cr) }
+        si ($ci > 0) {
+          si (longueur($txt) > 0) { $txt = $txt + "+" }
+          si ($ci == 1) { $txt = $txt + "i" } sinon { $txt = $txt + chaine($ci) + "i" }
+        } sinon {
+          si ($ci == -1) { $txt = $txt + "-i" } sinon { $txt = $txt + chaine($ci) + "i" }
+        }
+        x_emit_chaine_lit("\"" + $txt + "\"")
+      }
+      retour $pos + 5
+    }
+    si ($head == "lst" ou $head == "liste") {
+      $p = $pos + 2
+      $k = 0
+      tant_que ($p < $n et x_elt_ch($t, $p) != ")") {
+        $p = x_eval($t, $p, $d + 1, $f)
+        si ($p < 0) { retour -1 }
+        x_mem(137, 0, x_bin_off($d) + 8 * $k)   # valeurs dans le scratch
+        $k = $k + 1
+      }
+      # x_make_list : RCX = nombre d'éléments, RDX = adresse des valeurs
+      x_movimm(1, $k)
+      x_mem(141, 2, x_bin_off($d))
+      x_call_lbl($x_lst_lbl)
+      retour $p + 1
+    }
+    # forme vide : (lstvide <ty>) — un seul jeton de type puis ')'.
+    si ($head == "lstvide") {
+      # RCX = 0 éléments, RDX = adresse du scratch → même x_make_list.
+      x_movimm(1, 0)
+      x_mem(141, 2, x_bin_off($d))
+      x_call_lbl($x_lst_lbl)
+      $p = $pos + 2
+      tant_que ($p < $n et x_elt_ch($t, $p) != ")") { $p = $p + 1 }
+      retour $p + 1
+    }
+    si ($head == "idx") {
+      $p = x_eval($t, $pos + 2, $d + 1, $f)
+      si ($p < 0) { retour -1 }
+      x_mem(137, 0, x_bin_off($d))
+      $p = x_eval($t, $p, $d + 1, $f)
+      si ($p < 0) { retour -1 }
+      x_mov(2, 0)                              # RDX = index étiqueté
+      x_mem(139, 1, x_bin_off($d))             # RCX = conteneur
+      x_call_lbl($x_idx_lbl)
+      retour $p + 1
+    }
+    si ($head == "slot") {
+      x_mem(139, 0, x_slot_off(x_ent($t[$pos + 2])))
+      retour $pos + 3
+    }
+    si ($head == "v") {
+      $sl = x_slot_of($f, $t[$pos + 2])
+      si ($sl < 0) { x_movimm(0, 0)
+      } sinon { x_mem(139, 0, x_slot_off($sl)) }
+      retour $pos + 4
+    }
+    si ($head == "bin") {
+      $op = $t[$pos + 2]
+      $code = x_binop_code($op)
+      si ($code < 0) { retour x_fail("op bin non couverte : " + $op) }
+      $p = x_eval($t, $pos + 3, $d + 1, $f)
+      si ($p < 0) { retour -1 }
+      x_mem(137, 0, x_bin_off($d))       # sauvegarde gauche
+      $p = x_eval($t, $p, $d + 1, $f)
+      si ($p < 0) { retour -1 }
+      x_mov(2, 0)                        # RDX = droite étiquetée
+      x_mem(139, 1, x_bin_off($d))       # RCX = gauche étiquetée
+      x_movimm(8, $code)                 # R8 = opcode
+      x_call_lbl($x_bin_lbl[$code])
+      retour $p + 1
+    }
+    si ($head == "app" ou $head == "appel" ou $head == "appel_rir") {
+      $nom = $t[$pos + 2]
+      $p = $pos + 3
+      $k = 0
+      tant_que ($p < $n et x_elt_ch($t, $p) != ")") {
+        $p = x_eval($t, $p, $d + 1, $f)
+        si ($p < 0) { retour -1 }
+        x_mem(137, 0, x_arg_off($d, $k))
+        $k = $k + 1
+      }
+      $lbl = x_func_lbl($nom)
+      $prim = -1
+      si ($lbl < 0) {
+        # /dev/stdout et /dev/stderr n'existent pas sous Windows : CreateFileA
+        # échoue et l'écriture est SILENCIEUSE (mesuré : `rose.exe version`
+        # n'affichait rien sur windows-latest). On route le littéral vers les
+        # handles standards Win32.
+        $std = -1
+        si (($nom == "ecrire_bytes" ou $nom == "ecrire_texte") et $pos + 5 < $n et $t[$pos + 3] == "(" et $t[$pos + 4] == "s") {
+          si ($t[$pos + 5] == "\"/dev/stdout\"") { $std = $h_ecrire_std }
+          sinon si ($t[$pos + 5] == "\"/dev/stderr\"") { $std = $h_ecrire_err }
+        }
+        si ($std >= 0) {
+          $lbl = $std
+        } sinon {
+        $prim = x_prim_lbl($nom)
+        si ($prim < 0) {
+          joindre($x_prim_inconnues, $nom)
+          $prim = $x_prim_defaut_lbl
+        }
+        $lbl = $prim
+        }
+      }
+      x_charger_args($d, $k)
+      x_call_lbl($lbl)
+      retour $p + 1
+    }
+    si ($head == "neg" ou $head == "uni") {
+      $p = $pos + 2
+      si ($head == "uni") { $p = $pos + 3 }
+      $p = x_eval($t, $p, $d + 1, $f)
+      si ($p < 0) { retour -1 }
+      xb(72); xb(247); xb(216)           # neg rax (n<<3 -> -n<<3)
+      retour $p + 1
+    }
+    si ($head == "non") {
+      $p = x_eval($t, $pos + 2, $d + 1, $f)
+      si ($p < 0) { retour -1 }
+      x_call_lbl($x_truth_lbl)
+      xb(72); xb(133); xb(192)           # test rax, rax
+      xb(15); xb(148); xb(192)           # sete al
+      x_shl_rax(3); xb(72); xb(131); xb(200); xb(4)   # booléen tag 4
+      retour $p + 1
+    }
+    retour x_fail("forme non couverte : " + $head)
+  }
+  si ($tk == "slot") { x_mem(139, 0, x_slot_off(x_ent($t[$pos + 1]))); retour $pos + 2 }
+  si ($tk == "entier" ou $tk == "n" ou $tk == "flottant") { x_movimm(0, 8 * x_ent($t[$pos + 1])); retour $pos + 2 }
+  si ($tk == "v") {
+    $sl = x_slot_of($f, $t[$pos + 1])
+    si ($sl < 0) { x_movimm(0, 0)
+    } sinon { x_mem(139, 0, x_slot_off($sl)) }
+    retour $pos + 2
+  }
+  si ($tk == "b") {
+    $v = 4
+    si ($t[$pos + 1] == "vraie") { $v = 12 }
+    x_movimm(0, $v)
+    retour $pos + 2
+  }
+  x_movimm(0, 8 * x_ent($tk))
+  retour $pos + 1
+}
+
+# ── Opérations RIR ─────────────────────────────────────────────────────────
+fn x_op($op: chaine, $f: entier, $principal: entier, $printl: entier) -> entier {
+  $a = ""
+  si (x_sub($op, 0, 12) == "affect slot ") { $a = x_trim(x_sub($op, 12, longueur($op))) }
+  si (x_sub($op, 0, 16) == "affect_ast slot ") { $a = x_trim(x_sub($op, 16, longueur($op))) }
+  si (longueur($a) > 0) {
+    $eq = x_pos($a, "=")
+    $sl = x_ent(x_sub($a, 0, $eq))
+    $rhs = x_trim(x_sub($a, $eq + 1, longueur($a)))
+    x_eval(x_tokens($rhs), 0, 0, $f)
+    x_mem(137, 0, x_slot_off($sl))
+    retour 0
+  }
+  $t = x_tokens($op)
+  $head = $t[0]
+  si ($head == "expr") { x_eval($t, 1, 0, $f); retour 0 }
+  si ($head == "saut") { x_branch(233, x_cible($f, $t[1])); retour 0 }
+  si ($head == "saut_si_faux" ou $head == "saut_si_faux_abstrait") {
+    x_eval($t, 2, 0, $f)
+    x_call_lbl($x_truth_lbl)             # vérité étiquetée (chaîne/liste/table)
+    xb(72); xb(133); xb(192)             # test rax, rax
+    x_branch(132, x_cible($f, $t[1]))    # je cible
+    retour 0
+  }
+  si ($head == "bloc") { retour 0 }      # bloc RIR imbriqué : marqueur sans effet
+  si ($head == "retour" ou $head == "retour_abstrait") {
+    x_eval($t, 1, 0, $f)
+    x_epilogue()
+    retour 0
+  }
+  si ($head == "afficher" ou $head == "afficher_abstrait") {
+    x_eval($t, 1, 0, $f)
+    x_mov(1, 0)                          # RCX = valeur à afficher
+    x_call_lbl($printl)
+    retour 0
+  }
+  retour x_fail("op non couverte : " + $op)
+}
+
+fn x_compile_fonction($f: entier, $principal: entier, $printl: entier) -> entier {
+  x_mark($x_flbl[$f])
+  x_prologue(x_frame_fn($f))
+  $i = 0
+  tant_que ($i < $x_fparam[$f] et $i < 4) {
+    x_mem(137, $argregs[$i], x_slot_off($i))
+    $i = $i + 1
+  }
+  # UNIVERSALITE : les noms `repertoire` / `creer_repertoire` sont des
+  # conventions de la couche briques/systeme. Le corps Rose (renvoyant "."
+  # sur ELF/WASM/Android) est REMPLACÉ ici par l'appel Win32 réel sur PE.
+  si ($x_fn[$f] == "repertoire") {
+    x_call_lbl($h_dir_current)
+    x_epilogue()
+    retour 0
+  }
+  si ($x_fn[$f] == "creer_repertoire") {
+    x_mem(139, 1, x_slot_off(0))
+    x_call_lbl($h_dir_create)
+    x_epilogue()
+    retour 0
+  }
+  # reg_ecrire(hKey, lpValueName*, lpData*, cbData) : APPEL RÉEL à
+  # ADVAPI32!RegSetValueExW via l'IAT (index 18). Aucun .reg, aucun stub.
+  si ($x_fn[$f] == "reg_ecrire") {
+    x_mem(137, 1, -8)
+    x_mem(137, 2, -16)
+    x_mem(137, 8, -24)
+    x_mem(137, 9, -32)
+    x_call_lbl($h_reg_set)
+    x_epilogue()
+    retour 0
+  }
+  $i = 0
+  tant_que ($i < $x_fnop[$f]) {
+    x_mark($x_oplbl[$x_fop[$f] + $i])
+    x_op($x_ops[$x_fop[$f] + $i], $f, $principal, $printl)
+    si (longueur($x_err) > 0) { retour -1 }
+    $i = $i + 1
+  }
+  x_mark($x_endlbl[$f])
+  si ($f == $principal) {
+    xb(49); xb(201)                      # xor ecx, ecx
+    x_call_iat(2)                        # ExitProcess(0)
+    xb(195)                              # ret (non atteint)
+  } sinon {
+    x_epilogue()
+  }
+  retour 0
+}
+
+# print_i64 — RAX = entier signé ; WriteFile(GetStdHandle(-11), buf, len, &n, 0).
+fn x_emit_print($lbl: entier) -> entier {
+  $SIGN = -136
+  $HANDLE = -144
+  $WRITTEN = -152
+  $BUFEND = -96                          # tampon 32 octets : -128..-97
+  $Lz = x_new()
+  $Lp = x_new()
+  $Lc = x_new()
+  $Lloop = x_new()
+  $Ldone = x_new()
+  $Lwrite = x_new()
+  x_mark($lbl)
+  x_prologue(x_frame())
+  # r11d = 0 ; [SIGN] = 0
+  xb(69); xb(49); xb(219)                # xor r11d, r11d
+  x_mem(137, 11, $SIGN)
+  xb(72); xb(133); xb(192)               # test rax, rax
+  x_branch(132, $Lz)                     # jz zéro
+  x_branch(137, $Lp)                     # jns positif
+  xb(72); xb(247); xb(216)               # neg rax
+  x_movimm(11, 1)
+  x_mem(137, 11, $SIGN)
+  x_branch(233, $Lc)
+  x_mark($Lz)
+  x_byte_imm($BUFEND - 1, 48)            # '0'
+  x_movimm(10, 1)                        # r10 = pointeur début
+  x_movimm(9, 1)                         # r9 = longueur
+  x_branch(233, $Lwrite)
+  x_mark($Lp)
+  x_mark($Lc)
+  x_mem(141, 10, $BUFEND)                # lea r10, [rbp+BUFEND]
+  xb(69); xb(49); xb(201)                # xor r9d, r9d
+  x_mark($Lloop)
+  xb(72); xb(133); xb(192)               # test rax, rax
+  x_branch(132, $Ldone)
+  xb(72); xb(49); xb(210)                # xor rdx, rdx
+  x_movimm(8, 10)
+  xb(73); xb(247); xb(240)               # div r8
+  xb(128); xb(194); xb(48)               # add dl, '0'
+  x_subi(10, 1)
+  xb(65); xb(136); xb(18)                # mov [r10], dl
+  x_addi(9, 1)
+  x_branch(233, $Lloop)
+  x_mark($Ldone)
+  xb(72); xb(131); xb(189); x_imm32($SIGN); xb(0)  # cmp qword [SIGN], 0
+  x_branch(132, $Lwrite)
+  x_subi(10, 1)
+  xb(65); xb(198); xb(2); xb(45)         # mov byte [r10], 0x2D  ('-')
+  x_addi(9, 1)
+  x_mark($Lwrite)
+  # GetStdHandle(STD_OUTPUT_HANDLE = -11)
+  xb(185); xb(245); xb(255); xb(255); xb(255)      # mov ecx, -11
+  x_call_iat(0)
+  x_mem(137, 0, $HANDLE)
+  # WriteFile(handle, r10, len, &written, NULL)
+  x_mem(139, 1, $HANDLE)
+  x_mov(2, 10)                           # rdx = tampon
+  x_mov(8, 9)                            # r8 = longueur
+  x_mem(141, 9, $WRITTEN)                # lea r9, [rbp+WRITTEN]
+  xb(72); xb(199); xb(68); xb(36); xb(32); x_imm32(0)  # mov qword [rsp+32], 0
+  x_call_iat(1)
+  x_epilogue()
+  retour 0
+}
+
+# ── Runtime des valeurs étiquetées x64 ─────────────────────────────────────
+fn x_utf8_of($cp: entier) -> liste<entier> {
+  $r = [0 : entier]
+  si ($cp < 128) {
+    joindre($r, $cp)
+  } sinon si ($cp < 2048) {
+    joindre($r, 192 + partie_entiere($cp / 64))
+    joindre($r, 128 + ($cp % 64))
+  } sinon si ($cp < 65536) {
+    joindre($r, 224 + partie_entiere($cp / 4096))
+    joindre($r, 128 + (partie_entiere($cp / 64) % 64))
+    joindre($r, 128 + ($cp % 64))
+  } sinon {
+    joindre($r, 240 + partie_entiere($cp / 262144))
+    joindre($r, 128 + (partie_entiere($cp / 4096) % 64))
+    joindre($r, 128 + (partie_entiere($cp / 64) % 64))
+    joindre($r, 128 + ($cp % 64))
+  }
+  retour $r
+}
+fn x_unescape($tok: chaine) -> chaine {
+  $n = longueur($tok)
+  si ($n < 2) { retour "" }
+  $s = sous_chaine($tok, 1, $n - 1)
+  $parts = [""]
+  $i = 0
+  $ln = longueur($s)
+  tant_que ($i < $ln) {
+    $c = sous_chaine($s, $i, $i + 1)
+    si ($c == "\\") {
+      $i = $i + 1
+      si ($i < $ln) {
+        $d = sous_chaine($s, $i, $i + 1)
+        si ($d == "n") { joindre($parts, caractere(10))
+        } sinon si ($d == "t") { joindre($parts, caractere(9))
+        } sinon si ($d == "r") { joindre($parts, caractere(13))
+        } sinon si ($d == "0") { joindre($parts, caractere(0))
+        } sinon { joindre($parts, $d) }
+      }
+    } sinon { joindre($parts, $c) }
+    $i = $i + 1
+  }
+  retour pe_join($parts, 1, longueur($parts))
+}
+# Émet le code qui construit un descripteur de chaîne pour un littéral RIR.
+fn x_emit_chaine_lit($tok: chaine) -> entier {
+  $s = x_unescape($tok)
+  $oct = [0 : entier]
+  $i = 0
+  $ncp = longueur($s)
+  tant_que ($i < $ncp) {
+    $part = x_utf8_of(ordre(sous_chaine($s, $i, $i + 1)))
+    $j = 0
+    tant_que ($j < longueur($part)) { joindre($oct, $part[$j]); $j = $j + 1 }
+    $i = $i + 1
+  }
+  $nb = longueur($oct)
+  $sz = partie_entiere((24 + $nb + 7) / 8) * 8
+  x_call_iat(3)                              # GetProcessHeap
+  x_mov(1, 0)                                # RCX = heap
+  xb(72); xb(49); xb(210)                    # xor rdx, rdx
+  x_movimm(8, $sz)                           # R8 = taille
+  x_call_iat(4)                              # HeapAlloc -> RAX
+  x_movimm(10, 1)
+  x_stq_rax(0, 10)                           # [0] = tag 1
+  x_movimm(10, $ncp)
+  x_stq_rax(8, 10)                           # [8] = points de code
+  x_movimm(10, $nb)
+  x_stq_rax(16, 10)                          # [16] = octets
+  $k = 0
+  tant_que ($k < $nb) { x_stb_rax(24 + $k, $oct[$k]); $k = $k + 1 }
+  xb(72); xb(131); xb(200); xb(1)            # or rax, 1
+  retour 0
+}
+# x_alloc(RCX = taille) -> RAX = pointeur brut aligné 8
+fn x_emit_alloc($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(64)
+  x_mem(137, 1, -8)                          # sauvegarde taille
+  x_call_iat(3)                              # GetProcessHeap
+  x_mov(1, 0)
+  xb(72); xb(49); xb(210)
+  x_mem(139, 8, -8)
+  x_call_iat(4)                              # HeapAlloc
+  x_epilogue()
+  retour 0
+}
+# x_free(RCX = pointeur) -> vide
+fn x_emit_free($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(64)
+  x_mem(137, 1, -8)
+  x_call_iat(3)
+  x_mov(1, 0)
+  xb(72); xb(49); xb(210)                    # xor rdx, rdx : dwFlags = 0
+  x_mem(139, 8, -8)
+  x_call_iat(5)                              # HeapFree
+  x_epilogue()
+  retour 0
+}
+# x_make_str(RCX=src, RDX=ncp, R8=noct) -> RAX = chaîne étiquetée
+fn x_emit_make_str($lbl: entier, $alloc: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(80)
+  x_mem(137, 1, -8)
+  x_mem(137, 2, -16)
+  x_mem(137, 8, -24)
+  x_mem(139, 0, -24)                         # noct
+  x_addi(0, 31)                              # 24 + noct, arrondi à 8
+  xb(72); xb(131); xb(224); xb(248)          # and rax, -8
+  x_mem(137, 0, -32)
+  x_mem(139, 1, -32)
+  x_call_lbl($alloc)
+  x_mem(137, 0, -40)                         # descripteur
+  x_movimm(10, 1)
+  x_stq_rax(0, 10)
+  x_mem(139, 10, -16)
+  x_stq_rax(8, 10)
+  x_mem(139, 10, -24)
+  x_stq_rax(16, 10)
+  x_mem(139, 1, -8)                          # restaure RCX = pointeur source (écrasé par x_mem(139,1,-32) à l'alloc)
+  x_movimm(9, 0)                             # i = 0
+  $Lloop = x_new()
+  $Ldone = x_new()
+  x_mark($Lloop)
+  x_mem(139, 10, -24)
+  x_cmp(9, 10)
+  x_branch(131, $Ldone)                      # jae
+  # r10b = [src + i]
+  xb(70); xb(138); xb(20); xb(9)             # mov r10b, [rcx+r9]  (SIB 0x09: index=RCX->R9, base=RCX)
+  # [dst + 24 + i] = r10b
+  xb(70); xb(136); xb(84); xb(8); xb(24)     # mov [rax+r9+24], r10b  (disp8 24)
+  x_addi(9, 1)
+  x_branch(233, $Lloop)
+  x_mark($Ldone)
+  x_mem(139, 0, -40)
+  xb(72); xb(131); xb(200); xb(1)            # or rax, 1
+  x_epilogue()
+  retour 0
+}
+# x_truth(RAX) -> RAX = 0 ou 8
+fn x_emit_truth($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(64)
+  x_mem(137, 0, -8)
+  x_mov(10, 0)
+  xb(73); xb(131); xb(226); xb(7)            # and r10, 7
+  $Lint = x_new()
+  $Lstr = x_new()
+  $Llst = x_new()
+  $Ltab = x_new()
+  $Lvrai = x_new()
+  $Lfaux = x_new()
+  $Lbool = x_new()
+  $Lfin_truth = x_new()
+  xb(77); xb(131); xb(250); xb(0)            # cmp r10b, 0
+  x_branch(132, $Lint)
+  xb(77); xb(131); xb(250); xb(1)
+  x_branch(132, $Lstr)
+  xb(77); xb(131); xb(250); xb(2)
+  x_branch(132, $Llst)
+  xb(77); xb(131); xb(250); xb(3)
+  x_branch(132, $Ltab)
+  xb(77); xb(131); xb(250); xb(4)
+  x_branch(132, $Lbool)
+  x_branch(233, $Lfaux)
+  x_mark($Lint)
+  x_mem(139, 0, -8)
+  xb(72); xb(133); xb(192)
+  x_branch(132, $Lfaux)
+  x_branch(233, $Lvrai)
+  x_mark($Lstr)
+  x_mem(139, 0, -8)
+  xb(72); xb(131); xb(224); xb(248)          # and rax, -8
+  x_ldq_rax(0, 8)
+  xb(72); xb(133); xb(192)
+  x_branch(132, $Lfaux)
+  x_branch(233, $Lvrai)
+  x_mark($Llst)
+  x_mem(139, 0, -8)
+  xb(72); xb(131); xb(224); xb(248)
+  x_ldq_rax(0, 8)
+  xb(72); xb(133); xb(192)
+  x_branch(132, $Lfaux)
+  x_branch(233, $Lvrai)
+  x_mark($Ltab)
+  x_mem(139, 0, -8)
+  xb(72); xb(131); xb(224); xb(248)
+  x_ldq_rax(0, 8)
+  xb(72); xb(133); xb(192)
+  x_branch(132, $Lfaux)
+  x_mark($Lbool)
+  x_mem(139, 0, -8)
+  x_sar_rax(3)
+  xb(72); xb(133); xb(192)
+  x_branch(132, $Lfaux)
+  x_mark($Lvrai)
+  x_movimm(0, 8)
+  x_branch(233, $Lfin_truth)
+  x_mark($Lfaux)
+  x_movimm(0, 0)
+  x_mark($Lfin_truth)
+  x_epilogue()
+  retour 0
+}
+# x_len(RAX) -> RAX = longueur étiquetée (ncp / len / 0)
+fn x_emit_len($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(64)
+  x_mem(137, 0, -8)
+  x_mov(10, 0)
+  xb(73); xb(131); xb(226); xb(7)
+  $Lp = x_new()
+  $Lz = x_new()
+  $Lf = x_new()
+  xb(77); xb(131); xb(250); xb(0)
+  x_branch(132, $Lz)
+  x_mark($Lp)
+  x_mem(139, 0, -8)
+  xb(72); xb(131); xb(224); xb(248)
+  x_ldq_rax(0, 8)
+  x_shl_rax(3)
+  x_branch(233, $Lf)
+  x_mark($Lz)
+  x_movimm(0, 0)
+  x_mark($Lf)
+  x_epilogue()
+  retour 0
+}
+
+# x_make_list(RCX=count, RDX=src) -> RAX = liste étiquetée
+fn x_emit_make_list($lbl: entier, $alloc: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(96)
+  x_mem(137, 1, -8)
+  x_mem(137, 2, -16)
+  x_mem(139, 0, -8)                          # rax = count
+  x_addi(0, 8)                               # capacité = count + 8
+  x_mem(137, 0, -24)
+  x_movimm(1, 32)                            # descripteur = 32 octets
+  x_call_lbl($alloc)                         # descripteur 32 octets
+  x_mem(137, 0, -32)
+  x_mem(139, 0, -24)
+  x_shl_rax(3)
+  x_mem(137, 0, -40)
+  x_mem(139, 1, -40)
+  x_call_lbl($alloc)                         # tableau de valeurs
+  x_mem(137, 0, -48)
+  x_mem(139, 0, -32)
+  x_movimm(10, 2)
+  x_stq_rax(0, 10)
+  x_mem(139, 10, -8)
+  x_stq_rax(8, 10)
+  x_mem(139, 10, -24)
+  x_stq_rax(16, 10)
+  x_mem(139, 10, -48)
+  x_stq_rax(24, 10)
+  x_movimm(9, 0)
+  $Lloop = x_new()
+  $Ldone = x_new()
+  x_mem(139, 2, -16)                         # RDX = src (clobberé par les alloc)
+  x_mark($Lloop)
+  x_mem(139, 10, -8)
+  x_cmp(9, 10)
+  x_branch(131, $Ldone)
+  xb(78); xb(139); xb(20); xb(202)           # mov r10, [rdx+r9*8]
+  x_mem(139, 0, -48)
+  xb(78); xb(137); xb(20); xb(200)           # mov [rax+r9*8], r10
+  x_addi(9, 1)
+  x_branch(233, $Lloop)
+  x_mark($Ldone)
+  x_mem(139, 0, -32)
+  xb(72); xb(131); xb(200); xb(2)            # or rax, 2
+  x_epilogue()
+  retour 0
+}
+# x_concat(RCX, RDX) -> RAX = concaténation de deux chaînes étiquetées
+fn x_emit_concat($lbl: entier, $alloc: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(128)                           # slots -80/-88 hors espace d'ombre
+  x_mem(137, 1, -8)
+  x_mem(137, 2, -16)
+  # ncp1/noct1 puis ncp2/noct2 (base rax = descripteur masqué)
+  x_mov(0, 1); xb(72); xb(131); xb(224); xb(248)
+  x_ldq_rax(10, 8);  x_mem(137, 10, -80)
+  x_ldq_rax(10, 16); x_mem(137, 10, -24)
+  x_mov(0, 2); xb(72); xb(131); xb(224); xb(248)
+  x_ldq_rax(10, 8);  x_mem(137, 10, -88)
+  x_ldq_rax(10, 16); x_mem(137, 10, -32)
+  x_movimm(0, 24)
+  x_mem(139, 10, -24); x_add(0, 10)
+  x_mem(139, 10, -32); x_add(0, 10)
+  x_addi(0, 7)
+  xb(72); xb(131); xb(224); xb(248)
+  x_mem(137, 0, -40)
+  x_mem(139, 1, -40)
+  x_call_lbl($alloc)
+  x_mem(137, 0, -48)                         # descripteur
+  x_movimm(10, 1); x_stq_rax(0, 10)
+  x_mem(139, 10, -24); x_mem(139, 11, -32); x_add(10, 11); x_stq_rax(16, 10)
+  x_mem(139, 10, -80); x_mem(139, 11, -88); x_add(10, 11); x_stq_rax(8, 10)
+  # src1 = (rcx & -8) + 24
+  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_addi(1, 24)
+  x_mem(137, 1, -56)
+  x_mem(139, 2, -16); xb(72); xb(131); xb(226); xb(248); x_addi(2, 24)
+  x_mem(137, 2, -64)
+  x_mem(139, 0, -48); x_addi(0, 24)
+  x_mem(137, 0, -72)
+  $Lloop1 = x_new()
+  $Lnxt1 = x_new()
+  $Lloop2 = x_new()
+  $Ldone = x_new()
+  x_movimm(9, 0)
+  x_mark($Lloop1)
+  x_mem(139, 10, -24); x_cmp(9, 10)
+  x_branch(131, $Lnxt1)
+  xb(70); xb(138); xb(20); xb(9)             # r10b = [rcx+r9]  (SIB 0x09: index=RCX->R9, base=RCX)
+  x_mem(139, 0, -72)
+  xb(70); xb(136); xb(20); xb(8)             # [rax+r9] = r10b
+  x_addi(9, 1)
+  x_branch(233, $Lloop1)
+  x_mark($Lnxt1)
+  x_mem(139, 0, -72)
+  x_mem(139, 10, -24); x_add(0, 10)
+  x_mem(137, 0, -72)
+  x_movimm(9, 0)
+  x_mark($Lloop2)
+  x_mem(139, 10, -32); x_cmp(9, 10)
+  x_branch(131, $Ldone)
+  xb(70); xb(138); xb(20); xb(10)            # r10b = [rdx+r9]  (REX.B=0, SIB 0x0a: index=RCX->R9, base=RDX)
+  x_mem(139, 0, -72)
+  xb(70); xb(136); xb(20); xb(8)
+  x_addi(9, 1)
+  x_branch(233, $Lloop2)
+  x_mark($Ldone)
+  x_mem(139, 0, -48)
+  xb(72); xb(131); xb(200); xb(1)
+  x_epilogue()
+  retour 0
+}
+# x_strcmp(RCX, RDX) -> RAX = différence brute (0 = égaux, signe = ordre)
+fn x_emit_strcmp($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(96)
+  x_mem(137, 1, -8)
+  x_mem(137, 2, -16)
+  # A : desc = a & -8 ; len = [desc+16] ; data = desc+24
+  x_mem(139, 0, -8); xb(72); xb(131); xb(224); xb(248)
+  x_mem(137, 0, -24)
+  x_ldq_rax(10, 16); x_mem(137, 10, -32)
+  x_mem(139, 0, -24); x_addi(0, 24); x_mem(137, 0, -40)
+  # B
+  x_mem(139, 0, -16); xb(72); xb(131); xb(224); xb(248)
+  x_mem(137, 0, -48)
+  x_ldq_rax(10, 16); x_mem(137, 10, -56)
+  x_mem(139, 0, -48); x_addi(0, 24); x_mem(137, 0, -64)
+  x_movimm(9, 0)
+  $Lloop = x_new()
+  $Ldiff = x_new()
+  $Lfin = x_new()
+  $Lfin2 = x_new()
+  x_mark($Lloop)
+  x_mem(139, 10, -32); x_cmp(9, 10)
+  x_branch(131, $Lfin)
+  x_mem(139, 10, -56); x_cmp(9, 10)
+  x_branch(131, $Lfin)
+  x_mem(139, 1, -40)
+  xb(70); xb(15); xb(182); xb(20); xb(9)     # movzx r10, byte [rcx+r9]
+  x_mem(139, 2, -64)
+  xb(70); xb(15); xb(182); xb(28); xb(10)    # movzx r11, byte [rdx+r9]
+  x_cmp(10, 11)
+  x_branch(133, $Ldiff)
+  x_addi(9, 1)
+  x_branch(233, $Lloop)
+  x_mark($Ldiff)
+  x_mov(0, 10)
+  x_subreg(0, 11)
+  x_branch(233, $Lfin2)
+  x_mark($Lfin)
+  x_mem(139, 10, -32)
+  x_mem(139, 11, -56)
+  x_mov(0, 10)
+  x_subreg(0, 11)
+  x_mark($Lfin2)
+  x_epilogue()
+  retour 0
+}
+
+# xk_eq : égalité de deux clés étiquetées, émise en ligne.
+# Entrée : RAX = clé A, R10 = clé B. Sortie : RAX = 1 si égales, 0 sinon.
+# Détruit rcx, rdx, r10, r11 (et r9 via strcmp) : le demandeur sauve r9.
+fn xk_eq($strcmp: entier) -> entier {
+  $Lraw = x_new()
+  $Ldone = x_new()
+  x_mov(11, 0); xb(73); xb(131); xb(227); xb(7)   # r11 = A & 7
+  xb(73); xb(131); xb(251); xb(1)                 # cmp r11, 1
+  x_branch(133, $Lraw)                           # jne : pas deux chaînes
+  x_mov(11, 10); xb(73); xb(131); xb(227); xb(7)  # r11 = B & 7
+  xb(73); xb(131); xb(251); xb(1)                 # cmp r11, 1
+  x_branch(133, $Lraw)
+  x_mov(1, 0)                                    # rcx = A
+  x_mov(2, 10)                                   # rdx = B
+  x_call_lbl($strcmp)
+  xb(72); xb(133); xb(192)                        # test rax, rax
+  xb(15); xb(148); xb(192)                        # sete al
+  xb(15); xb(182); xb(192)                        # movzx eax, al
+  x_branch(233, $Ldone)
+  x_mark($Lraw)
+  x_cmp(0, 10)
+  xb(15); xb(148); xb(192)                        # sete al
+  xb(15); xb(182); xb(192)                        # movzx eax, al
+  x_mark($Ldone)
+  retour 0
+}
+
+fn x_cond_code($code: entier) -> entier {
+  si ($code == 6) { retour 148 }
+  si ($code == 7) { retour 149 }
+  si ($code == 8) { retour 156 }
+  si ($code == 9) { retour 158 }
+  si ($code == 10) { retour 159 }
+  si ($code == 11) { retour 157 }
+  retour 132
+}
+# x_bin_helper(RCX, RDX) -> RAX : une étiquette émise par opcode.
+fn x_emit_bin_helper($code: entier, $lbl: entier, $truth: entier, $concat: entier, $strcmp: entier, $chaine: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(80)
+  x_mem(137, 1, -8)
+  x_mem(137, 2, -16)
+  $Lfin = x_new()
+  $Llog = x_new()
+  $Lstr = x_new()
+  $Lint = x_new()
+  $Lconcat = x_new()
+  $Lcl = x_new()
+  $Lcr = x_new()
+  $Lpw = x_new()
+  $Lpwe = x_new()
+  si ($code == 12 ou $code == 13) {
+    x_branch(233, $Llog)
+  } sinon si ($code >= 6) {
+    # chaîne si les DEUX opérandes ont le tag 1, sinon entier
+    x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
+    xb(73); xb(131); xb(250); xb(1)
+    x_branch(133, $Lint)
+    x_mov(10, 2); xb(73); xb(131); xb(226); xb(7)
+    xb(73); xb(131); xb(250); xb(1)
+    x_branch(133, $Lint)
+    x_mem(139, 1, -8)
+    x_mem(139, 2, -16)
+    x_call_lbl($strcmp)
+    x_branch(233, $Lstr)
+  } sinon si ($code == 0) {
+    # concaténation si les DEUX opérandes sont des chaînes
+    x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
+    xb(73); xb(131); xb(250); xb(1)
+    x_branch(132, $Lconcat)
+    x_mov(10, 2); xb(73); xb(131); xb(226); xb(7)
+    xb(73); xb(131); xb(250); xb(1)
+    x_branch(132, $Lconcat)
+    x_branch(233, $Lint)
+  } sinon {
+    x_branch(233, $Lint)
+  }
+  x_mark($Lconcat)
+  x_mem(139, 1, -8)
+  x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
+  xb(73); xb(131); xb(250); xb(1)
+  x_branch(132, $Lcl)
+  x_call_lbl($chaine)
+  x_mem(137, 0, -8)
+  x_mark($Lcl)
+  x_mem(139, 2, -16)
+  x_mov(10, 2); xb(73); xb(131); xb(226); xb(7)
+  xb(73); xb(131); xb(250); xb(1)
+  x_branch(132, $Lcr)
+  x_call_lbl($chaine)
+  x_mem(137, 0, -16)
+  x_mark($Lcr)
+  x_mem(139, 1, -8)
+  x_mem(139, 2, -16)
+  x_call_lbl($concat)
+  x_branch(233, $Lfin)
+  x_mark($Lstr)
+  xb(72); xb(133); xb(192)                   # test rax, rax
+  $ccs = x_cond_code($code)
+  xb(15); xb($ccs); xb(192)                  # setcc al
+  xb(15); xb(182); xb(192)                   # movzx rax, al
+  x_shl_rax(3); xb(72); xb(131); xb(200); xb(4)   # or rax, 4 : booléen
+  x_branch(233, $Lfin)
+  x_mark($Lint)
+  x_mem(139, 0, -8); x_sar_rax(3)            # gauche -> entier
+  x_mem(139, 10, -16); xb(73); xb(193); xb(250); xb(3)   # droite -> entier
+  si ($code == 0) { x_add(0, 10)
+  } sinon si ($code == 1) { x_subreg(0, 10)
+  } sinon si ($code == 2) { xb(73); xb(15); xb(175); xb(194)
+  } sinon si ($code == 3) { xb(72); xb(153); xb(73); xb(247); xb(250)
+  } sinon si ($code == 4) { xb(72); xb(153); xb(73); xb(247); xb(250); x_mov(0, 2)
+  } sinon si ($code == 5) {
+    x_movimm(11, 1)
+    x_mark($Lpw)
+    xb(73); xb(131); xb(250); xb(0)          # cmp r10, 0
+    x_branch(142, $Lpwe)                    # jle
+    xb(76); xb(15); xb(175); xb(216)         # imul r11, rax
+    x_subi(10, 1)
+    x_branch(233, $Lpw)
+    x_mark($Lpwe)
+    x_mov(0, 11)
+  } sinon {
+    x_cmp(0, 10)
+    $cci = x_cond_code($code)
+    xb(15); xb($cci); xb(192)
+    xb(15); xb(182); xb(192)
+    x_shl_rax(3); xb(72); xb(131); xb(200); xb(4)   # or rax, 4 : booléen
+    x_branch(233, $Lfin)
+  }
+  si ($code < 6) { x_shl_rax(3) }
+  x_branch(233, $Lfin)
+  x_mark($Llog)
+  x_mem(139, 0, -8)                        # truth attend son argument dans RAX
+  x_call_lbl($truth)
+  x_mem(137, 0, -56)
+  x_mem(139, 0, -16)
+  x_call_lbl($truth)
+  x_mem(137, 0, -64)
+  x_mem(139, 0, -56)
+  x_mem(139, 9, -64)
+  si ($code == 12) { x_rr(33, 9, 0) } sinon { x_rr(9, 9, 0) }
+  xb(72); xb(131); xb(200); xb(4)            # or rax, 4 : booléen
+  x_mark($Lfin)
+  x_epilogue()
+  retour 0
+}
+
+# x_sous(RCX=chaîne, RDX=a, R8=b) -> RAX = sous-chaîne (indices en points de code)
+fn x_emit_sous($lbl: entier, $make_str: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(128)
+  x_mem(137, 1, -8)
+  x_mem(137, 2, -16)
+  x_mem(137, 8, -24)
+  $Lca = x_new()
+  $Lca2 = x_new()
+  $Lcb = x_new()
+  $Lcb2 = x_new()
+  $Lscan = x_new()
+  $Ltwo = x_new()
+  $Lthree = x_new()
+  $Lfour = x_new()
+  $Lnextcp = x_new()
+  $Lseto1 = x_new()
+  $Lscanend = x_new()
+  $Lno1 = x_new()
+  # descripteur : desc = chaîne & -8 ; ncp = [desc+8] ; noct = [desc+16]
+  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
+  x_mem(137, 0, -32)
+  x_ldq_rax(10, 8); x_mem(137, 10, -40)
+  x_ldq_rax(10, 16); x_mem(137, 10, -48)
+  # a = RDX >> 3 ; b = R8 >> 3
+  x_mem(139, 0, -16); x_sar_rax(3); x_mem(137, 0, -56)
+  x_mem(139, 0, -24); x_sar_rax(3); x_mem(137, 0, -64)
+  # a = max(a, 0)
+  x_mem(139, 0, -56); xb(72); xb(133); xb(192)
+  x_branch(137, $Lca)                        # jns
+  x_movimm(0, 0); x_mem(137, 0, -56)
+  x_mark($Lca)
+  # a = min(a, ncp) : la borne chargée est dans R10 -> c'est R10 qu'il faut
+  # réécrire (l'ancien code stockait RAX = a inchangé : la borne ne s'appliquait
+  # jamais, d'où lecture hors du descripteur quand b > ncp).
+  x_mem(139, 0, -56); x_mem(139, 10, -40); x_cmp(0, 10)
+  x_branch(142, $Lca2)                       # jle
+  x_mem(139, 10, -40); x_mem(137, 10, -56)
+  x_mark($Lca2)
+  # b = max(b, a)
+  x_mem(139, 0, -64); x_mem(139, 10, -56); x_cmp(0, 10)
+  x_branch(141, $Lcb)                        # jge
+  x_mem(139, 10, -56); x_mem(137, 10, -64)
+  x_mark($Lcb)
+  # b = min(b, ncp)
+  x_mem(139, 0, -64); x_mem(139, 10, -40); x_cmp(0, 10)
+  x_branch(142, $Lcb2)                       # jle
+  x_mem(139, 10, -40); x_mem(137, 10, -64)
+  x_mark($Lcb2)
+  # data = desc + 24
+  x_mem(139, 0, -32); x_addi(0, 24); x_mem(137, 0, -88)
+  x_movimm(9, 0)                             # i  (octet)
+  x_movimm(10, 0)                            # cp (point de code)
+  x_movimm(11, 0); x_mem(137, 11, -72)        # o1 = 0
+  x_mark($Lscan)
+  x_mem(139, 0, -64); x_cmp(10, 0)
+  x_branch(141, $Lscanend)                   # cp >= b
+  x_mem(139, 0, -56); x_cmp(10, 0)
+  x_branch(133, $Lseto1)                     # cp != a
+  x_mem(137, 9, -72)                         # o1 = i
+  x_mark($Lseto1)
+  x_mem(139, 1, -88)                         # rcx = data
+  xb(70); xb(15); xb(182); xb(28); xb(9)      # movzx r11, byte [rcx+r9]
+  xb(73); xb(129); xb(251); x_imm32(192); x_branch(141, $Ltwo)     # >= 0xC0
+  xb(73); xb(129); xb(251); x_imm32(224); x_branch(141, $Lthree)   # >= 0xE0
+  xb(73); xb(129); xb(251); x_imm32(240); x_branch(141, $Lfour)    # >= 0xF0
+  x_addi(9, 1); x_branch(233, $Lnextcp)
+  x_mark($Lfour); x_addi(9, 4); x_branch(233, $Lnextcp)
+  x_mark($Lthree); x_addi(9, 3); x_branch(233, $Lnextcp)
+  x_mark($Ltwo); x_addi(9, 2)
+  x_mark($Lnextcp)
+  x_addi(10, 1)
+  x_branch(233, $Lscan)
+  x_mark($Lscanend)
+  x_mem(137, 9, -80)                         # o2 = i
+  x_mem(139, 0, -56); x_cmp(10, 0)
+  x_branch(133, $Lno1)                       # cp != a
+  x_mem(137, 9, -72)                         # o1 = i (cas a == b ou a == ncp)
+  x_mark($Lno1)
+  # src = data + o1
+  x_mem(139, 0, -88); x_mem(139, 11, -72); x_add(0, 11); x_mem(137, 0, -96)
+  # ncp_sortie = b - a
+  x_mem(139, 10, -64); x_mem(139, 11, -56); x_subreg(10, 11); x_mem(137, 10, -104)
+  # noct_sortie = o2 - o1
+  x_mem(139, 11, -80); x_mem(139, 10, -72); x_subreg(11, 10); x_mem(137, 11, -112)
+  x_mem(139, 1, -96)
+  x_mem(139, 2, -104)
+  x_mem(139, 8, -112)
+  x_call_lbl($make_str)
+  x_epilogue()
+  retour 0
+}
+
+# x_idx(RCX=conteneur, RDX=index) -> RAX = élément étiqueté
+fn x_emit_idx($lbl: entier, $sous: entier, $strcmp: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(96)
+  x_mem(137, 1, -8)                          # conteneur étiqueté
+  x_mem(137, 2, -16)                         # index étiqueté
+  x_mem(139, 0, -16); x_sar_rax(3); x_mem(137, 0, -24)   # i = index >> 3
+  x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)          # tag = conteneur & 7
+  $Llist = x_new()
+  $Ltab = x_new()
+  $Lstr = x_new()
+  $Lzero = x_new()
+  $Lfin = x_new()
+  $Ltloop = x_new()
+  $Ltfound = x_new()
+  xb(73); xb(131); xb(250); xb(2); x_branch(132, $Llist)
+  xb(73); xb(131); xb(250); xb(3); x_branch(132, $Ltab)
+  xb(73); xb(131); xb(250); xb(1); x_branch(132, $Lstr)
+  x_branch(233, $Lzero)
+  # ── liste : [0]tag [8]count [16]capacité [24]valeurs 8 o ──
+  x_mark($Llist)
+  x_mem(139, 0, -8); xb(72); xb(131); xb(224); xb(248)
+  x_mem(137, 0, -32)                         # desc
+  x_ldq_rax(10, 8); x_mem(137, 10, -40)      # n
+  x_mem(139, 0, -24)
+  xb(72); xb(133); xb(192)                   # test i, i
+  x_branch(140, $Lzero)                     # i < 0
+  x_mem(139, 10, -40); x_cmp(0, 10)
+  x_branch(141, $Lzero)                     # i >= n
+  x_mem(139, 0, -32); x_ldq_rax(0, 24)       # data
+  x_mem(139, 9, -24)                         # r9 = i
+  xb(74); xb(139); xb(4); xb(200)            # mov rax, [rax+r9*8]
+  x_branch(233, $Lfin)
+  # ── table : paires de 16 o (clé +0, valeur +8) ──
+  x_mark($Ltab)
+  x_mem(139, 0, -8); xb(72); xb(131); xb(224); xb(248)
+  x_mem(137, 0, -32)
+  x_ldq_rax(10, 8); x_mem(137, 10, -40)      # n
+  x_ldq_rax(10, 24); x_mem(137, 10, -48)     # arr
+  x_movimm(9, 0)                            # k
+  x_mark($Ltloop)
+  x_mem(139, 0, -40); x_cmp(9, 0)            # cmp k, n
+  x_branch(141, $Lzero)                     # k >= n
+  x_mov(0, 9); x_shl_rax(4)                  # rax = k*16
+  x_mem(139, 11, -48); x_add(0, 11)          # rax = arr + k*16
+  x_ldq_rax(0, 0)                           # clé
+  x_mem(137, 9, -56)                        # sauve k
+  x_mem(139, 10, -16)
+  xk_eq($strcmp)
+  x_mem(139, 9, -56)
+  xb(72); xb(133); xb(192)                  # test rax, rax
+  x_branch(133, $Ltfound)                  # jne : clé trouvée
+  x_addi(9, 1)
+  x_branch(233, $Ltloop)
+  x_mark($Ltfound)
+  x_mov(0, 9); x_shl_rax(4)
+  x_mem(139, 11, -48); x_add(0, 11)
+  x_ldq_rax(0, 8)                           # valeur
+  x_branch(233, $Lfin)
+  # ── chaîne : sous_chaine(s, i, i+1) ──
+  x_mark($Lstr)
+  x_mem(139, 0, -24); x_shl_rax(3); x_mov(2, 0)   # a = i << 3
+  x_addi(2, 8)                                    # b = (i+1) << 3
+  x_mov(8, 2)
+  x_mem(139, 1, -8)
+  x_call_lbl($sous)
+  x_branch(233, $Lfin)
+  x_mark($Lzero)
+  x_movimm(0, 0)
+  x_mark($Lfin)
+  x_epilogue()
+  retour 0
+}
+# x_chaine(RCX) -> RAX = chaîne étiquetée
+fn x_emit_chaine($lbl: entier, $make_str: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(176)
+  x_mem(137, 1, -8)
+  x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
+  xb(73); xb(131); xb(250); xb(1)             # cmp r10, 1 (chaîne)
+  $Lent = x_new()
+  $Lfmt = x_new()
+  $Lz = x_new()
+  $Lp = x_new()
+  $Lloop = x_new()
+  $Ldone = x_new()
+  $Lfin = x_new()
+  $Lfinfmt = x_new()
+  x_branch(133, $Lent)
+  x_mem(139, 1, -8)
+  x_branch(233, $Lfin)
+  x_mark($Lent)
+  x_mem(139, 1, -8); x_sar_rax(3)
+  x_mem(137, 0, -24)
+  x_movimm(10, 0)
+  x_mem(137, 10, -32)                        # signe
+  xb(72); xb(133); xb(192)
+  x_branch(132, $Lz)
+  x_branch(137, $Lp)
+  xb(72); xb(247); xb(216)
+  x_movimm(10, 1)
+  x_mem(137, 10, -32)
+  x_branch(233, $Lfmt)
+  x_mark($Lz)
+  x_byte_imm(-97, 48)
+  x_mem(141, 10, -97)
+  x_movimm(9, 1)
+  x_branch(233, $Lfinfmt)
+  x_mark($Lp)
+  x_mark($Lfmt)
+  x_mem(141, 10, -96)
+  x_movimm(9, 0)
+  x_mark($Lloop)
+  x_mem(139, 0, -24)
+  xb(72); xb(133); xb(192)
+  x_branch(132, $Ldone)
+  x_movimm(8, 10)
+  xb(72); xb(49); xb(210)                    # xor rdx, rdx (avant div)
+  xb(73); xb(247); xb(240)
+  x_mem(137, 0, -24)                         # quotient -> slot
+  xb(128); xb(194); xb(48)
+  x_subi(10, 1)
+  xb(65); xb(136); xb(18)
+  x_addi(9, 1)
+  x_branch(233, $Lloop)
+  x_mark($Ldone)
+  x_mem(139, 0, -32)                         # signe (sans écraser r10 = tampon)
+  xb(72); xb(133); xb(192)
+  x_branch(132, $Lfinfmt)
+  x_subi(10, 1)
+  xb(65); xb(198); xb(2); xb(45)
+  x_addi(9, 1)
+  x_mark($Lfinfmt)
+  x_mov(1, 10)                              # RCX = tampon des chiffres
+  x_mov(2, 9)                               # RDX = ncp
+  x_mov(8, 9)                               # R8  = noct
+  x_call_lbl($make_str)
+  x_mark($Lfin)
+  x_epilogue()
+  retour 0
+}
+# x_entier(RCX) -> RAX = entier étiqueté
+fn x_emit_entier($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(80)
+  x_mem(137, 1, -8)
+  $Lparse = x_new()
+  $Lfin = x_new()
+  $Lloop = x_new()
+  $Lfin2 = x_new()
+  x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
+  xb(73); xb(131); xb(250); xb(0)             # cmp r10, 0 (déjà entier)
+  x_branch(133, $Lparse)
+  x_mem(139, 1, -8)
+  x_branch(233, $Lfin)
+  x_mark($Lparse)
+  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
+  x_ldq_rax(10, 16); x_mem(137, 10, -24)      # noct
+  x_addi(0, 24); x_mem(137, 0, -16)           # données
+  x_movimm(9, 0)                             # i
+  x_movimm(0, 0)                             # accumulateur
+  x_movimm(10, 0); x_mem(137, 10, -32)        # signe
+  x_mem(139, 1, -16)
+  x_ldbyte_idx(11, 1, 9)
+  xb(73); xb(131); xb(251); xb(45)            # cmp r11, '-'
+  x_branch(133, $Lloop)
+  x_movimm(10, 1); x_mem(137, 10, -32)
+  x_addi(9, 1)
+  x_mark($Lloop)
+  x_mem(139, 10, -24); x_cmp(9, 10)           # i vs noct
+  x_branch(141, $Lfin)
+  x_mem(139, 1, -16)
+  x_ldbyte_idx(11, 1, 9)
+  x_subi(11, 48)
+  xb(73); xb(131); xb(251); xb(9)             # cmp r11, 9
+  x_branch(143, $Lfin)
+  xb(72); xb(107); xb(192); xb(10)            # imul rax, rax, 10
+  x_add(0, 11)
+  x_addi(9, 1)
+  x_branch(233, $Lloop)
+  x_mark($Lfin)
+  x_mem(139, 10, -32)
+  xb(73); xb(131); xb(250); xb(0)             # cmp r10, 0 (signe)
+  x_branch(132, $Lfin2)
+  xb(72); xb(247); xb(216)                    # neg rax
+  x_mark($Lfin2)
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+
+# x_joindre(RCX=liste, RDX=valeur) -> RAX = vide étiqueté
+fn x_emit_joindre($lbl: entier, $alloc: entier, $free: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(128)                         # slots -72 hors espace d'ombre
+  x_mem(137, 1, -8)
+  x_mem(137, 2, -16)
+  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
+  x_mem(137, 0, -24)                         # descripteur
+  x_ldq_rax(10, 8); x_mem(137, 10, -32)      # len
+  x_ldq_rax(10, 16); x_mem(137, 10, -40)     # cap
+  x_ldq_rax(0, 24); x_mem(137, 0, -48)       # tableau
+  x_mem(139, 10, -32); x_mem(139, 11, -40)
+  x_cmp(10, 11)
+  $Lgrow = x_new()
+  $Lstore = x_new()
+  $Lfin = x_new()
+  $Lcopy = x_new()
+  $Lcopyend = x_new()
+  x_branch(141, $Lgrow)
+  x_branch(233, $Lstore)
+  x_mark($Lgrow)
+  x_mem(139, 11, -40)
+  x_add(11, 11)                              # nouvelle capacité = 2*cap
+  x_mem(137, 11, -56)
+  x_mov(0, 11); x_shl_rax(3)
+  x_mem(137, 0, -64)
+  x_mem(139, 1, -64)
+  x_call_lbl($alloc)
+  x_mem(137, 0, -72)                         # nouveau tableau
+  x_movimm(9, 0)
+  x_mark($Lcopy)
+  x_mem(139, 0, -32); x_cmp(9, 0)
+  x_branch(141, $Lcopyend)
+  x_mem(139, 0, -48)
+  xb(78); xb(139); xb(20); xb(200)           # r10 = [vieux + r9*8]
+  x_mem(139, 0, -72)
+  xb(78); xb(137); xb(20); xb(200)           # [neuf + r9*8] = r10
+  x_addi(9, 1)
+  x_branch(233, $Lcopy)
+  x_mark($Lcopyend)
+  x_mem(139, 0, -24); x_mem(139, 10, -72); x_stq_rax(24, 10)
+  x_mem(139, 10, -56); x_stq_rax(16, 10)
+  x_mem(139, 1, -48)
+  x_call_lbl($free)
+  x_mem(139, 10, -72); x_mem(137, 10, -48)
+  x_mark($Lstore)
+  x_mem(139, 0, -48)
+  x_mem(139, 9, -32)
+  x_mem(139, 10, -16)                       # valeur (RDX est clobberé)
+  xb(78); xb(137); xb(20); xb(200)           # [tableau + r9*8] = valeur
+  x_mem(139, 10, -32)
+  x_addi(10, 1)
+  x_mem(139, 0, -24); x_stq_rax(8, 10)
+  x_movimm(0, 0)
+  x_mark($Lfin)
+  x_epilogue()
+  retour 0
+}
+# x_table() -> RAX = table vide étiquetée
+fn x_emit_table_new($lbl: entier, $alloc: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(64)
+  x_movimm(1, 32)
+  x_call_lbl($alloc)
+  x_mem(137, 0, -8)
+  x_movimm(1, 128)
+  x_call_lbl($alloc)
+  x_mem(137, 0, -16)
+  x_mem(139, 0, -8)
+  x_movimm(10, 3); x_stq_rax(0, 10)
+  x_movimm(10, 0); x_stq_rax(8, 10)
+  x_movimm(10, 8); x_stq_rax(16, 10)
+  x_mem(139, 10, -16); x_stq_rax(24, 10)
+  x_mem(139, 0, -8)
+  xb(72); xb(131); xb(200); xb(3)
+  x_epilogue()
+  retour 0
+}
+# x_inserer(RCX=table, RDX=clé, R8=valeur) -> RAX = vide étiqueté
+fn x_emit_inserer($lbl: entier, $alloc: entier, $free: entier, $strcmp: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(160)                         # slot -104 hors espace d'ombre
+  x_mem(137, 1, -8)                          # table étiquetée
+  x_mem(137, 2, -16)                         # clé
+  x_mem(137, 8, -24)                         # valeur
+  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
+  x_mem(137, 0, -32)                         # descripteur
+  x_ldq_rax(10, 8); x_mem(137, 10, -40)      # n
+  x_ldq_rax(10, 16); x_mem(137, 10, -48)     # capacité
+  x_ldq_rax(10, 24); x_mem(137, 10, -56)     # paires
+  $Lloop = x_new()
+  $Lfound = x_new()
+  $Ladd = x_new()
+  $Lgrow = x_new()
+  $Lstore = x_new()
+  $Lcopy = x_new()
+  $Lcopyend = x_new()
+  $Lfin = x_new()
+  x_movimm(9, 0)                            # k
+  x_mark($Lloop)
+  x_mem(139, 0, -40); x_cmp(9, 0)            # cmp k, n
+  x_branch(141, $Ladd)                      # k >= n
+  x_mov(0, 9); x_shl_rax(4)                  # rax = k*16
+  x_mem(139, 11, -56); x_add(0, 11)          # rax = paires + k*16
+  x_ldq_rax(0, 0)                           # clé de la paire
+  x_mem(137, 9, -104)                       # sauve k (strcmp écrase r9)
+  x_mem(139, 10, -16)
+  xk_eq($strcmp)
+  x_mem(139, 9, -104)
+  xb(72); xb(133); xb(192)                  # test rax, rax
+  x_branch(133, $Lfound)                    # jne : clés égales
+  x_addi(9, 1)
+  x_branch(233, $Lloop)
+  x_mark($Lfound)
+  x_mov(0, 9); x_shl_rax(4)
+  x_mem(139, 11, -56); x_add(0, 11)
+  x_mem(139, 10, -24); x_stq_rax(8, 10)      # valeur mise à jour
+  x_branch(233, $Lfin)
+  x_mark($Ladd)
+  x_mem(139, 10, -40); x_mem(139, 11, -48); x_cmp(10, 11)
+  x_branch(141, $Lgrow)                     # n >= capacité
+  x_branch(233, $Lstore)
+  x_mark($Lgrow)
+  x_mem(139, 11, -48); x_add(11, 11); x_mem(137, 11, -72)   # newcap = 2*cap
+  x_mov(0, 11); x_shl_rax(4); x_mov(1, 0)                   # taille = newcap*16
+  x_call_lbl($alloc)
+  x_mem(137, 0, -80)                        # nouveau tableau
+  x_movimm(9, 0)
+  x_mark($Lcopy)
+  x_mem(139, 0, -40); x_cmp(9, 0)
+  x_branch(141, $Lcopyend)                  # k >= n
+  x_mov(0, 9); x_shl_rax(4)
+  x_mem(139, 11, -56); x_add(0, 11)         # rax = ancien + k*16
+  x_ldq_rax(10, 0); x_mem(137, 10, -88)
+  x_ldq_rax(10, 8); x_mem(137, 10, -96)
+  x_mov(0, 9); x_shl_rax(4)
+  x_mem(139, 11, -80); x_add(0, 11)         # rax = nouveau + k*16
+  x_mem(139, 10, -88); x_stq_rax(0, 10)
+  x_mem(139, 10, -96); x_stq_rax(8, 10)
+  x_addi(9, 1)
+  x_branch(233, $Lcopy)
+  x_mark($Lcopyend)
+  x_mem(139, 1, -56); x_call_lbl($free)     # libère l'ancien tableau
+  x_mem(139, 0, -32)
+  x_mem(139, 10, -80); x_stq_rax(24, 10)    # desc.paires = nouveau
+  x_mem(139, 10, -72); x_stq_rax(16, 10)    # desc.capacité = newcap
+  x_mem(139, 10, -80); x_mem(137, 10, -56)  # paires = nouveau
+  x_mark($Lstore)
+  x_mem(139, 0, -40); x_shl_rax(4)          # n*16
+  x_mem(139, 11, -56); x_add(0, 11)
+  x_mem(139, 10, -16); x_stq_rax(0, 10)     # clé
+  x_mem(139, 10, -24); x_stq_rax(8, 10)     # valeur
+  x_mem(139, 10, -40); x_addi(10, 1); x_mem(137, 10, -40)
+  x_mem(139, 0, -32); x_stq_rax(8, 10)      # desc.n = n+1
+  x_movimm(0, 0)
+  x_mark($Lfin)
+  x_epilogue()
+  retour 0
+}
+
+# x_cle_existe(RCX=table, RDX=clé) -> RAX = booléen étiqueté
+fn x_emit_cle($lbl: entier, $strcmp: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(112)                         # slot -72 hors espace d'ombre
+  x_mem(137, 1, -8)
+  x_mem(137, 2, -16)
+  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
+  x_mem(137, 0, -24)                         # descripteur
+  x_ldq_rax(10, 8); x_mem(137, 10, -32)      # n
+  x_ldq_rax(10, 24); x_mem(137, 10, -40)     # paires
+  x_movimm(9, 0)
+  $Lloop = x_new()
+  $Loui = x_new()
+  $Lfin = x_new()
+  $Lfin2 = x_new()
+  x_mark($Lloop)
+  x_mem(139, 0, -32); x_cmp(9, 0)            # cmp k, n
+  x_branch(141, $Lfin)                      # k >= n : absent
+  x_mov(0, 9); x_shl_rax(4)
+  x_mem(139, 11, -40); x_add(0, 11)          # paires + k*16
+  x_ldq_rax(0, 0)
+  x_mem(137, 9, -72)                        # sauve k
+  x_mem(139, 10, -16)
+  xk_eq($strcmp)
+  x_mem(139, 9, -72)
+  xb(72); xb(133); xb(192)                  # test rax, rax
+  x_branch(133, $Loui)                     # jne : clé trouvée
+  x_addi(9, 1)
+  x_branch(233, $Lloop)
+  x_mark($Loui)
+  x_movimm(0, 12)                           # vrai étiqueté (tag 4)
+  x_branch(233, $Lfin2)
+  x_mark($Lfin)
+  x_movimm(0, 4)                            # faux (tag 4)
+  x_mark($Lfin2)
+  x_epilogue()
+  retour 0
+}
+
+# x_supprimer(RCX=table, RDX=clé) -> RAX = booléen étiqueté
+fn x_emit_supprimer($lbl: entier, $strcmp: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(144)                         # slot -88 hors espace d'ombre
+  x_mem(137, 1, -8)
+  x_mem(137, 2, -16)
+  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
+  x_mem(137, 0, -32)                         # descripteur
+  x_ldq_rax(10, 8); x_mem(137, 10, -40)      # n
+  x_ldq_rax(10, 24); x_mem(137, 10, -48)     # paires
+  x_movimm(9, 0)
+  $Lloop = x_new()
+  $Lfound = x_new()
+  $Lshift = x_new()
+  $Lshiftend = x_new()
+  $Lfin = x_new()
+  x_mark($Lloop)
+  x_mem(139, 0, -40); x_cmp(9, 0)
+  x_branch(141, $Lfin)                      # k >= n : absent
+  x_mov(0, 9); x_shl_rax(4)
+  x_mem(139, 11, -48); x_add(0, 11)
+  x_ldq_rax(0, 0)
+  x_mem(137, 9, -88)                        # sauve k
+  x_mem(139, 10, -16)
+  xk_eq($strcmp)
+  x_mem(139, 9, -88)
+  xb(72); xb(133); xb(192)                  # test rax, rax
+  x_branch(133, $Lfound)                   # jne : clé trouvée
+  x_addi(9, 1)
+  x_branch(233, $Lloop)
+  x_mark($Lfound)
+  x_mark($Lshift)
+  x_mem(139, 10, -40); x_subi(10, 1)
+  x_cmp(9, 10)
+  x_branch(141, $Lshiftend)                 # k >= n-1
+  x_mov(0, 9); x_shl_rax(4)
+  x_mem(139, 11, -48); x_add(0, 11); x_mem(137, 0, -56)   # dst = paires + k*16
+  x_mov(0, 9); x_addi(0, 1); x_shl_rax(4)
+  x_mem(139, 11, -48); x_add(0, 11); x_mem(137, 0, -64)   # src = paires + (k+1)*16
+  x_ldq_rax(10, 0); x_mem(137, 10, -72)
+  x_ldq_rax(10, 8); x_mem(137, 10, -80)
+  x_mem(139, 0, -56); x_mem(139, 10, -72); x_stq_rax(0, 10)
+  x_mem(139, 10, -80); x_stq_rax(8, 10)
+  x_addi(9, 1)
+  x_branch(233, $Lshift)
+  x_mark($Lshiftend)
+  x_mem(139, 10, -40); x_subi(10, 1); x_mem(137, 10, -40)
+  x_mem(139, 0, -32); x_stq_rax(8, 10)
+  x_mark($Lfin)
+  x_movimm(0, 0)
+  x_epilogue()
+  retour 0
+}
+
+# x_ordre : premier octet UTF-8 (point de code exact pour l'ASCII)
+fn x_emit_ordre($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(64)
+  x_mem(137, 1, -8)
+  x_mem(139, 0, -8); xb(72); xb(131); xb(224); xb(248)
+  x_addi(0, 24)
+  xb(72); xb(15); xb(182); xb(0)             # movzx rax, byte [rax]
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+# x_caractere : point de code ASCII (les autres deviennent '?')
+fn x_emit_caractere($lbl: entier, $make_str: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(128)
+  $Lqmark = x_new()
+  $Lcall = x_new()
+  x_mem(137, 1, -8)
+  x_mem(139, 0, -8); x_sar_rax(3); x_mem(137, 0, -16)   # cp
+  x_mem(141, 10, -64)                                    # r10 = &tampon
+  x_mem(139, 11, -16)                                    # r11 = cp
+  x_mem(139, 0, -16); xb(72); xb(131); xb(248); xb(127)  # cmp rax, 127
+  x_branch(143, $Lqmark)
+  xb(69); xb(136); xb(26)                                # mov [r10], r11b
+  x_branch(233, $Lcall)
+  x_mark($Lqmark)
+  xb(65); xb(198); xb(2); xb(63)                          # mov byte [r10], '?'
+  x_mark($Lcall)
+  x_mov(1, 10)                                           # rcx = &tampon
+  x_movimm(2, 1)
+  x_movimm(8, 1)
+  x_call_lbl($make_str)
+  x_epilogue()
+  retour 0
+}
+
+$x_bin_lbl = [0 : entier]
+$h_alloc = 0
+$h_free = 0
+$h_scan = 0
+$h_make_str = 0
+$h_truth = 0
+$h_len = 0
+$h_idx = 0
+$h_concat = 0
+$h_strcmp = 0
+$h_sous = 0
+$h_list = 0
+$h_chaine = 0
+$h_entier = 0
+$h_joindre = 0
+$h_table = 0
+$h_inserer = 0
+$h_cle = 0
+$h_suppr = 0
+$h_ordre = 0
+$h_car = 0
+$h_clock = 0
+$h_random = 0
+$h_seed = 0
+$h_pathbuf = 0
+$h_lire_chaine = 0
+$h_lire_octets = 0
+$h_ecrire_chaine = 0
+$h_ecrire_std = 0
+$h_ecrire_err = 0
+$h_ecrire_liste = 0
+$h_dir_current = 0
+$h_dir_create = 0
+$h_reg_set = 0
+
+# Affichage d'une valeur étiquetée : chaîne -> octets, entier -> décimal.
+# ── Helpers Win32 réels (chantier UNIVERSALITE) ────────────────────────────
+# Aucun de ces helpers n'est un stub : tous appellent une API KERNEL32.DLL
+# ou ADVAPI32.DLL via l'IAT émise par x_pe(). Le même source Rose est donc
+# compilable vers ELF (syscalls Linux) et vers PE (API Win32).
+#
+# Conventions : une chaîne Rose est [tag=1][ncp][noct][octets…] | 1 ; une
+# liste d'entiers est [tag=2][len][cap][valeur i = entier<<3 à +32+8i] | 2.
+# Les locaux [rbp-8]…[rbp-96] sont réservés aux helpers ; l'espace d'appel
+# Win64 est [rsp+0..31] (shadow) puis [rsp+32], [rsp+40], [rsp+48].
+
+# x_emit_path_buf : depuis une chaîne étiquetée dans [rbp-8], émet un tampon
+# NUL-terminé. Sortie : RAX = pointeur, R11 = nombre d'octets (sans le NUL).
+fn x_emit_path_buf($lbl: entier, $alloc: entier) -> entier {
+  $Lloop = x_new()
+  $Ldone = x_new()
+  x_mark($lbl)
+  x_prologue(64)
+  x_mem(137, 1, -8)                  # RCX = chaîne étiquetée
+  x_mov(0, 1)
+  x_and_imm8(0, 248)                 # rax = pointeur du descripteur
+  x_ldq(9, 0, 16)                    # r9 = noct
+  x_mem(137, 9, -32)
+  x_mov(1, 9); x_addi(1, 1)
+  x_call_lbl($alloc)                 # HeapAlloc(noct+1)
+  x_mem(137, 0, -16)                 # [−16] = tampon
+  x_mem(139, 10, -8)
+  x_and_imm8(10, 248)
+  x_addi(10, 24)                     # r10 = octets de la chaîne
+  x_mem(137, 10, -24)
+  x_movimm(9, 0)
+  x_mark($Lloop)
+  x_mem(139, 8, -16)                 # r8 = tampon
+  x_mem(139, 10, -24)                # r10 = source
+  x_ldbyte_idx(11, 10, 9)
+  x_stbyte_idx(8, 9, 11)
+  x_addi(9, 1)
+  x_mem(139, 10, -32)
+  x_cmp(9, 10)
+  x_branch(140, $Lloop)              # tant que i < noct
+  x_movimm(11, 0)
+  x_stbyte_idx(8, 9, 11)             # NUL final
+  x_mem(139, 0, -16)
+  x_mem(139, 11, -32)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_read_file : CreateFileA + GetFileSize + ReadFile + CloseHandle.
+# $comme_chaine = 1 -> chaîne Rose ; 0 -> liste<entier> d'octets bruts.
+fn x_emit_read_file($lbl: entier, $alloc: entier, $pathbuf: entier, $mkstr: entier, $comme_chaine: entier) -> entier {
+  $Lerr = x_new()
+  $Lloop = x_new()
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_mem(137, 0, -8)
+  x_call_lbl($pathbuf)               # RAX = chemin NUL-terminé
+  x_mem(137, 0, -40)
+  x_mov(1, 0)
+  x_movimm(2, 2147483648)            # GENERIC_READ
+  x_movimm(8, 1)                     # FILE_SHARE_READ
+  x_movimm(9, 0)
+  x_movimm(10, 3); x_stq_rsp(32, 10) # OPEN_EXISTING
+  x_movimm(10, 128); x_stq_rsp(40, 10) # FILE_ATTRIBUTE_NORMAL
+  x_movimm(10, 0); x_stq_rsp(48, 10)
+  x_call_iat(6)                      # CreateFileA
+  x_movimm(10, -1)
+  x_cmp(0, 10)
+  x_branch(132, $Lerr)               # INVALID_HANDLE_VALUE
+  x_mem(137, 0, -48)                 # handle
+  x_mov(1, 0); x_movimm(2, 0)
+  x_call_iat(9)                      # GetFileSize
+  x_zext_eax()
+  x_mem(137, 0, -56)                 # taille
+  x_mov(1, 0); x_addi(1, 1)
+  x_call_lbl($alloc)
+  x_mem(137, 0, -64)                 # tampon brut
+  x_mem(139, 1, -48)
+  x_mov(2, 0)
+  x_mem(139, 8, -56)
+  x_mem(141, 9, -72)                 # &octets_lus
+  x_movimm(10, 0); x_stq_rsp(32, 10)
+  x_call_iat(7)                      # ReadFile
+  x_mem(139, 1, -48); x_call_iat(8)  # CloseHandle
+  si ($comme_chaine == 1) {
+    x_mem(139, 1, -64)
+    x_mov(2, 0)
+    x_mem(139, 8, -56)
+    x_call_lbl($mkstr)
+  } sinon {
+    x_mem(139, 9, -56)               # r9 = taille
+    x_mov(1, 9); x_addi(1, 8); x_shl(1, 3); x_addi(1, 32)
+    x_call_lbl($alloc)
+    x_mem(137, 0, -80)               # descripteur de liste
+    x_movimm(10, 2); x_stq_rax(0, 10)
+    x_mem(139, 10, -56); x_stq_rax(8, 10)
+    x_addi(10, 8); x_stq_rax(16, 10)
+    x_mem(139, 10, -80); x_addi(10, 32); x_mem(137, 10, -88) # données
+    x_movimm(9, 0)
+    x_mark($Lloop)
+    x_mem(139, 8, -64)               # r8 = brut
+    x_mem(139, 10, -88)              # r10 = données
+    x_ldbyte_idx(11, 8, 9)
+    x_shl(11, 3)
+    x_stq_idx(10, 9, 11)
+    x_addi(9, 1)
+    x_mem(139, 10, -56)
+    x_cmp(9, 10)
+    x_branch(140, $Lloop)
+    x_mem(139, 0, -80)
+    xb(72); xb(131); xb(200); xb(2)  # or rax, 2
+  }
+  x_epilogue()
+  x_mark($Lerr)
+  si ($comme_chaine == 1) {
+    # Chaîne VIDE étiquetée (tag 1, ncp=0, noct=0) : PAS l'entier 0, qui n'est
+    # pas un descripteur. sous_chaine(0, …) masque 0 et déréférence le
+    # descripteur nul -> AV 0xC0000005 (mesuré : dump page heap 091712, op 1485
+    # du $principal du moteur, sous_chaine(lire_texte(cache), 0, 4)).
+    x_movimm(2, 0)                   # RDX = ncp
+    x_movimm(8, 0)                   # R8  = noct (RCX n'est pas lu si noct = 0)
+    x_call_lbl($mkstr)
+  } sinon {
+    x_movimm(1, 32 + 8 * 8)
+    x_call_lbl($alloc)
+    x_movimm(10, 2); x_stq_rax(0, 10)
+    x_movimm(10, 0); x_stq_rax(8, 10)
+    x_movimm(10, 8); x_stq_rax(16, 10)
+    x_mov(10, 0); x_addi(10, 32); x_stq_rax(24, 10)
+    xb(72); xb(131); xb(200); xb(2)
+  }
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_write_file : CreateFileA + WriteFile + CloseHandle.
+# $depuis_liste = 1 -> liste<entier> ; 0 -> descripteur de chaîne.
+fn x_emit_write_file($lbl: entier, $alloc: entier, $pathbuf: entier, $depuis_liste: entier) -> entier {
+  $Lskip = x_new()
+  $Lloop = x_new()
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_mem(137, 1, -8)                  # chemin (attendu par pathbuf)
+  x_mem(137, 2, -96)                 # données (hors zone pathbuf -16/-24/-32)
+  x_mov(0, 1)
+  x_call_lbl($pathbuf)
+  x_mem(137, 0, -24)                 # chemin NUL-terminé
+  si ($depuis_liste == 1) {
+    x_mem(139, 0, -96)
+    x_and_imm8(0, 248)
+    x_ldq(9, 0, 8)                   # r9 = len
+    x_mem(137, 9, -32)
+    x_mov(1, 9)
+    x_call_lbl($alloc)
+    x_mem(137, 0, -48)               # tampon brut
+    x_mem(139, 10, -96)
+    x_and_imm8(10, 248)
+    x_addi(10, 32)
+    x_mem(137, 10, -40)              # données de la liste
+    x_movimm(9, 0)
+    x_mark($Lloop)
+    x_mem(139, 8, -40)
+    x_mem(139, 10, -48)
+    x_ldq_idx(11, 8, 9)
+    x_sar(11, 3)
+    x_stbyte_idx(10, 9, 11)
+    x_addi(9, 1)
+    x_mem(139, 10, -32)
+    x_cmp(9, 10)
+    x_branch(140, $Lloop)
+    x_branch(233, $Lskip)
+  } sinon {
+    x_mem(139, 0, -96)
+    x_and_imm8(0, 248)
+    x_ldq(9, 0, 16)                  # noct
+    x_mem(137, 9, -32)
+    x_addi(0, 24)                    # octets de la chaîne
+    x_mem(137, 0, -48)
+  }
+  x_mark($Lskip)
+  x_mem(139, 1, -24)
+  x_movimm(2, 1073741824)            # GENERIC_WRITE
+  x_movimm(8, 0)                     # MODE_CREATE
+  x_movimm(9, 0)
+  x_movimm(10, 2); x_stq_rsp(32, 10) # CREATE_ALWAYS
+  x_movimm(10, 128); x_stq_rsp(40, 10)
+  x_movimm(10, 0); x_stq_rsp(48, 10)
+  x_call_iat(6)                      # CreateFileA
+  x_mem(137, 0, -56)                 # handle
+  x_mem(139, 1, -56)
+  x_mem(139, 2, -48)
+  x_mem(139, 8, -32)
+  x_mem(141, 9, -64)                 # &octets_ecrits
+  x_movimm(10, 0); x_stq_rsp(32, 10)
+  x_call_iat(1)                      # WriteFile
+  x_mem(139, 1, -56); x_call_iat(8)  # CloseHandle
+  x_mem(139, 0, -32)
+  x_shl_rax(3)                       # résultat étiqueté
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_write_std : écrit une chaîne sur un handle standard Win32.
+# Mêmes conventions que x_emit_write_file (arg0 = chemin ignoré, arg1 = données)
+# mais sans CreateFileA : le handle ($hconst, -11 stdout / -12 stderr) est
+# obtenu par GetStdHandle.
+fn x_emit_write_std($lbl: entier, $hconst: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_mem(137, 1, -8)                  # chemin (ignoré : écriture sur handle standard)
+  x_mem(137, 2, -96)                 # données
+  si ($hconst == -12) { xb(185); xb(244); xb(255); xb(255); xb(255) }
+  sinon { xb(185); xb(245); xb(255); xb(255); xb(255) }   # mov ecx, -11
+  x_call_iat(0)                     # GetStdHandle
+  x_mem(137, 0, -56)                 # handle
+  x_mem(139, 0, -96)                 # rax = données
+  x_and_imm8(0, 248)
+  x_ldq(9, 0, 16)                    # noct
+  x_mem(137, 9, -32)
+  x_addi(0, 24)                     # octets de la chaîne
+  x_mem(137, 0, -48)
+  x_mem(139, 1, -56)                 # handle
+  x_mem(139, 2, -48)                 # tampon
+  x_mem(139, 8, -32)                 # noct
+  x_mem(141, 9, -64)                 # &écrits
+  x_movimm(10, 0); x_stq_rsp(32, 10)
+  x_call_iat(1)                     # WriteFile
+  x_mem(139, 0, -32)
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_clock : GetTickCount64 (ms depuis le démarrage) -> entier étiqueté.
+fn x_emit_clock($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(64)
+  x_call_iat(11)
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_random : RtlGenRandom (ADVAPI32) -> entier étiqueté dans [0,n).
+# Repli xorshift64 si le générateur cryptographique échoue ; la graine
+# ($graine) initialise l'état de repli.
+fn x_emit_random($lbl: entier) -> entier {
+  $Lbound = x_new()
+  $Lfall = x_new()
+  x_mark($lbl)
+  x_prologue(64)
+  x_mem(137, 0, -8)                  # n étiqueté
+  x_mem(141, 1, -16)                 # tampon 8 octets
+  x_movimm(2, 8)
+  x_call_iat(16)                     # SystemFunction036 / RtlGenRandom
+  x_test_al(255)
+  x_branch(132, $Lfall)
+  x_ldq_rax(10, -16)
+  x_branch(233, $Lbound)
+  x_mark($Lfall)
+  x_movimm(9, 5368709120 + 8192 + 24) # image_base + .data + état
+  x_ldq(10, 9, 0)
+  x_mov(11, 10); x_shr(11, 12); x_rr(49, 10, 11) # state ^= state >> 12
+  x_mov(11, 10); x_shl(11, 25); x_rr(49, 10, 11) # state ^= state << 25
+  x_mov(11, 10); x_shr(11, 27); x_rr(49, 10, 11) # state ^= state >> 27
+  x_stq(9, 0, 10)
+  x_mark($Lbound)
+  x_mov(0, 10)                       # rax = tirage brut
+  x_mem(139, 11, -8); x_sar(11, 3)   # r11 = n
+  xb(73); xb(247); xb(235)           # mul r11 -> RDX = partie haute
+  x_mov(0, 2)
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_seed : graine(n) initialise l'état de repli du PRNG.
+fn x_emit_seed($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(64)
+  x_sar_rax(3)
+  x_movimm(9, 5368709120 + 8192 + 24)
+  x_stq(9, 0, 0)
+  x_movimm(0, 0)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_dir_current : GetCurrentDirectoryA -> chaîne Rose.
+fn x_emit_dir_current($lbl: entier, $mkstr: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_movimm(1, 260)
+  x_mem(141, 2, -288)                # tampon 260 octets sous RBP
+  x_call_iat(12)                     # GetCurrentDirectoryA
+  x_zext_eax()
+  x_mov(1, 2)                        # src
+  x_mov(2, 0)                        # ncp
+  x_mov(8, 0)                        # noct (ASCII)
+  x_call_lbl($mkstr)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_dir_create : CreateDirectoryA -> booléen Rose.
+fn x_emit_dir_create($lbl: entier, $pathbuf: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_mem(137, 1, -8)
+  x_mov(0, 1)
+  x_call_lbl($pathbuf)
+  x_mem(137, 0, -24)
+  x_mov(1, 0); x_movimm(2, 0)
+  x_call_iat(14)                     # CreateDirectoryA
+  x_test_al(255)
+  xb(15); xb(149); xb(192)           # setne al
+  xb(15); xb(182); xb(192)           # movzx eax, al
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+
+# x_emit_reg_set : pont Win64 réel vers ADVAPI32!RegSetValueExW.
+# Slots d'entrée (écrits par reg_ecrire) :
+#   -8 = hKey, -16 = lpValueName (UTF-16), -24 = lpData, -32 = cbData.
+# Les 4 premiers arguments vont dans RCX/RDX/R8/R9, les 2 suivants dans
+# l'espace d'ombre [rsp+32]/[rsp+40] (ABI Windows x64). Retour booléen Rose.
+fn x_emit_reg_set($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(x_frame())
+  x_ldq(1, 5, -8)                    # RCX = hKey
+  x_ldq(2, 5, -16)                   # RDX = lpValueName (UTF-16)
+  x_movimm(8, 0)                     # R8  = Reserved
+  x_movimm(9, 1)                     # R9  = REG_SZ
+  x_ldq(0, 5, -24)
+  x_stq(5, -656, 0)                  # [rsp+32] = lpData
+  x_ldq(0, 5, -32)
+  x_stq(5, -648, 0)                  # [rsp+40] = cbData
+  x_call_iat(18)                     # ADVAPI32!RegSetValueExW
+  x_zext_eax()
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+
+fn x_emit_print_val($lbl: entier) -> entier {
+  x_mark($lbl)
+  x_prologue(176)
+  x_mem(137, 1, -8)
+  $Lstr = x_new()
+  $Lnum = x_new()
+  $Lbool = x_new()
+  $Lfaux = x_new()
+  $Lbwrite = x_new()
+  $Lwrite = x_new()
+  $Lfin = x_new()
+  x_mov(0, 1); x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
+  xb(73); xb(131); xb(250); xb(1)             # cmp r10, 1 (imm8)
+  x_branch(132, $Lstr)
+  xb(73); xb(131); xb(250); xb(4)             # cmp r10, 4 (booléen)
+  x_branch(132, $Lbool)
+  x_branch(233, $Lnum)
+  x_mark($Lstr)
+  x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_mov(0, 1)
+  x_ldq_rax(10, 16); x_mem(137, 10, -32)
+  x_addi(0, 24); x_mem(137, 0, -24)
+  xb(185); xb(245); xb(255); xb(255); xb(255)
+  x_call_iat(0)
+  x_mem(137, 0, -40)
+  x_mem(139, 1, -40)
+  x_mem(139, 2, -24)
+  x_mem(139, 8, -32)
+  x_mem(141, 9, -48)
+  xb(72); xb(199); xb(68); xb(36); xb(32); x_imm32(0)
+  x_call_iat(1)
+  x_branch(233, $Lfin)
+  x_mark($Lbool)
+  x_mem(139, 0, -8)
+  x_sar_rax(3)
+  xb(72); xb(133); xb(192)                    # test payload
+  x_branch(132, $Lfaux)
+  x_byte_imm(-100, 118); x_byte_imm(-99, 114); x_byte_imm(-98, 97); x_byte_imm(-97, 105)  # "vrai"
+  x_branch(233, $Lbwrite)
+  x_mark($Lfaux)
+  x_byte_imm(-100, 102); x_byte_imm(-99, 97); x_byte_imm(-98, 117); x_byte_imm(-97, 120)  # "faux"
+  x_mark($Lbwrite)
+  x_mem(141, 10, -100)
+  x_movimm(9, 4)
+  x_branch(233, $Lwrite)
+  x_mark($Lnum)
+  x_mem(139, 1, -8)
+  x_sar_rax(3)
+  $Lz = x_new()
+  $Lp = x_new()
+  $Lc = x_new()
+  $Lloop = x_new()
+  $Ldone = x_new()
+  xb(69); xb(49); xb(219)
+  x_mem(137, 11, -56)
+  xb(72); xb(133); xb(192)
+  x_branch(132, $Lz)
+  x_branch(137, $Lp)
+  xb(72); xb(247); xb(216)
+  x_movimm(11, 1)
+  x_mem(137, 11, -56)
+  x_branch(233, $Lc)
+  x_mark($Lz)
+  x_byte_imm(-97, 48)
+  x_mem(141, 10, -97)
+  x_movimm(9, 1)
+  x_branch(233, $Lwrite)
+  x_mark($Lp)
+  x_mark($Lc)
+  x_mem(141, 10, -96)
+  x_movimm(9, 0)
+  x_mark($Lloop)
+  xb(72); xb(133); xb(192)
+  x_branch(132, $Ldone)
+  xb(72); xb(49); xb(210)
+  x_movimm(8, 10)
+  xb(73); xb(247); xb(240)
+  xb(128); xb(194); xb(48)
+  x_subi(10, 1)
+  xb(65); xb(136); xb(18)
+  x_addi(9, 1)
+  x_branch(233, $Lloop)
+  x_mark($Ldone)
+  xb(72); xb(131); xb(189); x_imm32(-56); xb(0)
+  x_branch(132, $Lwrite)
+  x_subi(10, 1)
+  xb(65); xb(198); xb(2); xb(45)
+  x_addi(9, 1)
+  x_mark($Lwrite)
+  xb(185); xb(245); xb(255); xb(255); xb(255)
+  x_call_iat(0)
+  x_mem(137, 0, -40)
+  x_mem(139, 1, -40)
+  x_mov(2, 10)
+  x_mov(8, 9)
+  x_mem(141, 9, -48)
+  xb(72); xb(199); xb(68); xb(36); xb(32); x_imm32(0)
+  x_call_iat(1)
+  x_mark($Lfin)
+  x_epilogue()
+  retour 0
+}
+# ── Arguments de la ligne de commande (GetCommandLineA) ────────────────────
+# GetCommandLineA rend UNE chaîne ANSI (nom du programme + arguments). On la
+# retokenise selon les règles Windows (séparateurs espace/tab, guillemets "
+# qui groupent, 2n barres obliques + " = n barres + bascule, 2n+1 = n barres
+# + " littéral) pour retrouver la sémantique du moteur ELF : argument(i) est
+# 0-based APRÈS le nom du programme ; nb_arguments() = argc - 1.
+#
+# h_scan : cœur partagé, sans appel interne.
+#   entrée  RCX = ligne de commande, RDX = jeton visé (brut, -1 = compter),
+#           R8  = tampon de sortie (jeton visé, déquoté)
+#   sortie  RAX = nombre de jetons (argc) quand on compte (RDX = -1),
+#           R9  = longueur traitée du jeton visé, ou -1 s'il n'existe pas
+# Cadre 160 : slots -8..-120 (espace d'ombre -160..-129).
+#   -8 p  -16 tok  -24 target  -32 buf  -40 inq  -48 len  -56 emit
+#   -64 n -88 found -96 cnt
+# R9 reste la constante 0 pendant toute la boucle (index des accès octet).
+
+# Émet [buf+len] = reg8 si le drapeau d'émission est posé, puis len++.
+# Interne à x_emit_scan_args : suppose r9 = 0 et les slots ci-dessus.
+fn xh_emit_byte($reg: entier) -> entier {
+  $Lskip = x_new()
+  x_mem(139, 8, -56)        # r8 = emit
+  x_cmp(8, 9)
+  x_branch(132, $Lskip)
+  x_mem(139, 8, -32)        # r8 = buf
+  x_mem(139, 0, -48)        # rax = len
+  x_stbyte_idx(8, 0, $reg)
+  x_addi(0, 1)
+  x_mem(137, 0, -48)
+  x_mark($Lskip)
+  retour 0
+}
+
+# Répète l'émission de l'octet r11, cnt fois (cnt dans -96).
+fn xh_emit_rep() -> entier {
+  $L = x_new()
+  $D = x_new()
+  x_mark($L)
+  x_mem(139, 8, -96)
+  x_cmp(8, 9)
+  x_branch(132, $D)
+  xh_emit_byte(11)
+  x_mem(139, 8, -96)
+  x_subi(8, 1)
+  x_mem(137, 8, -96)
+  x_branch(233, $L)
+  x_mark($D)
+  retour 0
+}
+
+fn x_emit_scan_args($lbl: entier) -> entier {
+  $Lnext = x_new()
+  $Lskip = x_new()
+  $Lskip1 = x_new()
+  $Ltok = x_new()
+  $Lnt = x_new()
+  $Lproc = x_new()
+  $Lq = x_new()
+  $Lquote = x_new()
+  $Lbs = x_new()
+  $Lbsl = x_new()
+  $Lbsd = x_new()
+  $Lbspl = x_new()
+  $Lbsq = x_new()
+  $Lbsq1 = x_new()
+  $Lbsq2 = x_new()
+  $Linq1 = x_new()
+  $Linqd = x_new()
+  $Ltend = x_new()
+  $Ltnext = x_new()
+  $Lend = x_new()
+  $Lnf = x_new()
+  $Ldone = x_new()
+  x_mark($lbl)
+  x_prologue(160)
+  x_mem(137, 1, -8)         # p = rcx
+  x_mem(137, 2, -24)        # target = rdx
+  x_mem(137, 8, -32)        # buf = r8
+  x_movimm(8, 0)
+  x_mem(137, 8, -16)        # tok = 0
+  x_mem(137, 8, -48)        # len = 0
+  x_mem(137, 8, -88)        # found = 0
+  x_mem(137, 8, -40)        # inq = 0
+  x_movimm(9, 0)           # r9 = 0 (constante)
+  # ── sauter les séparateurs puis commencer un jeton ──
+  x_mark($Lnext)
+  x_mark($Lskip)
+  x_mem(139, 10, -8)
+  x_ldbyte_idx(11, 10, 9)   # r11 = c
+  x_cmp(11, 9)
+  x_branch(132, $Lend)     # c == 0 : fin
+  x_movimm(8, 32)
+  x_cmp(11, 8)
+  x_branch(132, $Lskip1)   # c == ' '
+  x_movimm(8, 9)
+  x_cmp(11, 8)
+  x_branch(133, $Ltok)     # c != '\t' : début de jeton
+  x_mark($Lskip1)
+  x_addi(10, 1)
+  x_mem(137, 10, -8)
+  x_branch(233, $Lskip)
+  x_mark($Ltok)
+  x_mem(137, 9, -40)       # inq = 0
+  x_mem(139, 8, -16)       # r8 = tok
+  x_mem(139, 0, -24)       # rax = target
+  x_cmp(8, 0)
+  x_branch(133, $Lnt)      # tok != target
+  x_movimm(8, 1)
+  x_mem(137, 8, -56)       # emit = 1
+  x_branch(233, $Lproc)
+  x_mark($Lnt)
+  x_mem(137, 9, -56)       # emit = 0
+  # ── corps du jeton ──
+  x_mark($Lproc)
+  x_mem(139, 10, -8)
+  x_ldbyte_idx(11, 10, 9)   # r11 = c
+  x_cmp(11, 9)
+  x_branch(132, $Ltend)    # c == 0
+  x_mem(139, 8, -40)       # inq
+  x_cmp(8, 9)
+  x_branch(133, $Lq)       # dans guillemets : pas de séparateur
+  x_movimm(8, 32)
+  x_cmp(11, 8)
+  x_branch(132, $Ltend)    # ' '
+  x_movimm(8, 9)
+  x_cmp(11, 8)
+  x_branch(132, $Ltend)    # '\t'
+  x_mark($Lq)
+  x_movimm(8, 92)
+  x_cmp(11, 8)
+  x_branch(132, $Lbs)      # '\'
+  x_movimm(8, 34)
+  x_cmp(11, 8)
+  x_branch(132, $Lquote)   # '"'
+  xh_emit_byte(11)         # caractère ordinaire
+  x_mem(139, 10, -8)
+  x_addi(10, 1)
+  x_mem(137, 10, -8)
+  x_branch(233, $Lproc)
+  # ── guillemet : bascule le mode cité ──
+  x_mark($Lquote)
+  x_mem(139, 8, -40)
+  x_cmp(8, 9)
+  x_branch(133, $Linq1)
+  x_movimm(8, 1)
+  x_branch(233, $Linqd)
+  x_mark($Linq1)
+  x_movimm(8, 0)
+  x_mark($Linqd)
+  x_mem(137, 8, -40)
+  x_mem(139, 10, -8)
+  x_addi(10, 1)
+  x_mem(137, 10, -8)
+  x_branch(233, $Lproc)
+  # ── run de barres obliques ──
+  x_mark($Lbs)
+  x_movimm(8, 0)
+  x_mem(137, 8, -64)       # n = 0
+  x_mark($Lbsl)
+  x_mem(139, 10, -8)
+  x_ldbyte_idx(11, 10, 9)   # r11 = c
+  x_movimm(8, 92)
+  x_cmp(11, 8)
+  x_branch(133, $Lbsd)     # fin du run
+  x_mem(139, 8, -64)
+  x_addi(8, 1)
+  x_mem(137, 8, -64)       # n++
+  x_mem(139, 10, -8)
+  x_addi(10, 1)
+  x_mem(137, 10, -8)       # p++
+  x_branch(233, $Lbsl)
+  x_mark($Lbsd)
+  x_movimm(8, 34)
+  x_cmp(11, 8)
+  x_branch(133, $Lbspl)    # pas un guillemet après le run
+  # n/2 barres obliques
+  x_mem(139, 8, -64)
+  x_shr(8, 1)
+  x_mem(137, 8, -96)       # cnt = n/2
+  x_movimm(11, 92)
+  xh_emit_rep()
+  x_mem(139, 8, -64)
+  x_and_imm8(8, 1)
+  x_cmp(8, 9)
+  x_branch(132, $Lbsq)    # n pair : le guillemet bascule
+  x_movimm(11, 34)        # n impair : " littéral
+  xh_emit_byte(11)
+  x_mem(139, 10, -8)
+  x_addi(10, 1)
+  x_mem(137, 10, -8)
+  x_branch(233, $Lproc)
+  x_mark($Lbsq)
+  x_mem(139, 8, -40)
+  x_cmp(8, 9)
+  x_branch(133, $Lbsq1)
+  x_movimm(8, 1)
+  x_branch(233, $Lbsq2)
+  x_mark($Lbsq1)
+  x_movimm(8, 0)
+  x_mark($Lbsq2)
+  x_mem(137, 8, -40)
+  x_mem(139, 10, -8)
+  x_addi(10, 1)
+  x_mem(137, 10, -8)
+  x_branch(233, $Lproc)
+  x_mark($Lbspl)
+  x_mem(139, 8, -64)
+  x_mem(137, 8, -96)       # cnt = n
+  x_movimm(11, 92)
+  xh_emit_rep()
+  x_branch(233, $Lproc)
+  # ── fin de jeton ──
+  x_mark($Ltend)
+  x_mem(139, 8, -56)
+  x_cmp(8, 9)
+  x_branch(132, $Ltnext)   # pas la cible
+  x_movimm(8, 1)
+  x_mem(137, 8, -88)       # found = 1
+  x_branch(233, $Lend)
+  x_mark($Ltnext)
+  x_mem(139, 8, -16)
+  x_addi(8, 1)
+  x_mem(137, 8, -16)       # tok++
+  x_branch(233, $Lnext)
+  # ── sortie ──
+  x_mark($Lend)
+  x_mem(139, 9, -88)       # r9 = found
+  x_movimm(8, 1)
+  x_cmp(9, 8)
+  x_branch(133, $Lnf)
+  x_mem(139, 9, -48)       # r9 = len
+  x_branch(233, $Ldone)
+  x_mark($Lnf)
+  x_movimm(9, -1)
+  x_mark($Ldone)
+  x_mem(139, 0, -16)       # rax = tok (argc)
+  x_epilogue()
+  retour 0
+}
+
+# Écrit le message donné à partir de disp0, un octet par instruction
+# (mov byte [rbp+disp], imm8) ; rend l'offset du premier octet libre.
+fn xh_ascii_imm($s: chaine, $disp0: entier) -> entier {
+  $i = 0
+  tant_que ($i < longueur($s)) {
+    x_byte_imm($disp0 + $i, ordre($s[$i]))
+    $i = $i + 1
+  }
+  retour $disp0 + $i
+}
+
+# mov qword [rsp+disp32], reg64 avec SIB index=aucun (100), base=RSP (100).
+# x_stq_rsp() émet SIB 0x2C = [rsp+rbp] (bug préexistant, hors mission) : ce
+# helper local émet le 0x24 correct pour l'emplacement du 5e argument Win64.
+fn xh_stq_rsp($disp: entier, $reg: entier) -> entier {
+  $r = 0
+  si ($reg >= 8) { $r = 1 }
+  x_rex(1, $r, 0, 0); xb(137)
+  xb(132 + (($reg % 8) * 8))
+  xb(36)
+  x_imm32($disp)
+  retour 0
+}
+
+# argument(i) : i étiqueté dans RCX. Jeton i+1 de la ligne de commande (le 0
+# est le nom du programme). Hors bornes -> message exact du moteur ELF sur
+# stderr puis ExitProcess(1).
+fn x_emit_argument($lbl: entier, $mkstr: entier) -> entier {
+  $Lstr = x_new()
+  $Lstrd = x_new()
+  $Lerr = x_new()
+  $Lncp = x_new()
+  $Lncpd = x_new()
+  $Lncps = x_new()
+  x_mark($lbl)
+  x_prologue(320)
+  x_sar(1, 3)             # i = rcx >> 3
+  x_mem(137, 1, -16)
+  x_movimm(8, 0)
+  x_cmp(1, 8)
+  x_branch(140, $Lerr)    # i < 0
+  x_call_iat(10)          # GetCommandLineA
+  x_mem(137, 0, -24)      # ptr
+  x_movimm(9, 0)         # strlen
+  x_mark($Lstr)
+  x_mem(139, 10, -24)
+  x_ldbyte_idx(11, 10, 9)
+  x_movimm(8, 0)
+  x_cmp(11, 8)
+  x_branch(132, $Lstrd)
+  x_addi(9, 1)
+  x_branch(233, $Lstr)
+  x_mark($Lstrd)
+  x_mem(137, 9, -32)      # len
+  x_mov(1, 9)
+  x_addi(1, 1)
+  x_call_lbl($h_alloc)
+  x_mem(137, 0, -40)      # buf
+  x_mem(139, 1, -24)
+  x_mem(139, 2, -16)
+  x_addi(2, 1)           # cible = i + 1
+  x_mem(139, 8, -40)
+  x_call_lbl($h_scan)
+  x_mem(137, 9, -48)      # longueur du jeton
+  x_movimm(8, 0)
+  x_cmp(9, 8)
+  x_branch(140, $Lerr)   # introuvable
+  # ncp = octets non-continuation (UTF-8) dans buf[0..len)
+  x_movimm(9, 0)         # k
+  x_movimm(8, 0)         # ncp
+  x_mark($Lncp)
+  x_mem(139, 10, -48)
+  x_cmp(9, 10)
+  x_branch(131, $Lncpd)  # k >= len
+  x_mem(139, 10, -40)
+  x_ldbyte_idx(11, 10, 9)
+  x_and_imm8(11, 192)
+  x_movimm(10, 128)
+  x_cmp(11, 10)
+  x_branch(132, $Lncps)  # octet de continuation
+  x_addi(8, 1)
+  x_mark($Lncps)
+  x_addi(9, 1)
+  x_branch(233, $Lncp)
+  x_mark($Lncpd)
+  x_mem(137, 8, -56)      # ncp
+  x_mem(139, 1, -40)
+  x_mem(139, 2, -56)
+  x_mem(139, 8, -48)
+  x_call_lbl($mkstr)
+  # Libère le tampon brut (le descripteur Rose en est une copie).
+  x_mem(137, 0, -72)
+  x_mem(139, 1, -40)
+  x_call_lbl($h_free)
+  x_mem(139, 0, -72)
+  x_epilogue()
+  # ── erreur : index hors des limites ──
+  x_mark($Lerr)
+  $d = xh_ascii_imm("Rose : erreur ", -224)
+  x_byte_imm($d, 226)     # tiret cadratin U+2014 : e2 80 94
+  x_byte_imm($d + 1, 128)
+  x_byte_imm($d + 2, 148)
+  $d = $d + 3
+  $d = xh_ascii_imm(" index hors des limites des arguments", $d)
+  x_byte_imm($d, 10)
+  $d = $d + 1
+  $msglen = $d + 224      # $d - (-224)
+  xb(185); xb(244); xb(255); xb(255); xb(255)   # mov ecx, -12 (stderr)
+  x_call_iat(0)          # GetStdHandle
+  x_mem(137, 0, -8)
+  x_mem(139, 1, -8)
+  x_mem(141, 2, -224)
+  x_movimm(8, $msglen)
+  x_mem(141, 9, -64)
+  x_movimm(10, 0); xh_stq_rsp(32, 10)
+  x_call_iat(1)          # WriteFile
+  x_movimm(1, 1)
+  x_call_iat(2)          # ExitProcess(1)
+  x_epilogue()
+  retour 0
+}
+
+# nb_arguments() : argc - 1, jamais négatif.
+fn x_emit_nbargs($lbl: entier) -> entier {
+  $Lpos = x_new()
+  x_mark($lbl)
+  x_prologue(128)
+  x_call_iat(10)         # GetCommandLineA
+  x_mem(137, 0, -8)
+  x_mem(139, 1, -8)
+  x_movimm(2, -1)       # -1 : compter seulement
+  x_movimm(8, 0)
+  x_call_lbl($h_scan)
+  x_subi(0, 1)
+  x_movimm(9, 0)
+  x_cmp(0, 9)
+  x_branch(137, $Lpos)   # jns
+  x_movimm(0, 0)
+  x_mark($Lpos)
+  x_shl_rax(3)
+  x_epilogue()
+  retour 0
+}
+
+# Primitive : le Dispatch par nom est résolu à l'émission.
+fn x_emit_prim($nom: chaine, $lbl: entier) -> entier {
+  si ($nom == "argument") { x_emit_argument($lbl, $h_make_str); retour 0 }
+  si ($nom == "nb_arguments") { x_emit_nbargs($lbl); retour 0 }
+  x_mark($lbl)
+  x_prologue(64)
+  $Lpf = x_new()
+  si ($nom == "longueur") { x_call_lbl($h_len)
+  } sinon si ($nom == "sous_chaine") { x_call_lbl($h_sous)
+  } sinon si ($nom == "joindre") { x_call_lbl($h_joindre)
+  } sinon si ($nom == "chaine") { x_call_lbl($h_chaine)
+  } sinon si ($nom == "entier") { x_call_lbl($h_entier)
+  } sinon si ($nom == "table") { x_call_lbl($h_table)
+  } sinon si ($nom == "inserer") { x_call_lbl($h_inserer)
+  } sinon si ($nom == "supprimer") { x_call_lbl($h_suppr)
+  } sinon si ($nom == "cle_existe") { x_call_lbl($h_cle)
+  } sinon si ($nom == "ordre") { x_call_lbl($h_ordre)
+  } sinon si ($nom == "caractere") { x_call_lbl($h_car)
+  } sinon si ($nom == "quitter") {
+    x_mem(139, 1, -8); x_sar_rax(3); x_mov(1, 0)   # code de sortie dé-taggé
+    x_call_iat(2)
+  } sinon si ($nom == "temps") {
+    x_call_lbl($h_clock)
+  } sinon si ($nom == "hasard" ou $nom == "prng") {
+    x_call_lbl($h_random)
+  } sinon si ($nom == "partie_entiere" ou $nom == "flottant") {
+    x_mem(137, 1, -8)
+    x_mem(139, 0, -8); x_mov(10, 0); xb(73); xb(131); xb(226); xb(7)
+    xb(73); xb(131); xb(250); xb(0)           # cmp tag, 0
+    x_branch(132, $Lpf)
+    x_call_lbl($h_entier)
+    x_mark($Lpf)
+  } sinon si ($nom == "graine") {
+    x_call_lbl($h_seed)
+  } sinon si ($nom == "afficher_erreur") {
+    x_mem(139, 1, -8); xb(72); xb(131); xb(225); xb(248); x_addi(0, 24)
+    x_mem(137, 0, -24)
+    x_ldq_rax(10, 16); x_mem(137, 10, -32)
+    xb(185); xb(245); xb(255); xb(255); xb(255)
+    x_call_iat(0)
+    x_mem(137, 0, -40)
+    x_mem(139, 1, -40)
+    x_mem(139, 2, -24)
+    x_mem(139, 8, -32)
+    x_mem(141, 9, -48)
+    xb(72); xb(199); xb(68); xb(36); xb(32); x_imm32(0)
+    x_call_iat(1)
+    x_movimm(0, 0)
+  } sinon si ($nom == "lire_texte") {
+    x_call_lbl($h_lire_chaine)
+  } sinon si ($nom == "lire_octets") {
+    x_call_lbl($h_lire_octets)
+  } sinon si ($nom == "ecrire_bytes" ou $nom == "ecrire_texte") {
+    x_call_lbl($h_ecrire_chaine)
+  } sinon si ($nom == "ecrire_binaire") {
+    x_call_lbl($h_ecrire_liste)
+  } sinon si ($nom == "repertoire") {
+    x_call_lbl($h_dir_current)
+  } sinon si ($nom == "creer_repertoire") {
+    x_call_lbl($h_dir_create)
+  } sinon {
+    x_movimm(0, 0)
+  }
+  x_epilogue()
+  retour 0
+}
+
+# ── Parse RIR ──────────────────────────────────────────────────────────────
+fn x_parse($src: chaine) -> entier {
+  $ll = x_lignes($src)
+  $i = 1
+  tant_que ($i < longueur($ll)) {
+    $t = x_trim($ll[$i])
+    si (x_sub($t, 0, 9) == "fonction ") {
+      $nm = x_trim(x_sub($t, 9, longueur($t)))
+      $slot = 0
+      $noms = ""
+      $nparam = 0
+      $ops = [0 : chaine]
+      $en_ops = 0
+      $i = $i + 1
+      tant_que ($i < longueur($ll) et x_sub(x_trim(x_elt_ch($ll, $i)), 0, 9) != "fonction ") {
+        $u = x_trim($ll[$i])
+        si (x_sub($u, 0, 6) == "param ") { $nparam = $nparam + 1
+        } sinon si (x_sub($u, 0, 8) == "n_slots ") { $slot = x_ent(x_sub($u, 8, longueur($u)))
+        } sinon si (x_sub($u, 0, 5) == "noms ") { $noms = x_trim(x_sub($u, 5, longueur($u)))
+        } sinon si ($u == "ops") { $en_ops = 1
+        } sinon si ($en_ops == 1 et longueur($u) > 0) { joindre($ops, x_nu_op($u)) }
+        $i = $i + 1
+      }
+      joindre($x_fn, $nm)
+      joindre($x_fnslot, $slot)
+      joindre($x_fnam, x_noms_tab($noms))
+      joindre($x_fop, longueur($x_ops))
+      joindre($x_fnop, longueur($ops))
+      joindre($x_flbl, x_new())
+      joindre($x_endlbl, x_new())
+      joindre($x_fparam, $nparam)
+      $j = 0
+      tant_que ($j < longueur($ops)) { joindre($x_ops, $ops[$j]); joindre($x_oplbl, x_new()); $j = $j + 1 }
+    } sinon { $i = $i + 1 }
+  }
+  retour longueur($x_fn)
+}
+
+# ── Patch des sauts et des appels IAT ──────────────────────────────────────
+$rva_text = 4096
+$x_rva_data = 8192
+$x_iat_off = 264                 # IAT KERNEL32: 264..392 ; ADVAPI32: 392..432
+$x_ilt2_off = 232                # ILT ADVAPI32: 232..256
+$x_iat2_off = 400                # IAT ADVAPI32: 400..424
+$x_nkernel = 16                  # 16 imports KERNEL32, 3 imports ADVAPI32
+$x_iat_size = 168                # 2 tables + 2 terminateurs = 21 × 8
+# Adresse RVA d'une entrée IAT : les deux DLL ont leurs PROPRES tables
+# terminées par un nul (sinon KERNEL32 résolvait à tort les imports ADVAPI32).
+fn x_iat_addr($idx: entier) -> entier {
+  si ($idx < $x_nkernel) { retour $x_rva_data + $x_iat_off + 8 * $idx }
+  retour $x_rva_data + $x_iat2_off + 8 * ($idx - $x_nkernel)
+}
+
+fn x_patch() -> chaine {
+  # Jointure équilibrée : l'accumulation `+` octet par octet devient O(n^2)
+  # dans le runtime natif (mesuré sur le RIR complet de 795 634 octets).
+  $parts = [""]
+  $i = 0
+  $n = x_off()
+  $ri = 1
+  tant_que ($i < $n) {
+    si ($ri < longueur($x_rel_off) et $i == $x_rel_off[$ri]) {
+      $m = $x_rel_meta[$ri]
+      si (sous_chaine($m, 0, 1) == "B") {
+        $l = x_ent(x_sub($m, 1, longueur($m)))
+        $t = x_label($l)
+        si ($t < 0) { $t = 0 }
+        joindre($parts, u32le($t - $i - 4))
+      } sinon {
+        $idx = x_ent(x_sub($m, 1, longueur($m)))
+        $cible = x_iat_addr($idx)
+        joindre($parts, u32le($cible - ($rva_text + $i + 4)))
+      }
+      $i = $i + 4
+      $ri = $ri + 1
+    } sinon {
+      joindre($parts, u8le($x_code[$i]))
+      $i = $i + 1
+    }
+  }
+  retour pe_join($parts, 1, longueur($parts))
+}
+
+# ── Writer PE32+ x86-64 ────────────────────────────────────────────────────
+fn pe_z($n: entier) -> chaine {
+  $r = ""
+  $i = 0
+  tant_que ($i < $n) { $r = $r + caractere(0); $i = $i + 1 }
+  retour $r
+}
+fn pe_c($s: chaine, $cible: entier) -> chaine {
+  $n = longueur($s)
+  si ($n >= $cible) { retour $s }
+  retour $s + pe_z($cible - $n)
+}
+# pe_join — jointure équilibrée d'une liste de morceaux : O(n log n) octets
+# copiés au lieu du O(n^2) d'une accumulation `+` octet par octet dans le
+# runtime G5 natif (mesuré : +235 octets de bourrage sans ce correctif J2).
+fn pe_join($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
+  si ($f - $d <= 0) { retour "" }
+  si ($f - $d == 1) { retour $p[$d] }
+  $m = ($d + $f) div 2
+  retour pe_join($p, $d, $m) + pe_join($p, $m, $f)
+}
+# pe_raw — conversion de chaque POINT DE CODE en OCTET BRUT, au dernier
+# moment : tous les encarts sont construits avec caractere() (UTF-8 valide),
+# donc `longueur()` = nombre de points de code = nombre d'octets finaux.
+fn pe_raw($s: chaine) -> chaine {
+  $parts = [""]
+  # TEMPS (11/12) : même raison que x_lignes - lecture par blocs.
+  $n = longueur($s)
+  $B = 64
+  tant_que ($B * $B < $n) { $B = $B * 2 }
+  $i = 0
+  tant_que ($i < $n) {
+    $fin = $i + $B
+    si ($fin > $n) { $fin = $n }
+    $bloc = sous_chaine($s, $i, $fin)
+    $m = longueur($bloc)
+    $j = 0
+    tant_que ($j < $m) {
+      joindre($parts, octet_brut(ordre(sous_chaine($bloc, $j, $j + 1))))
+      $j = $j + 1
+    }
+    $i = $fin
+  }
+  retour pe_join($parts, 1, longueur($parts))
+}
+fn x_pe($bin: chaine) -> chaine {
+  $rva_data = $x_rva_data
+  $image_base = 5368709120        # 0x140000000
+  $imp_off = 32                   # 0x20 : descripteur KERNEL32
+  $imp2_off = 52                  # 0x34 : descripteur ADVAPI32
+  $ilt_off = 96                   # KERNEL32: 16 entrées + nul -> 232
+  $ilt2_off = $x_ilt2_off         # ADVAPI32: 3 entrées + nul -> 264
+  $iat_off = $x_iat_off           # KERNEL32: 16 entrées + nul -> 392
+  $iat2_off = $x_iat2_off         # ADVAPI32: 3 entrées + nul -> 432
+  $hint_base = 432                # 19 × 24 octets -> 888
+  $dll_off = 888
+  $dll2_off = 901                 # "KERNEL32.DLL\0" = 13 octets
+  $nimports = 19
+  $nkernel = $x_nkernel
+  $data_sz = 1024                 # .data : ILT/IAT + noms + 2 DLL names
+  $text_len = longueur($bin)
+  $text_raw = partie_entiere(($text_len + 511) / 512) * 512
+  $off_text = 1024
+  $off_data = $off_text + $text_raw
+  $off_pdata = $off_data + $data_sz
+  $off_rsrc = $off_pdata + 512
+  $rva_pdata = partie_entiere(($rva_data + $data_sz + 4095) / 4096) * 4096
+  $rva_rsrc = $rva_pdata + 4096
+  $size_image = $rva_rsrc + 4096
+
+  $out = "MZ"
+  $out = pe_c($out, 60)
+  $out = $out + u32le(128)
+  $out = $out + "Rose PE64-x64" + caractere(0)
+  $out = pe_c($out, 128)
+  $out = $out + "PE" + caractere(0) + caractere(0)
+
+  # COFF
+  $out = $out + u16le(34404)      # 0x8664 AMD64
+  $out = $out + u16le(4)          # .text, .data, .pdata, .rsrc
+  $out = $out + u32le(0) + u32le(0) + u32le(0)
+  $out = $out + u16le(240)        # SizeOfOptionalHeader
+  $out = $out + u16le(34)         # 0x22 EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE
+
+  # OptionalHeader PE32+
+  $out = $out + u16le(523) + caractere(0) + caractere(0)
+  $out = $out + u32le($text_raw) + u32le(512) + u32le(0)
+  $out = $out + u32le($rva_text) + u32le($rva_text)
+  $out = $out + u64le($image_base)
+  $out = $out + u32le(4096) + u32le(512)
+  $out = $out + u16le(6) + u16le(0) + u16le(0) + u16le(0) + u16le(6) + u16le(0)
+  $out = $out + u32le(0)
+  $out = $out + u32le($size_image) + u32le(1024) + u32le(0)
+  $out = $out + u16le(3) + u16le(33120)          # CUI, 0x8160
+  $out = $out + u64le(67108864) + u64le(8388608) + u64le(1048576) + u64le(4096)
+  $out = $out + u32le(0) + u32le(16)
+  $out = $out + pe_z(8)
+  $out = $out + u32le($rva_data + $imp_off) + u32le(60)  # 2 DLL + descripteur nul
+  $out = $out + u32le($rva_rsrc) + u32le(512)            # .rsrc vide mais valide
+  $out = $out + u32le($rva_pdata) + u32le(12)
+  $out = $out + pe_z(64)
+  $out = $out + u32le($rva_data + $iat_off) + u32le($x_iat_size)
+  $out = $out + pe_z(24)
+
+  # Section headers
+  $out = pe_c($out, 392)
+  $out = $out + ".text" + pe_z(3)
+  $out = $out + u32le($text_len) + u32le($rva_text) + u32le($text_raw) + u32le($off_text)
+  $out = $out + u32le(0) + u32le(0) + u16le(0) + u16le(0) + u32le(1610612768)
+  $out = $out + ".data" + pe_z(3)
+  $out = $out + u32le($data_sz) + u32le($rva_data) + u32le($data_sz) + u32le($off_data)
+  $out = $out + u32le(0) + u32le(0) + u16le(0) + u16le(0) + u32le(3221225536)
+  $out = $out + ".pdata" + pe_z(2)
+  $out = $out + u32le(36) + u32le($rva_pdata) + u32le(512) + u32le($off_pdata)
+  $out = $out + u32le(0) + u32le(0) + u16le(0) + u16le(0) + u32le(1073741888)
+  $out = $out + ".rsrc" + pe_z(3)
+  $out = $out + u32le(512) + u32le($rva_rsrc) + u32le(512) + u32le($off_rsrc)
+  $out = $out + u32le(0) + u32le(0) + u16le(0) + u16le(0) + u32le(1073741888)
+  $out = pe_c($out, 1024)
+
+  # .data
+  $noms = ["GetStdHandle", "WriteFile", "ExitProcess", "GetProcessHeap",
+           "HeapAlloc", "HeapFree", "CreateFileA", "ReadFile", "CloseHandle",
+           "GetFileSize", "GetCommandLineA", "GetTickCount64",
+           "GetCurrentDirectoryA", "SetCurrentDirectoryA", "CreateDirectoryA",
+           "GetTempPathA", "SystemFunction036", "RegOpenKeyExW", "RegSetValueExW"]
+  $dat = pe_c("", 32)
+  # Descripteur KERNEL32 : sa propre ILT/IAT, terminée avant les imports ADV.
+  $dat = $dat + u32le($rva_data + $ilt_off) + u32le(0) + u32le(0) + u32le($rva_data + $dll_off) + u32le($rva_data + $iat_off)
+  # Descripteur ADVAPI32 : ILT/IAT distinctes (SystemFunction036, Reg*).
+  $dat = $dat + u32le($rva_data + $ilt2_off) + u32le(0) + u32le(0)
+  $dat = $dat + u32le($rva_data + $dll2_off) + u32le($rva_data + $iat2_off)
+  $dat = pe_c($dat, 72)                  # descripteur nul
+  $dat = pe_c($dat, 96)
+  $i = 0
+  tant_que ($i < $nkernel) { $dat = $dat + u64le($rva_data + $hint_base + 24 * $i); $i = $i + 1 }
+  $dat = $dat + u64le(0)                 # terminateur ILT KERNEL32
+  $dat = pe_c($dat, $ilt2_off)
+  $i = $nkernel
+  tant_que ($i < $nimports) { $dat = $dat + u64le($rva_data + $hint_base + 24 * $i); $i = $i + 1 }
+  $dat = $dat + u64le(0)                 # terminateur ILT ADVAPI32
+  $dat = pe_c($dat, $iat_off)
+  $i = 0
+  tant_que ($i < $nkernel) { $dat = $dat + u64le($rva_data + $hint_base + 24 * $i); $i = $i + 1 }
+  $dat = $dat + u64le(0)                 # terminateur IAT KERNEL32
+  $dat = pe_c($dat, $iat2_off)
+  $i = $nkernel
+  tant_que ($i < $nimports) { $dat = $dat + u64le($rva_data + $hint_base + 24 * $i); $i = $i + 1 }
+  $dat = $dat + u64le(0)                 # terminateur IAT ADVAPI32
+  $dat = pe_c($dat, $hint_base)          # alignement des noms
+  $i = 0
+  tant_que ($i < $nimports) {
+    $dat = $dat + u16le(0) + $noms[$i] + caractere(0)
+    $dat = pe_c($dat, $hint_base + 24 * ($i + 1))
+    $i = $i + 1
+  }
+  $dat = pe_c($dat, $dll_off)
+  $dat = $dat + "KERNEL32.DLL" + caractere(0)
+  $dat = $dat + "ADVAPI32.DLL" + caractere(0)
+  $dat = pe_c($dat, $data_sz)
+
+  $out = $out + $bin
+  $out = pe_c($out, $off_data)
+  $out = $out + $dat
+
+  # .pdata : RUNTIME_FUNCTION(12) + UNWIND_INFO(12)
+  $frame = x_frame()
+  $pd = ""
+  $pd = $pd + u32le($rva_text)
+  $pd = $pd + u32le($rva_text + $text_len)
+  $pd = $pd + u32le($rva_pdata + 24)       # UNWIND_INFO après le terminateur
+  $pd = $pd + pe_z(12)                     # entrée nulle = fin du tableau RUNTIME_FUNCTION
+  $pd = $pd + u8le(1) + u8le(11) + u8le(4) + u8le(0)   # v1, prolog 11, 4 codes, pas de frame reg
+  $pd = $pd + u16le(20481)                        # 0x5001 UWOP_PUSH_NONVOL rbp, offset 1
+  $pd = $pd + u16le(4363)                         # 0x110B UWOP_ALLOC_LARGE imm32, offset 11
+  $pd = $pd + u16le($frame % 65536) + u16le(partie_entiere($frame / 65536) % 65536)
+  $pd = pe_c($pd, 512)
+  $out = $out + $pd
+  # .rsrc vide (arbre de ressources à zéro) : `verifier-res.py` peut ainsi
+  # contrôler la section exactement comme sur un PE lié par lld-link.
+  $out = $out + pe_z(512)
+  retour $out
+}
+
+# ── Point d'entrée ─────────────────────────────────────────────────────────
+si (nb_arguments() >= 1) {
+  $src = lire_texte(argument(0))
+  si (x_sub($src, 0, 3) == "rir") {
+    $nfn = x_parse($src)
+    $principal = -1
+    $i = 0
+    tant_que ($i < $nfn) {
+      si ($x_fn[$i] == "$principal") { $principal = $i }
+      $i = $i + 1
+    }
+    si ($principal < 0) { ecrire_bytes("/dev/stderr", "principal introuvable\n"); quitter(2) }
+    $x_prim_defaut_lbl = x_new()
+    $i = 0
+    tant_que ($i < 14) { joindre($x_bin_lbl, x_new()); $i = $i + 1 }
+    $printl = x_new()
+    # Labels des conventions de répertoire : nécessaires AVANT la compilation
+    # des fonctions (x_compile_fonction intercepte ces deux noms).
+    $h_dir_current = x_new()
+    $h_dir_create = x_new()
+    $h_reg_set = x_new()
+    # Les étiquettes de primitive doivent exister AVANT la compilation des
+    # fonctions : sinon tous les appels retombent sur le label 0, donc sur la
+    # PREMIÈRE primitive émise (mesuré : argument/nb_arguments -> longueur).
+    # TOUTES les étiquettes de primitive doivent exister AVANT la compilation
+    # des fonctions : sinon tous les appels retombent sur le label 0 (la
+    # première primitive émise). C'était le cas mesuré : argument rendait
+    # longueur, et le moteur Windows bouclait (STATUS_STACK_OVERFLOW).
+    $prim_longueur_lbl = x_new()
+    $prim_joindre_lbl = x_new()
+    $prim_sous_lbl = x_new()
+    $prim_chaine_lbl = x_new()
+    $prim_entier_lbl = x_new()
+    $prim_quitter_lbl = x_new()
+    $prim_lire_texte_lbl = x_new()
+    $prim_ordre_lbl = x_new()
+    $prim_ecrire_bytes_lbl = x_new()
+    $prim_inserer_lbl = x_new()
+    $prim_caractere_lbl = x_new()
+    $prim_table_lbl = x_new()
+    $prim_partie_lbl = x_new()
+    $prim_hasard_lbl = x_new()
+    $prim_temps_lbl = x_new()
+    $prim_flottant_lbl = x_new()
+    $prim_graine_lbl = x_new()
+    $prim_erreur_lbl = x_new()
+    $prim_supprimer_lbl = x_new()
+    $prim_ecriretexte_lbl = x_new()
+    $prim_cleexiste_lbl = x_new()
+    $prim_lireoct_lbl = x_new()
+    $prim_ecrirebin_lbl = x_new()
+    $prim_repertoire_lbl = x_new()
+    $prim_creerrep_lbl = x_new()
+    $prim_argument_lbl = x_new()
+    $prim_nbargs_lbl = x_new()
+    # Dispatchs génériques : MÊMES étiquettes que les helpers, allouées AVANT
+    # la compilation des fonctions (sinon les appels enregistrent l'id 0).
+    $h_truth = x_new()
+    $h_idx = x_new()
+    $h_list = x_new()
+    $x_truth_lbl = $h_truth
+    $x_idx_lbl = $h_idx
+    $x_lst_lbl = $h_list
+  $h_alloc = x_new()
+  $h_free = x_new()
+  $h_scan = x_new()
+  $h_make_str = x_new()
+  $h_len = x_new()
+  $h_concat = x_new()
+  $h_strcmp = x_new()
+  $h_sous = x_new()
+  $h_chaine = x_new()
+  $h_entier = x_new()
+  $h_joindre = x_new()
+  $h_table = x_new()
+  $h_inserer = x_new()
+  $h_cle = x_new()
+  $h_suppr = x_new()
+  $h_ordre = x_new()
+  $h_car = x_new()
+  $h_clock = x_new()
+  $h_random = x_new()
+  $h_seed = x_new()
+  $h_pathbuf = x_new()
+  $h_lire_chaine = x_new()
+  $h_lire_octets = x_new()
+  $h_ecrire_chaine = x_new()
+  $h_ecrire_std = x_new()
+  $h_ecrire_err = x_new()
+  $h_ecrire_liste = x_new()
+  $prim_lireoct_lbl = x_new()
+  $prim_ecrirebin_lbl = x_new()
+  $prim_repertoire_lbl = x_new()
+  $prim_creerrep_lbl = x_new()
+    $x_binop_lbl = $x_bin_lbl[0]
+      x_compile_fonction($principal, $principal, $printl)
+    $i = 0
+    tant_que ($i < $nfn) {
+      si ($i != $principal) { x_compile_fonction($i, $principal, $printl) }
+      $i = $i + 1
+    }
+    # Émet TOUS les helpers runtime dans .text.
+  x_emit_alloc($h_alloc)
+  x_emit_free($h_free)
+  x_emit_scan_args($h_scan)
+  x_emit_make_str($h_make_str, $h_alloc)
+  x_emit_truth($h_truth)
+  x_emit_len($h_len)
+  x_emit_concat($h_concat, $h_alloc)
+  x_emit_strcmp($h_strcmp)
+  x_emit_make_list($h_list, $h_alloc)
+  x_emit_sous($h_sous, $h_make_str)
+  x_emit_idx($h_idx, $h_sous, $h_strcmp)
+  x_emit_chaine($h_chaine, $h_make_str)
+  x_emit_entier($h_entier)
+  x_emit_joindre($h_joindre, $h_alloc, $h_free)
+  x_emit_table_new($h_table, $h_alloc)
+  x_emit_inserer($h_inserer, $h_alloc, $h_free, $h_strcmp)
+  x_emit_cle($h_cle, $h_strcmp)
+  x_emit_supprimer($h_suppr, $h_strcmp)
+  x_emit_ordre($h_ordre)
+  x_emit_caractere($h_car, $h_make_str)
+  # Helpers Win32 réels : aucune primitive d'E/S n'est un stub.
+  x_emit_path_buf($h_pathbuf, $h_alloc)
+  x_emit_read_file($h_lire_chaine, $h_alloc, $h_pathbuf, $h_make_str, 1)
+  x_emit_read_file($h_lire_octets, $h_alloc, $h_pathbuf, $h_make_str, 0)
+  x_emit_write_file($h_ecrire_chaine, $h_alloc, $h_pathbuf, 0)
+  x_emit_write_std($h_ecrire_std, -11)
+  x_emit_write_std($h_ecrire_err, -12)
+  x_emit_write_file($h_ecrire_liste, $h_alloc, $h_pathbuf, 1)
+  x_emit_clock($h_clock)
+  x_emit_random($h_random)
+  x_emit_seed($h_seed)
+  x_emit_dir_current($h_dir_current, $h_make_str)
+  x_emit_dir_create($h_dir_create, $h_pathbuf)
+  x_emit_reg_set($h_reg_set)
+  $i = 0
+  tant_que ($i < longueur($x_bin_lbl)) {
+    x_emit_bin_helper($i, $x_bin_lbl[$i], $h_truth, $h_concat, $h_strcmp, $h_chaine)
+    $i = $i + 1
+  }
+  $noms = ["longueur", "joindre", "sous_chaine", "chaine", "entier", "quitter",
+           "lire_texte", "ordre", "argument", "ecrire_bytes", "inserer",
+           "caractere", "nb_arguments", "table", "partie_entiere", "hasard",
+           "temps", "flottant", "graine", "afficher_erreur", "supprimer",
+           "ecrire_texte", "cle_existe", "lire_octets", "ecrire_binaire",
+           "repertoire", "creer_repertoire"]
+  $i = 0
+  tant_que ($i < longueur($noms)) {
+    $l = x_prim_lbl($noms[$i])
+    x_emit_prim($noms[$i], $l)
+    $i = $i + 1
+  }
+  x_emit_prim("non_catalogue", $x_prim_defaut_lbl)
+    x_emit_print_val($printl)
+    si (longueur($x_err) > 0) {
+      ecrire_bytes("/dev/stderr", "X64 : " + $x_err[0] + "\n")
+      quitter(2)
+    }
+    # .data est aligné page APRÈS .text ; calculé avant le patch des IAT.
+    $text_len = x_off()
+    $text_raw = partie_entiere(($text_len + 511) / 512) * 512
+    $x_rva_data = partie_entiere((4096 + $text_raw + 4095) / 4096) * 4096
+    $bin = x_patch()
+    ecrire_bytes("/dev/stdout", pe_raw(x_pe($bin)))
+    quitter(0)
+  }
+  ecrire_bytes("/dev/stderr", "emetteur_x64 : entrée RIR attendue\n")
+  quitter(2)
+}
