@@ -5166,11 +5166,58 @@ fn bmul_small($a: chaine, $k: entier) -> chaine {
   si ($neg) { $r = "-" + $r }
   retour bnorm($r)
 }
+fn bmul_small_fen($a: chaine, $k: entier) -> chaine {
+  si ($k == 0 ou $a == "0") { retour "0" }
+  $neg = faux
+  $aa = $a
+  si (longueur($aa) > 0 et sous_chaine($aa, 0, 1) == "-") { $neg = vrai; $aa = sous_chaine($aa, 1, longueur($aa)) }
+  $ia = longueur($aa)
+  $carry = 0
+  $mor = [""]
+  tant_que ($ia > 0) {
+    $d = $ia - 128
+    si ($d < 0) { $d = 0 }
+    $x = sous_chaine($aa, $d, $ia)
+    $e = longueur($x)
+    tant_que ($e > 0) {
+      $s = $e - 8
+      si ($s < 0) { $s = 0 }
+      $bloc = entier(sous_chaine($x, $s, $e))
+      $p = $bloc * $k + $carry
+      $carry = $p div 100000000
+      joindre($mor, brib_huit($p % 100000000))
+      $e = $s
+    }
+    $ia = $d
+  }
+  tant_que ($carry > 0) {
+    joindre($mor, brib_huit($carry % 100000000))
+    $carry = $carry div 100000000
+  }
+  $rev = [""]
+  $j = longueur($mor) - 1
+  tant_que ($j >= 1) { joindre($rev, $mor[$j]); $j = $j - 1 }
+  $r = bnorm(tv_join($rev))
+  si ($neg et $r != "0") { $r = "-" + $r }
+  retour $r
+}
 fn bmul($a: chaine, $b: chaine) -> chaine {
-  # Superinstruction bigint : produit en limbs base 10^8 avec des entiers
-  # natifs (< 10^16 par produit, sans débordement du tag G5), puis une
-  # seule mise en forme décimale. Remplace l'école décimale O(na*nb) en
-  # chaînes (bmul_small + badd + bcmp par chiffre).
+  $sa = 0
+  si (longueur($a) > 0 et sous_chaine($a, 0, 1) == "-") { $sa = 1 }
+  $sb = 0
+  si (longueur($b) > 0 et sous_chaine($b, 0, 1) == "-") { $sb = 1 }
+  $da = longueur($a) - $sa
+  $db = longueur($b) - $sb
+  si ($db <= 9 et $da > 9) {
+    $r = bmul_small_fen($a, entier(sous_chaine($b, $sb, longueur($b))))
+    si ($sb == 1 et $r != "0") { $r = bneg($r) }
+    retour $r
+  }
+  si ($da > 0 et $da <= 9) {
+    $r = bmul_small_fen($b, entier(sous_chaine($a, $sa, longueur($a))))
+    si ($sa == 1 et $r != "0") { $r = bneg($r) }
+    retour $r
+  }
   $pa = bi_depuis_chaine($a)
   $pb = bi_depuis_chaine($b)
   retour bi_texte(bi_mul($pa, $pb))
@@ -5556,25 +5603,75 @@ fn lst_get($l: chaine, $ix: entier) -> chaine {
 fn tab_empty() -> chaine { retour "t:0|" }
 fn tab_len($t: chaine) -> entier { retour lst_len($t) }
 fn tab_body($t: chaine) -> chaine { retour lst_body($t) }
+
 fn tab_get($t: chaine, $k: chaine) -> chaine {
-  $b = vpay($t)
-  $p = body_off($b) + 1
-  $N = longueur($b)
+  $N = longueur($t)
+  $n = num_at($t, 2)
+  si ($n < 0) { retour "v:" }
+  $p = 2 + longueur(chaine($n)) + 1
+  $lk = longueur($k)
   tant_que ($p < $N) {
-    $j = $p
-    tant_que ($j < $N et ordre($b[$j]) != 58) { $j = $j + 1 }
-    $ln = entier(sous_chaine($b, $p, $j))
-    $key = sous_chaine($b, $j + 1, $j + 1 + $ln)
-    $q = $j + 2 + $ln
-    $j2 = $q
-    tant_que ($j2 < $N et ordre($b[$j2]) != 58) { $j2 = $j2 + 1 }
-    $lv = entier(sous_chaine($b, $q, $j2))
-    $val = sous_chaine($b, $j2 + 1, $j2 + 1 + $lv)
-    si ($key == $k) { retour $val }
-    $p = $j2 + 1 + $lv + 1
+    $fin = $p + 64
+    si ($fin > $N) { $fin = $N }
+    $x = sous_chaine($t, $p, $fin)
+    $m = longueur($x)
+    $d = 0
+    $avance = 0
+    $stop = 0
+    tant_que ($d < $m et $stop == 0) {
+      $e = $d
+      tant_que ($e < $m et ordre($x[$e]) >= 48 et ordre($x[$e]) <= 57) { $e = $e + 1 }
+      si ($e >= $m ou $e == $d) { $stop = 1 }
+      sinon {
+        $lkk = entier(sous_chaine($x, $d, $e))
+        $q = $e + 1
+        si ($lkk == $lk et sous_chaine($x, $q, $q + $lkk) == $k) {
+          $r = $q + $lkk + 1
+          $e2 = $r
+          tant_que ($e2 < $m et ordre($x[$e2]) >= 48 et ordre($x[$e2]) <= 57) { $e2 = $e2 + 1 }
+          si ($e2 < $m et $e2 > $r) {
+            $lv = entier(sous_chaine($x, $r, $e2))
+            si ($e2 + 1 + $lv <= $m) { retour sous_chaine($x, $e2 + 1, $e2 + 1 + $lv) }
+          }
+          $rv = $p + $r
+          $lv = num_at($t, $rv)
+          $dv = longueur(chaine($lv))
+          retour sous_chaine($t, $rv + $dv + 1, $rv + $dv + 1 + $lv)
+        }
+        $r = $q + $lkk + 1
+        si ($r > $m) { $stop = 1 }
+        sinon {
+          $e2 = $r
+          tant_que ($e2 < $m et ordre($x[$e2]) >= 48 et ordre($x[$e2]) <= 57) { $e2 = $e2 + 1 }
+          si ($e2 >= $m ou $e2 == $r) { $stop = 1 }
+          sinon {
+            $lv = entier(sous_chaine($x, $r, $e2))
+            $f = $e2 + 1 + $lv + 1
+            si ($f > $m) { $stop = 1 } sinon { $d = $f; $avance = $d }
+          }
+        }
+      }
+    }
+    si ($avance == 0) {
+      $ln = num_at($t, $p)
+      si ($ln < 0) { retour "v:" }
+      $q = $p + longueur(chaine($ln)) + 1
+      si ($ln == $lk et sous_chaine($t, $q, $q + $ln) == $k) {
+        $rv = $q + $ln + 1
+        $lv = num_at($t, $rv)
+        $dv = longueur(chaine($lv))
+        retour sous_chaine($t, $rv + $dv + 1, $rv + $dv + 1 + $lv)
+      }
+      $lv = num_at($t, $q + $ln + 1)
+      si ($lv < 0) { retour "v:" }
+      $p = $q + $ln + 1 + longueur(chaine($lv)) + 1 + $lv + 1
+    } sinon {
+      $p = $p + $avance
+    }
   }
   retour "v:"
 }
+
 fn tab_has($t: chaine, $k: chaine) -> booleen {
   $N = longueur($t)
   $n = num_at($t, 2)
@@ -5626,29 +5723,81 @@ fn tab_has($t: chaine, $k: chaine) -> booleen {
   }
   retour faux
 }
+
 fn tab_set($t: chaine, $k: chaine, $v: chaine) -> chaine {
   $N = longueur($t)
   $n = num_at($t, 2)
   si ($n < 0) { retour $t }
   $q = 2 + longueur(chaine($n)) + 1
   $mor = [""]
-  $cnt = 0
+  $cnt = $n
+  $lk = longueur($k)
+  $run = $q
   tant_que ($q < $N) {
-    $lk = num_at($t, $q)
-    si ($lk < 0) { $q = $N } sinon {
-      $qk = $q + longueur(chaine($lk)) + 1
-      $key = sous_chaine($t, $qk, $qk + $lk)
-      $qv = $qk + $lk + 1
-      $lv = num_at($t, $qv)
-      $fin = $qv + longueur(chaine($lv)) + 1 + $lv + 1
-      si ($key != $k) { joindre($mor, sous_chaine($t, $q, $fin)); $cnt = $cnt + 1 }
-      $q = $fin
+    $fin = $q + 64
+    si ($fin > $N) { $fin = $N }
+    $x = sous_chaine($t, $q, $fin)
+    $m = longueur($x)
+    $d = 0
+    $avance = 0
+    $stop = 0
+    tant_que ($d < $m et $stop == 0) {
+      $d0 = $d
+      $e = $d
+      tant_que ($e < $m et ordre($x[$e]) >= 48 et ordre($x[$e]) <= 57) { $e = $e + 1 }
+      si ($e >= $m ou $e == $d) { $stop = 1 }
+      sinon {
+        $lkk = entier(sous_chaine($x, $d, $e))
+        $qk = $e + 1
+        si ($qk + $lkk >= $m) { $stop = 1 }
+        sinon {
+          $r = $qk + $lkk + 1
+          $e2 = $r
+          tant_que ($e2 < $m et ordre($x[$e2]) >= 48 et ordre($x[$e2]) <= 57) { $e2 = $e2 + 1 }
+          si ($e2 >= $m ou $e2 == $r) { $stop = 1 }
+          sinon {
+            $lv = entier(sous_chaine($x, $r, $e2))
+            $f = $e2 + 1 + $lv + 1
+            si ($f > $m) { $stop = 1 }
+            sinon {
+              $d = $f
+              $avance = $d
+              si ($lkk == $lk et sous_chaine($x, $qk, $qk + $lkk) == $k) {
+                $abs_deb = $q + $d0
+                $abs_fin = $q + $f
+                si ($abs_deb > $run) { joindre($mor, sous_chaine($t, $run, $abs_deb)) }
+                $run = $abs_fin
+                $cnt = $cnt - 1
+              }
+            }
+          }
+        }
+      }
+    }
+    si ($avance == 0) {
+      $lk2 = num_at($t, $q)
+      si ($lk2 < 0) { $q = $N } sinon {
+        $qk = $q + longueur(chaine($lk2)) + 1
+        $qv = $qk + $lk2 + 1
+        $lv = num_at($t, $qv)
+        $f = $qv + longueur(chaine($lv)) + 1 + $lv + 1
+        si ($lk2 == $lk et sous_chaine($t, $qk, $qk + $lk2) == $k) {
+          si ($q > $run) { joindre($mor, sous_chaine($t, $run, $q)) }
+          $run = $f
+          $cnt = $cnt - 1
+        }
+        $q = $f
+      }
+    } sinon {
+      $q = $q + $avance
     }
   }
+  si ($N > $run) { joindre($mor, sous_chaine($t, $run, $N)) }
   joindre($mor, item_enc($k))
   joindre($mor, item_enc($v))
   retour "t:" + chaine($cnt + 1) + "|" + tv_join($mor)
 }
+
 
 # ── Valeurs ───────────────────────────────────────────────────────────
 fn val_type($v: chaine) -> chaine {
