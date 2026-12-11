@@ -152,19 +152,37 @@ fn x_sub($s: chaine, $a: entier, $b: entier) -> chaine {
 }
 fn x_lignes($s: chaine) -> liste<chaine> {
   $res = [0 : chaine]
-  $i = 0
+  # TEMPS (11/12) : sous_chaine($s,$i,$i+1) coûte O(i) -> O(n²) sur tout le
+  # texte. Lecture par blocs de ~racine(n) : sous_chaine ne rebalaye qu'un bloc.
   $n = longueur($s)
-  $deb = 0
-  tant_que ($i <= $n) {
-    si ($i == $n ou sous_chaine($s, $i, $i + 1) == "\n") {
-      $ligne = sous_chaine($s, $deb, $i)
-      $ln = longueur($ligne)
-      si ($ln > 0 et sous_chaine($ligne, $ln - 1, $ln) == "\r") { $ligne = sous_chaine($ligne, 0, $ln - 1) }
-      joindre($res, $ligne)
-      $deb = $i + 1
+  $B = 64
+  tant_que ($B * $B < $n) { $B = $B * 2 }
+  $i = 0
+  $ligne = ""
+  tant_que ($i < $n) {
+    $fin = $i + $B
+    si ($fin > $n) { $fin = $n }
+    $bloc = sous_chaine($s, $i, $fin)
+    $m = longueur($bloc)
+    $j = 0
+    $seg = 0
+    tant_que ($j < $m) {
+      si (sous_chaine($bloc, $j, $j + 1) == "\n") {
+        $ligne = $ligne + sous_chaine($bloc, $seg, $j)
+        $ln = longueur($ligne)
+        si ($ln > 0 et sous_chaine($ligne, $ln - 1, $ln) == "\r") { $ligne = sous_chaine($ligne, 0, $ln - 1) }
+        joindre($res, $ligne)
+        $ligne = ""
+        $seg = $j + 1
+      }
+      $j = $j + 1
     }
-    $i = $i + 1
+    $ligne = $ligne + sous_chaine($bloc, $seg, $m)
+    $i = $fin
   }
+  $ln = longueur($ligne)
+  si ($ln > 0 et sous_chaine($ligne, $ln - 1, $ln) == "\r") { $ligne = sous_chaine($ligne, 0, $ln - 1) }
+  joindre($res, $ligne)
   retour $res
 }
 fn x_nu_op($ligne: chaine) -> chaine {
@@ -3171,11 +3189,22 @@ fn pe_join($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
 # donc `longueur()` = nombre de points de code = nombre d'octets finaux.
 fn pe_raw($s: chaine) -> chaine {
   $parts = [""]
-  $i = 0
+  # TEMPS (11/12) : même raison que x_lignes - lecture par blocs.
   $n = longueur($s)
+  $B = 64
+  tant_que ($B * $B < $n) { $B = $B * 2 }
+  $i = 0
   tant_que ($i < $n) {
-    joindre($parts, octet_brut(ordre(sous_chaine($s, $i, $i + 1))))
-    $i = $i + 1
+    $fin = $i + $B
+    si ($fin > $n) { $fin = $n }
+    $bloc = sous_chaine($s, $i, $fin)
+    $m = longueur($bloc)
+    $j = 0
+    tant_que ($j < $m) {
+      joindre($parts, octet_brut(ordre(sous_chaine($bloc, $j, $j + 1))))
+      $j = $j + 1
+    }
+    $i = $fin
   }
   retour pe_join($parts, 1, longueur($parts))
 }
