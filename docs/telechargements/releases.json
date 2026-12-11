@@ -13,7 +13,7 @@
         "CORR11 : comp encodait la longueur de la source en points de code au lieu d'octets ; une source accentuée était tronquée (Caractère inattendu '.'). Corrigé via longueur(lire_octets) sur les 15 branches comp ; comp de >> \"café — test\" rend désormais café — test.",
         "Pilote durable : le point d'entrée vit dans compilateur/sources/point_entree_complet.txt (version corrigée de slot_gidx) ; le script le préfère à /tmp/opencode volatile, qui réintroduisait le bug de collision.",
         "Parité self-host mesurée sur fix6 : 143 tests = 141 conformes / 0 divergents / 2 bloqués (t107_hof_var, t55_liste_imbriquee, refusés par les deux moteurs).",
-        "Moteur arm64 recompilé par Rose/C0 sans cargo, JIT ni LLVM : 3 941 409 o, md5 601d3ef12149291a2174db1ed57f6931, sha256 678fe8982d3b2e91f6f0651f7fe8c34358e584b7363ddb5b1b2f7609ea376fa5. Build 5 min 49 s par front-end shardé (K=4) + émission par blocs (8,58 s sur le RIR complet) ; cadre d'appel détaché, pack_ret O(1), sous_chaine bornée. Validé 8 OK/0 KO, parité 142/0/2.",
+        "Moteur arm64 recompilé par Rose/C0 sans cargo, JIT ni LLVM : 3944589 o, md5 3a8ecc40497f1d237506baae03541b5c, sha256 ba4efcafae811a90247c239120f9f6567f27fb19854b70539fe50ecb9941cb11. Build 6 min 24 s par front-end shardé (K=4) + émission par blocs ; tab_set x2,1, cadre d'appel détaché, pack_ret O(1). Validé 8 OK/0 KO, parité 142/0/2.",
         "Version interne inchangée : 0.1.98 (seul le suffixe de release change)",
         "IPA iOS fix6 : Rose-0.1.98.ipa (817 588 o, sha256 c96a1caf…) publié comme asset de la release ; app SwiftUI avec moteur WASM hors-ligne, bundle fr.stef302.rose, non signé (caveat documenté)",
         "Assets plateformes 0.1.98 : .deb arm64, .pkg et .dmg macOS (PKG avec moteur, DMG HFS+ montable, générés en Rose), skill rose-dev. IPA : non installable (signature Apple requise) - app iPhone via la PWA."
@@ -22,9 +22,9 @@
         {
           "nom": "rose-aarch64-linux-fix6",
           "url": "https://stef302.github.io/Rose/telechargements/rose-aarch64-linux-fix6",
-          "sha256": "678fe8982d3b2e91f6f0651f7fe8c34358e584b7363ddb5b1b2f7609ea376fa5",
-          "md5": "601d3ef12149291a2174db1ed57f6931",
-          "taille": 3941409,
+          "sha256": "ba4efcafae811a90247c239120f9f6567f27fb19854b70539fe50ecb9941cb11",
+          "md5": "3a8ecc40497f1d237506baae03541b5c",
+          "taille": 3944589,
           "description": "Moteur Linux arm64 auto-hébergé (fix6), produit par Rose/C0"
         },
         {
