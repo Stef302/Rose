@@ -1,0 +1,600 @@
+# rir_arm.rose — ABAISSEMENT RIR ROSE -> ARM32/Thumb, en Rose pur.
+# ═══════════════════════════════════════════════════════════════════════════
+# Se concatène APRÈS emetteur_thumb_arm.rose (qui fournit at_*) :
+#   cat emetteur_thumb_arm.rose rir_arm.rose tests_rir.rose > prog_rir.rose
+#
+# Entrée : le RIR textuel de `rose rir F.rose` (même format que l'abaisser NU).
+# Sortie : des octets Thumb (liste<entier> porteuse) + un journal de
+# diagnostics pour tout ce qui n'est pas abaissé.
+#
+# Sous-ensemble couvert (ops les plus fréquentes d'un mini-programme) :
+#   affect / affect_ast slot = expression
+#   bin + - * / % == != < <= > >= et ou
+#   saut_si_faux_abstrait, saut, retour, retour_abstrait, expr, afficher
+#   app / appel_rir (arguments r0..r3), slot, v, entier, n
+#
+# Modèle de machine (DONNÉES, pas de noms d'architecture dans le dispatch) :
+#   r0..r3 = arguments / valeur de retour, r4..r6 = temps, r7 = non utilisé,
+#   slots = [sp, #4k], cadre réservé par at_prologue (AAPCS, pile 8).
+#   `afficher` est abaissé, pour la preuve hôte qemu, à `exit(valeur)` :
+#   movs r7,#1 ; svc #0 (convention Linux ARM, PAS EADK).
+#
+# Limitations (journalisées dans ra_diagnostics) :
+#   - types non entiers : abaissés à 0 (comme l'abaisser NU) ;
+#   - app de plus de 4 arguments : non supporté (AAPCS r0-r3) ;
+#   - globaux : non supportés (aucune adresse de données dans ce pilote) ;
+#   - comparaisons signées uniquement (pas de conditions non signées).
+#
+# L'état est dans des listes GLOBALES mutées par `joindre` seulement
+# (règle de portabilité §4 : jamais d'affectation de globale dans une
+# fonction, qui crée une locale). Un seul programme par processus.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ── 0. Journaux ───────────────────────────────────────────────────────────
+$ra_tok = [""]           # jetons du dump RIR
+$ra_lstart = [0]         # début des jetons de chaque ligne
+$ra_llen = [0]           # nombre de jetons de chaque ligne
+$ra_lop = [0]            # 1 = ligne d'opération (préfixe « 0000 »)
+$ra_fn_nom = [""]        # noms de fonctions
+$ra_fn_slots = [0]       # n_slots
+$ra_fn_pn = [0]          # nombre de paramètres
+$ra_fn_first = [0]       # index de la 1re op de la fonction
+$ra_fn_nops = [0]        # nombre d'ops
+$ra_fn_soff = [0]        # début des noms de slots dans $ra_slot_nom
+$ra_slot_nom = [""]      # noms de slots, à plat
+$ra_opstart = [0]        # début des jetons de chaque op
+$ra_oplen = [0]          # nombre de jetons
+$ra_opfn = [0]           # fonction de l'op
+$ra_code = [0]           # octets émis
+$ra_etiq = [0]           # journal [id, position, …]
+$ra_patch = [0]          # journal de corrections par groupes de 4
+$ra_diag = [""]          # diagnostics
+$ra_nops_total = [0]     # ops lues
+$ra_nops_abaisse = [0]   # ops réellement abaissées
+$ra_ops_trouees = [0]   # ops avec AU MOINS un trou (diagnostic)
+
+fn ra_dit(msg: chaine) -> entier {
+  joindre($ra_diag, $msg)
+  retour 0
+}
+
+fn ra_diagnostics() -> chaine {
+  $r = ""
+  $k = 1
+  tant_que ($k < longueur($ra_diag)) { $r = $r + $ra_diag[$k] + " | "; $k = $k + 1 }
+  retour $r
+}
+
+fn ra_tk(p: entier) -> chaine {
+  si ($p >= 1 et $p < longueur($ra_tok)) { retour $ra_tok[$p] }
+  retour ""
+}
+
+# ── 1. Lexeur du dump RIR (lignes -> jetons) ─────────────────────────────
+fn ra_trim(s: chaine) -> chaine {
+  $i = 0
+  $n = longueur(s)
+  tant_que ($i < $n et (sous_chaine(s,$i,$i+1) == " " ou sous_chaine(s,$i,$i+1) == "\t")) { $i = $i + 1 }
+  $j = $n
+  tant_que ($j > $i et (sous_chaine(s,$j-1,$j) == " " ou sous_chaine(s,$j-1,$j) == "\t" ou sous_chaine(s,$j-1,$j) == "\r")) { $j = $j - 1 }
+  retour sous_chaine(s, $i, $j)
+}
+
+fn ra_digits(s: chaine) -> entier {
+  $n = longueur(s)
+  si ($n == 0) { retour 0 }
+  $i = 0
+  tant_que ($i < $n) {
+    $c = sous_chaine(s,$i,$i+1)
+    si ($c < "0" ou $c > "9") { retour 0 }
+    $i = $i + 1
+  }
+  retour 1
+}
+
+fn ra_tokenize(s: chaine) -> entier {
+  $n = longueur(s)
+  $i = 0
+  tant_que ($i < $n) {
+    $c = sous_chaine(s,$i,$i+1)
+    si ($c == " " ou $c == "\t" ou $c == "\r") { $i = $i + 1 }
+    sinon si ($c == "(" ou $c == ")") {
+      joindre($ra_tok, $c)
+      $i = $i + 1
+    }
+    sinon si ($c == "\"") {
+      $j = $i + 1
+      $buf = ""
+      $fin = 0
+      tant_que ($j < $n et $fin == 0) {
+        $ch = sous_chaine(s,$j,$j+1)
+        si ($ch == "\\" et $j + 1 < $n) {
+          $nx = sous_chaine(s,$j+1,$j+2)
+          si ($nx == "n") { $buf = $buf + "\n" }
+          sinon si ($nx == "t") { $buf = $buf + "\t" }
+          sinon si ($nx == "r") { $buf = $buf + "\r" }
+          sinon { $buf = $buf + $nx }
+          $j = $j + 2
+        }
+        sinon si ($ch == "\"") { $fin = 1; $j = $j + 1 }
+        sinon { $buf = $buf + $ch; $j = $j + 1 }
+      }
+      joindre($ra_tok, $buf)
+      $i = $j
+    }
+    sinon {
+      $j = $i
+      $fin = 0
+      tant_que ($j < $n et $fin == 0) {
+        $ch = sous_chaine(s,$j,$j+1)
+        si ($ch == " " ou $ch == "\t" ou $ch == "\r" ou $ch == "(" ou $ch == ")" ou $ch == "\"") { $fin = 1 }
+        si ($fin == 0) { $j = $j + 1 }
+      }
+      joindre($ra_tok, sous_chaine(s,$i,$j))
+      $i = $j
+    }
+  }
+  retour longueur($ra_tok)
+}
+
+fn ra_ligne(l: chaine) -> entier {
+  $st = longueur($ra_tok)          # index du 1er jeton à venir (0 = porteuse)
+  $s = ra_trim($l)
+  $isop = 0
+  si (longueur($s) >= 5) {
+    si (ra_digits(sous_chaine($s,0,4)) == 1 et sous_chaine($s,4,5) == " ") {
+      $isop = 1
+      $s = sous_chaine($s,5,longueur($s))
+    }
+  }
+  ra_tokenize($s)
+  joindre($ra_lstart, $st)
+  joindre($ra_llen, longueur($ra_tok) - $st)
+  joindre($ra_lop, $isop)
+  retour 0
+}
+
+fn ra_split(rir: chaine) -> entier {
+  $cur = ""
+  $i = 0
+  $n = longueur(rir)
+  $nb = 0
+  tant_que ($i < $n) {
+    $c = sous_chaine(rir,$i,$i+1)
+    si ($c == "\n") { ra_ligne($cur); $cur = ""; $nb = $nb + 1 } sinon { $cur = $cur + $c }
+    $i = $i + 1
+  }
+  si (longueur($cur) > 0) { ra_ligne($cur); $nb = $nb + 1 }
+  retour $nb
+}
+
+# ── 2. Métadonnées (fonctions, slots, paramètres) ────────────────────────
+fn ra_fin_fn(nops_avant: entier, nsl: entier, pn: entier) -> entier {
+  joindre($ra_fn_nops, longueur($ra_opstart) - 1 - $nops_avant)
+  joindre($ra_fn_slots, $nsl)
+  joindre($ra_fn_pn, $pn)
+  retour 0
+}
+
+fn ra_parse(rir: chaine) -> entier {
+  ra_split($rir)
+  $nl = longueur($ra_lstart) - 1
+  $i = 1
+  $curfn = 0
+  $pn = 0
+  $nsl = 0
+  $soff = 0
+  $nops_avant = 0
+  tant_que ($i <= $nl) {
+    $st = $ra_lstart[$i]
+    $len = $ra_llen[$i]
+    $isop = $ra_lop[$i]
+    si ($isop == 1) {
+      joindre($ra_opstart, $st)
+      joindre($ra_oplen, $len)
+      joindre($ra_opfn, $curfn)
+      joindre($ra_nops_total, 1)
+    } sinon {
+      si ($len > 0) {
+        $h = ra_tk($st)
+        si ($h == "fonction") {
+          si ($curfn > 0) { ra_fin_fn($nops_avant, $nsl, $pn) }
+          $curfn = $curfn + 1
+          joindre($ra_fn_nom, ra_tk($st+1))
+          joindre($ra_fn_first, longueur($ra_opstart))
+          $pn = 0
+          $nsl = 0
+          $soff = longueur($ra_slot_nom)
+          joindre($ra_fn_soff, $soff)
+          $nops_avant = longueur($ra_opstart) - 1
+        }
+        si ($h == "param") { $pn = $pn + 1 }
+        si ($h == "n_slots") { $nsl = entier(ra_tk($st+1)) }
+        si ($h == "noms") {
+          $q = $st + 1
+          tant_que ($q <= $st + $len - 1) {
+            $t = ra_tk($q)
+            si (longueur($t) > 0 et sous_chaine($t,0,1) == "[") {
+              $j = 1
+              tant_que ($j < longueur($t) et sous_chaine($t,$j,$j+1) != "]") { $j = $j + 1 }
+              joindre($ra_slot_nom, sous_chaine($t,$j+1,longueur($t)))
+            }
+            $q = $q + 1
+          }
+        }
+      }
+    }
+    $i = $i + 1
+  }
+  si ($curfn > 0) { ra_fin_fn($nops_avant, $nsl, $pn) }
+  retour $curfn
+}
+
+fn ra_nfn() -> entier { retour longueur($ra_fn_nom) - 1 }
+
+fn ra_find_fn(nom: chaine) -> entier {
+  $n = ra_nfn()
+  $i = 1
+  tant_que ($i <= $n) {
+    si ($ra_fn_nom[$i] == $nom) { retour $i }
+    $i = $i + 1
+  }
+  retour 0
+}
+
+fn ra_find_slot(fi: entier, nom: chaine) -> entier {
+  $soff = $ra_fn_soff[$fi]
+  $nsl = $ra_fn_slots[$fi]
+  $i = 0
+  tant_que ($i < $nsl) {
+    si ($ra_slot_nom[$soff + $i] == $nom) { retour $i }
+    $i = $i + 1
+  }
+  retour -1
+}
+
+# ── 3. Émission : code, étiquettes, corrections ──────────────────────────
+fn ra_pos() -> entier { retour longueur($ra_code) - 1 }
+
+fn ra_ajoute(c: liste<entier>) -> entier {
+  $k = 1
+  tant_que ($k < longueur($c)) { joindre($ra_code, $c[$k]); $k = $k + 1 }
+  retour ra_pos()
+}
+
+fn ra_marque(id: entier) -> entier {
+  joindre($ra_etiq, $id)
+  joindre($ra_etiq, ra_pos())
+  retour ra_pos()
+}
+
+fn ra_etiq_pos(id: entier) -> entier {
+  $k = longueur($ra_etiq) - 2
+  tant_que ($k >= 1) {
+    si ($ra_etiq[$k] == $id) { retour $ra_etiq[$k + 1] }
+    $k = $k - 2
+  }
+  retour -1
+}
+
+fn ra_note(t: entier, id: entier, pos: entier, cond: entier) -> entier {
+  joindre($ra_patch, $t)
+  joindre($ra_patch, $id)
+  joindre($ra_patch, $pos)
+  joindre($ra_patch, $cond)
+  retour partie_entiere((longueur($ra_patch) - 1) / 4)
+}
+
+fn ra_pget(p: entier, k: entier) -> entier {
+  retour $ra_patch[4 * ($p - 1) + $k]
+}
+
+# Sauts RIR en forme LARGE (32 bits, ±1 Mo) : la taille d'une fonction RIR
+# n'est pas connue avant émission, et un saut de boucle dépasse vite les
+# ±256 o de b<cond> / ±2 Kio de b. Les formes courtes restent utilisées
+# dans les séquences à taille fixe (ra_cmp_pose, at_rir_*).
+fn ra_b(id: entier) -> entier {
+  $pos = ra_pos()
+  ra_ajoute(at_b_wide(0))
+  retour ra_note(4, $id, $pos, 0)
+}
+fn ra_bcond(cond: entier, id: entier) -> entier {
+  $pos = ra_pos()
+  ra_ajoute(at_bcond_wide($cond, 0))
+  retour ra_note(3, $id, $pos, $cond)
+}
+fn ra_bl(id: entier) -> entier {
+  $pos = ra_pos()
+  ra_ajoute(at_bl(0))
+  retour ra_note(2, $id, $pos, 0)
+}
+
+# Étiquette d'une op RIR : id = nb_fonctions + index global de l'op.
+fn ra_lab_op(fi: entier, ix: entier) -> entier {
+  retour ra_nfn() + $ra_fn_first[$fi] + $ix
+}
+
+# Étiquette d'une fonction : id = son numéro.
+fn ra_lab_fn(fi: entier) -> entier { retour $fi }
+
+# Corrige tous les sauts.
+fn ra_patch_un(code: liste<entier>, p: entier) -> liste<entier> {
+  $r = code
+  $c = ra_etiq_pos(ra_pget($p, 2))
+  si ($c >= 0) {
+    $pos = ra_pget($p, 3)
+    $t = ra_pget($p, 1)
+    $cond = ra_pget($p, 4)
+    $pc = $pos + 4
+    si ($t == 0) { $r = at_ecrit_hw($code, $pos, at_val_hw(at_b($c - $pc))) }
+    si ($t == 1) { $r = at_ecrit_hw($code, $pos, at_val_hw(at_bcond($cond, $c - $pc))) }
+    si ($t == 2) {
+      $e = at_bl($c - $pc)
+      $r = at_ecrit_hw($code, $pos, $e[1] + $e[2] * 256)
+      $r = at_ecrit_hw($r, $pos + 2, $e[3] + $e[4] * 256)
+    }
+    si ($t == 3) {
+      $e = at_bcond_wide($cond, $c - $pc)
+      $r = at_ecrit_hw($code, $pos, $e[1] + $e[2] * 256)
+      $r = at_ecrit_hw($r, $pos + 2, $e[3] + $e[4] * 256)
+    }
+    si ($t == 4) {
+      $e = at_b_wide($c - $pc)
+      $r = at_ecrit_hw($code, $pos, $e[1] + $e[2] * 256)
+      $r = at_ecrit_hw($r, $pos + 2, $e[3] + $e[4] * 256)
+    }
+  }
+  retour $r
+}
+
+fn ra_code_final() -> liste<entier> {
+  $r = [0]
+  $k = 1
+  tant_que ($k < longueur($ra_code)) { joindre($r, $ra_code[$k]); $k = $k + 1 }
+  $k = 1
+  tant_que ($k <= partie_entiere((longueur($ra_patch) - 1) / 4)) {
+    $r = ra_patch_un($r, $k)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# ── 4. Expressions : résultat dans r0 ────────────────────────────────────
+# Profondeur : chaque temporalité est rangée dans un slot de grattoir
+# nslots + d (jamais un paramètre mute).
+
+fn ra_charge_slot(reg: entier, slot: entier) -> entier { retour ra_ajoute(at_slot_load($reg, $slot)) }
+fn ra_range_slot(reg: entier, slot: entier) -> entier { retour ra_ajoute(at_slot_store($slot, $reg)) }
+
+# Saute l'expression commençant à p et rend l'index après elle.
+fn ra_skip(p: entier) -> entier {
+  $prof = 0
+  $q = $p
+  $n = longueur($ra_tok)
+  tant_que ($q <= $n) {
+    $t = ra_tk($q)
+    si ($t == "(") { $prof = $prof + 1 }
+    si ($t == ")") {
+      $prof = $prof - 1
+      si ($prof == 0) { retour $q + 1 }
+    }
+    si ($prof == 0 et $t != "(") { retour $q + 1 }
+    $q = $q + 1
+  }
+  retour $q
+}
+
+# Condense un drapeau 0/1 dans r0 (garde la valeur) ; rien si déjà fait.
+fn ra_bool_vers_r0() -> entier {
+  # (bin et/ou) rendent déjà 0/1 ; les comparaisons passent par cmp+cs.
+  retour 0
+}
+
+# Op binaire sur r0 (gauche) et r1 (droite) -> r0.
+fn ra_bin_op(op: chaine) -> entier {
+  si ($op == "+") { retour ra_ajoute(at_adds_rrr(0, 0, 1)) }
+  si ($op == "-") { retour ra_ajoute(at_subs_rrr(0, 0, 1)) }
+  si ($op == "*") { retour ra_ajoute(at_muls(0, 1)) }
+  si ($op == "/") { retour ra_ajoute(at_sdiv(0, 0, 1)) }
+  si ($op == "%") {
+    ra_ajoute(at_sdiv(2, 0, 1))
+    retour ra_ajoute(at_mls(0, 2, 1, 0))
+  }
+  si ($op == "et") { retour ra_ajoute(at_ands(0, 1)) }
+  si ($op == "ou") { retour ra_ajoute(at_orrs(0, 1)) }
+  si ($op == "==" ou $op == "!=" ou $op == "<" ou $op == "<=" ou $op == ">" ou $op == ">=") {
+    ra_ajoute(at_cmp(0, 1))
+    si ($op == "==") { retour ra_cmp_pose(0) }
+    si ($op == "!=") { retour ra_cmp_pose(1) }
+    si ($op == "<") { retour ra_cmp_pose(2) }
+    si ($op == "<=") { retour ra_cmp_pose(3) }
+    si ($op == ">") { retour ra_cmp_pose(4) }
+    retour ra_cmp_pose(5)
+  }
+  ra_dit("bin_non_abaisse:" + $op)
+  retour 0
+}
+
+# Après cmp : matérialise la condition cond (même table que at_rir_cond_slot)
+# dans r0 = 0/1, sans utiliser de slot.
+fn ra_cmp_pose(cond: entier) -> entier {
+  $inv = [0, 1, 0, 10, 12, 13, 11]
+  ra_ajoute(at_bcond($inv[$cond + 1], 2))   # si faux, saute le 1
+  ra_ajoute(at_movs_imm(0, 1))
+  ra_ajoute(at_b(0))
+  ra_ajoute(at_movs_imm(0, 0))
+  retour 0
+}
+
+fn ra_expr(p: entier, fi: entier, d: entier) -> entier {
+  $t = ra_tk($p)
+  si ($t == "slot") {
+    ra_charge_slot(0, entier(ra_tk($p+1)))
+    retour $p + 2
+  }
+  si ($t == "entier") {
+    ra_ajoute(at_mov_imm32(0, entier(ra_tk($p+1))))
+    retour $p + 2
+  }
+  si ($t != "(") {
+    # littéral nu (nombre) ou vrai/faux
+    si ($t == "vraie") { ra_ajoute(at_movs_imm(0, 1)) }
+    sinon si ($t == "faux") { ra_ajoute(at_movs_imm(0, 0)) }
+    sinon { ra_ajoute(at_mov_imm32(0, entier($t))) }
+    retour $p + 1
+  }
+  $h = ra_tk($p+1)
+  si ($h == "n") {
+    ra_ajoute(at_mov_imm32(0, entier(ra_tk($p+2))))
+    retour $p + 4
+  }
+  si ($h == "v") {
+    $ix = ra_find_slot($fi, ra_tk($p+2))
+    si ($ix >= 0) { ra_charge_slot(0, $ix) }
+    sinon {
+      ra_dit("globale_non_abaissee:" + ra_tk($p+2))
+      ra_ajoute(at_movs_imm(0, 0))
+    }
+    retour $p + 4
+  }
+  si ($h == "bin") {
+    $op = ra_tk($p+2)
+    si ($d >= 8) { ra_dit("profondeur_depassee") }
+    $q = ra_expr($p+3, $fi, $d+1)          # r0 = gauche
+    ra_range_slot(0, $ra_fn_slots[$fi] + $d)
+    $q = ra_expr($q, $fi, $d+1)            # r0 = droite
+    ra_ajoute(at_mov_rr(1, 0))
+    ra_charge_slot(0, $ra_fn_slots[$fi] + $d)
+    ra_bin_op($op)
+    si ($q <= longueur($ra_tok) et ra_tk($q) == ")") { $q = $q + 1 }
+    retour $q
+  }
+  si ($h == "app" ou $h == "appel_rir" ou $h == "surcharge" ou $h == "appel_surcharge") {
+    $nom = ra_tk($p+2)
+    si ($nom == "afficher" ou $nom == "afficher_abstrait") {
+      $q = ra_expr($p+3, $fi, $d+1)
+      ra_ajoute(at_movs_imm(7, 1))          # hôte qemu : exit(valeur)
+      ra_ajoute(at_svc(0))
+      retour $q + 1
+    }
+    $f2 = ra_find_fn($nom)
+    si ($f2 == 0) {
+      ra_dit("appel_non_resolu:" + $nom)
+      $q = $p + 3
+      tant_que ($q <= longueur($ra_tok) et ra_tk($q) != ")") { $q = ra_skip($q) }
+      ra_ajoute(at_movs_imm(0, 0))
+      retour $q + 1
+    }
+    # arguments : évalués de gauche à droite, rangés en grattoir d, d+1, …
+    $na = 0
+    $q = $p + 3
+    tant_que ($q <= longueur($ra_tok) et ra_tk($q) != ")") {
+      $q = ra_expr($q, $fi, $d + 1 + $na)
+      ra_range_slot(0, $ra_fn_slots[$fi] + $d + $na)
+      $na = $na + 1
+    }
+    si ($na > 4) { ra_dit("appel_plus_de_4_args:" + $nom) }
+    $k = 0
+    tant_que ($k < $na et $k < 4) {
+      ra_charge_slot($k, $ra_fn_slots[$fi] + $d + $k)
+      $k = $k + 1
+    }
+    ra_bl(ra_lab_fn($f2))
+    retour $q + 1
+  }
+  si ($h == "neg") {
+    $q = ra_expr($p+2, $fi, $d+1)
+    ra_ajoute(at_negs(0, 0))
+    si ($q <= longueur($ra_tok) et ra_tk($q) == ")") { $q = $q + 1 }
+    retour $q
+  }
+  ra_dit("expr_non_abaisee:" + $h)
+  $q = $p + 1
+  tant_que ($q <= longueur($ra_tok) et ra_tk($q) != ")") { $q = ra_skip($q) }
+  ra_ajoute(at_movs_imm(0, 0))
+  retour $q + 1
+}
+
+# ── 5. Ops : une ligne du dump RIR ────────────────────────────────────────
+fn ra_op(fi: entier, oi: entier) -> entier {
+  $st = $ra_opstart[$oi]
+  $len = $ra_oplen[$oi]
+  $h = ra_tk($st)
+  # étiquette de l'op : tout saut vers OI tombe ici
+  ra_marque(ra_lab_op($fi, $oi - $ra_fn_first[$fi]))
+  joindre($ra_nops_abaisse, 1)
+  si ($h == "affect" ou $h == "affect_ast") {
+    # affect slot D = expression
+    $dst = entier(ra_tk($st+2))
+    $q = ra_expr($st+4, $fi, 0)
+    ra_range_slot(0, $dst)
+    retour 0
+  }
+  si ($h == "saut_si_faux_abstrait" ou $h == "saut_si_faux") {
+    $cible = entier(ra_tk($st+1))
+    $q = ra_expr($st+2, $fi, 0)
+    ra_ajoute(at_cmp_imm(0, 0))
+    ra_bcond(0, ra_lab_op($fi, $cible))    # beq : 0 = faux
+    retour 0
+  }
+  si ($h == "saut") {
+    $cible = entier(ra_tk($st+1))
+    ra_b(ra_lab_op($fi, $cible))
+    retour 0
+  }
+  si ($h == "retour_abstrait" ou $h == "retour") {
+    $q = ra_expr($st+1, $fi, 0)
+    ra_ajoute(at_epilogue($ra_fn_slots[$fi]))
+    retour 0
+  }
+  si ($h == "expr") {
+    $q = ra_expr($st+1, $fi, 0)
+    retour 0
+  }
+  si ($h == "afficher" ou $h == "afficher_abstrait") {
+    $q = ra_expr($st+1, $fi, 0)
+    ra_ajoute(at_movs_imm(7, 1))
+    ra_ajoute(at_svc(0))
+    retour 0
+  }
+  si ($h == "nop") { ra_ajoute(at_nop()) ; retour 0 }
+  ra_dit("op_non_abaisee:" + $h)
+  retour 0
+}
+
+fn ra_fonction(fi: entier) -> entier {
+  ra_marque(ra_lab_fn($fi))
+  ra_ajoute(at_prologue($ra_fn_slots[$fi]))
+  # paramètres r0..r3 -> slots 0..pn-1
+  $pn = $ra_fn_pn[$fi]
+  si ($pn > 4) { ra_dit("params_plus_de_4") ; $pn = 4 }
+  $k = 0
+  tant_que ($k < $pn) {
+    ra_range_slot($k, $k)
+    $k = $k + 1
+  }
+  $oi = $ra_fn_first[$fi]
+  $fin = $oi + $ra_fn_nops[$fi]
+  tant_que ($oi < $fin) {
+    $avant = longueur($ra_diag)
+    ra_op($fi, $oi)
+    si (longueur($ra_diag) > $avant) { joindre($ra_ops_trouees, 1) }
+    $oi = $oi + 1
+  }
+  # fin de fonction sans retour : épilogue de sûreté
+  ra_ajoute(at_epilogue($ra_fn_slots[$fi]))
+  retour 0
+}
+
+# Ordre d'émission : $principal d'abord (l'entrée du programme est à la
+# position 0, ce qui permet de la nommer sans relocation), puis les autres.
+fn ra_abaisse() -> entier {
+  $pr = ra_find_fn("$principal")
+  si ($pr > 0) { ra_fonction($pr) }
+  $fi = 1
+  tant_que ($fi <= ra_nfn()) {
+    si ($fi != $pr) { ra_fonction($fi) }
+    $fi = $fi + 1
+  }
+  retour 0
+}
