@@ -74,7 +74,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dump-rose
-          path: dumps/
+          path: |
+            dumps/
+            setup_screen.png
 
       - name: rose-shell.exe version (doit dire 0.1.98)
         shell: pwsh
@@ -104,8 +106,17 @@ jobs:
           # Exécution directe : capture de la sortie et du code de retour.
           # Un code 1 est INFORMATIF (le Setup peut refuser un environnement
           # sans interactivité) : ce qui compte est qu'il démarre sans planter.
-          & .\Rose-win-Setup.exe 2>&1 | Out-String | Write-Host
-          Write-Host "Setup.exe code de sortie : $LASTEXITCODE"
+          # Capture d'écran pendant que le Setup tourne (le runner a un bureau).
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $p = Start-Process -FilePath '.\Rose-win-Setup.exe' -PassThru
+          Start-Sleep -Seconds 8
+          $b = New-Object Drawing.Bitmap([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width, [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
+          $g = [Drawing.Graphics]::FromImage($b)
+          $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $b.Save("$PWD\setup_screen.png")
+          Write-Host "capture : setup_screen.png"
+          if (-not $p.HasExited) { Write-Host "Setup vivant après 8 s"; Stop-Process -Id $p.Id -Force }
+          else { Write-Host "Setup terminé, code : $($p.ExitCode)" }
           if ($LASTEXITCODE -eq -1073741819 -or $LASTEXITCODE -eq -1073741571) { throw "Setup.exe plante (0x$('{0:X}' -f $LASTEXITCODE))" }
           # code 1 = RegisterClassExW en échec (bloc ExitProcess(1)) : démarre
           # sans planter mais la fenêtre ne s'ouvre pas - suivi séparé.
