@@ -652,3 +652,657 @@ de bout en bout) : pile de cadres et canal d'évaluation touchent
 `read_slot`/`write_slot`/`call_fn`/`exec_fn`/`eval_expr` (16 sites d'appel) et
 la refonte des valeurs traverse toute la couche valeur. Ils sont mesurés
 isolément au §9.2 et leur intégration reste à valider sous l'oracle.
+
+---
+
+## 10. Pile de cadres INTÉGRÉE au moteur et mesurée de bout en bout (11/12/2026)
+
+_Cette section est la suite directe du §9 : le mécanisme « pile de cadres à
+capacité fixe » y était mesuré en laboratoire (445 → 0,024 Kio/appel) mais pas
+intégré. Il l'est ici, dans une copie du sous-moteur d'exécution, et mesuré sur
+les programmes de référence. Les prototypes et binaires vivent dans
+`/tmp/opencode/ram_exec2/` (volatile) ; aucun fichier de code du dépôt n'est
+modifié, seul ce document._
+
+### 10.1 Cible, harnais, méthode
+
+- **Cible** : `compilateur/interpreteur_rir.rose` (1 594 lignes) est le plus
+  petit moteur COMPLET qui exécute un dump RIR (`ELF dump.rir`). C'est le
+  sous-moteur d'EXÉCUTION du moteur self-host, et c'est le fichier du dépôt.
+- **Assemblage** : les 4 modules réels du dépôt dont il dépend
+  (`chaine_rose.rose`, `unicode_rose.rose`, `bigint_rose.rose`,
+  `tables_rose.rose`) sont concaténés devant lui. Aucune dépendance croisée
+  entre ces modules et aucun nom de fonction dupliqué (213 fonctions uniques,
+  vérifié).
+- **Harnais identique avant/après**, recopié de `moteur_complet.rose` : le
+  global `$mc_fi_principal = find_fn("$principal")` et la table `$slot_gidx`
+  (CORR6 : seuls les slots de `$principal` sont globaux, cf.
+  `moteur_complet.rose:27827-27845`). Sans elle, la règle « affecter une
+  globale dans une fonction crée une locale » n'est pas respectée. Ces ajouts
+  sont identiques des deux côtés : le diff avant/après reste le MÉCANISME.
+- **Build** : `fix25.elf rir mini.rose > mini.rir` puis
+  `fix25.elf aot-rir mini.rir -o mini.elf` (~25 s par build ; `fix25 aot`
+  refuse ce programme « hors sous-ensemble natif » alors que `aot-rir`
+  l'émet). Toutes les mesures sous
+  `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`,
+  `/usr/bin/time -f '%M %e'`, médiane de 3 tirages. Seul le moteur change
+  entre avant et après (même RIR d'entrée).
+- **Programmes** : R1 boucle de calcul (20 000 tours), R2 jointure de listes
+  (800 ajouts + lectures), R3 récursion (profondeur 100) = les trois
+  références ; en complément R4 (2 000 appels de fonction) et R5 (cadre large
+  de 12 locales, profondeur 100/200). Sorties comparées à l'oracle Rust
+  (`rose/target/release/rose`).
+
+Rappel du §9.2 rejoué ici (labo G5 natif, N = 20 000/40 000) :
+`cadre_lset` **445,12** Kio/appel, `cadre_pile` **0,024**,
+`eval_liste` **0,144**, `eval_canal` **0,000** Kio/nœud. Les sorties des
+prototypes sont correctes : les chiffres du §9.2 se reproduisent.
+
+### 10.2 Le mécanisme (avant → après)
+
+**Avant** : `$m` est une `liste<chaine>` plate qui sert de pile. Chaque écriture
+de slot passe par `lset($m, i, v)` qui recopie TOUTE la liste, et chaque appel
+`call_fn` recopie encore `$m` (`lset($m, 0, "")`) avant d'ajouter les slots.
+Coût O(|m|) par écriture et par appel.
+
+**Après** : `$m` est une **table mutable partagée** :
+
+```
+clé 0      = pointeur de pile (prochain slot libre, $sp)
+clés 1..G  = globales
+clés G+1.. = cadres des appels actifs, RÉUTILISÉS à chaque appel
+```
+
+- `mem_set($m, $i, $v)` = `supprimer` puis `insérer` (sur G5, `insérer` sur une
+  clé existante AJOUTE un doublon et la lecture rend l'ancienne valeur ;
+  `supprimer` est donc obligatoire). Les clés sont réutilisées : la mémoire ne
+  dépend plus du NOMBRE d'appels, seulement de la profondeur maximale.
+- `mem_get`/`mem_sp` ramènent la valeur dynamique (`?`) d'une table au type du
+  contrat.
+- `call_fn` : `$base = $sp`, pousse les slots du cadre, `$sp = $base + n_slots`,
+  exécute, puis `$sp = $base` au retour (le cadre est réutilisé).
+- `exec_fn` : le scan d'alias de listes est borné à la région ACTIVE
+  (`1 <= z < $sp`) au lieu de toute la mémoire.
+
+### 10.3 Sémantique G5 : ce qui peut être conclu, et d'où
+
+Les sondes sémantiques passées par `fix25.elf prog.rose` (mode INTERPRÉTÉ)
+ne décrivent **pas** le moteur natif : elles montrent que l'interprète fix25 ne
+propage pas les mutations de listes/tables entre cadres et que `supprimer` y
+vide la table. Compilées NATIVEMENT (`fix25 aot`), les mêmes sources rendent la
+sémantique attendue : table passée en paramètre et mutée = visible par
+l'appelant (`2, i:42, i:7`), `supprimer` correct (`2,1,b,2,c,b`), globale
+partagée. Le moteur de ce rapport est NATIF : c'est la sémantique native qui
+fait foi, et elle valide le mécanisme (table mutable en paramètre).
+
+Le patch respecte la règle « affectation de globale dans une fonction =
+locale » (via `$slot_gidx`) et corrige au passage la **mutation de liste
+globale** depuis une fonction (T6 ci-dessous), qui divergeait de l'oracle.
+
+### 10.4 Mesures de bout en bout
+
+Médianes de 3, en Kio (pic RSS `/usr/bin/time -f %M`), même RIR avant/après :
+
+| programme | avant | après | gain | temps avant → après | sortie |
+|---|---:|---:|---:|---|---|
+| R1 boucle 20 000 | 708 896 | **705 056** | −3 840 (−0,5 %) | 0,490 → 0,480 s | 60000 |
+| R2 jointure 800 | 120 576 | **119 616** | −960 (−0,8 %) | 1,800 → 1,620 s | 319600 |
+| R3 récursion 100 | 5 696 | **5 536** | −160 (−2,8 %) | ~0 → ~0 s | 5050 |
+| R4 2 000 appels | 106 656 | **106 016** | −640 (−0,6 %) | 0,080 → 0,080 s | 2001000 |
+| R5 cadre large 100 | 27 136 | **6 176** | −20 960 (−77 %) | 0,010 → 0,000 s | 5128 |
+| R5 cadre large 200 | 91 296 | **12 256** | −79 040 (**−86,6 %, 7,4×**) | 0,045 → 0,015 s | 20178 |
+| programme vide | 256 | 256 | plancher AOT | | |
+
+Pente sur R5 : **avant 641,6 Kio/appel** (27 → 91 Mio quand la profondeur
+double : quadratique, le coût par appel croît avec la profondeur) ;
+**après 60,8 Kio/appel** (6 → 12 Mio : linéaire, résidu de la machinerie
+d'évaluation, plus du cadre).
+
+Lecture honnête : sur les trois références le gain est faible, parce que le
+correctif de DÉTACHEMENT déjà présent dans la source avait déjà supprimé la
+croissance quadratique par appel ; ce qui restait est la copie O(|m|) par
+écriture, qui ne pèse que si |m| est grand (cadres larges ou profonds) : là,
+7,4×. La récursion profonde est par ailleurs limitée par le moteur lui-même :
+au-delà de ~250 niveaux (cadre large) ou ~500 (cadre étroit), le moteur fait
+un SEGFAULT de pile natif, AVANT comme APRÈS le patch.
+
+### 10.4b Moteur COMPLET (`moteur_complet.rose`)
+
+Le même mécanisme est appliqué à une copie de `compilateur/moteur_complet.rose`
+(patch §10.9), compilée en ELF aarch64. Méthode : les deux ELF (avant/après)
+sont produits depuis le RIR du MÊME front-end (`rose rir`, oracle Rust, 0,16 s),
+la source ne différant que du patch ; le RIR de base a été recoupé avec celui
+de `fix25.elf rir` (R1 mesure 272 976 Kio avec l'un, 272 896 Kio avec l'autre),
+puis `fix25.elf aot-rir` (90 s par ELF). Même protocole de mesure (4G, médiane de 3,
+commentaire uuid par tirage pour contourner le cache de résultat).
+
+| programme | avant | après | gain | temps avant → après | sortie |
+|---|---:|---:|---:|---|---|
+| R1 boucle 20 000 | 272 976 | 272 980 | ≈ 0 (bruit) | 0,280 → 0,250 s | 60000 |
+| R2 jointure 800 | 90 896 | **90 100** | −796 (−0,9 %) | 1,630 → 1,620 s | 319600 |
+| R3 récursion 100 | 5 296 | 5 300 | ≈ 0 (bruit) | ~0 → ~0 s | 5050 |
+| R4 2 000 appels | 19 696 | **19 380** | −316 (−1,6 %) | 0,020 → 0,010 s | 2001000 |
+| R5 cadre large 100 | 31 216 | **11 780** | −19 436 (−62 %, **2,65×**) | 0,010 → 0,005 s | 5128 |
+| R5 cadre large 150 | 53 856 | **13 780** | −40 076 (**−74 %, 3,9×**) | 0,045 → 0,010 s | 11403 |
+
+Même lecture que sur le mini-moteur, en plus net : les trois références ne
+bougent pas (elles sont trop pauvres en cadres), mais un programme à cadres
+larges gagne 3,9× en mémoire et 4,5× en temps, sortie identique à l'oracle.
+
+### 10.5 Parité de sortie
+
+Trois références : sorties identiques à l'oracle (60000 / 319600 / 5050), plus
+R4 (2001000) et R5 (5128 / 20178). Huit programmes variés passés par les deux
+moteurs et l'oracle :
+
+| programme | avant vs oracle | après vs oracle |
+|---|---|---|
+| T1 globale affectée dans une fonction | = fix25 (1, 42) ; oracle en erreur | = fix25 (1, 42) |
+| T2 alias de listes | = | = |
+| T3 tables (insertion, doublon, `cle_existe`) | = | = |
+| T4 chaînes / unicode | ≠ (préexistant) | ≠ (identique à l'avant) |
+| T5 arithmétique exacte | = | = |
+| T6 mutation de liste globale en récursion | **≠** (1) | **= (21, 20, 1)** |
+| T7 boucles imbriquées | = | = |
+| T8 fonction passée en argument | ≠ (préexistant) | ≠ (identique à l'avant) |
+
+Aucune régression ; T6 est corrigé. Le même corpus passé par les deux ELF du
+moteur COMPLET donne le même verdict : T2/T3/T5/T7 identiques à l'oracle, T6
+corrigé, T1/T4/T8 identiques avant/après (limites préexistantes).
+
+### 10.6 Diffs prêts à appliquer
+
+Deux patches, tous deux en `-p1`, tous deux appliqués à des COPIES (aucun
+fichier du dépôt n'est modifié) :
+
+1. `diff_pile_cadres_interpreteur_rir.patch` (173 lignes, §10.8) :
+   `compilateur/interpreteur_rir.rose`. Vérifié en dry-run puis appliqué sur
+   une copie fraîche ; le résultat est identique octet pour octet à la variante
+   mesurée, et un rebuild complet depuis le patch seul reproduit les mêmes
+   chiffres.
+2. `diff_pile_cadres_moteur_complet.patch` (§10.9) :
+   `compilateur/moteur_complet.rose` (read_var 6018, write_var 6043,
+   read_slot 6056, write_slot 6061, eval_expr 6361, pack_ret 6627, exec_fn
+   7608 avec le pont du mode réversibilité, call_fn_direct 8023, call_fn 8142,
+   et l'initialisation de `$mc_mem` au point d'entrée). Vérifié par
+   `rose verif` de l'oracle (« vérifié »), puis mesuré de bout en bout
+   (§10.4b).
+
+### 10.7 Ce qu'il reste pour ~1 Mo
+
+- **Plancher et nature du pic** : programme vide = 256 Kio (AOT). R1 après,
+  échantillonné par smaps_rollup (légèrement sous le pic exact du tableau) :
+  702 712 Kio de RSS dont **RssAnon 702 512 (99,97 %)** et RssFile 388 :
+  c'est du TAS (allocateur bump qui ne libère jamais), pas du code. Le patch
+  ne change pas cette nature.
+- **Il reste ~35 Kio/tour sur R1** (mini-moteur ; ~13,4 Kio/tour sur le moteur
+  complet, §9.1). La pile de cadres ne les touche pas : ils viennent de
+  l'arithmétique en chaînes (0,66 Kio par addition même sur le chemin rapide,
+  §9.1) et de la machinerie `eval_expr`/dispatch (listes de retour par nœud,
+  conversions de jetons).
+- **Les trois leviers restants, par ordre de rentabilité mesurée** :
+  1. **valeurs entières immédiates** (tag + entier natif) : la seule voie
+     mesurée à 0 Kio/tour (AOT G5 : 192 Kio, plat de 20 000 à 1 000 000 de
+     tours) ;
+  2. **canal de retour d'`eval_expr`** : 0,144 Kio/nœud → 0 au labo
+     (rejoué ici) ;
+  3. **GC/arène runtime** (changement C0) : seule voie pour les chaînes
+     non internables.
+  Sans (1) ou (3), un programme qui alloue des chaînes neuves reste non borné,
+  quel que soit le nombre de cadres.
+- **Moteur complet** : l'A/B a été fait (§10.4b) : les trois références ne
+  bougent pas, un programme à cadres larges gagne 3,9×. Le mécanisme est donc
+  prouvé sur le vrai moteur, mais il ne change PAS l'ordre de grandeur d'une
+  boucle de calcul : celle-ci reste dominée par les allocations de valeurs
+  (chaînes) que ni les cadres ni un pool ne récupèrent.
+
+### 10.8 Annexe : le patch complet
+
+```diff
+--- a/compilateur/interpreteur_rir.rose
++++ b/compilateur/interpreteur_rir.rose
+@@ -890,7 +890,27 @@
+   }
+   retour -1
+ }
+-fn read_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine) -> chaine {
++# ── Pile de cadres à capacité fixe ─────────────────────────────────────
++# MÉMOIRE : $m n'est plus une liste recopiée à chaque écriture (lset copie
++# TOUT $m, et call_fn recopiait tout $m par appel : 445 Kio/appel mesurés au
++# laboratoire, croissant avec N). $m est une TABLE mutable partagée :
++#   clé 0      = pointeur de pile (prochain slot libre)
++#   clés 1..G  = globales
++#   clés G+1.. = cadres des appels actifs (réutilisés à chaque appel)
++# Écrire une case = supprimer puis insérer : sur G5, inserer sur une clé
++# existante AJOUTE un doublon (la lecture rend l'ancienne valeur), donc
++# supprimer est obligatoire. Les clés sont RÉUTILISÉES : la mémoire ne
++# grandit plus avec le nombre d'appels (mesuré 0,024 Kio/appel au labo).
++fn mem_set($m: table, $i: entier, $v: chaine) -> table {
++  si (cle_existe($m, $i)) { supprimer($m, $i) }
++  inserer($m, $i, $v)
++  retour $m
++}
++# Lecture typée d'une case : la valeur d'une table est dynamique (?), on la
++# ramène au type déclaré par les contrats du cadre (toujours une chaîne).
++fn mem_get($m: table, $i: entier) -> chaine { retour chaine($m[$i]) }
++fn mem_sp($m: table) -> entier { retour entier(chaine($m[0])) }
++fn read_var($m: table, $base: entier, $fi: entier, $name: chaine) -> chaine {
+   # CORR6 : un nom n'est GLOBAL que si la fonction courante est $principal.
+   # La ligne `globaux` du RIR n'apparaît que dans $principal ; une autre
+   # fonction qui a un paramètre du même nom (`fn fib($n)`) doit lire SON slot
+@@ -900,40 +920,40 @@
+   # une fonction sans slot local de ce nom doit encore atteindre un global.
+   si ($fi == $mc_fi_principal) {
+     $g = glob_idx($name)
+-    si ($g > 0) { retour $m[$g] }
++    si ($g > 0) { retour mem_get($m, $g) }
+   }
+   $s = find_slot($fi, $name)
+-  si ($s >= 0) { retour $m[$base + $s] }
++  si ($s >= 0) { retour mem_get($m, $base + $s) }
+   si ($fi != $mc_fi_principal) {
+     $g = glob_idx($name)
+-    si ($g > 0) { retour $m[$g] }
++    si ($g > 0) { retour mem_get($m, $g) }
+   }
+   retour "v:"
+ }
+-fn write_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine, $v: chaine) -> liste<chaine> {
++fn write_var($m: table, $base: entier, $fi: entier, $name: chaine, $v: chaine) -> table {
+   si ($fi == $mc_fi_principal) {
+     $g = glob_idx($name)
+-    si ($g > 0) { retour lset($m, $g, $v) }
++    si ($g > 0) { retour mem_set($m, $g, $v) }
+   }
+   $s = find_slot($fi, $name)
+-  si ($s >= 0) { retour lset($m, $base + $s, $v) }
++  si ($s >= 0) { retour mem_set($m, $base + $s, $v) }
+   si ($fi != $mc_fi_principal) {
+     $g = glob_idx($name)
+-    si ($g > 0) { retour lset($m, $g, $v) }
++    si ($g > 0) { retour mem_set($m, $g, $v) }
+   }
+   retour $m
+ }
+-fn read_slot($m: liste<chaine>, $base: entier, $fi: entier, $ix: entier) -> chaine {
++fn read_slot($m: table, $base: entier, $fi: entier, $ix: entier) -> chaine {
+   $nm = $slot_nom[$fn_soff[$fi] + $ix]
+   $g = glob_idx($nm)
+-  si ($g > 0) { retour $m[$g] }
+-  retour $m[$base + $ix]
++  si ($g > 0) { retour mem_get($m, $g) }
++  retour mem_get($m, $base + $ix)
+ }
+-fn write_slot($m: liste<chaine>, $base: entier, $fi: entier, $ix: entier, $v: chaine) -> liste<chaine> {
++fn write_slot($m: table, $base: entier, $fi: entier, $ix: entier, $v: chaine) -> table {
+   $nm = $slot_nom[$fn_soff[$fi] + $ix]
+   $g = glob_idx($nm)
+-  si ($g > 0) { retour lset($m, $g, $v) }
+-  retour lset($m, $base + $ix, $v)
++  si ($g > 0) { retour mem_set($m, $g, $v) }
++  retour mem_set($m, $base + $ix, $v)
+ }
+ 
+ # Format scientifique f64 approché (shortest-round-trip pour les grands entiers)
+@@ -1210,7 +1230,7 @@
+ 
+ # ── Évaluation pure d'une expression ──────────────────────────────────
+ # rend [Dummy, position_suivante, valeur]
+-fn eval_expr($p: entier, $m: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
++fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> liste<chaine> {
+   $res = [""]
+   $t = $tok[$p]
+   si ($t == "slot") {
+@@ -1476,7 +1496,7 @@
+ }
+ 
+ # ── Exécution : rend [Dummy, valeur_de_retour, mémoire...] ────────────
+-fn pack_ret($v: chaine, $m: liste<chaine>) -> liste<chaine> {
++fn pack_ret($v: chaine, $m: table) -> liste<chaine> {
+   # MÉMOIRE : tous les appelants ne lisent que $pr[1] (la valeur de retour) ;
+   # recopier toute la mémoire $m derrière coûtait O(|m|) ajouts alloués à
+   # CHAQUE retour de fonction.
+@@ -1490,7 +1510,7 @@
+   tant_que ($k < longueur($p)) { joindre($m, $p[$k]); $k = $k + 1 }
+   retour $m
+ }
+-fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
++fn exec_fn($m0: table, $base: entier, $fi: entier) -> liste<chaine> {
+   $m = $m0
+   $pc = 0
+   $n = $fn_nops[$fi]
+@@ -1547,8 +1567,8 @@
+         $m = write_var($m, $base, $fi, $mvar, $rv[2])
+         si (vtag($old) == "l") {
+           $z = 1
+-          tant_que ($z < longueur($m)) {
+-            si ($m[$z] == $old) { $m = lset($m, $z, $rv[2]) }
++          tant_que ($z < mem_sp($m)) {
++            si ($m[$z] == $old) { $m = mem_set($m, $z, $rv[2]) }
+             $z = $z + 1
+           }
+         }
+@@ -1560,24 +1580,26 @@
+   }
+   retour pack_ret("v:", $m)
+ }
+-fn call_fn($m: liste<chaine>, $name: chaine, $args: liste<chaine>) -> liste<chaine> {
++fn call_fn($m: table, $name: chaine, $args: liste<chaine>) -> liste<chaine> {
+   $fi = find_fn($name)
+   si ($fi < 1) { retour pack_ret("v:", $m) }
+-  # DÉTACHEMENT DU CADRE (perf, cf. PERF_EXECUTION.md §4.2) : la liste est
+-  # partagée et joindre() la mute ; sans copie privée la mémoire de l'appelant
+-  # grandit à chaque appel et lset/pack_ret deviennent quadratiques.
+-  $m = lset($m, 0, "")
+-  $base = longueur($m)
++  # MÉMOIRE (pile de cadres) : plus de détachement par lset (qui recopiait
++  # TOUT $m à chaque appel). Le cadre du callee commence au pointeur de pile
++  # courant ; ses slots sont réutilisés (mêmes clés) à l'appel suivant.
++  $base = mem_sp($m)
+   $ns = $fn_nslots[$fi]
+   $j = 0
+-  tant_que ($j < $ns) { joindre($m, "v:"); $j = $j + 1 }
++  tant_que ($j < $ns) { $m = mem_set($m, $base + $j, "v:"); $j = $j + 1 }
+   $pn = $fn_pn[$fi]
+   $j = 1
+   tant_que ($j <= $pn et $j < longueur($args)) {
+-    $m = lset($m, $base + $j - 1, $args[$j])
++    $m = mem_set($m, $base + $j - 1, $args[$j])
+     $j = $j + 1
+   }
+-  retour exec_fn($m, $base, $fi)
++  $m = mem_set($m, 0, chaine($base + $ns))
++  $r = exec_fn($m, $base, $fi)
++  $m = mem_set($m, 0, chaine($base))
++  retour $r
+ }
+ 
+ # ── Point d'entrée ────────────────────────────────────────────────────
+@@ -1588,8 +1610,10 @@
+ $chemin = argument(0)
+ $srctexte = lire_texte($chemin)
+ parse_rir($srctexte)
+-$mem0 = [""]
++# Table de mémoire à capacité fixe : clé 0 = pointeur de pile, globales 1..G.
++$mem0 = table()
+ $i = 1
+-tant_que ($i < longueur($glob_nom)) { joindre($mem0, "v:"); $i = $i + 1 }
++tant_que ($i < longueur($glob_nom)) { inserer($mem0, $i, "v:"); $i = $i + 1 }
++inserer($mem0, 0, longueur($glob_nom))
+ $principal_args = [""]
+ $final = call_fn($mem0, "$principal", $principal_args)
+\ No newline at end of file
+```
+
+### 10.9 Annexe : patch du moteur complet
+
+```diff
+--- a/compilateur/moteur_complet.rose
++++ b/compilateur/moteur_complet.rose
+@@ -6015,7 +6015,43 @@
+   }
+   retour -1
+ }
+-fn read_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine) -> chaine {
++# ── Pile de cadres à capacité fixe ─────────────────────────────────────
++# MÉMOIRE : $m n'est plus une liste recopiée à chaque écriture (lset copie
++# TOUT $m, et le cadre recopiait tout $m par appel : 445 Kio/appel mesurés
++# au laboratoire, croissant avec N). $m est une TABLE mutable partagée :
++#   clé 0      = pointeur de pile (prochain slot libre)
++#   clés 1..G  = globales
++#   clés G+1.. = cadres des appels actifs (RÉUTILISÉS à chaque appel)
++# Écrire une case = supprimer puis insérer : sur G5, insérer sur une clé
++# existante AJOUTE un doublon (la lecture rend l'ancienne valeur), donc
++# supprimer est obligatoire. Les clés sont RÉUTILISÉES : la mémoire ne
++# grandit plus avec le nombre d'appels (mesuré 0,024 Kio/appel au labo).
++fn mem_set($m: table, $i: entier, $v: chaine) -> table {
++  si (cle_existe($m, $i)) { supprimer($m, $i) }
++  inserer($m, $i, $v)
++  retour $m
++}
++# Lecture typée d'une case : la valeur d'une table est dynamique (?), on la
++# ramène au type déclaré par les contrats du cadre (toujours une chaîne).
++fn mem_get($m: table, $i: entier) -> chaine { retour chaine($m[$i]) }
++fn mem_sp($m: table) -> entier { retour entier(chaine($m[0])) }
++# Ponts table <-> liste pour le mode RÉVERSIBILITÉ, dont les journaux de
++# snapshots sont sérialisés comme des listes : payés uniquement dans ce mode.
++fn mem_liste($m: table) -> liste<chaine> {
++  $r = [""]
++  $i = 1
++  $n = mem_sp($m)
++  tant_que ($i < $n) { joindre($r, mem_get($m, $i)); $i = $i + 1 }
++  retour $r
++}
++fn mem_table($l: liste<chaine>) -> table {
++  $t = table()
++  $i = 1
++  tant_que ($i < longueur($l)) { inserer($t, $i, $l[$i]); $i = $i + 1 }
++  inserer($t, 0, longueur($l))
++  retour $t
++}
++fn read_var($m: table, $base: entier, $fi: entier, $name: chaine) -> chaine {
+   # CORR6 : un nom n'est GLOBAL que si la fonction courante est $principal.
+   # La ligne `globaux` du RIR n'apparaît que dans $principal ; une autre
+   # fonction qui a un paramètre du même nom (`fn fib($n)`) doit lire SON slot
+@@ -6030,38 +6066,38 @@
+   # Règle finale : LOCAL D'ABORD (l'ombre gagne), PUIS global en repli.
+   si ($fi == $mc_fi_principal) {
+     $g = glob_idx($name)
+-    si ($g > 0) { retour $m[$g] }
++    si ($g > 0) { retour mem_get($m, $g) }
+   }
+   $s = find_slot($fi, $name)
+-  si ($s >= 0) { retour $m[$base + $s] }
++  si ($s >= 0) { retour mem_get($m, $base + $s) }
+   si ($fi != $mc_fi_principal) {
+     $g = glob_idx($name)
+-    si ($g > 0) { retour $m[$g] }
++    si ($g > 0) { retour mem_get($m, $g) }
+   }
+   retour "v:"
+ }
+-fn write_var($m: liste<chaine>, $base: entier, $fi: entier, $name: chaine, $v: chaine) -> liste<chaine> {
++fn write_var($m: table, $base: entier, $fi: entier, $name: chaine, $v: chaine) -> table {
+   si ($fi == $mc_fi_principal) {
+     $g = glob_idx($name)
+-    si ($g > 0) { retour lset($m, $g, $v) }
++    si ($g > 0) { retour mem_set($m, $g, $v) }
+   }
+   $s = find_slot($fi, $name)
+-  si ($s >= 0) { retour lset($m, $base + $s, $v) }
++  si ($s >= 0) { retour mem_set($m, $base + $s, $v) }
+   si ($fi != $mc_fi_principal) {
+     $g = glob_idx($name)
+-    si ($g > 0) { retour lset($m, $g, $v) }
++    si ($g > 0) { retour mem_set($m, $g, $v) }
+   }
+   retour $m
+ }
+-fn read_slot($m: liste<chaine>, $base: entier, $fi: entier, $ix: entier) -> chaine {
++fn read_slot($m: table, $base: entier, $fi: entier, $ix: entier) -> chaine {
+   $g = $slot_gidx[$fn_soff[$fi] + $ix]
+-  si ($g > 0) { retour $m[$g] }
+-  retour $m[$base + $ix]
++  si ($g > 0) { retour mem_get($m, $g) }
++  retour mem_get($m, $base + $ix)
+ }
+-fn write_slot($m: liste<chaine>, $base: entier, $fi: entier, $ix: entier, $v: chaine) -> liste<chaine> {
++fn write_slot($m: table, $base: entier, $fi: entier, $ix: entier, $v: chaine) -> table {
+   $g = $slot_gidx[$fn_soff[$fi] + $ix]
+-  si ($g > 0) { retour lset($m, $g, $v) }
+-  retour lset($m, $base + $ix, $v)
++  si ($g > 0) { retour mem_set($m, $g, $v) }
++  retour mem_set($m, $base + $ix, $v)
+ }
+ 
+ # Format scientifique f64 approché (shortest-round-trip pour les grands entiers)
+@@ -6358,7 +6394,7 @@
+ 
+ # ── Évaluation pure d'une expression ──────────────────────────────────
+ # rend [Dummy, position_suivante, valeur]
+-fn eval_expr($p: entier, $m: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
++fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> liste<chaine> {
+   $res = [""]
+   $t = $tok[$p]
+   si ($t == "slot") {
+@@ -6624,7 +6660,7 @@
+ }
+ 
+ # ── Exécution : rend [Dummy, valeur_de_retour, mémoire...] ────────────
+-fn pack_ret($v: chaine, $m: liste<chaine>) -> liste<chaine> {
++fn pack_ret($v: chaine, $m: table) -> liste<chaine> {
+   # MÉMOIRE (interpreteur_rir.rose:1479) : tous les appelants ne lisent que
+   # $pr[1] (la valeur de retour) ; recopier toute la mémoire $m derrière
+   # coûtait O(|m|) ajouts alloués à CHAQUE retour de fonction.
+@@ -7605,7 +7641,7 @@
+ 
+ 
+ 
+-fn exec_fn($m0: liste<chaine>, $base: entier, $fi: entier) -> liste<chaine> {
++fn exec_fn($m0: table, $base: entier, $fi: entier) -> liste<chaine> {
+   $m = $m0
+   $pc = 0
+   $n = $fn_nops[$fi]
+@@ -7621,7 +7657,7 @@
+   $inv_files_cache = [""]
+   $inv_boucles = 0
+   si ($rev_actif == 1 et $rev_mode >= 4 et $fi == $rev_principal_fi) {
+-    $inv_init = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
++    $inv_init = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
+     $inv_files_cache = rev_lire_fichiers($rev_fichiers)
+   }
+   tant_que ($pc < $n et $guard < 5000000) {
+@@ -7690,9 +7726,9 @@
+         $snap = $rr[1]
+         $rev_j = $rr[2]
+         si (longueur($snap) == 0) {
+-          rev_refuser("inverser() : journal vide — aucune version à restaurer"); retour $m
++          rev_refuser("inverser() : journal vide — aucune version à restaurer"); retour pack_ret("v:", $m)
+         }
+-        $m = rev_dec_etat($snap)
++        $m = mem_table(rev_dec_etat($snap))
+         rev_restaure_fichiers($snap, $rev_fichiers)
+         $rev_n = $rev_n - 1
+         $rev_dem = 0
+@@ -7708,7 +7744,7 @@
+       si ($rev_est_inv == 1) {
+         $rev_dem = 1
+       } sinon {
+-        $snap = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
++        $snap = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
+         $rev_j = rev_pousse_txt($rev_j, $snap)
+         $rev_n = $rev_n + 1
+       }
+@@ -7767,8 +7803,8 @@
+         $m = write_var($m, $base, $fi, $mvar, $rv[2])
+         si (vtag($old) == "l") {
+           $z = 1
+-          tant_que ($z < longueur($m)) {
+-            si ($m[$z] == $old) { $m = lset($m, $z, $rv[2]) }
++          tant_que ($z < mem_sp($m)) {
++            si ($m[$z] == $old) { $m = mem_set($m, $z, $rv[2]) }
+             $z = $z + 1
+           }
+         }
+@@ -7790,12 +7826,12 @@
+       }
+       $inv_df = $inv_df + 1
+     }
+-    $inv_final = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
++    $inv_final = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
+     ecrire_texte($rev_base + ".initial.etat", rev_snapshot_canonique($inv_init, $rev_fichiers))
+     ecrire_texte($rev_base + ".final.etat", rev_snapshot_canonique($inv_final, $rev_fichiers))
+     ecrire_texte($rev_base + ".trace.txt", inv_trace_texte($inv_trace))
+-    $m = inv_executer($m, $inv_trace)
+-    $inv_restaure = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
++    $m = mem_table(inv_executer(mem_liste($m), $inv_trace))
++    $inv_restaure = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
+     ecrire_texte($rev_base + ".restaure.etat", rev_snapshot_canonique($inv_restaure, $rev_fichiers))
+     ecrire_bytes("/dev/stdout", "INVERSES modes=" + chaine($rev_mode)
+       + " instructions-inverses=" + chaine(inv_longueur($inv_trace))
+@@ -7812,19 +7848,19 @@
+   si ($rev_actif == 1 et $fi == $rev_principal_fi et ($rev_mode == 1 ou $rev_mode == 2)) {
+     $snap0 = rev_premiere_txt($rev_j)
+     ecrire_texte($rev_base + ".initial.etat", rev_snapshot_canonique($snap0, $rev_fichiers))
+-    $etat_final = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
++    $etat_final = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
+     ecrire_texte($rev_base + ".final.etat", rev_snapshot_canonique($etat_final, $rev_fichiers))
+     $ninv = 0
+     tant_que ($rev_n > 0) {
+       $rr = rev_depile_txt($rev_j)
+       $snap = $rr[1]
+       $rev_j = $rr[2]
+-      $m = rev_dec_etat($snap)
++      $m = mem_table(rev_dec_etat($snap))
+       rev_restaure_fichiers($snap, $rev_fichiers)
+       $rev_n = $rev_n - 1
+       $ninv = $ninv + 1
+     }
+-    $etat_restaure = rev_encoder($m, rev_lire_fichiers($rev_fichiers))
++    $etat_restaure = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
+     ecrire_texte($rev_base + ".restaure.etat", rev_snapshot_canonique($etat_restaure, $rev_fichiers))
+     ecrire_bytes("/dev/stdout", "RÉVERSIBLE modes=" + chaine($rev_mode)
+       + " versions=" + chaine($ninv) + " etats=" + $rev_base + ".{initial,final,restaure}.etat\n")
+@@ -8020,7 +8056,7 @@
+   }
+   retour 0
+ }
+-fn call_fn_direct($m: liste<chaine>, $fi: entier, $args: liste<chaine>) -> liste<chaine> {
++fn call_fn_direct($m: table, $fi: entier, $args: liste<chaine>) -> liste<chaine> {
+   # DÉTACHEMENT DU CADRE (perf) : joindre() mute la liste PARTAGÉE ; chaque
+   # appel laissait donc dans la mémoire de l'appelant $fn_nslots[$fi] éléments
+   # morts, jamais rendus. Au k-ième appel d'une boucle, lset/pack_ret
+@@ -8028,20 +8064,24 @@
+   # QUADRATIQUES (mesuré 132 Kio et 69 us par appel à N=3000). lset construit
+   # une liste NEUVE : cette copie donne au cadre une liste privée de même
+   # longueur, et la mémoire de l'appelant ne grandit plus.
+-  $m = lset($m, 0, "")
+-  $base = longueur($m)
++  # MÉMOIRE (pile de cadres) : plus de détachement par lset (qui recopiait
++  # TOUT $m à chaque appel). Le cadre du callee commence au pointeur de pile
++  # courant ; ses slots sont RÉUTILISÉS (mêmes clés) à l'appel suivant.
++  $base = mem_sp($m)
+   $ns = $fn_nslots[$fi]
+   $pn = $fn_pn[$fi]
+   $na = longueur($args) - 1
+-  # Cadre de slots en UNE seule passe : O(ns+pn) au lieu de O(pn*(base+ns)).
+   $j = 0
+   tant_que ($j < $ns) {
+     $v = "v:"
+     si ($j < $pn et $j < $na) { $v = $args[$j + 1] }
+-    joindre($m, $v)
++    $m = mem_set($m, $base + $j, $v)
+     $j = $j + 1
+   }
+-  retour exec_fn($m, $base, $fi)
++  $m = mem_set($m, 0, chaine($base + $ns))
++  $r = exec_fn($m, $base, $fi)
++  $m = mem_set($m, 0, chaine($base))
++  retour $r
+ }
+ # ── Récurrence à accumulateur : détection STRICTE, boucle décimale exacte ─
+ # Forme RIR prouvée (1 paramètre, 1 slot, 3 ops, aucun global) :
+@@ -8139,7 +8179,7 @@
+   tant_que ($i < longueur($fn_nom)) { joindre($r, detecter_acc($i)); $i = $i + 1 }
+   retour $r
+ }
+-fn call_fn($m: liste<chaine>, $name: chaine, $args: liste<chaine>) -> liste<chaine> {
++fn call_fn($m: table, $name: chaine, $args: liste<chaine>) -> liste<chaine> {
+   $fi = find_fn($name)
+   si ($fi < 1) { retour pack_ret("v:", $m) }
+   # Récurrence fib prouvée : boucle décimale exacte, sans table de cache RIR.
+@@ -27873,9 +27913,11 @@
+     si (js_run($mc_rir) != 0) { quitter(1) }
+   }
+ }
+-$mc_mem = [""]
++# Table de mémoire à capacité fixe : clé 0 = pointeur de pile, globales 1..G.
++$mc_mem = table()
+ $mc_i = 1
+-tant_que ($mc_i < longueur($glob_nom)) { joindre($mc_mem, "v:"); $mc_i = $mc_i + 1 }
++tant_que ($mc_i < longueur($glob_nom)) { inserer($mc_mem, $mc_i, "v:"); $mc_i = $mc_i + 1 }
++inserer($mc_mem, 0, longueur($glob_nom))
+ $mc_args = [""]
+ $mc_final = call_fn($mc_mem, "$principal", $mc_args)
+ # ── Décharge du cache de résultat ────────────────────────────────────────
+```
