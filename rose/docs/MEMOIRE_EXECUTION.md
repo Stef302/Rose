@@ -418,3 +418,237 @@ Reproduire le laboratoire :
 ```bash
 python3 lab.py ser_append flat_append appels_lset appels_trie gc tampon
 ```
+
+---
+
+## 9. Chemin borné (fix25) : décomposition, prototypes, chiffrage 1 Mo / 512 Ko
+
+_11/12/2026. Toute cette section est re-mesurée avec `fix25.elf` (ELF G5,
+3 944 589 o, 11/12 15:23), sous `systemd-run --user --scope -p MemoryMax=4G
+-p MemorySwapMax=0`. Les bancs et résultats bruts sont dans
+`/tmp/opencode/memo2/` (volatile) : `run.py` (moteur), `lab.py`
+(laboratoire G5 natif, `fix25.elf aot`), `sample.py` (smaps), résultats
+`lab/lab_results.json`. Aucune valeur des sections 1 à 8 n'est recopiée :
+les chiffres ci-dessous sont ceux de fix25. Le dépôt n'est pas modifié (hors
+cette section de document) : les prototypes sont des copies dans
+`/tmp/opencode/memo2/`._
+
+
+### 9.1 Décomposition du pic d'une boucle de calcul
+
+Programme `$x = 0; $i = 0; tant_que ($i < N) { <corps>; $i = $i + 1 }`.
+Le RIR (fix25 `rir`) contient 4 ops par tour : `saut_si_faux (bin < slot i
+entier N)`, deux `affect (bin + …)` et `saut` ; soit 9 nœuds `eval_expr` par
+tour (3 nœuds par expression binaire × 3 expressions).
+
+| N | pic RSS (Kio) | Kio/tour marginal |
+|---:|---:|---:|
+| 5 000 | 68 336 | 13,38 (5k→10k) |
+| 10 000 | 135 216 | 13,58 (10k→20k) |
+| 20 000 | 271 056 | |
+
+Corps variés (N = 20 000, ou N = 2 000 pour 10 additions ; démarrage
+soustrait) :
+
+| corps | Kio/tour | Δ vs boucle nue |
+|---|---:|---:|
+| (aucun, seul `$i = $i + 1`) | 9,07 | — |
+| `$x = 1` | 10,98 | +1,91 |
+| `$x = $i` | 10,81 | +1,74 |
+| `$x = $x + 3` | 13,44 | +4,37 |
+| `$x = $x + $i` | 13,79 | +4,72 |
+| `$x = $i * 2` | 14,79 | +5,72 |
+| 10 additions déroulées | 5,24 par addition | |
+| 48 globales en plus | 15,71 | +2,30 |
+
+**Attribution.** Les trois plus gros postes mesurés :
+
+1. **La machinerie d'évaluation/exécution** : 9,07 Kio/tour pour la boucle
+   nue (condition, une addition, écriture de slot, saut), soit 68 % du tour
+   complet. Un modèle fidèle du même tour, écrit avec les VRAIES fonctions
+   extraites de `moteur_complet.rose` (`eval` de feuille littérale, feuille
+   slot, nœud binaire `val_add`/`val_cmp` de `moteur_complet.rose`, `lset`,
+deux écritures) mesure
+   **3,14 Kio/tour** : l'évaluation et l'arithmétique expliquent donc 23 %
+   du tour, et ~10,3 Kio/tour restent dans le dispatch `exec_fn`, la
+   récursion `eval_expr`, les conversions de jetons et les appels de
+   fonctions auxiliaires (mesuré par différence, non attribué plus finement
+   sans instrumenter un moteur reconstruit).
+2. **L'arithmétique et l'étiquetage des valeurs en chaînes**
+   (`badd`/`vi`/`bnorm`/`vtag`/`vpay`/`sous_chaine`) : **0,66 Kio par
+   addition** mesuré au laboratoire G5 (`i:0 + i:3` répété, opérandes de 4 à
+   6 chiffres) ; **10,88 Kio** avec l'ancien chemin rationnel de la copie
+   `interpreteur_rir.rose` (`rat_make` + `bgcd` + `bmul` par addition) que
+   `moteur_complet.rose` a déjà corrigé (ligne 5682, « chemin rapide i/i »).
+3. **Les copies de cadre** : `lset` recopie tout `$m` à chaque écriture de
+   slot, **32 o par slot** (mesuré : 0,99 Kio pour |m| = 32, 3,98 Kio pour
+   |m| = 128) ; sur la boucle, 48 globales de plus coûtent +2,30 Kio/tour.
+   En appels, ce poste est quadratique : le prototype `cadre_lset` mesure
+   445 Kio/appel à N = 500/1000 (et l'écart croît avec N), tandis que le
+   moteur fix25 mesure 18 352 Kio pour 2 000 appels réels.
+
+Le RSS se décompose (smaps, un seul processus) en : **pages de code
+fichier ~2,0-2,5 Mio** (constantes, mesurées : 2 064 Kio à 20k tours,
+2 576 Kio à 100k) et **tas anonyme** : 259 932 Kio à 20k tours, 712 704 Kio
+à 100k. Autrement dit **99 % de la croissance est le tas (allocateur bump)**,
+pas le code. Le segment RW de l'ELF est un tas virtuel de **128 Gio**
+(`p_memsz = 0x2000000000`) dont seul le touché est résident.
+
+
+### 9.2 Prototypes de mécanismes bornés (laboratoire G5 natif)
+
+Chaque variante est compilée par `fix25.elf aot` en ELF aarch64 natif : elle
+tourne sur le même runtime G5 que l'interpréteur (mêmes listes/tables hôtes,
+même allocateur bump), sans interpréteur entre les deux. Pente entre deux N,
+démarrage AOT (192 Kio) soustrait.
+
+| mécanisme | variante | N1 / N2 | Kio/op |
+|---|---|---:|---:|
+| cadre d'appel | `lset` sur `$m` qui grandit (modèle actuel, 32 slots) | 500 / 1 000 | **445,44** |
+| cadre d'appel | pile de 8 cadres fixes en table, réutilisation | 20k / 40k | **0,024** |
+| cadre d'appel | idem, valeur entière (mécanisme seul) | 20k / 40k | **0,000** |
+| cadre d'appel | journal (append, sans compaction) | 20k / 40k | 0,048 |
+| temporaires `eval_expr` | `$res = [""]` + 2 `joindre` par nœud | 20k / 40k | **0,144** |
+| temporaires `eval_expr` | canal de retour en table fixe | 20k / 40k | **0,000** |
+| pool de valeurs | réutilisation des cases, entiers | 20k / 40k | **0,000** |
+| pool de valeurs | idem, chaînes FRAÎCHES (`chaine($i)`) | 20k / 40k | 0,024 |
+| pool de valeurs | idem, chaînes INTERNÉES (cache 0..255) | 20k / 40k | **0,000** |
+| mini-boucle | modèle actuel (liste + lset + badd) | 500 / 1 000 | 0,640 |
+| mini-boucle | modèle borné (canal + table fixe + entiers) | 20k / 40k | **0,000** |
+
+Contrôles à grand N : `cadre_pile` (entier) et `pool_int` restent à
+**192 Kio à 800 000 tours** ; `boucle_bornee` à **192 Kio à 200 000 tours** ;
+`lset` à 128 slots : 3,98 Kio/écriture ; `sous_chaine` 0,024, `+` de chaînes
+0,024, lecture de liste 0,000.
+
+Trois constats décisifs pour le design :
+
+- **Réutiliser les cases ne libère pas les chaînes.** Un pool de 64 slots
+  réutilisés en rond reste plat pour des entiers (0,000) et pour des chaînes
+  internées (0,000), mais **croît de 24 o/opération pour des chaînes
+  fraîches** : chaque `chaine($i)` alloue une chaîne neuve que l'allocateur
+  bump ne rend jamais, même quand sa case de table est réutilisée. Un pool ne
+  borne donc la mémoire que si les VALEURS sont des entiers immédiats ou des
+  chaînes internées (ensemble fini).
+- **`inserer` sans `supprimer` fuit** : ré-écrire la même clé sans supprimer
+  d'abord croît de 0,038 Kio/op (mesuré 800 → 1 760 Kio à 25k/50k) ; avec
+  `supprimer` d'abord, plat à 50 000 tours. Tout pool doit faire `supprimer`
+  puis `inserer`.
+- **Un cadre d'appel peut être à coût nul** : une table mutable à capacité
+  fixe, réutilisée, ne coûte rien par appel (contre 445 Kio avec `lset`
+  croissant, ~18 000× à N = 1 000 et l'écart croît).
+
+
+### 9.3 Un programme de calcul simple, de bout en bout
+
+| exécution | N | pic RSS |
+|---|---:|---:|
+| interpréteur fix25, R1 | 20 000 | 271 056 Kio |
+| interpréteur fix25, programme vide | — | **2 800 Kio** |
+| AOT G5 (`fix25.elf aot`), R1 | 20 000 | **192 Kio** |
+| AOT G5, R1 | 1 000 000 | **192 Kio** |
+| interpréteur fix25, 2 000 appels | 2 000 | 18 352 Kio |
+| interpréteur fix25, récursion | profondeur 100 | 7 792 Kio |
+
+Le même programme, compilé nativement sur **le même runtime G5**, tient en
+192 Kio et ne grandit plus d'un octet de 20 000 à 1 000 000 de tours : les
+entiers y sont des immédiats tagués et la boucle n'alloue rien. C'est le
+plafond atteignable quand les valeurs cessent d'être des chaînes ; ce n'est
+pas une mesure de l'interpréteur, qui paie 13,4 Kio par tour.
+
+
+### 9.4 Chiffrage : tenir en ~1 Mo, tenir en ~512 Ko
+
+Deux lectures, à ne pas confondre : **mémoire de données** (tas de
+l'interpréteur) et **RSS total** (code + données). Les tailles ci-dessous
+sont en Kio.
+
+**Budget de données fixes** (moteur avec les mécanismes ci-dessus) :
+
+| poste | taille | étiquette |
+|---|---:|---|
+| état statique anonyme du moteur au démarrage (2 800 − ~2 576 de code fichier) | ~224 | estimé par différence (smaps) |
+| pile de cadres (16 × 16 slots, table mutable) | ~16 | estimé |
+| canal d'évaluation + pool + cache de chaînes internées | ~20 | estimé |
+| jetons/RIR d'un petit programme | ~8 | estimé |
+| **plancher de données** | **~268** | **estimé** |
+
+Le code (pages fichier, ~2,5 Mio) et la pile native sont hors de ce budget.
+Budget de données restant : 512 − 268 = **244 Kio** (512 Ko),
+1 024 − 268 = **756 Kio** (1 Mo).
+
+| scénario | plancher Kio | Kio/tour | tours en 512 Ko | tours en 1 Mo |
+|---|---:|---:|---:|---:|
+| fix25 nu (mesuré) | 2 800 | 13,4 | **0** (dépassé au démarrage) | **0** |
+| canal + pile de cadres + `val_add` raw, valeurs encore en chaînes (hybride, estimé) | ~268 | ~11,7 | ~21 | ~64 |
+| + valeurs entières immédiates (0 croissance, mesuré au labo) | ~268 | **0** | illimité | illimité |
+| + GC d'arène de 128 Ko (non disponible) | ~396 | 0 net | illimité | illimité |
+
+Interprétation honnête :
+
+- **~1 Mo de données : faisable** pour un programme de calcul, mais seulement
+  avec la refonte des valeurs (entiers immédiats) + pile de cadres + canal ;
+  le plancher estimé (~268 Kio) laisse ~750 Kio de marge. Étiquettes :
+  mécanismes mesurés isolément, plancher **estimé**, ensemble **non mesuré de
+  bout en bout**.
+- **~512 Ko de données : faisable mais serré** (~250 Kio de marge) dans les
+  mêmes conditions. Pour la cible réelle `.nwa` (≈ 220 Kio de tas disponible
+  d'après `NWA_NUMWORKS.md`), le plancher estimé est au-dessus : il faudrait
+  de plus élaguer les tables statiques du moteur (estimé, non mesuré).
+- **RSS total : ni 1 Mo ni 512 Ko ne sont atteignables avec ce moteur** :
+  le démarrage seul mesure 2 800 Kio, et le code fait ~3,9 Mo. Pour la
+  calculatrice, la voie réaliste est l'AOT/`.nwa` (192 Kio mesurés en AOT G5
+  pour la boucle complète), pas l'interpréteur.
+- Sans valeurs immédiates, un programme qui manipule des chaînes neuves reste
+  non borné : il faut alors un **GC dans le runtime** (l'allocateur bump ne
+  libère jamais, et `gc_rose.rose` ne peut pas récupérer les chaînes allouées
+  par l'ABI G5).
+
+
+### 9.5 Verdict
+
+**Faisable avec un simple correctif : NON.** Le meilleur correctif local
+mesuré (`val_add` « raw », −64 o par addition, −10 % de l'arithmétique) ne
+gagne que ~1 % du pic de la boucle. Les deux mécanismes qui gagnent vraiment
+sont structurels : **pile de cadres mutable** (445 → 0 Kio/appel) et **canal
+de retour d'`eval_expr`** (0,144 → 0 Kio/nœud), et ils ne suffisent toujours
+pas pour les programmes à chaînes sans **valeurs entières immédiates**
+(0 Kio/tour mesuré en AOT) ou **GC/arène runtime** (changement C0).
+
+Par ordre de rentabilité mesurée :
+1. valeurs entières immédiates (tag + entiers natifs) : supprime l'allocation
+   par opération dans les boucles de calcul (0 contre 0,66 Kio/addition) ;
+2. pile de cadres à capacité fixe en table mutable : supprime le coût
+   quadratique du cadre (0 contre 445 Kio/appel) ;
+3. canal de retour d'`eval_expr` : supprime la liste par nœud
+   (0 contre 0,144 Kio/nœud) ;
+4. GC/arène runtime : seule voie pour les chaînes non internables.
+
+
+### 9.6 Diffs
+
+`diff_val_add_raw.patch` (petit, mesuré, prêt à appliquer) : dans
+`val_add`/`val_sub`/`val_mul`, `vi(badd(…))` devient `"i:" + badd(…)` : `badd`,
+`bsub` et `bmul` rendent déjà un résultat `bnorm`é, `vi()` le re-normalisait.
+Gain mesuré au labo : 0,664 → 0,600 Kio/addition (−64 o, −10 %).
+
+```diff
+-  si ($ta == "i" et $tb == "i") { retour vi(badd(vpay($a), vpay($b))) }
++  si ($ta == "i" et $tb == "i") { retour "i:" + badd(vpay($a), vpay($b)) }
+```
+
+Validation : l'équivalence `vi(op(a, b))` ≡ `"i:" + op(a, b)` a été vérifiée
+sur le runtime G5 (`fix25.elf aot`) pour **196 couples d'opérandes**
+(négatifs, zéros de tête, `-0`, grands) sur `badd`, `bsub` et `bmul` :
+**0 divergence**. La validation de bout en bout sous l'oracle n'a pas pu être
+faite dans cette session : le cache partagé `/tmp/opencode` du moteur Rust
+renvoie une trace absente (`trace_v3_1663028364-…`) pour toute exécution de
+`moteur_complet.rose`, et je ne supprime pas les fichiers de cache d'autres
+agents.
+
+Les trois mécanismes structurels ne sont pas des diffs d'une ligne et ne sont
+PAS fournis comme patches validés ici (aucun moteur reconstruit n'a été mesuré
+de bout en bout) : pile de cadres et canal d'évaluation touchent
+`read_slot`/`write_slot`/`call_fn`/`exec_fn`/`eval_expr` (16 sites d'appel) et
+la refonte des valeurs traverse toute la couche valeur. Ils sont mesurés
+isolément au §9.2 et leur intégration reste à valider sous l'oracle.
