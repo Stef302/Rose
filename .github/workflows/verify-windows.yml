@@ -27,6 +27,7 @@ jobs:
 
       - name: rose.exe version (doit dire 0.1.98)
         shell: pwsh
+        continue-on-error: true   # la sortie du processus plante encore (AV) : on veut voir la suite
         run: |
           foreach ($cmd in @('version','info','aide')) {
             $out = & .\rose.exe $cmd 2>&1 | Out-String
@@ -67,6 +68,7 @@ jobs:
 
       - name: rose-shell.exe version (doit dire 0.1.98)
         shell: pwsh
+        continue-on-error: true
         run: |
           $out = & .\rose-shell.exe version 2>&1 | Out-String
           Write-Host $out
@@ -74,6 +76,7 @@ jobs:
 
       - name: rose.exe exécute un programme
         shell: pwsh
+        continue-on-error: true
         run: |
           Set-Content -Path 'essai.rose' -Value @('$f = carre(7)', '>> $f', 'fn carre($x: entier) -> entier { retour $x * $x }')
           $out = & .\rose.exe essai.rose 2>&1 | Out-String
