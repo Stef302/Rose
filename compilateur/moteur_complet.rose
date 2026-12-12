@@ -2255,6 +2255,8 @@ fn lsrc_check_bin($i: entier,
     si (lsrc_estnum($tg) et lsrc_estnum($td)) { retour lsrc_promote($tg, $td) }
     # front.rs:2058 — Dyn × X : type résolu à l'exécution.
     si (lsrc_BASE($tg) == "?" ou lsrc_BASE($td) == "?") { retour "?|vide" }
+    # comme pour + : √n se combine à l'exécution (val_mul/val_sub du tag q).
+    si (lsrc_BASE($tg) == "irrationnel" ou lsrc_BASE($td) == "irrationnel") { retour "?|vide" }
     lsrc_signaler($lg0, "Opération " + lsrc_nomty($tg) + " " + $op + " " + lsrc_nomty($td) + " impossible", $err)
     retour "vide|vide"
   }
@@ -2266,6 +2268,8 @@ fn lsrc_check_bin($i: entier,
     }
     # front.rs:2070 — division avec Dyn non résolu → Dyn.
     si (lsrc_BASE($tg) == "?" ou lsrc_BASE($td) == "?") { retour "?|vide" }
+    # √n se divise à l'exécution (val_div du tag q) : type résolu au runtime.
+    si (lsrc_BASE($tg) == "irrationnel" ou lsrc_BASE($td) == "irrationnel") { retour "?|vide" }
     lsrc_signaler($lg0, "Division " + lsrc_nomty($tg) + " / " + lsrc_nomty($td) + " impossible", $err)
     retour "vide|vide"
   }
@@ -2287,6 +2291,7 @@ fn lsrc_check_bin($i: entier,
     retour "entier|vide"
   }
   si ($op == "^") {
+    si (lsrc_BASE($tg) == "irrationnel" et lsrc_BASE($td) == "entier") { retour "?|vide" }
     si (non lsrc_estnum($tg)) {
       lsrc_signaler($lg0, "Puissance sur une base " + lsrc_nomty($tg), $err)
       retour "vide|vide"
@@ -4991,6 +4996,27 @@ fn digits_only($s: chaine) -> booleen {
   }
   retour vrai
 }
+# Nature d'un jeton littéral du dump RIR : 1 = entier (signe admis),
+# 2 = décimal/rationnel/scientifique (passé à vf), 0 = autre.
+fn lit_nombre($t: chaine) -> entier {
+  $s = $t
+  si (longueur($s) > 0 et (sous_chaine($s, 0, 1) == "-" ou sous_chaine($s, 0, 1) == "+")) {
+    $s = sous_chaine($s, 1, longueur($s))
+  }
+  si (digits_only($s)) { retour 1 }
+  $i = 0
+  $ok = 1
+  $chiffre = 0
+  tant_que ($i < longueur($s)) {
+    $c = sous_chaine($s, $i, $i + 1)
+    si (non (($c >= "0" et $c <= "9") ou $c == "." ou $c == "/" ou $c == "e" ou $c == "E")) { $ok = 0 }
+    si ($c >= "0" et $c <= "9") { $chiffre = 1 }
+    $i = $i + 1
+  }
+  si ($ok == 1 et $chiffre == 1 et longueur($s) > 0) { retour 2 }
+  retour 0
+}
+
 fn lset($l: liste<chaine>, $i: entier, $v: chaine) -> liste<chaine> {
   $r = [""]
   $k = 1
@@ -5957,6 +5983,8 @@ fn val_type($v: chaine) -> chaine {
   si ($t == "b") { retour "booleen" }
   si ($t == "l") { retour "liste" }
   si ($t == "t") { retour "table" }
+  si ($t == "c") { retour "complexe" }
+  si ($t == "q") { retour "irrationnel" }
   retour "vide"
 }
 fn val_truth($v: chaine) -> booleen {
@@ -5967,6 +5995,7 @@ fn val_truth($v: chaine) -> booleen {
   si ($t == "s") { retour longueur(vpay($v)) > 0 }
   si ($t == "l") { retour lst_len($v) > 0 }
   si ($t == "t") { retour tab_len($v) > 0 }
+  si ($t == "q") { retour bcmp(irr_rad($v), "0") != 0 }
   retour faux
 }
 fn val_str($v: chaine) -> chaine {
@@ -6042,12 +6071,22 @@ fn val_str($v: chaine) -> chaine {
     retour $r + "]"
   }
   si ($t == "t") { retour "table" }
+  si ($t == "c") { retour cx_texte($v) }
+  si ($t == "q") { retour "√" + irr_rad($v) }
   retour ""
 }
 fn val_cmp($a: chaine, $b: chaine) -> entier {
   $ta = vtag($a)
   $tb0 = vtag($b)
   si ($ta == "i" et $tb0 == "i") { retour bcmp(vpay($a), vpay($b)) }
+  # irrationnel : √x est croissante en x ; face à un entier k, comparer x à k².
+  si ($ta == "q" et $tb0 == "q") { retour bcmp(irr_rad($a), irr_rad($b)) }
+  si ($ta == "q" et $tb0 == "i") {
+    $k = vpay($b)
+    si (sous_chaine($k, 0, 1) == "-") { retour 1 }
+    retour bcmp(irr_rad($a), bmul($k, $k))
+  }
+  si ($ta == "i" et $tb0 == "q") { retour 0 - val_cmp($b, $a) }
   $tb = vtag($b)
   si ($ta == "s" et $tb == "s") {
     si (vpay($a) < vpay($b)) { retour -1 }
@@ -6106,6 +6145,9 @@ fn val_cmp($a: chaine, $b: chaine) -> entier {
 fn val_eq($a: chaine, $b: chaine) -> booleen { retour val_cmp($a, $b) == 0 }
 fn val_add($a: chaine, $b: chaine) -> chaine {
   $ta = vtag($a); $tb = vtag($b)
+  si ($ta == "c" ou $tb == "c") { retour cx_add($a, $b) }
+  si ($ta == "q" et $tb == "q") { retour irr_add($a, $b) }
+  si ($ta == "q" ou $tb == "q") { retour "i:0" }
   si ($ta == "s" et $tb == "s") { retour vs(vpay($a) + vpay($b)) }
   si ($ta == "i" et $tb == "i") { retour vi(badd(vpay($a), vpay($b))) }
   $ra = $a; $rb = $b
@@ -6114,6 +6156,9 @@ fn val_add($a: chaine, $b: chaine) -> chaine {
   retour rat_add($ra, $rb)
 }
 fn val_sub($a: chaine, $b: chaine) -> chaine {
+  si (vtag($a) == "c" ou vtag($b) == "c") { retour cx_sub($a, $b) }
+  si (vtag($a) == "q" et vtag($b) == "q") { retour irr_sub($a, $b) }
+  si (vtag($a) == "q" ou vtag($b) == "q") { retour "i:0" }
   si (vtag($a) == "i" et vtag($b) == "i") { retour vi(bsub(vpay($a), vpay($b))) }
   $ra = $a; $rb = $b
   si (vtag($a) == "i") { $ra = rat_make(vpay($a), "1") }
@@ -6121,6 +6166,11 @@ fn val_sub($a: chaine, $b: chaine) -> chaine {
   retour rat_sub($ra, $rb)
 }
 fn val_mul($a: chaine, $b: chaine) -> chaine {
+  si (vtag($a) == "c" ou vtag($b) == "c") { retour cx_mul($a, $b) }
+  si (vtag($a) == "q" et vtag($b) == "q") { retour irr_mul($a, $b) }
+  si (vtag($a) == "q" et vtag($b) == "i") { retour irr_mul_int($a, vpay($b)) }
+  si (vtag($a) == "i" et vtag($b) == "q") { retour irr_mul_int($b, vpay($a)) }
+  si (vtag($a) == "q" ou vtag($b) == "q") { retour "i:0" }
   si (vtag($a) == "i" et vtag($b) == "i") { retour vi(bmul(vpay($a), vpay($b))) }
   $ra = $a; $rb = $b
   si (vtag($a) == "i") { $ra = rat_make(vpay($a), "1") }
@@ -6128,6 +6178,11 @@ fn val_mul($a: chaine, $b: chaine) -> chaine {
   retour rat_mul($ra, $rb)
 }
 fn val_div($a: chaine, $b: chaine) -> chaine {
+  si (vtag($a) == "c" ou vtag($b) == "c") { retour cx_div($a, $b) }
+  si (vtag($a) == "q" et vtag($b) == "q") { retour irr_div($a, $b) }
+  si (vtag($a) == "q" et vtag($b) == "i") { retour irr_div_int($a, vpay($b)) }
+  si (vtag($a) == "i" et vtag($b) == "q") { retour irr_div($a, $b) }
+  si (vtag($a) == "q" ou vtag($b) == "q") { retour "i:0" }
   si (vtag($a) == "i" et vtag($b) == "i") { retour rat_make(vpay($a), vpay($b)) }
   $ra = $a; $rb = $b
   si (vtag($a) == "i") { $ra = rat_make(vpay($a), "1") }
@@ -6179,6 +6234,23 @@ fn val_pow($a: chaine, $b: chaine) -> chaine {
   # exposant négatif (2^-1 = 0).
   $ta = vtag($a)
   $tb = vtag($b)
+  # complexe : puissance ENTIÈRE par carrés successifs (cx_pow)
+  si ($ta == "c") {
+    si ($tb == "i") { retour cx_pow($a, entier(vpay($b))) }
+    si ($tb == "r" ou $tb == "f") { retour cx_pow($a, entier(rat_dec($b))) }
+    retour vi("0")
+  }
+  # irrationnel : (√x)^(2m) = x^m exact ; (√x)^(2m+1) = √(x^(2m+1)).
+  si ($ta == "q") {
+    si ($tb == "i") {
+      $ei = entier(vpay($b))
+      si ($ei < 0) { retour "i:0" }
+      # exposant pair : (√x)^(2m) = x^m, ENTIER exact (ne pas re-radicaliser).
+      si ($ei % 2 == 0) { retour vi(bpow(irr_rad($a), $ei div 2)) }
+      retour irr_norm(bpow(irr_rad($a), $ei))
+    }
+    retour "i:0"
+  }
   $ra = $a
   $rb = $b
   si ($ta == "i" ou $ta == "g") { $ra = rat_make(vpay($a), "1") }
@@ -6228,6 +6300,8 @@ fn val_pow($a: chaine, $b: chaine) -> chaine {
 }
 fn val_neg($a: chaine) -> chaine {
   $t = vtag($a)
+  si ($t == "c") { retour cx_neg($a) }
+  si ($t == "q") { retour "i:0" }
   si ($t == "i") { retour vi(bneg(vpay($a))) }
   si ($t == "r" ou $t == "f") { retour "r:" + bneg(rat_num($a)) + "/" + rat_den($a) }
   retour $a
@@ -6236,6 +6310,236 @@ fn val_abs($a: chaine) -> chaine {
   si (vtag($a) == "i") { retour vi(babs(vpay($a))) }
   si (vtag($a) == "r" ou vtag($a) == "f") { retour "r:" + babs(rat_num($a)) + "/" + rat_den($a) }
   retour $a
+}
+
+# ═══ COMPLEXES (tag c) ════════════════════════════════════════════════════
+# Représentation : "c:" + re + "|" + im, où re et im sont des valeurs
+# numériques taguées existantes (i:, r:, f:). Aucune de ces valeurs ne
+# contient « | », donc le découpage est non ambigu. Un imaginaire NUL se
+# replie sur la partie réelle : 8+0i est l'entier 8, comme l'oracle.
+# L'arithmétique est EXACTE (rationnels) ; arg/modulus sont approchés en
+# décimales (l'oracle rend des f64).
+
+fn cx_sep($s: chaine) -> entier {
+  $i = 0
+  tant_que ($i < longueur($s) et sous_chaine($s, $i, $i + 1) != "|") { $i = $i + 1 }
+  retour $i
+}
+
+fn cx_re($v: chaine) -> chaine {
+  $p = vpay($v)
+  retour sous_chaine($p, 0, cx_sep($p))
+}
+
+fn cx_im($v: chaine) -> chaine {
+  $p = vpay($v)
+  $i = cx_sep($p)
+  si ($i >= longueur($p)) { retour vi("0") }
+  retour sous_chaine($p, $i + 1, longueur($p))
+}
+
+fn cx_zero($v: chaine) -> booleen {
+  $t = vtag($v)
+  si ($t == "i") { retour vpay($v) == "0" }
+  si ($t == "r" ou $t == "f") { retour rat_num($v) == "0" }
+  si ($t == "c") { retour cx_zero(cx_re($v)) et cx_zero(cx_im($v)) }
+  retour faux
+}
+
+# Construit un complexe ; imaginaire nul -> valeur réelle (i/r/f).
+fn vc($re: chaine, $im: chaine) -> chaine {
+  si (cx_zero($im)) { retour $re }
+  retour "c:" + $re + "|" + $im
+}
+
+fn cx_parts($v: chaine) -> liste<chaine> {
+  $r = [""]
+  si (vtag($v) == "c") {
+    joindre($r, cx_re($v))
+    joindre($r, cx_im($v))
+  } sinon {
+    joindre($r, $v)
+    joindre($r, vi("0"))
+  }
+  retour $r
+}
+
+fn cx_texte($v: chaine) -> chaine {
+  $re = cx_re($v)
+  $im = cx_im($v)
+  $rt = val_str($re)
+  $it = val_str($im)
+  si (cx_zero($im)) { retour $rt }
+  si (cx_zero($re)) {
+    si ($it == "1") { retour "i" }
+    si ($it == "-1") { retour "-i" }
+    retour $it + "i"
+  }
+  si ($it == "1") { retour $rt + "+i" }
+  si ($it == "-1") { retour $rt + "-i" }
+  $sg = "+"
+  si (sous_chaine($it, 0, 1) == "-") { $sg = "" }
+  retour $rt + $sg + $it + "i"
+}
+
+fn cx_add($a: chaine, $b: chaine) -> chaine {
+  $pa = cx_parts($a); $pb = cx_parts($b)
+  retour vc(rat_add($pa[1], $pb[1]), rat_add($pa[2], $pb[2]))
+}
+
+fn cx_sub($a: chaine, $b: chaine) -> chaine {
+  $pa = cx_parts($a); $pb = cx_parts($b)
+  retour vc(rat_sub($pa[1], $pb[1]), rat_sub($pa[2], $pb[2]))
+}
+
+fn cx_mul($a: chaine, $b: chaine) -> chaine {
+  $pa = cx_parts($a); $pb = cx_parts($b)
+  $re = rat_sub(rat_mul($pa[1], $pb[1]), rat_mul($pa[2], $pb[2]))
+  $im = rat_add(rat_mul($pa[1], $pb[2]), rat_mul($pa[2], $pb[1]))
+  retour vc($re, $im)
+}
+
+fn cx_div($a: chaine, $b: chaine) -> chaine {
+  $pa = cx_parts($a); $pb = cx_parts($b)
+  $den = rat_add(rat_mul($pb[1], $pb[1]), rat_mul($pb[2], $pb[2]))
+  si (cx_zero($den)) { retour vi("0") }
+  $re = rat_div(rat_add(rat_mul($pa[1], $pb[1]), rat_mul($pa[2], $pb[2])), $den)
+  $im = rat_div(rat_sub(rat_mul($pa[2], $pb[1]), rat_mul($pa[1], $pb[2])), $den)
+  retour vc($re, $im)
+}
+
+fn cx_neg($a: chaine) -> chaine {
+  $pa = cx_parts($a)
+  retour vc(rat_sub(vi("0"), $pa[1]), rat_sub(vi("0"), $pa[2]))
+}
+
+fn cx_conj($a: chaine) -> chaine {
+  $pa = cx_parts($a)
+  retour vc($pa[1], rat_sub(vi("0"), $pa[2]))
+}
+
+fn cx_pow($a: chaine, $e: entier) -> chaine {
+  $neg = 0
+  $n = $e
+  si ($n < 0) { $neg = 1; $n = 0 - $n }
+  $r = vi("1")
+  $b = $a
+  tant_que ($n > 0) {
+    si ($n % 2 == 1) { $r = cx_mul($r, $b) }
+    $b = cx_mul($b, $b)
+    $n = $n div 2
+  }
+  si ($neg == 1) { retour cx_div(vi("1"), $r) }
+  retour $r
+}
+
+# ── racine carrée entière (Newton sur chaînes décimales) ────────────────
+fn cx_p10($k: entier) -> chaine {
+  $r = "1"
+  $j = 0
+  tant_que ($j < $k) { $r = $r + "0"; $j = $j + 1 }
+  retour $r
+}
+
+fn cx_isqrt($n: chaine) -> chaine {
+  $nn = bnorm($n)
+  si (bcmp($nn, "0") <= 0) { retour "0" }
+  si (bcmp($nn, "3") <= 0) { retour "1" }
+  $x = $nn
+  $y = bdiv(badd($x, "1"), "2")
+  $g = 0
+  tant_que (bcmp($y, $x) < 0 et $g < 100000) {
+    $x = $y
+    $y = bdiv(badd($x, bdiv($nn, $x)), "2")
+    $g = $g + 1
+  }
+  tant_que (bcmp(bmul($x, $x), $nn) > 0) { $x = bsub($x, "1") }
+  $x1 = badd($x, "1")
+  tant_que (bcmp(bmul($x1, $x1), $nn) <= 0) { $x = $x1; $x1 = badd($x, "1") }
+  retour $x
+}
+
+fn cx_flottant($v: chaine) -> chaine {
+  $t = vtag($v)
+  si ($t == "i") { retour "f:" + vpay($v) + "/1" }
+  retour "f:" + vpay($v)
+}
+
+# |z| : exact quand la racine est rationnelle, sinon 18 décimales.
+fn cx_module($v: chaine) -> chaine {
+  $pa = cx_parts($v)
+  $s = rat_add(rat_mul($pa[1], $pa[1]), rat_mul($pa[2], $pa[2]))
+  $n = babs(rat_num($s))
+  $d = rat_den($s)
+  $nd = bmul($n, $d)                       # sqrt(n/d) = sqrt(n*d)/d
+  $r = cx_isqrt($nd)
+  si (bmul($r, $r) == $nd) {
+    retour cx_flottant(rat_make($r, $d))
+  }
+  $S = cx_p10(18)
+  $rac = cx_isqrt(bmul($nd, bmul($S, $S)))
+  retour cx_flottant(rat_make($rac, bmul($d, $S)))
+}
+
+# ── arg : atan2(im, re), échelle 10^18 ───────────────────────────────────
+fn cx_pi_long() -> chaine { retour "3141592653589793238" }
+
+fn cx_scaled($v: chaine, $S: chaine) -> chaine {
+  retour bdiv(bmul(rat_num($v), $S), rat_den($v))
+}
+
+fn cx_atan_brut($t: chaine, $S: chaine) -> chaine {
+  # t = |y/x| à l'échelle S ; 4 réductions x <- x/(1+sqrt(1+x^2))
+  $x = $t
+  $k = 0
+  tant_que ($k < 4) {
+    $rac = cx_isqrt(badd(bmul($S, $S), bmul($x, $x)))
+    $x = bdiv(bmul($x, $S), badd($S, $rac))
+    $k = $k + 1
+  }
+  $somme = $x
+  $terme = $x
+  $x2 = bdiv(bmul($x, $x), $S)
+  $j = 1
+  tant_que ($j < 120) {
+    $terme = bdiv(bmul(bsub("0", $terme), $x2), $S)
+    $part = bdiv($terme, chaine(2 * $j + 1))
+    si ($part == "0") { $j = 120 } sinon { $somme = badd($somme, $part) }
+    $j = $j + 1
+  }
+  retour bmul_small($somme, 16)
+}
+
+fn cx_arg($v: chaine) -> chaine {
+  $pa = cx_parts($v)
+  $re = $pa[1]
+  $im = $pa[2]
+  si (cx_zero($re) et cx_zero($im)) { retour "f:0/1" }
+  # cas exacts : constantes courtes, identiques à l'affichage f64 de l'oracle
+  si (cx_zero($im)) {
+    si (sous_chaine(rat_num($re), 0, 1) == "-") { retour "f:3141592653589793/1000000000000000" }
+    retour "f:0/1"
+  }
+  si (cx_zero($re)) {
+    si (sous_chaine(rat_num($im), 0, 1) == "-") { retour "f:-15707963267948966/10000000000000000" }
+    retour "f:15707963267948966/10000000000000000"
+  }
+  $S = cx_p10(18)
+  $X = cx_scaled($re, $S)
+  $Y = cx_scaled($im, $S)
+  $aX = babs($X)
+  $aY = babs($Y)
+  $t = bdiv(bmul($aY, $S), $aX)
+  $ang = cx_atan_brut($t, $S)
+  $negX = sous_chaine($X, 0, 1) == "-"
+  $negY = sous_chaine($Y, 0, 1) == "-"
+  $res = $ang
+  si (non $negX) {
+    si ($negY) { $res = bneg($ang) }
+  } sinon {
+    si ($negY) { $res = bsub(bneg(cx_pi_long()), $ang) } sinon { $res = bsub(cx_pi_long(), $ang) }
+  }
+  retour cx_flottant(rat_make($res, $S))
 }
 fn vf($s: chaine) -> chaine {
   # CORR3 : un flottant reste EXACTement f:<num>/<den> (jamais un tag i:).
@@ -6732,6 +7036,36 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
     }
     retour $v
   }
+  # ── complexes : accès aux parties et opérations dérivées ──────────────
+  si ($name == "re") {
+    si ($n < 1) { retour vi("0") }
+    si (vtag($a[1]) == "c") { retour cx_re($a[1]) }
+    retour $a[1]
+  }
+  si ($name == "im") {
+    si ($n < 1) { retour vi("0") }
+    si (vtag($a[1]) == "c") { retour cx_im($a[1]) }
+    retour vi("0")
+  }
+  si ($name == "conj") { si ($n < 1) { retour vi("0") }; retour cx_conj($a[1]) }
+  si ($name == "modulus") { si ($n < 1) { retour vi("0") }; retour cx_module($a[1]) }
+  si ($name == "arg") { si ($n < 1) { retour vi("0") }; retour cx_arg($a[1]) }
+  # irrationnel : √n symbolique (tag q). Un carré parfait rend l'entier exact.
+  # Un radicande négatif est conservé tel quel (l'oracle affiche √-4).
+  si ($name == "racine") {
+    si ($n < 1) { retour vi("0") }
+    $rt = vtag($a[1])
+    si ($rt == "i" ou $rt == "g") { retour irr_norm(vpay($a[1])) }
+    si ($rt == "r" ou $rt == "f") {
+      $pn = rat_num($a[1]); $pd = rat_den($a[1])
+      si (sous_chaine($pn, 0, 1) != "-" et irr_carre($pn) == 1 et irr_carre($pd) == 1) {
+        retour rat_make(irr_isqrt($pn), irr_isqrt($pd))
+      }
+      retour "i:0"
+    }
+    si ($rt == "q") { retour $a[1] }
+    retour vi("0")
+  }
   si ($name == "min" ou $name == "max") {
     si ($n < 2) { retour vi("0") }
     $c = val_cmp($a[1], $a[2])
@@ -6921,12 +7255,23 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> entier {
   si ($t == "entier") { retour rc_rend($p + 2, vi(bnorm($tok[$p + 1]))) }
   si ($t == "flottant") { retour rc_rend($p + 2, vf($tok[$p + 1])) }
   si ($t != "(") {
-    si (digits_only($t)) { retour rc_rend($p + 1, vi(bnorm($t))) } sinon { retour rc_rend($p + 1, vi("0")) }
+    $ln = lit_nombre($t)
+    si ($ln == 1) { retour rc_rend($p + 1, vi(bnorm($t))) }
+    si ($ln == 2) { retour rc_rend($p + 1, vf($t)) }
+    retour rc_rend($p + 1, vi("0"))
   }
   $h = $tok[$p + 1]
   si ($h == "n") { retour rc_rend($p + 4, vi(bnorm($tok[$p + 2]))) }
   si ($h == "f") { retour rc_rend($p + 4, vf($tok[$p + 2])) }
   si ($h == "s") { retour rc_rend($p + 4, vs($tok[$p + 2])) }
+  # littéral complexe (c re im) : « 2+3i » garde ses deux composantes.
+  si ($h == "c") {
+    $q1 = eval_expr($p + 2, $m, $base, $fi)
+    $cx1 = rc_val()
+    $q2 = eval_expr($q1, $m, $base, $fi)
+    $cx2 = rc_val()
+    retour rc_rend($q2 + 1, vc($cx1, $cx2))
+  }
   si ($h == "b") {
     si ($tok[$p + 2] == "vraie") { retour rc_rend($p + 4, vb(vrai)) } sinon { retour rc_rend($p + 4, vb(faux)) }
   }
@@ -9442,6 +9787,94 @@ fn tv_irr_radicande(v: liste<entier>) -> liste<entier> {
 
 fn tv_irr_texte(v: liste<entier>) -> chaine {
   retour "√" + bz_texte(tv_irr_radicande(v))
+}
+
+# ── irrationnels dans la représentation « chaine » (tag q) ──────────────────
+# q:n = √n, avec n entier décimal ≥ 0. Un radicande carré parfait n'est
+# jamais stocké : irr_norm rend alors l'entier exact. L'arithmétique est
+# EXACTE tant que le résultat reste de la forme √n (ou entier/rationnel) ;
+# sinon elle rend 0, comme le moteur rend 0 pour une division par zéro.
+# L'oracle 0.1.93, lui, convertit le RADICANDE en f64 avant d'opérer
+# (√2+√8 = 10 !) : écart volontaire, documenté dans BUGS_MOTEUR section S.
+
+# racine carrée entière (plancher) d'un bigint décimal, par Newton.
+fn irr_isqrt($n: chaine) -> chaine {
+  $nn = bnorm($n)
+  si (bcmp($nn, "0") <= 0) { retour "0" }
+  si (bcmp($nn, "3") <= 0) { retour "1" }
+  $x = $nn
+  $y = bdiv(badd($x, "1"), "2")
+  $g = 0
+  tant_que (bcmp($y, $x) < 0 et $g < 100000) {
+    $x = $y
+    $y = bdiv(badd($x, bdiv($nn, $x)), "2")
+    $g = $g + 1
+  }
+  tant_que (bcmp(bmul($x, $x), $nn) > 0) { $x = bsub($x, "1") }
+  $x1 = badd($x, "1")
+  tant_que (bcmp(bmul($x1, $x1), $nn) <= 0) { $x = $x1; $x1 = badd($x, "1") }
+  retour $x
+}
+
+fn irr_carre($n: chaine) -> entier {
+  $r = irr_isqrt($n)
+  si (bmul($r, $r) == bnorm($n)) { retour 1 }
+  retour 0
+}
+
+fn irr_rad($v: chaine) -> chaine { retour bnorm(vpay($v)) }
+
+fn irr_norm($n: chaine) -> chaine {
+  $nn = bnorm($n)
+  $r = irr_isqrt($nn)
+  si (bmul($r, $r) == $nn) { retour vi($r) }
+  retour "q:" + $nn
+}
+
+# √x + √y = √(x+y+2√(xy)) : exact ssi xy est un carré parfait.
+fn irr_add($a: chaine, $b: chaine) -> chaine {
+  $x = irr_rad($a); $y = irr_rad($b)
+  $p = bmul($x, $y)
+  si (irr_carre($p) == 0) { retour "i:0" }
+  retour irr_norm(badd(badd($x, $y), bmul_small(irr_isqrt($p), 2)))
+}
+
+# √x - √y, seulement si x ≥ y et xy carré (résultat positif).
+fn irr_sub($a: chaine, $b: chaine) -> chaine {
+  $x = irr_rad($a); $y = irr_rad($b)
+  si (bcmp($x, $y) < 0) { retour "i:0" }
+  $p = bmul($x, $y)
+  si (irr_carre($p) == 0) { retour "i:0" }
+  retour irr_norm(bsub(badd($x, $y), bmul_small(irr_isqrt($p), 2)))
+}
+
+fn irr_mul($a: chaine, $b: chaine) -> chaine {
+  retour irr_norm(bmul(irr_rad($a), irr_rad($b)))
+}
+
+# √x / √y = √(xy)/y ; rationnel si xy est un carré, radical si y divise x.
+fn irr_div($a: chaine, $b: chaine) -> chaine {
+  $x = irr_rad($a); $y = irr_rad($b)
+  si (bcmp($y, "0") == 0) { retour "i:0" }
+  $p = bmul($x, $y)
+  si (irr_carre($p) == 1) { retour rat_make(irr_isqrt($p), $y) }
+  si (bmod($x, $y) == "0") { retour irr_norm(bdiv($x, $y)) }
+  retour "i:0"
+}
+
+# k*√x = √(k²x) pour k entier ≥ 0.
+fn irr_mul_int($q: chaine, $k: chaine) -> chaine {
+  si (sous_chaine($k, 0, 1) == "-") { retour "i:0" }
+  retour irr_norm(bmul(bmul($k, $k), irr_rad($q)))
+}
+
+# √x / k = √(x/k²) si k² divise x.
+fn irr_div_int($q: chaine, $k: chaine) -> chaine {
+  si (sous_chaine($k, 0, 1) == "-" ou bcmp($k, "0") == 0) { retour "i:0" }
+  $k2 = bmul($k, $k)
+  $x = irr_rad($q)
+  si (bmod($x, $k2) == "0") { retour irr_norm(bdiv($x, $k2)) }
+  retour "i:0"
 }
 
 # ═══ TABLE_AV (tag 12) — clés ET valeurs sont des valeurs encodées ════════
