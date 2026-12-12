@@ -312,3 +312,495 @@ sert à `version` et `info`.
 | Mesures brutes | `/tmp/opencode/bugs_moteur/preuves/` |
 | Parité `tests_selfhost` (144 tests) | `/tmp/opencode/bugs_moteur/parite_base_final2.log` |
 | Émetteur PE corrigé + exe de test | `/tmp/opencode/bugs_moteur/pe_ou/` |
+
+---
+
+# Audit différentiel de TOUTES les primitives (fix25 vs oracle) — constat du 12/12/2026
+
+**But.** Après la découverte de `complexe` cassé (`>> 2+3i` en vrac), vérifier
+systématiquement chaque primitive, opérateur, littéral et conversion du moteur
+auto-hébergé contre l'oracle Rust 0.1.93.
+
+**Méthode.** 403 programmes Rose d'une à quelques lignes générés par script
+(`/tmp/opencode/audit_prim/harness.py`), chacun exécuté 3 fois : fix25 (mode par
+défaut), fix25 `interprete`, oracle ; comparaison OCTET À OCTET de stdout et du
+code de retour (timeout 15 s). Toutes les mesures sous
+`systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`. Corpus :
+littéraux de chaque type, opérateurs `+ - * / div % ^` et comparaisons sur
+entiers / rationnels / flottants / complexes, les 122 primitives déclarées dans
+`lsrc_std_sig` (avec cas limites 0, négatifs, grands nombres, chaînes vides,
+unicode), conversions `entier()/flottant()/chaine()` et `->`.
+
+**Résultat.** 220 OK, **113 divergences**, 63 cas où l'oracle est en erreur
+(dont 31 où self continue et 32 où les deux erreurent), 3 divergences entre les
+DEUX modes du self, 4 cas non déterministes. Résultats bruts :
+`/tmp/opencode/audit_prim/resultats.tsv`.
+
+**Limite honnête sur l'oracle.** L'oracle est en 0.1.93, le self en 0.1.98 :
+quand l'oracle REFUSE un programme que 0.1.98 accepte (`->`, `[]`,
+`[0:entier]`, `1.5e3`, table littérale `{"a": 1}`…), ce n'est PAS une preuve
+que self a raison ; ces cas sont classés ORACLE_ERR à part. Deux bugs sont en
+revanche PARTAGÉS par les deux moteurs (même sortie fausse) : ils sont signalés
+comme tels.
+
+## A. Cause systémique n°1 : `call_prim` n'implémente que 55 des 122 primitives déclarées
+
+`compilateur/moteur_complet.rose`, `fn call_prim` : toute primitive sans branche
+retombe sur `retour "v:"` (= vide), SILENCIEUSEMENT. Inventaire statique
+(`$nom ==` de `lsrc_std_sig` croisé avec `$name ==` de `call_prim`) : **67
+primitives déclarées n'ont aucune branche d'exécution** :
+
+```
+afficher, approx, arg, cles, compter_premiers, conj, derangement, e, factorial_approx,
+factorial_rapide, factorielle_rapide, fenetre_afficher, fenetre_attendre, fenetre_fermer,
+fenetre_native, fraction, im, inv_est_avant, inv_etat_a, inv_historique, kurepa,
+message_native, modulus, multifactoriel, multifactorielle, nombre_e, nombre_pi, octets,
+phi, pi, primorielle, racine, racine_decimales, rapide, re, remplir_hasard_philox,
+rev_etat, saisir_entier, saisir_flottant, sous_factorial, sous_factorielle,
+super_factorielle, supprimer, tampon, tampon_case, tampon_pose, termial, termial_classique,
+termial_kurepa, terminal, tmp_accord, tmp_changements, tmp_changer, tmp_changer_delta,
+tmp_chrono_depuis_deltas, tmp_etat_journal, tmp_journal_pousser, tmp_longueur, tmp_noter,
+tmp_snapshot, tmp_trace, tmp_valeur_courante, tmp_variable, triangulaire, valeurs
+```
+
+Certaines existent sur le chemin NATIF/G5 (`racine`, `tampon`, …) mais pas dans
+l'interpréteur RIR, qui est le chemin emprunté par tout programme non accéléré :
+`>> racine(4)` n'imprime rien (oracle `2`), `>> type(racine(2))` = `vide`
+(oracle `irrationnel`), `>> compter_premiers(100)` rien (oracle `25`),
+`>> pi(10)` rien (oracle `π ≈ 3.1415926535`), `>> fraction(1,3)` rien (oracle
+`0.[3]`), `>> cles($t)` / `valeurs($t)` rien, `>> saisir_entier()` rien (oracle
+lit `42`).
+
+## B. `afficher()` ne fait RIEN (tous types)
+
+```
+afficher("a")
+afficher("b")
+```
+self : aucune sortie ; oracle : `a` puis `b`. Le `>>` marche. Preuve RIR :
+
+```
+afficher("x")  →  expr (app afficher (s "x"))     # passe par call_prim
+>> "x"         →  afficher (s "x")                # op dédiée, gérée par exec_ops
+```
+
+Cause : aucune branche `afficher` dans `call_prim`. Correctif (une ligne) :
+
+```diff
+ si ($name == "afficher_erreur") { si ($n >= 1) { afficher_erreur(vpay($a[1])) }; retour "v:" }
++si ($name == "afficher") { si ($n >= 1) { show($a[1]) }; retour "v:" }
+```
+
+(`show()` existe déjà : `>> val_str($v)`.)
+
+## C. Complexe : aucun support au RUNTIME
+
+Le type complexe n'existe que dans le vérificateur (`lsrc_*`), pas dans le
+modèle de valeurs de l'interpréteur : `val_type`, `val_str`, `val_add`,
+`val_mul`, `val_div`, `val_pow`, `val_cmp` n'ont AUCUN tag complexe, et
+`eval_expr` n'a pas de cas pour le nœud `(c re im)`. Conséquence : le nœud `c`
+tombe dans le « jeton inconnu » (consomme 1 jeton, rend 0) et la boucle
+d'affichage imprime chaque morceau séparément :
+
+| Programme | Oracle | Self |
+|---|---|---|
+| `>> 2+3i` | `2+3i` | 5 lignes `2 0 3 0 0` |
+| `>> i` | `i` | `0 0 0 1 0` |
+| `>> (2+3i)*(2-3i)` | `13` | 9 lignes de nombres |
+| `>> re(2+3i)` / `im` / `conj` / `modulus` | `2` / `3` / `2-3i` / `5` | vide + `0 0` |
+| `>> type(2+3i)` | `complexe` | `entier` + `0 0` |
+
+Le RIR self conserve `(bin + (n 2) (c 0 3))` là où l'oracle replie en `(c 2 3)`.
+Détail du sujet déjà traité par un autre agent : ne pas dupliquer ici ; ce
+constat sert à confirmer que TOUT le type est absent, pas seulement
+l'affichage.
+
+## D. `supprimer(table, clé)` DÉTRUIT la table
+
+```
+$t = table(); inserer($t, "a", 1); supprimer($t, "a"); >> type($t)
+```
+self : `vide` ; oracle : `table`. Le chemin de mutation d'`exec_ops` écrit la
+valeur de retour de l'appel dans la variable ; `call_prim` n'ayant pas de
+branche `supprimer`, elle vaut vide → la table est ÉCRASÉE. Correctif :
+implémenter `supprimer` dans `call_prim` (`tab_set` n'a pas de suppression :
+ajouter `tab_del` ou reconstruire la table) ET n'écrire la mutation que si la
+valeur rendue n'est pas vide.
+
+## E. Comparaison de listes et de tables : TOUJOURS égales
+
+`val_cmp` ne gère que i/s/b et les numériques ; pour tout autre tag il
+retombe sur `retour 0`. Donc `[1,2] == [1,3]` → `vrai`, `[1,2] != [1,3]` →
+`faux` (oracle : `faux` / `vrai`). Correctif : comparer les listes élément par
+élément (`lst_len`, `lst_get`, `val_cmp` récursif) et les tables par
+clés/valeurs.
+
+## F. `rat_dec` : affichage faux de TOUT négatif non entier (bug PARTAGÉ avec l'oracle)
+
+`>> -1/2` → `-1.5`, `>> -1/10` → `-1.1`, `>> -35/8` → `-5.375` :
+l'oracle fait EXACTEMENT pareil (mesuré), donc ce n'est pas une divergence
+self, mais c'est FAUX (-0.5, -0.1, -4.375). Cause exacte dans `rat_dec` : le
+signe est retiré, la partie entière calculée sur la valeur POSITIVE, puis
+
+```
+si ($sgn != "" et $rem != 0) { $ip = $ip + 1 }
+$ip = badd($ip, "1")   # variante de la voie bigint
+```
+
+ce qui ajoute 1 à la partie entière de tout négatif non entier. Preuve locale
+sur le MÊME moteur (`/tmp/opencode/audit_prim/preuve_rat_dec.rose`, ancienne
+vs corrigée) :
+
+```
+attendu -0.1   ancien -1.1   corrigé -0.1
+attendu -0.5   ancien -1.5   corrigé -0.5
+attendu -4.375 ancien -5.375 corrigé -4.375
+attendu 0.1    ancien 0.1    corrigé 0.1
+attendu 4.375  ancien 4.375  corrigé 4.375
+```
+
+Correctif : SUPPRIMER les deux lignes `+ 1` (voie rapide et voie bigint) ;
+`$sgn + $ip + "." + $frac` avec `$ip` = quotient tronqué de la valeur absolue
+est correct. L'oracle 0.1.93 étant lui-même faux, il ne peut pas servir de
+référence sur ce point.
+
+## G. Littéral flottant négatif passé en ARGUMENT : `(f --0.5)`
+
+```
+>> chaine(-0.5)        self "0/2"        oracle "0" (lui aussi faux)
+>> abs(-0.5)           self 0            oracle 0.5
+>> partie_entiere(-0.5) self 0           oracle -1
+>> entier(-3.9)        self -4.9         oracle -3
+```
+
+Preuve RIR : `chaine(-0.5)` → `(app chaine (f --0.5))` : DEUX moins. Le code
+source l'écrit lui-même en commentaire (`lsrc_em_ast_expr`) :
+
+> « Quand le texte replié porte deja un '-', le neg rend deux moins
+> (ex. `moitie(-2.5)` -> `(f --2.5)`) »
+
+Correctif : dans `lsrc_em_ast_expr`, ne PAS préfixer par `-` quand le texte
+replié commence déjà par `-` (`retour "(f " + $un + ")"`). Attention : ne PAS
+« corriger » `bnorm` en parité de signes (ce serait sémantiquement faux :
+`--0.5` doit valoir -0.5, pas +0.5, car le second moins est un artefact
+d'émission).
+
+## H. `entier()` ne tronque pas
+
+`entier(3.9)` = `3.9`, `entier(7/2)` = `3.5`, `entier("3.9")` = `3.9` ;
+oracle `3`, `3`, `3`. Cause : `call_prim` fait `vi(bnorm(vpay(...)))` ;
+`bnorm("39/10")` = `"39/10"` → étiqueté entier mais affiché comme rationnel
+(le piège est déjà documenté dans le source pour `->`). Correctif : pour les
+tags `r`/`f`, tronquer vers zéro (`bdiv(num, den)` puis, si num < 0 et reste
+non nul, +1), et réserver `partie_entiere` au PLANCHER (oracle : `entier(-3.9)`
+= -3 mais `partie_entiere(-3.9)` = -4).
+
+## I. `fibonacci` décalé d'un cran
+
+self `fib(3)=1`, `fib(4)=2`, `fib(10)=34` ; oracle `2, 3, 55`. `fib_big`
+démarre `(a,b)=(0,1)` à `k=2` et boucle `k < n` : n-2 itérations = fib(n-1).
+Correctif : `k = 1`.
+
+## J. `puissance` / `^`
+
+- exposant négatif : `puissance(2,-1)` = `0` (oracle `0.5`) ; `bpow` renvoie
+  `"0"` dès `n < 0` ;
+- base non entière : `puissance(2.5,2)` = `242064` (oracle `6.25`) : `bpow`
+  reçoit `vpay` = `"5/2"` et `bmul` le traite comme des chiffres décimaux ;
+- exposant fractionnaire : `2^0.5` = `1` (oracle `1.4142…`) : `val_pow` fait
+  `entier(rat_dec($b))` puis un exposant entier.
+Correctif : `val_pow` doit traiter les tags r/f (num/den : `(n/d)^k` =
+`n^k / d^k`, exposant négatif = inverse, exposant fractionnaire = erreur ou
+racine) au lieu de passer la chaîne `"n/d"` à `bpow`.
+
+## K. `div` sur non-entiers
+
+`0.1 div 0.2` self `0.5`, oracle `0` ; `3.5 div -1.25` self `-3.8` (affichage
+de -2.8), oracle `-3`. `val_div_ent` retombe sur la division rationnelle pour
+les non-entiers. Décider : plancher (oracle) ou documenter la division exacte.
+
+## L. Divisions par zéro SILENCIEUSES
+
+| Cas | Oracle | Self |
+|---|---|---|
+| `1 % 0` | PANIC Rust (bug oracle) | `1` |
+| `1.0 div 0` | erreur | `0` |
+| `12345678901234567890 ^ 98765432109876543210` | erreur « exposant démesuré » | `0` |
+
+`bmod(x,"0")` et `val_div_ent(x,"0")` rendent 0 sans erreur. Correctif :
+lever la même erreur que l'oracle (sauf pour `% 0` où c'est l'oracle qui doit
+être corrigé).
+
+## M. Tables : affichage incomplet
+
+`>> table()` self `table`, oracle `[]` ; `>> $t` (a=>1) self `table`, oracle
+`[a => 1]`. `val_str` branche `t` retourne littéralement `"table"`. Correctif :
+parcourir les paires (`tab_len`, `tab_get`…) pour rendre `[clé => valeur, …]`.
+
+## N. `chaine(flottant)` expose la représentation interne
+
+`chaine(3.5)` self `7/2`, oracle `3` : les deux sont faux, le résultat attendu
+est `3.5`. `call_prim` retire seulement un suffixe `/1`. Correctif : utiliser
+le même formatage que `val_str` (branche f) pour les flottants.
+
+## O. Modes : `argument()` / `nb_arguments()` décalés en `interprete`
+
+Avec `rose prog.rose aa bb` : `nb_arguments()` = 2 et `argument(0)` = `aa`
+(mode défaut, correct) ; en mode `interprete`, `nb_arguments()` = 3 et
+`argument(0)` = le CHEMIN DU SCRIPT. Le chemin est compté comme argument dans
+ce mode. Correctif : même découpage des arguments dans les deux modes.
+
+## P. Laxisme silencieux sur les bornes (à spécifier)
+
+| Cas | Oracle | Self |
+|---|---|---|
+| `[1,2,3][5]`, `[1,2,3][-1]` | erreur | vide |
+| `"abc"[9]` | erreur | vide |
+| `sous_chaine("abcdef",4,2)`, `(…,-1,3)` | erreur | `""` |
+| `ordre("")` | erreur | `0` |
+| `tampon_case(tampon(4),9)` | erreur | vide |
+| `concatener([])` | erreur | `""` |
+| `factorielle(-1)` | erreur | `1` |
+
+Ce n'est pas forcément faux (un langage peut choisir la tolérance), mais rien
+n'est documenté : à trancher.
+
+## Q. `tampon`
+
+Déjà section 3 de ce document (partiel). Mesures ajoutées : `type(tampon(1))`
+= `vide` (oracle `tampon`), `longueur(tampon(4))` = `0` (oracle `4`),
+`tampon_case` = vide, `chaine(octets("abc"))` = vide (oracle `abc`).
+
+## R. Flottants exacts vs f64 (probablement par conception)
+
+`0.1+0.2` self `0.3`, oracle `0.30000000000000004` ; `123456789.123456789`
+self exact, oracle arrondi f64. Le self est en maths exactes (rationnels), ce
+qui n'est pas un bug en soi, MAIS plusieurs opérations rendent un tag
+`rationnel` là où l'oracle garde `flottant` (`type(0.1-0.2)` = rationnel), ce
+qui expose les flottants au bug d'affichage F.
+
+## S. Cas où l'ORACLE est le fautif (à re-vérifier sur un oracle plus récent)
+
+| Cas | Oracle | Self | Verdict |
+|---|---|---|---|
+| `1 % 0` | PANIC | `1` | les deux faux (erreur attendue) |
+| `(1/2)^2` | `1` | `0.25` | self juste |
+| `1/2 == 0.5` | `faux` | `vrai` | self mathématiquement juste |
+| `nb_chiffres(-123)` | `1` | `3` | self juste |
+| `-7 ^ -2` | erreur « 0^exposant négatif » | `1/49` | self juste |
+| `chaine(3.5)` | `3` | `7/2` | les deux faux (attendu `3.5`) |
+| `-1/2` (affichage) | `-1.5` | `-1.5` | PARTAGÉ, les deux faux |
+
+## Correctifs prioritaires (ordre de gravité)
+
+| # | Correctif | Où | Preuve |
+|---|---|---|---|
+| 1 | branche `afficher` | `call_prim` | section B (RIR) |
+| 2 | branches des 67 primitives manquantes (commencer par racine/pi/fraction/cles/valeurs/saisir/supprimer/re/im/conj/modulus) | `call_prim` | section A |
+| 3 | tag complexe complet | `val_*`, `eval_expr`, `call_prim` | section C |
+| 4 | `supprimer` sans écraser la variable | `call_prim` + `exec_ops` | section D |
+| 5 | comparaison listes/tables | `val_cmp` | section E |
+| 6 | retirer les `+1` de `rat_dec` | `rat_dec` (2 endroits) | section F (prouvé) |
+| 7 | pas de double moins à l'émission | `lsrc_em_ast_expr` | section G |
+| 8 | `entier()` tronquant | `call_prim` | section H |
+| 9 | `k = 1` dans `fib_big` | `fib_big` | section I |
+| 10 | `val_pow` r/f et exposant négatif | `val_pow` | section J |
+
+## Annexe : matrice complète (113 divergences, 63 oracle en erreur, 3 modes)
+
+Colonnes : Oracle = rose 0.1.93 Rust ; Self = fix25.elf (mode par défaut) ;
+`⏎` = fin de ligne. Le TSV brut est dans `/tmp/opencode/audit_prim/resultats.tsv`.
+
+### Divergences (oracle ≠ self-host)
+
+| Famille | Cas | Oracle | Self-host fix25 |
+|---|---|---|---|
+| A1. Littéraux et affichage des valeurs | `cplx_0_1i` | out=i⏎ | out=0⏎0⏎1⏎0⏎0⏎ |
+| A1. Littéraux et affichage des valeurs | `cplx_2_3i` | out=2+3i⏎ | out=2⏎0⏎3⏎0⏎0⏎ |
+| A1. Littéraux et affichage des valeurs | `cplx_2i` | out=2i⏎ | out=0⏎0⏎0⏎2⏎0⏎ |
+| A1. Littéraux et affichage des valeurs | `cplx_8_0i` | out=8⏎ | out=8⏎0⏎0⏎0⏎0⏎ |
+| A1. Littéraux et affichage des valeurs | `cplx_i` | out=i⏎ | out=0⏎0⏎0⏎1⏎0⏎ |
+| A1. Littéraux et affichage des valeurs | `cplx_neg` | out=-2-3i⏎ | out=-2⏎0⏎3⏎0⏎0⏎ |
+| A1. Littéraux et affichage des valeurs | `flt_grand` | out=123456789.12345679⏎ | out=123456789.123456789⏎ |
+| A1. Littéraux et affichage des valeurs | `irr_0` | out=0⏎ | out=⏎ |
+| A1. Littéraux et affichage des valeurs | `irr_2` | out=√2⏎ | out=⏎ |
+| A1. Littéraux et affichage des valeurs | `irr_8` | out=√8⏎ | out=⏎ |
+| A1. Littéraux et affichage des valeurs | `irr_9` | out=3⏎ | out=⏎ |
+| A1. Littéraux et affichage des valeurs | `irr_neg` | out=√-1⏎ | out=⏎ |
+| A1. Littéraux et affichage des valeurs | `tab_vide` | out=[]⏎ | out=table⏎ |
+| A2. Opérateurs arithmétiques | `0.1 * 0.2` | out=0.020000000000000004⏎ | out=0.02⏎ |
+| A2. Opérateurs arithmétiques | `0.1 + 0.2` | out=0.30000000000000004⏎ | out=0.3⏎ |
+| A2. Opérateurs arithmétiques | `0.1 - 0.2` | out=-0.1⏎ | out=-1.1⏎ |
+| A2. Opérateurs arithmétiques | `0.1 ^ 0.2` | out=0.6309573444801932⏎ | out=1⏎ |
+| A2. Opérateurs arithmétiques | `0.1 div 0.2` | out=0⏎ | out=0.5⏎ |
+| A2. Opérateurs arithmétiques | `12345678901234567890 / 98765432109876543210` | out=0.1249999988609375000142382812498220214843772247314452846908569339… | out=0.1249999988609375000142382812498220214843772247314452846908569339… |
+| A2. Opérateurs arithmétiques | `2+3i * 1-1i` | out=2+2i⏎ | out=2⏎0⏎1⏎0⏎0⏎0⏎0⏎0⏎0⏎1⏎0⏎0⏎ |
+| A2. Opérateurs arithmétiques | `2+3i + 1-1i` | out=3+2i⏎ | out=2⏎1⏎0⏎0⏎0⏎0⏎1⏎0⏎0⏎ |
+| A2. Opérateurs arithmétiques | `2+3i - 1-1i` | out=1+2i⏎ | out=2⏎1⏎0⏎0⏎0⏎0⏎1⏎0⏎0⏎ |
+| A2. Opérateurs arithmétiques | `2+3i / 1-1i` | out=2+2i⏎ | out=2⏎0⏎1⏎0⏎0⏎0⏎0⏎0⏎0⏎1⏎0⏎0⏎ |
+| A2. Opérateurs arithmétiques | `3.5 * -1.25` | out=-4.375⏎ | out=-5.375⏎ |
+| A2. Opérateurs arithmétiques | `3.5 / -1.25` | out=-2.8⏎ | out=-3.8⏎ |
+| A2. Opérateurs arithmétiques | `3.5 ^ -1.25` | out=0.20888869877400706⏎ | out=0⏎ |
+| A2. Opérateurs arithmétiques | `3.5 div -1.25` | out=-3⏎ | out=-3.8⏎ |
+| A2. Opérateurs arithmétiques | `8+0i * 2+0i` | out=8⏎ | out=8⏎0⏎2⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎ |
+| A2. Opérateurs arithmétiques | `8+0i + 2+0i` | out=10⏎ | out=8⏎2⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎ |
+| A2. Opérateurs arithmétiques | `8+0i - 2+0i` | out=6⏎ | out=8⏎2⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎ |
+| A2. Opérateurs arithmétiques | `8+0i / 2+0i` | out=8⏎ | out=8⏎0⏎2⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎ |
+| A2. Opérateurs arithmétiques | `pow_frac` | out=1.4142135623730951⏎ | out=1⏎ |
+| A2. Opérateurs arithmétiques | `pow_rat` | out=1⏎ | out=0.25⏎ |
+| A3. Comparaisons et logique | `eq_rm` | out=faux⏎ | out=vrai⏎ |
+| A3. Comparaisons et logique | `ne_ll` | out=vrai⏎ | out=faux⏎ |
+| A5. Conversions | `ch_cplx` | out=2+3i⏎ | out=2⏎0⏎0⏎ |
+| A5. Conversions | `ch_f` | out=3⏎ | out=7/2⏎ |
+| A5. Conversions | `ch_irr` | out=√2⏎ | out=⏎ |
+| A5. Conversions | `ent_39` | out=3⏎ | out=3.9⏎ |
+| A5. Conversions | `ent_72` | out=3⏎ | out=3.5⏎ |
+| A5. Conversions | `ent_ch_dec` | out=3⏎ | out=3.9⏎ |
+| A5. Conversions | `ent_m39` | out=-3⏎ | out=-4.9⏎ |
+| A5. Conversions | `flt_13` | out=0.3333333333333333⏎ | out=0.[3]⏎ |
+| A6. afficher() | `b` | out=vrai⏎ | out= |
+| A6. afficher() | `c` | out=2+3i⏎ | out= |
+| A6. afficher() | `f` | out=3.5⏎ | out= |
+| A6. afficher() | `i` | out=3⏎ | out= |
+| A6. afficher() | `l` | out=[1, 2]⏎ | out= |
+| A6. afficher() | `r` | out=0.[3]⏎ | out= |
+| A6. afficher() | `s` | out=abc⏎ | out= |
+| A7. Divers vague 2 | `cles` | out=[a, b]⏎ | out=⏎ |
+| A7. Divers vague 2 | `flt_grand2` | out=1.2345678901234568e+17⏎ | out=123456789012345678⏎ |
+| A7. Divers vague 2 | `long_tampon` | out=4⏎ | out=0⏎ |
+| A7. Divers vague 2 | `lst_eq_diff` | out=faux⏎ | out=vrai⏎ |
+| A7. Divers vague 2 | `lst_ne_diff` | out=vrai⏎ | out=faux⏎ |
+| A7. Divers vague 2 | `saisir_entier` | out=42⏎ | out=⏎ |
+| A7. Divers vague 2 | `saisir_flottant` | out=3.5⏎ | out=⏎ |
+| A7. Divers vague 2 | `supprimer_effet` | out=[]⏎ | out=⏎ |
+| A7. Divers vague 2 | `supprimer_retour` | out=vrai⏎ | out=⏎ |
+| A7. Divers vague 2 | `tab_deux` | out=[a => 1, b => 2]⏎ | out=table⏎ |
+| A7. Divers vague 2 | `tampon_pose` | out=65⏎ | out=⏎ |
+| A7. Divers vague 2 | `valeurs` | out=[1, 2]⏎ | out=⏎ |
+| A8. Primitives | `$t=table(); inserer($t,"a",1); >> $t` | out=[a => 1]⏎ | out=table⏎ |
+| A8. Primitives | `$t=table(); inserer($t,"a",1); >> supprimer($t,"a"…` | out=vrai⏎ | out=⏎ |
+| A8. Primitives | `abs(-0.5)` | out=0.5⏎ | out=0⏎ |
+| A8. Primitives | `afficher_multi` | out=a⏎b⏎ | out= |
+| A8. Primitives | `arg(2+3i)` | out=0.982793723247329⏎ | out=⏎0⏎0⏎ |
+| A8. Primitives | `chaine(octets("abc"))` | out=abc⏎ | out=⏎ |
+| A8. Primitives | `compter_premiers(0)` | out=0⏎ | out=⏎ |
+| A8. Primitives | `compter_premiers(100)` | out=25⏎ | out=⏎ |
+| A8. Primitives | `conj(2+3i)` | out=2-3i⏎ | out=⏎0⏎0⏎ |
+| A8. Primitives | `conj(8+0i)` | out=8⏎ | out=⏎0⏎0⏎ |
+| A8. Primitives | `e(10)` | out=e = \sum_{k=0}^{\infty} \frac{1}{k!}⏎e ≈ 2.7182818284⏎ | out=⏎ |
+| A8. Primitives | `factorielle_rapide(10)` | out=3628800⏎ | out=⏎ |
+| A8. Primitives | `fib(10)` | out=55⏎ | out=34⏎ |
+| A8. Primitives | `fibonacci(10)` | out=55⏎ | out=34⏎ |
+| A8. Primitives | `fraction(-2,4)` | out=-1.5⏎ | out=⏎ |
+| A8. Primitives | `fraction(1,0)` | out=1⏎ | out=⏎ |
+| A8. Primitives | `fraction(1,3)` | out=0.[3]⏎ | out=⏎ |
+| A8. Primitives | `fraction(4,6)` | out=0.[6]⏎ | out=⏎ |
+| A8. Primitives | `im(2+3i)` | out=3⏎ | out=⏎0⏎0⏎ |
+| A8. Primitives | `modulus(3+4i)` | out=5⏎ | out=⏎0⏎0⏎ |
+| A8. Primitives | `multifactorielle(6,2)` | out=48⏎ | out=⏎ |
+| A8. Primitives | `nb_chiffres(-123)` | out=1⏎ | out=3⏎ |
+| A8. Primitives | `nombre_e(10)` | out=e = \sum_{k=0}^{\infty} \frac{1}{k!}⏎e ≈ 2.7182818284⏎ | out=⏎ |
+| A8. Primitives | `nombre_pi(10)` | out=π = 4\cdot\arctan(1/5) - \arctan(1/239)⏎π ≈ 3.1415926535⏎ | out=⏎ |
+| A8. Primitives | `partie_entiere(-3.9)` | out=-4⏎ | out=0⏎ |
+| A8. Primitives | `phi(10)` | out=φ = \frac{1 + \sqrt{5}}{2}⏎φ ≈ 1.6180339887⏎ | out=⏎ |
+| A8. Primitives | `pi(10)` | out=π = 4\cdot\arctan(1/5) - \arctan(1/239)⏎π ≈ 3.1415926535⏎ | out=⏎ |
+| A8. Primitives | `primorielle(5)` | out=30⏎ | out=⏎ |
+| A8. Primitives | `puissance(2,-1)` | out=0.5⏎ | out=0⏎ |
+| A8. Primitives | `puissance(2.5,2)` | out=6.25⏎ | out=242064⏎ |
+| A8. Primitives | `racine(-4)` | out=√-4⏎ | out=⏎ |
+| A8. Primitives | `racine(0)` | out=0⏎ | out=⏎ |
+| A8. Primitives | `racine(16)` | out=4⏎ | out=⏎ |
+| A8. Primitives | `racine(2)` | out=√2⏎ | out=⏎ |
+| A8. Primitives | `racine(4)` | out=2⏎ | out=⏎ |
+| A8. Primitives | `racine_decimales(2,10)` | out=14142135623⏎ | out=⏎ |
+| A8. Primitives | `racine_decimales(4,10)` | out=20000000000⏎ | out=⏎ |
+| A8. Primitives | `re(2+3i)` | out=2⏎ | out=⏎0⏎0⏎ |
+| A8. Primitives | `sous_factorielle(5)` | out=44⏎ | out=⏎ |
+| A8. Primitives | `super_factorielle(3)` | out=12⏎ | out=⏎ |
+| A8. Primitives | `tampon_case(tampon(4),0)` | out=0⏎ | out=⏎ |
+| A8. Primitives | `tampon_case(tampon(4),2)` | out=0⏎ | out=⏎ |
+| A8. Primitives | `termial(5)` | out=15⏎ | out=⏎ |
+| A8. Primitives | `type(2+3i)` | out=complexe⏎ | out=entier⏎0⏎0⏎ |
+| A8. Primitives | `type(duree(5))` | out=chaine⏎ | out=vide⏎ |
+| A8. Primitives | `type(millisecondes())` | out=entier⏎ | out=vide⏎ |
+| A8. Primitives | `type(ms())` | out=entier⏎ | out=vide⏎ |
+| A8. Primitives | `type(racine(2))` | out=irrationnel⏎ | out=vide⏎ |
+| A8. Primitives | `type(tampon(1))` | out=tampon⏎ | out=vide⏎ |
+| A8. Primitives | `type(temps())` | out=entier⏎ | out=vide⏎ |
+| A8. Primitives | `type(time())` | out=chaine⏎ | out=vide⏎ |
+
+### Oracle en erreur (comportement self-host à part)
+
+| Cas | Oracle | Self-host |
+|---|---|---|
+| `-2/3 % 5/7` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… |
+| `-7 ^ -2` | rc=1 out= err=Rose : erreur — 0^exposant négatif⏎ | out=0.[020408163265306122448979591836734693877551]⏎ |
+| `0.1 % 0.2` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… |
+| `1/2 % 0` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… |
+| `1/2 % 1/3` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… |
+| `1/2 / 0` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Division … | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Division … |
+| `1/2 div 0` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] division … | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] division … |
+| `12345678901234567890 ^ 98765432109876543210` | rc=1 out= err=Rose : erreur — exposant démesuré (la puissanc… | out=0⏎ |
+| `2+3i % 1-1i` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… |
+| `2+3i ^ 1-1i` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Puissance… | out=3⏎0⏎1⏎0⏎0⏎0⏎0⏎0⏎0⏎1⏎0⏎0⏎ |
+| `2+3i div 1-1i` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] div atten… | out=2⏎0⏎1⏎0⏎0⏎0⏎0⏎0⏎0⏎1⏎0⏎0⏎ |
+| `3.5 % -1.25` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… |
+| `8+0i % 2+0i` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… |
+| `8+0i ^ 2+0i` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Puissance… | out=9⏎0⏎2⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎ |
+| `8+0i div 2+0i` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] div atten… | out=8⏎0⏎2⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎0⏎ |
+| `>> lire_texte("/tmp/opencode/audit_prim/nexist…` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 4] Attente d… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Variable … |
+| `abs(2+3i)` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] abs: un n… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] abs: un n… |
+| `abs(racine(2))` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] abs: un n… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] abs: un n… |
+| `afficher("x")` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Rien à af… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Rien à af… |
+| `argument_neg` | rc=1 out= err=Rose : erreur — index hors des limites des arg… | rc=1 out= err=Rose : erreur — index hors des limites des arg… |
+| `arrow_ch` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 8] Attente d… | out=5⏎ |
+| `arrow_ch_rat` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 10] Attente … | out=0⏎ |
+| `arrow_ent` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 10] Attente … | out=3⏎ |
+| `arrow_ent_neg` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 11] Attente … | out=-3⏎ |
+| `arrow_ent_rat` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 10] Attente … | out=3.5⏎ |
+| `arrow_flt` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 10] Attente … | out=0.[3]⏎ |
+| `ch_oob` | rc=1 out= err=Rose : erreur — index hors des limites de la c… | out=⏎ |
+| `concatener([])` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Liste vid… | out=⏎ |
+| `div0` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] division … | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] division … |
+| `ecrire_texte("/tmp/opencode/audit_prim/io1.txt…` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Rien à af… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Rien à af… |
+| `eq_cc` | rc=1 out= err=Rose : erreur — conversion vers entier impossi… | out=faux⏎0⏎0⏎2⏎0⏎3⏎0⏎0⏎0⏎ |
+| `factorielle(-1)` | rc=1 out= err=Rose : erreur — factorielle trop grande⏎ | out=1⏎ |
+| `fdiv0` | rc=1 out= err=Rose : erreur — division euclidienne par zéro⏎ | out=0⏎ |
+| `flt_exp` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Variable … | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Variable … |
+| `flt_exp_neg` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Opération… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Variable … |
+| `fmod0` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Le modulo… |
+| `grand_pow_neg` | rc=1 out= err=Rose : erreur — 0^exposant négatif⏎ | out=0.[020408163265306122448979591836734693877551]⏎ |
+| `joindre(["a"],"b")` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Rien à af… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Rien à af… |
+| `joindre([1,2],3)` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Rien à af… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Rien à af… |
+| `joindre([],1)` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Liste vid… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Rien à af… |
+| `lst_eq_ord` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Ordre lis… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Ordre lis… |
+| `lst_imbriq` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Listes de… | out=[[1, 2], [3]]⏎ |
+| `lst_neg` | rc=1 out= err=Rose : erreur — index hors des limites de la l… | out=⏎ |
+| `lst_oob` | rc=1 out= err=Rose : erreur — index hors des limites de la l… | out=⏎ |
+| `lst_profond` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Liste hét… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Liste hét… |
+| `lst_vide` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Liste vid… | out=[]⏎ |
+| `lstvide_type` | rc=-6 out= err=panicked at src/jit.rs:10131:36:⏎index out of… | out=[]⏎ |
+| `min("a","b")` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] min: un n… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] min: un n… |
+| `mod0` | rc=-6 out= err=panicked at /rustc/58cf8f9c35b355199727627d07… | out=1⏎ |
+| `neg_ch` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Unaire - … | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Unaire - … |
+| `octets_abc` | rc=1 out= err=Rose : erreur — Un tampon ne s'affiche pas dir… | out=⏎ |
+| `ordre("")` | rc=1 out= err=Rose : erreur — ordre attend une chaîne d'un s… | out=0⏎ |
+| `pow_cplx` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Puissance… | out=1⏎0⏎0⏎2⏎0⏎ |
+| `pow_zero_neg` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] 0^négatif… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] 0^négatif… |
+| `rat_s` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Conversio… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Conversio… |
+| `slash0` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Division … | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Division … |
+| `slice_lst` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] sous_chai… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] sous_chai… |
+| `sous_chaine("abcdef",-1,3)` | rc=1 out= err=Rose : erreur — sous_chaine : bornes invalides… | out=⏎ |
+| `sous_chaine("abcdef",4,2)` | rc=1 out= err=Rose : erreur — sous_chaine : bornes invalides… | out=⏎ |
+| `tab_cle` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 6] Attente d… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Variable … |
+| `tab_litteral` | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 5] Attendu u… | rc=1 out= err=Rose : erreur — [Ligne 1, Colonne 0] Variable … |
+| `tampon_4` | rc=1 out= err=Rose : erreur — Un tampon ne s'affiche pas dir… | out=⏎ |
+| `tampon_case(tampon(4),9)` | rc=1 out= err=Rose : erreur — index hors tampon⏎ | out=⏎ |
+
+### Modes (défaut vs interprete)
+
+| Cas | Oracle | Self défaut | Self interprete |
+|---|---|---|---|
+| `nb_arguments` | out=2⏎ | out=2⏎ | out=3⏎ |
+| `argument_0` | out=aa⏎ | out=aa⏎ | out=/tmp/opencode/audit_prim/cases/case.… |
+| `argument_1` | out=bb⏎ | out=bb⏎ | out=aa⏎ |
