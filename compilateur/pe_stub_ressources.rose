@@ -860,6 +860,7 @@ $ui_ptr = dzero(8)
 $ui_pen = dzero(8)
 $ui_face = dstrw("Segoe UI")
 $ui_face_kare = dstrw("Kare")
+$ui_face_choisie = dzero(8)    # pointeur de la famille retenue à l'exécution
 
 $ui_b_fond = dzero(8)
 $ui_b_barre = dzero(8)
@@ -880,6 +881,8 @@ $ui_b_noir = dzero(8)
 $ui_b_vert_lime = dzero(8)
 $ui_b_vert_h = dzero(8)
 $ui_b_rouge_h = dzero(8)
+$ui_b_vert_p = dzero(8)
+$ui_b_rouge_p = dzero(8)
 
 $ui_f_barre = dzero(8)
 $ui_f_marque = dzero(8)
@@ -1046,10 +1049,13 @@ fn cdl_or_extract($url1: entier, $url2: entier, $path: entier, $rid: entier,
 
 # ── État d'exécution (mémoire .data, pas des variables Rose) ─────────────
 $st_vue = dzero(8)             # vue courante 0..4
-$st_occupe = dzero(8)
+$st_occupe = dzero(8)          # 1 pendant la copie : tout clic est ignoré
 $st_hover = dzero(8)           # 0 aucun, 1 bouton gauche, 2 bouton droit, 3 fermer
+$st_pressed = dzero(8)         # bouton pressé (WM_LBUTTONDOWN) : doit être
+                               # relâché sur la MÊME zone pour déclencher
 $st_mx = dzero(8)              # x de la souris (WM_LBUTTON*/WM_MOUSEMOVE)
 $st_my = dzero(8)              # y de la souris
+$ui_msg = dzero(48)           # MSG : vidage de la file après la copie
 $ui_hwnd = dzero(8)            # HWND (pour InvalidateRect depuis le WndProc)
 $ui_err = dzero(8)            # GetLastError() au moment de l'échec
 $ui_err_path = dstrw("rose_setup_err.bin")
@@ -1110,6 +1116,9 @@ joindre($ui_v_lb2, dstrw("TERMINER"))
 $ui_r_close = drect(1078, 10, 1116, 46)
 $ui_C_VERT_H = 5306548       # survol du bouton vert (plus clair)
 $ui_C_ROUGE_H = 4545279      # survol du bouton rouge
+$ui_C_VERT_P = 2464370       # bouton vert pressé (plus sombre)
+$ui_C_ROUGE_P = 990919       # bouton rouge pressé
+$ui_C_FERMER_P = 660623      # croix pressée
 
 # ── Encodages x64 supplémentaires (32 bits, comparaisons registre) ──────
 fn cshr32($reg: entier, $imm: entier) -> entier {
@@ -1185,12 +1194,12 @@ fn ppinceau($slot: entier, $coul: entier) -> entier {
   cmovimm32(1, $coul); ccall(34); cmovst($slot, 0)     # CreateSolidBrush
   retour 0
 }
-fn ppolice($slot: entier, $face: entier, $haut: entier, $poids: entier) -> entier {
+fn ppolice($slot: entier, $haut: entier, $poids: entier) -> entier {
   cmovimm32(1, $haut); cmovimm32(2, 0); cmovimm32r(8, 0); cmovimm32r(9, 0)
   cmovstk32(32, $poids); cmovstk32(40, 0); cmovstk32(48, 0); cmovstk32(56, 0)
   cmovstk32(64, 0); cmovstk32(72, 0); cmovstk32(80, 0); cmovstk32(88, 0)
   cmovstk32(96, 0)
-  clea(0, $face); cmovstk(104, 0)
+  cmovld(0, $ui_face_choisie); cmovstk(104, 0)
   ccall(40); cmovst($slot, 0)                          # CreateFontW
   retour 0
 }
@@ -1239,6 +1248,36 @@ fn pround_sel($rect: entier, $bn: entier, $bh: entier, $which: entier,
   retour 0
 }
 
+# ── Sélection à TROIS états : normal, survol, pressé ─────────────────────
+# On peint l'état normal, puis on le RECOUVRE si le survol correspond, puis
+# s'il est pressé. Les blocs facultatifs sont mesurés (pas d'offset à la main).
+fn pfill_sel3($rect: entier, $bn: entier, $bh: entier, $bp: entier,
+              $which: entier) -> entier {
+  pfill($rect, $bn)
+  $sd = drydebut()
+  $m = mdebut(); pfill($rect, $bh); $lh = mfin($m)
+  $m = mdebut(); pfill($rect, $bp); $lp = mfin($m)
+  dryfin($sd)
+  cmovld(0, $st_hover); ccmp32(0, $which); cjne32($lh)
+  pfill($rect, $bh)
+  cmovld(0, $st_pressed); ccmp32(0, $which); cjne32($lp)
+  pfill($rect, $bp)
+  retour 0
+}
+fn pround_sel3($rect: entier, $bn: entier, $bh: entier, $bp: entier,
+               $which: entier, $rad: entier) -> entier {
+  pround($rect, $bn, $rad)
+  $sd = drydebut()
+  $m = mdebut(); pround($rect, $bh, $rad); $lh = mfin($m)
+  $m = mdebut(); pround($rect, $bp, $rad); $lp = mfin($m)
+  dryfin($sd)
+  cmovld(0, $st_hover); ccmp32(0, $which); cjne32($lh)
+  pround($rect, $bh, $rad)
+  cmovld(0, $st_pressed); ccmp32(0, $which); cjne32($lp)
+  pround($rect, $bp, $rad)
+  retour 0
+}
+
 # ── Logo : DIB 32 bits (RCDATA 10) par StretchDIBits ─────────────────────
 # lpBits = pointeur de ressource + 40 (taille du BITMAPINFOHEADER) ; lpBMI =
 # pointeur de ressource. Largeur/hauteur source sont LUES dans l'en-tête.
@@ -1257,6 +1296,16 @@ fn plogo($x: entier, $y: entier, $w: entier, $h: entier) -> entier {
 }
 
 # ── Initialisation des objets GDI (une fois, après hInstance) ───────────
+fn choisir_face() -> entier {
+  # Kare par défaut ; si AddFontMemResourceEx n'a rien ajouté (TTF absente ou
+  # illisible), on retombe sur la famille système Segoe UI.
+  clea(0, $ui_face_kare); cmovst($ui_face_choisie, 0)
+  $sd = drydebut(); $m = mdebut(); clea(0, $ui_face); cmovst($ui_face_choisie, 0); $l = mfin($m); dryfin($sd)
+  cmovld(0, $ui_font_count); ccmp32(0, 0); cjne32($l)
+  clea(0, $ui_face); cmovst($ui_face_choisie, 0)
+  retour 0
+}
+
 # Échec fatal de la création de fenêtre : le code GetLastError est écrit en
 # 4 octets bruts dans rose_setup_err.bin (lisible par la CI), puis une boîte
 # de message l'annonce, puis ExitProcess(1). Ne rend jamais la main.
@@ -1309,6 +1358,8 @@ fn ui_init($hinst: entier) -> entier {
   ppinceau($ui_b_vert_lime, $ui_C_VERT)
   ppinceau($ui_b_vert_h, $ui_C_VERT_H)
   ppinceau($ui_b_rouge_h, $ui_C_ROUGE_H)
+  ppinceau($ui_b_vert_p, $ui_C_VERT_P)
+  ppinceau($ui_b_rouge_p, $ui_C_ROUGE_P)
   cmovimm32(1, 5); cmovimm32(2, 0); cmovimm32r(8, 0); ccall(35)
   cmovst($ui_pen, 0)                                   # PS_NULL
   # Kare (FONT 2) : la police est ajoutée à la session GDI ; CreateFontW
@@ -1321,17 +1372,18 @@ fn ui_init($hinst: entier) -> entier {
   cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ptr, 0)
   cmovld(1, $ui_ptr); cmovld(2, $ui_fsz); cxor(8); clea(9, $ui_font_count)
   ccall(45)                                           # AddFontMemResourceEx
+  choisir_face()                                      # Kare, ou Segoe UI si échec
   # Logo : RCDATA 10 = DIB 32 bits (BITMAPINFOHEADER + pixels BGRA).
   cmovld(1, $hinst); cmovimm32(2, 10); cmovimm32r(8, 10); ccall(25)
   cmovst($ui_hres, 0)                                  # FindResourceW
   cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
   cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ptr, 0)   # LockResource
-  ppolice($ui_f_barre, $ui_face_kare, -20, 400)
-  ppolice($ui_f_marque, $ui_face_kare, -36, 400)
-  ppolice($ui_f_tete, $ui_face_kare, -28, 700)
-  ppolice($ui_f_corps, $ui_face, -13, 400)
-  ppolice($ui_f_petit, $ui_face, -11, 400)
-  ppolice($ui_f_gras, $ui_face_kare, -13, 700)
+  ppolice($ui_f_barre, -20, 400)
+  ppolice($ui_f_marque, -36, 400)
+  ppolice($ui_f_tete, -28, 700)
+  ppolice($ui_f_corps, -13, 400)
+  ppolice($ui_f_petit, -11, 400)
+  ppolice($ui_f_gras, -13, 700)
   retour 0
 }
 
@@ -1384,11 +1436,11 @@ fn paint_fond() -> entier {
   pfill($ui_r_carte2, $ui_b_vert_lime)
   pround($ui_r_carte, $ui_b_carte, 12)
   pfill($ui_r_filet, $ui_b_rouge)
-  pround_sel($ui_r_btn1, $ui_b_vert_lime, $ui_b_vert_h, 1, 8)
-  pround_sel($ui_r_btn2, $ui_b_rouge, $ui_b_rouge_h, 2, 8)
+  pround_sel3($ui_r_btn1, $ui_b_vert_lime, $ui_b_vert_h, $ui_b_vert_p, 1, 8)
+  pround_sel3($ui_r_btn2, $ui_b_rouge, $ui_b_rouge_h, $ui_b_rouge_p, 2, 8)
   pfill($ui_r_pastille, $ui_b_barre)
   pframe($ui_r_pastille, $ui_b_ligne_forte)
-  pfill_sel($ui_r_close, $ui_b_barre, $ui_b_rouge_h, 3)
+  pfill_sel3($ui_r_close, $ui_b_barre, $ui_b_rouge_h, $ui_b_rouge_p, 3)
   retour 0
 }
 fn paint_entete() -> entier {
@@ -1573,7 +1625,7 @@ fn lancer_rose() -> entier {
   clea(2, $ui_verbe_open)
   clea(8, $ui_path_rose)
   clea(9, $ui_args_update)
-  cmovstk32(32, 0)
+  clea(0, $ui_dir); cmovstk(32, 0)          # lpDirectory = dossier du setup
   cmovstk32(40, 1)
   ccall(20)                                # ShellExecuteW
   retour 0
@@ -1660,16 +1712,38 @@ fn wp_lbdown($p1: entier, $p2: entier, $p3: entier) -> entier {
   cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
   extraire_xy()
   calculer_hover($p1, $p2, $p3)
+  cmovld(1, $st_hover); cmovst($st_pressed, 1)   # mémorise le bouton enfoncé
   invalider()
   caddrsp(120); cret()
   retour 0
 }
-fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier) -> entier {
+fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
+           $p1: entier, $p2: entier, $p3: entier, $p_inv: entier) -> entier {
   cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
   extraire_xy()
+  calculer_hover($p1, $p2, $p3)
+  # Un clic ne déclenche que si le bouton a été ENFONCÉ sur la même zone :
+  # un relâchement sans enfoncement (clic pendant la copie, second clic d'un
+  # double clic) est ignoré. Toutes les longueurs sont MESURÉES : un saut qui
+  # atterrit au milieu d'une comparaison exécute du hasard (bug attrapé ici).
+  $sd = drydebut()
+  $m = mdebut(); cmovld(0, $st_pressed); ccmp32(0, 0); cje32(0); $lt = mfin($m)
+  $m = mdebut(); cmovimm32(1, 0); cmovst($st_pressed, 1); $lr = mfin($m)
+  $m = mdebut()
   zone(902, 690, 1092, 734, $p_suivant)
   zone(348, 690, 538, 734, $p_retour)
   zone(1078, 10, 1116, 46, $p_fermer)
+  $lz = mfin($m)
+  dryfin($sd)
+  cmovld(0, $st_pressed); cmovld(1, $st_hover); ccmprr(0, 1)
+  cjne32($lt + $lr + $lz)
+  cmovld(0, $st_pressed); ccmp32(0, 0); cje32($lr + $lz)
+  cmovimm32(1, 0); cmovst($st_pressed, 1)        # remis à zéro AVANT l'action
+  zone(902, 690, 1092, 734, $p_suivant)
+  zone(348, 690, 538, 734, $p_retour)
+  zone(1078, 10, 1116, 46, $p_fermer)
+  cmovimm32(0, 0); cmovst($st_pressed, 0)
+  cappelvers($p_inv)
   caddrsp(120); cret()
   retour 0
 }
@@ -1684,13 +1758,20 @@ fn wp_mm($p1: entier, $p2: entier, $p3: entier, $p_inv: entier) -> entier {
   retour 0
 }
 fn wp_hit() -> entier {
-  cmovrrx(0, 9); cshr32(0, 16); cand32(0, 65535)
-  ccmp32(0, 56)
-  cjae32(10)                              # y >= 56 : zone client
-  cmovimm32(0, 2)                         # HTCAPTION (glisser la fenêtre)
-  caddrsp(120); cret()
-  cmovimm32(0, 1)                         # HTCLIENT
-  caddrsp(120); cret()
+  # lParam : x = mot bas, y = mot haut. La barre de titre est HTCAPTION pour
+  # glisser la fenêtre, SAUF la croix de fermeture qui doit rester cliquable
+  # (sinon Windows ne l'envoie jamais en WM_LBUTTONUP).
+  cmovrrx(0, 9); cand32(0, 65535); cmovst($st_mx, 0)
+  cmovrrx(0, 9); cshr32(0, 16); cand32(0, 65535); cmovst($st_my, 0)
+  $sd = drydebut()
+  $m = mdebut(); cmovimm32(0, 2); caddrsp(120); cret(); $lc = mfin($m)
+  $m = mdebut(); cmovimm32(0, 1); caddrsp(120); cret(); $lcl = mfin($m)
+  dryfin($sd)
+  cmovld(0, $st_my); ccmp32(0, 56); cjae32(36)     # y >= 56 : client
+  cmovld(0, $st_mx); ccmp32(0, 1078); cjb32($lcl + 18)  # à gauche de la croix
+  cmovld(0, $st_mx); ccmp32(0, 1116); cja32($lcl)  # à droite de la croix
+  cmovimm32(0, 1); caddrsp(120); cret()            # HTCLIENT : la croix
+  cmovimm32(0, 2); caddrsp(120); cret()            # HTCAPTION : glisser
   retour 0
 }
 fn wp_default() -> entier {
@@ -1702,6 +1783,19 @@ fn wp_default() -> entier {
 fn wp_quit() -> entier {
   cxor(1); ccall(7)
   caddrsp(120); cret()
+  retour 0
+}
+# Après la copie, vide la file des messages souris accumulés pendant qu'elle
+# tournait (sinon un clic fait pendant la copie s'exécuterait APRÈS, sur la
+# vue suivante). PeekMessageW(&msg, NULL, WM_MOUSEFIRST, WM_MOUSELAST, PM_REMOVE).
+fn vider_souris() -> entier {
+  $debut = clen()
+  clea(1, $ui_msg); cxor(2); cmovimm32r(8, 512); cmovimm32r(9, 522)
+  cmovstk32(32, 1)
+  ccall(55)                                     # PeekMessageW
+  ctestrax()
+  cjz32(5)
+  cjmpback32($debut)
   retour 0
 }
 $pos_actions = [0]
@@ -1727,6 +1821,8 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   installer()
   cmovimm32(0, 4); cmovst($st_vue, 0)
   cmovimm32(0, 0); cmovst($st_occupe, 0)
+  vider_souris()                       # les clics faits pendant la copie
+  cmovimm32(0, 0); cmovst($st_pressed, 0)   # sont jetés, pas rejoués
   invalider()
   cret()
   # Les blocs sont émis D'ABORD (leur position est donc connue), la table de
@@ -1735,7 +1831,7 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   $pos_quit = clen(); wp_quit()
   $pos_paint = clen(); wp_paint($ps, $rect, $txt, $hdc, $wh)
   $pos_lbd = clen(); wp_lbdown($p_h1, $p_h2, $p_h3)
-  $pos_lbu = clen(); wp_lbup($p_sui, $p_ret, $p_fer)
+  $pos_lbu = clen(); wp_lbup($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_inv)
   $pos_mm = clen(); wp_mm($p_h1, $p_h2, $p_h3, $p_inv)
   $pos_hit = clen(); wp_hit()
   $wp = clen()
@@ -1815,6 +1911,7 @@ fn setup_gui() -> entier {
   joindre($impnoms, "SetWindowRgn"); joindre($impdll, 1)          # 52
   joindre($impnoms, "MessageBoxW"); joindre($impdll, 1)          # 53
   joindre($impnoms, "GetLastError"); joindre($impdll, 2)         # 54
+  joindre($impnoms, "PeekMessageW"); joindre($impdll, 1)         # 55
   gimports()
 
   $wc = dzero(80)               # WNDCLASSEXW
@@ -1840,7 +1937,10 @@ fn setup_gui() -> entier {
   clea(2, $ui_hinst); cldmem(1, 2, 0); cstmem(3, 24, 1)
   clea(2, $hicon); cldmem(1, 2, 0); cstmem(3, 32, 1)
   clea(1, $cls); cstmem(3, 64, 1)
-  cmovimm32(0, 6); cstmem(3, 48, 0)
+  cmovimm32(0, 14); cstmem(3, 48, 0)     # style = CS_VREDRAW|CS_HREDRAW|CS_DBLCLKS
+                                        # (CS_DBLCLKS : le 2e clic d'un double clic
+                                        #  arrive en WM_LBUTTONDBLCLK, non traité,
+                                        #  donc une seule action par double clic)
   cmovrr(1, 3); ccall(1)                # RegisterClassExW
   # Mesures des blocs de secours AU MÊME NIVEAU que leur émission (une mesure
   # traversant un appel de fonction n'est pas vue par l'appelant sous C0).
