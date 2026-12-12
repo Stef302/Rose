@@ -5208,6 +5208,16 @@ fn bsub_pos($a: chaine, $b: chaine) -> chaine {
   retour bnorm(tv_join($rev))
 }
 fn badd($a: chaine, $b: chaine) -> chaine {
+  # Voie courte : deux opérandes de 1 à 9 caractères -> l'entier natif (i64)
+  # fait l'addition en une instruction, au lieu d'une boucle de chiffres avec
+  # digit_at (O(position) par chiffre) et concaténation à gauche. La somme de
+  # deux nombres de 9 chiffres tient dans i64, et chaine() rend la même forme
+  # canonique que bnorm (pas de zéro de tête, jamais "-0").
+  $la = longueur($a)
+  si ($la >= 1 et $la <= 9) {
+    $lb = longueur($b)
+    si ($lb >= 1 et $lb <= 9) { retour chaine(entier($a) + entier($b)) }
+  }
   $na = faux
   $nb = faux
   si (longueur($a) > 0 et sous_chaine($a, 0, 1) == "-") { $na = vrai }
@@ -24424,15 +24434,43 @@ fn rvm_instr($p: entier, $base: entier, $prof: entier) -> chaine {
     $dc = $q
     $fc = rvm_skip_instrs($q, $n)
     $q = $fc + 4
-    rvm_lier($nom, vi($d))
-    $garde = 0
-    tant_que (bcmp($d, $fm) < 0 et $st == 0 et $garde < 10000000) {
-      $rr = rvm_exec($dc, $fc, $base, $prof)
-            $st = rvm_i2($rr)
-      $v = rvm_v2($rr)
-      $d = badd($d, "1")
-      rvm_lier($nom, vi($d))
-      $garde = $garde + 1
+    # Voie courte : compteur entier natif. `chaine(entier(x)) == x` des DEUX
+    # côtés garantit une représentation décimale identique (pas de zéro de
+    # tête, pas de '+', pas de "-0"), donc la liaison "i:<n>" et la
+    # comparaison `<` sont exactement celles du chemin bigint.
+    $court = faux
+    $di = 0
+    $fi = 0
+    si (longueur($d) <= 18 et longueur($fm) <= 18) {
+      $di = entier($d)
+      $fi = entier($fm)
+      si (chaine($di) == $d et chaine($fi) == $fm) { $court = vrai }
+    }
+    si ($court) {
+      $pn = rvm_pack($nom)
+      # liaison initiale : le corps de la PREMIERE iteration doit voir le
+      # compteur de depart, et une boucle qui ne tourne pas doit laisser le
+      # nom lie a sa borne de depart (meme semantique que le chemin bigint).
+      joindre($rvm_env, $pn + rvm_pack("i:" + chaine($di)))
+      tant_que ($di < $fi et $st == 0 et $garde < 10000000) {
+        $rr = rvm_exec($dc, $fc, $base, $prof)
+              $st = rvm_i2($rr)
+        $v = rvm_v2($rr)
+        $di = $di + 1
+        joindre($rvm_env, $pn + rvm_pack("i:" + chaine($di)))
+        $garde = $garde + 1
+      }
+      # etat final identique au chemin bigint : $d = borne atteinte.
+      $d = chaine($di)
+    } sinon {
+      tant_que (bcmp($d, $fm) < 0 et $st == 0 et $garde < 10000000) {
+        $rr = rvm_exec($dc, $fc, $base, $prof)
+              $st = rvm_i2($rr)
+        $v = rvm_v2($rr)
+        $d = badd($d, "1")
+        rvm_lier($nom, vi($d))
+        $garde = $garde + 1
+      }
     }
   } sinon si ($tag == 8) {
     $r = rvm_bool($q); $b = rvm_ival($r); $q = rvm_ip($r)
