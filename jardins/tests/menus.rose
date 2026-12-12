@@ -1,0 +1,315 @@
+# jardins/tests/menus.rose — TESTS du jardin `menus` (menus animés ANSI).
+#
+# ⚠ Ce programme IMPORTE le jardin (aucune recopie de corps de fonction).
+#   Chaque vérification est un ✓ ou un ✗ ; le code de sortie est 0 seulement
+#   si toutes passent.
+#
+# Exécution (depuis la racine du dépôt) :
+#   ./rose/target/release/rose jardins/tests/menus.rose
+
+importer "jardins/menus.rose"
+
+$echecs = 0
+
+fn verifier($nom: chaine, $cond: booleen) -> entier {
+  si ($cond) {
+    >> "✓ " + $nom
+    retour 0
+  }
+  >> "✗ " + $nom
+  retour 1
+}
+fn verifier_egal($nom: chaine, $obtenu: chaine, $attendu: chaine) -> entier {
+  si ($obtenu == $attendu) {
+    >> "✓ " + $nom + " (" + $obtenu + ")"
+    retour 0
+  }
+  >> "✗ " + $nom + " : obtenu « " + $obtenu + " », attendu « " + $attendu + " »"
+  retour 1
+}
+fn verifier_entier($nom: chaine, $obtenu: entier, $attendu: entier) -> entier {
+  si ($obtenu == $attendu) {
+    >> "✓ " + $nom + " (" + chaine($obtenu) + ")"
+    retour 0
+  }
+  >> "✗ " + $nom + " : obtenu " + chaine($obtenu) + ", attendu " + chaine($attendu)
+  retour 1
+}
+
+# ── 1. Palette et interpolation ──────────────────────────────────────────
+$echecs = $echecs + verifier_entier("palette 0 = rouge de marque", mn_pal(0), mn_c_rouge())
+$echecs = $echecs + verifier_entier("palette 23 = vert de marque", mn_pal(23), mn_c_vert())
+$echecs = $echecs + verifier_entier("lerp 0 % = départ", mn_lerp(mn_c_rouge(), mn_c_vert(), 0, 100), mn_c_rouge())
+$echecs = $echecs + verifier_entier("lerp 100 % = arrivée", mn_lerp(mn_c_rouge(), mn_c_vert(), 100, 100), mn_c_vert())
+$mid = mn_lerp(mn_c_rouge(), mn_c_vert(), 50, 100)
+$echecs = $echecs + verifier("lerp 50 % entre les deux canaux",
+  $mid div 65536 >= 129 et $mid div 65536 <= 254 et ($mid div 256) % 256 >= 4 et ($mid div 256) % 256 <= 206)
+$echecs = $echecs + verifier("palette monotone du rouge vers le vert",
+  mn_pal(5) div 65536 >= mn_pal(18) div 65536)
+
+# ── 2. Ondes ────────────────────────────────────────────────────────────
+$vague_ok = vrai
+$t = 0
+tant_que ($t < 96) {
+  $v = mn_vague($t, 3, 48)
+  si ($v < 0 ou $v > 23) { $vague_ok = faux }
+  $t = $t + 1
+}
+$echecs = $echecs + verifier("vague bornée 0..23 sur deux périodes", $vague_ok)
+$echecs = $echecs + verifier_entier("vague périodique", mn_vague(7, 0, 48), mn_vague(55, 0, 48))
+$echecs = $echecs + verifier_entier("vague sommet au demi-tour", mn_vague(24, 0, 48), 23)
+
+# ── 3. Chaînes ──────────────────────────────────────────────────────────
+$echecs = $echecs + verifier_entier("repete", longueur(mn_repete("ab", 4)), 8)
+$echecs = $echecs + verifier_egal("ajuster complète", mn_ajuster("ab", 5), "ab   ")
+$echecs = $echecs + verifier_egal("ajuster tronque", mn_ajuster("abcdef", 3), "abc")
+$echecs = $echecs + verifier_egal("ajuster droite", mn_ajuster_droite("ab", 4), "  ab")
+$echecs = $echecs + verifier_egal("centre", mn_centre("ab", 6), "  ab  ")
+$echecs = $echecs + verifier_egal("tronque court", mn_tronque("abc", 5), "abc")
+$echecs = $echecs + verifier_egal("tronque long", mn_tronque("abcdef", 4), "abc…")
+$echecs = $echecs + verifier("contient vrai", mn_contient("bonjour", "jour"))
+$echecs = $echecs + verifier("contient faux", non mn_contient("bonjour", "soir"))
+$echecs = $echecs + verifier_entier("largeur ignore l'ANSI",
+  mn_largeur(mn_gras() + mn_fg(mn_c_vert()) + "abc" + mn_fin()), 3)
+$echecs = $echecs + verifier_entier("completer atteint n",
+  mn_largeur(mn_completer(mn_fg(mn_c_or()) + "x" + mn_fin(), 10)), 10)
+$echecs = $echecs + verifier_entier("centrer_ansi atteint n",
+  mn_largeur(mn_centrer_ansi(mn_fg(mn_c_or()) + "x" + mn_fin(), 9)), 9)
+$jl = [""]
+joindre($jl, "a")
+joindre($jl, "b")
+joindre($jl, "c")
+$echecs = $echecs + verifier_egal("join_lignes", mn_join_lignes($jl), "a\nb\nc")
+
+# ── 4. Effets ───────────────────────────────────────────────────────────
+$echecs = $echecs + verifier_entier("scintille garde la largeur",
+  mn_largeur(mn_scintille("R O S E", 3)), longueur("R O S E"))
+$echecs = $echecs + verifier_entier("tirets font la largeur demandée",
+  mn_largeur(mn_tirets(4, 37)), 37)
+$g1 = mn_gerbe(5, 40, 20)
+$g2 = mn_gerbe(5, 40, 20)
+$g3 = mn_gerbe(6, 40, 20)
+$echecs = $echecs + verifier_entier("gerbe fait la largeur", mn_largeur($g1), 40)
+$echecs = $echecs + verifier("gerbe déterministe (même t)", $g1 == $g2)
+$echecs = $echecs + verifier("gerbe change avec t", $g1 != $g3)
+$echecs = $echecs + verifier("gerbe densité 0 = espaces",
+  mn_gerbe(5, 20, 0) == mn_repete(" ", 20))
+$echecs = $echecs + verifier_entier("bandeau fait la largeur",
+  mn_largeur(mn_bandeau("TITRE", 2, "sous", 50)), 50)
+$echecs = $echecs + verifier("bandeau contient le titre", mn_contient(mn_bandeau("TITRE", 2, "", 50), "TITRE"))
+$echecs = $echecs + verifier_entier("ticker fait la largeur",
+  mn_largeur(mn_ticker(9, 60, mn_msg_ticker())), 60)
+$echecs = $echecs + verifier_entier("barre fait la largeur",
+  mn_largeur(mn_barre("COMPILER", 3, 40)), 40)
+$echecs = $echecs + verifier("barre contient le texte", mn_contient(mn_brut(mn_barre("COMPILER", 3, 40)), "COMPILER"))
+fn compter($s: chaine, $mot: chaine) -> entier {
+  $n = longueur($s)
+  $m = longueur($mot)
+  $c = 0
+  $i = 0
+  tant_que ($i + $m <= $n) {
+    si (sous_chaine($s, $i, $i + $m) == $mot) { $c = $c + 1 }
+    $i = $i + 1
+  }
+  retour $c
+}
+$echecs = $echecs + verifier_entier("jauge vide : 0 plein", compter(mn_jauge(0, 10, 14, 0), "▰"), 0)
+$echecs = $echecs + verifier_entier("jauge vide : 14 creux", compter(mn_jauge(0, 10, 14, 0), "▱"), 14)
+$echecs = $echecs + verifier_entier("jauge pleine : 0 creux", compter(mn_jauge(10, 10, 14, 0), "▱"), 0)
+$echecs = $echecs + verifier_entier("jauge à moitié : 7 creux", compter(mn_jauge(1, 2, 14, 0), "▱"), 7)
+
+# ── 5. Entrées et items ─────────────────────────────────────────────────
+$it = mn_items_principal()
+$echecs = $echecs + verifier_entier("menu principal : 8 entrées", mn_nb($it), 8)
+$echecs = $echecs + verifier_egal("première clé", mn_champ($it[1], 1), "compile")
+$echecs = $echecs + verifier_egal("dernière clé", mn_champ($it[8], 1), "quit")
+$echecs = $echecs + verifier_egal("champ nom de l'entrée 4", mn_champ($it[4], 3), "RÉGLAGES")
+$echecs = $echecs + verifier_egal("item encodé", mn_item("a", "b", "c", "d", "e"), "a|b|c|d|e")
+$echecs = $echecs + verifier_egal("champ absent", mn_champ("a|b", 5), "")
+
+# ── 6. La marque ───────────────────────────────────────────────────────
+$mq = mn_marque(4)
+$echecs = $echecs + verifier_entier("marque : 6 lignes", mn_nb($mq), 6)
+$mq_ok = vrai
+$y = 1
+tant_que ($y <= mn_nb($mq)) {
+  si (mn_largeur($mq[$y]) != 9) { $mq_ok = faux }
+  $y = $y + 1
+}
+$echecs = $echecs + verifier("marque : 9 colonnes partout", $mq_ok)
+$em = mn_embleme(2)
+$em_ok = vrai
+$y = 1
+tant_que ($y <= mn_nb($em)) {
+  si (mn_largeur($em[$y]) != 46) { $em_ok = faux }
+  $y = $y + 1
+}
+$echecs = $echecs + verifier_entier("emblème : 12 lignes", mn_nb($em), 12)
+$echecs = $echecs + verifier("emblème : 46 colonnes partout", $em_ok)
+
+# ── 7. Écrans : hauteur exacte, largeur exacte ─────────────────────────
+fn ecran_exact($nom: chaine, $lignes: liste<chaine>, $hauteur: entier, $largeur: entier) -> entier {
+  $ok_h = mn_nb($lignes) == $hauteur
+  $ok_l = vrai
+  $y = 1
+  tant_que ($y <= mn_nb($lignes)) {
+    si (mn_largeur($lignes[$y]) > $largeur) { $ok_l = faux }
+    $y = $y + 1
+  }
+  $e = 0
+  $e = $e + verifier($nom + " : " + chaine($hauteur) + " lignes", $ok_h)
+  $e = $e + verifier($nom + " : aucune ligne > " + chaine($largeur), $ok_l)
+  retour $e
+}
+$echecs = $echecs + ecran_exact("accueil", mn_rendu_accueil(3, 80, 24), 24, 80)
+$menu1 = mn_rendu_menu($it, 1, 3, "R O S E   ·   S T U D I O", "langage compilé en français", 80, 24)
+$echecs = $echecs + ecran_exact("menu", $menu1, 24, 80)
+$menu4 = mn_rendu_menu($it, 4, 3, "R O S E   ·   S T U D I O", "langage compilé en français", 80, 24)
+$echecs = $echecs + ecran_exact("menu (sélection 4)", $menu4, 24, 80)
+$echecs = $echecs + verifier("menu : une seule barre de sélection, sur l'item 4",
+  mn_contient($menu4[13], " ▶ ") et mn_contient(mn_brut($menu4[13]), "RÉGLAGES"))
+$regl = mn_reglages_defaut()
+$echecs = $echecs + ecran_exact("réglages", mn_rendu_reglages($regl, 1, 3, 80, 24), 24, 80)
+$info = mn_rendu_info(3, 80)
+$info_ok = vrai
+$y = 1
+tant_que ($y <= mn_nb($info)) {
+  si (mn_largeur($info[$y]) > 80) { $info_ok = faux }
+  $y = $y + 1
+}
+$echecs = $echecs + verifier("info : aucune ligne > 80 (" + chaine(mn_nb($info)) + " lignes)", $info_ok)
+$src = [""]
+joindre($src, "fn division(a: entier, b: entier) -> entier {")
+joindre($src, "  $q = a div b")
+joindre($src, "  retour $q")
+joindre($src, "}")
+joindre($src, "")
+joindre($src, ">> division(10, 2)")
+joindre($src, ">> division(10, 0)")
+joindre($src, ">> division(7, 3)")
+$diag = mn_rendu_diagnostic(mn_diag_exemple(), $src, 3, 80, 24)
+$echecs = $echecs + ecran_exact("diagnostic", $diag, 24, 80)
+$diag_txt = mn_join_lignes($diag)
+$echecs = $echecs + verifier("diagnostic : code E102 affiché", mn_contient($diag_txt, "E102"))
+$echecs = $echecs + verifier("diagnostic : caret affiché", mn_contient($diag_txt, "^"))
+$echecs = $echecs + verifier("diagnostic : règle affichée", mn_contient($diag_txt, "règle"))
+
+# ── 8. Réglages : ajustement, bornes, aller-retour ─────────────────────
+$r = mn_reglages_defaut()
+$r = mn_reglage_ajuster($r, 1, 1)
+$echecs = $echecs + verifier_entier("réglage 1 +1", entier(mn_champ($r[1], 3)), 16)
+$r = mn_reglage_ajuster($r, 4, 1)
+$echecs = $echecs + verifier_egal("rendu du logo cycle", mn_valeur_reglage($r[4]), "blocs")
+$r = mn_reglage_ajuster($r, 4, 1)
+$r = mn_reglage_ajuster($r, 4, 1)
+$echecs = $echecs + verifier_egal("rendu du logo boucle", mn_valeur_reglage($r[4]), "braille")
+$r = mn_reglage_ajuster($r, 8, 1)
+$echecs = $echecs + verifier_egal("booléen bascule", mn_valeur_reglage($r[8]), "NON")
+$bas = mn_reglages_defaut()
+$k = 0
+tant_que ($k < 50) {
+  $bas = mn_reglage_ajuster($bas, 1, -1)
+  $k = $k + 1
+}
+$echecs = $echecs + verifier_entier("réglage borné au minimum", entier(mn_champ($bas[1], 3)), 9)
+$k = 0
+tant_que ($k < 50) {
+  $bas = mn_reglage_ajuster($bas, 1, 1)
+  $k = $k + 1
+}
+$echecs = $echecs + verifier_entier("réglage borné au maximum", entier(mn_champ($bas[1], 3)), 31)
+$rt = mn_decode_reglages(mn_encode_reglages(mn_reglages_defaut()))
+$echecs = $echecs + verifier_entier("aller-retour réglages", mn_nb($rt), 9)
+$echecs = $echecs + verifier_egal("aller-retour réglages (contenu)", $rt[5], mn_reglages_defaut()[5])
+
+# ── 9. Touches ─────────────────────────────────────────────────────────
+$cl = mn_cles("bas\n\n  entree \nhaut\n")
+$echecs = $echecs + verifier_entier("script : lignes vides ignorées", mn_nb($cl), 3)
+$echecs = $echecs + verifier_egal("script : trim", $cl[2], "entree")
+$echecs = $echecs + verifier("chiffre 1 reconnu", mn_est_chiffre_cle("1"))
+$echecs = $echecs + verifier("chiffre 0 refusé", non mn_est_chiffre_cle("0"))
+$echecs = $echecs + verifier("mot refusé", non mn_est_chiffre_cle("bas"))
+$a = mn_appliquer($it, 1, "bas")
+$echecs = $echecs + verifier_egal("bas avance", $a[1], "2")
+$a = mn_appliquer($it, 1, "haut")
+$echecs = $echecs + verifier_egal("haut boucle", $a[1], "8")
+$a = mn_appliquer($it, 8, "bas")
+$echecs = $echecs + verifier_egal("bas boucle", $a[1], "1")
+$a = mn_appliquer($it, 2, "entree")
+$echecs = $echecs + verifier_egal("entrée choisit", $a[2], "choisir")
+$a = mn_appliquer($it, 2, "q")
+$echecs = $echecs + verifier_egal("q quitte", $a[2], "quitter")
+$a = mn_appliquer($it, 2, "5")
+$echecs = $echecs + verifier_egal("chiffre 5 sélectionne", $a[1], "5")
+$echecs = $echecs + verifier_egal("chiffre choisit", $a[2], "choisir")
+$echecs = $echecs + verifier_egal("touche hors script", mn_cle($cl, 9), "")
+
+# ── 10. Diff ANSI et transitions ───────────────────────────────────────
+$e1 = mn_rendu_menu($it, 1, 0, "T", "S", 80, 24)
+$e2 = mn_rendu_menu($it, 2, 0, "T", "S", 80, 24)
+$echecs = $echecs + verifier_egal("diff identique = vide", mn_diff($e1, $e1), "")
+$echecs = $echecs + verifier("premier diff efface l'écran", mn_contient(mn_diff([""], $e1), "[2J"))
+$echecs = $echecs + verifier("diff changeant positionne le curseur", mn_contient(mn_diff($e1, $e2), ";1H"))
+$f0 = mn_rendu_fondu($e1, $e2, 0, 4)
+$f4 = mn_rendu_fondu($e1, $e2, 4, 4)
+$f2 = mn_rendu_fondu($e1, $e2, 2, 4)
+$echecs = $echecs + verifier("fondu k=0 montre l'avant", $f0[1] == $e1[1])
+$echecs = $echecs + verifier("fondu k=n montre l'après", $f4[1] == $e2[1])
+$echecs = $echecs + verifier("fondu k=2 mélange les deux",
+  $f2[1] == $e1[1] et $f2[12] == $e2[12])
+
+# ── 11. Boucles complètes ─────────────────────────────────────────────
+$r = mn_jouer_menu($it, mn_cles("bas\nbas\nentree\n"), 0, 2, "T", "S", 80, 24)
+$echecs = $echecs + verifier_egal("session : choix après 2 × bas + entrée",
+  $r[2], mn_champ($it[3], 1))
+$echecs = $echecs + verifier("session : transcript non vide", longueur($r[1]) > 1000)
+$r = mn_jouer_menu($it, mn_cles("q\n"), 0, 1, "T", "S", 80, 24)
+$echecs = $echecs + verifier_egal("session : q quitte", $r[2], "quit")
+$r = mn_jouer_menu($it, mn_cles("4\n"), 0, 1, "T", "S", 80, 24)
+$echecs = $echecs + verifier_egal("session : touche 4 choisit RÉGLAGES", $r[2], "reglages")
+$rr = mn_jouer_reglages(mn_reglages_defaut(), mn_cles("bas\ndroite\ndroite\nq\n"), 0, 1, 80, 24)
+$fin = mn_decode_reglages($rr[2])
+$echecs = $echecs + verifier_entier("session réglages : hauteur ajustée", entier(mn_champ($fin[2], 3)), 9)
+$echecs = $echecs + verifier("session réglages : transcript non vide", longueur($rr[1]) > 1000)
+
+# ── 12. Déterminisme global ────────────────────────────────────────────
+$d1 = mn_join_lignes(mn_rendu_menu($it, 5, 11, "T", "S", 80, 24))
+$d2 = mn_join_lignes(mn_rendu_menu($it, 5, 11, "T", "S", 80, 24))
+$echecs = $echecs + verifier("rendu déterministe (même t, même sortie)", $d1 == $d2)
+$d3 = mn_join_lignes(mn_rendu_menu($it, 5, 12, "T", "S", 80, 24))
+$echecs = $echecs + verifier("rendu animé (t+1 change la sortie)", $d1 != $d3)
+
+# ── 13. Enveloppe et étiquettes ────────────────────────────────────────
+$env = mn_enveloppe("une phrase assez longue pour devoir être coupée en plusieurs lignes de largeur bornée", 30, "  > ")
+$env_ok = vrai
+$y = 1
+tant_que ($y <= mn_nb($env)) {
+  si (longueur($env[$y]) > 30) { $env_ok = faux }
+  si (sous_chaine($env[$y], 0, 4) != "  > ") { $env_ok = faux }
+  $y = $y + 1
+}
+$echecs = $echecs + verifier("enveloppe : lignes bornées et préfixées (" + chaine(mn_nb($env)) + " lignes)", $env_ok)
+$etiq = mn_etiquette("  règle      quelque chose", 13, mn_c_or())
+$echecs = $echecs + verifier_entier("étiquette garde la largeur", mn_largeur($etiq), 26)
+
+# ── 14. Tableau : liste littérale (non rembourrée) ────────────────────
+$tab = mn_tableau("T", ["A", "B"], [6, 6], ["un|deux", "trois|quatre"], mn_c_vert())
+$tab_txt = mn_join_lignes($tab)
+$echecs = $echecs + verifier("tableau : la 1re ligne littérale est rendue", mn_contient($tab_txt, "un"))
+$echecs = $echecs + verifier("tableau : la 2e ligne est rendue", mn_contient($tab_txt, "trois"))
+$tab_ok = vrai
+$y = 1
+tant_que ($y <= mn_nb($tab)) {
+  si (mn_largeur($tab[$y]) != 17) { $tab_ok = faux }
+  $y = $y + 1
+}
+$echecs = $echecs + verifier("tableau : largeur exacte 17 partout", $tab_ok)
+
+# ── Bilan ─────────────────────────────────────────────────────────────
+>> ""
+si ($echecs == 0) {
+  >> "TOUS LES TESTS PASSENT."
+} sinon {
+  >> chaine($echecs) + " ÉCHEC(S)."
+}
+quitter($echecs)

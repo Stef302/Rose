@@ -1,0 +1,141 @@
+# jardins/tests/menus_demo.rose
+# ────────────────────────────────────────────────────────────────────────────
+# DÉMO exécutable du jardin `menus` : menus animés en Rose pur (ANSI).
+#
+#   rose jardins/tests/menus_demo.rose                  captures ANSI (défaut)
+#   rose jardins/tests/menus_demo.rose captures [DIR]   écrit les .ans dans DIR
+#   rose jardins/tests/menus_demo.rose mono             écrans lisibles (sans ANSI)
+#   rose jardins/tests/menus_demo.rose session [CLES]   joue un menu avec un
+#                                                      fichier de touches
+#   rose jardins/tests/menus_demo.rose reglages [CLES]  idem pour les réglages
+#   rose jardins/tests/menus_demo.rose info             page info seule
+#
+# Le « clavier » est un fichier texte, une touche par ligne (même modèle que
+# `rose console < script` : le moteur n'expose pas de lecture de touche brute).
+# Captures : les .ans sont des transcripts ANSI complets, rejouables avec
+# `cat` dans un terminal compatible truecolor.
+# ────────────────────────────────────────────────────────────────────────────
+
+importer "jardins/menus.rose"
+
+# Retire les séquences ANSI (ESC … 'm') : sortie lisible sans couleur.
+fn brut($s: chaine) -> chaine {
+  $n = longueur($s)
+  $i = 0
+  $out = ""
+  tant_que ($i < $n) {
+    si (ordre($s[$i]) == 27) {
+      $i = $i + 1
+      tant_que ($i < $n et $s[$i] != "m") { $i = $i + 1 }
+      $i = $i + 1
+    } sinon {
+      $out = $out + $s[$i]
+      $i = $i + 1
+    }
+  }
+  retour $out
+}
+
+fn ecrire_capture($dossier: chaine, $nom: chaine, $contenu: chaine) {
+  ecrire_bytes($dossier + "/" + $nom + ".ans", $contenu)
+  >> "  " + $nom + ".ans : " + chaine(longueur($contenu)) + " caractères"
+}
+
+fn ecran_capture($dossier: chaine, $nom: chaine, $lignes: liste<chaine>) {
+  ecrire_capture($dossier, $nom, mn_join_lignes($lignes) + "\n")
+}
+
+fn montrer($titre: chaine, $lignes: liste<chaine>) {
+  >> "─── " + $titre + " " + mn_repete("─", 50) + ""
+  >> brut(mn_join_lignes($lignes))
+  >> ""
+}
+
+fn source_division() -> liste<chaine> {
+  $src = [""]
+  joindre($src, "fn division(a: entier, b: entier) -> entier {")
+  joindre($src, "  $q = a div b")
+  joindre($src, "  retour $q")
+  joindre($src, "}")
+  joindre($src, "")
+  joindre($src, ">> division(10, 2)")
+  joindre($src, ">> division(10, 0)")
+  joindre($src, ">> division(7, 3)")
+  retour $src
+}
+
+fn touches_defaut() -> chaine { retour "bas\nbas\nentree\n" }
+fn lire_touches($chemin: chaine) -> chaine {
+  si (longueur($chemin) == 0) { retour touches_defaut() }
+  $txt = lire_texte($chemin)
+  si (longueur($txt) == 0) { retour touches_defaut() }
+  retour $txt
+}
+
+$mode = "captures"
+si (nb_arguments() >= 1) { $mode = argument(0) }
+$dossier = "jardins/tests/captures"
+si (nb_arguments() >= 2) { $dossier = argument(1) }
+
+si ($mode == "captures") {
+  >> "Captures ANSI du studio de menus (dossier " + $dossier + ")"
+  ecran_capture($dossier, "01_accueil", mn_rendu_accueil(6, 80, 24))
+  ecran_capture($dossier, "02_menu", mn_rendu_menu(mn_items_principal(), 1, 6,
+    "R O S E   ·   S T U D I O", "langage compilé en français · exact · sans silence", 80, 24))
+  ecran_capture($dossier, "03_selection", mn_rendu_menu(mn_items_principal(), 4, 6,
+    "R O S E   ·   S T U D I O", "langage compilé en français · exact · sans silence", 80, 24))
+  ecran_capture($dossier, "04_reglages", mn_rendu_reglages(mn_reglages_defaut(), 1, 6, 80, 24))
+  ecran_capture($dossier, "05_info", mn_rendu_info(6, 80))
+  ecran_capture($dossier, "06_diagnostic", mn_rendu_diagnostic(mn_diag_exemple(), source_division(), 6, 80, 24))
+  # transition : balayage vertical entre le menu (item 1) et le menu (item 4)
+  $avant = mn_rendu_menu(mn_items_principal(), 1, 6, "R O S E   ·   S T U D I O", "transition", 80, 24)
+  $apres = mn_rendu_menu(mn_items_principal(), 4, 6, "R O S E   ·   S T U D I O", "transition", 80, 24)
+  $trans = ""
+  $k = 0
+  tant_que ($k <= 8) {
+    $f = mn_rendu_fondu($avant, $apres, $k, 8)
+    $trans = $trans + mn_diff($avant, $f)
+    $avant = $f
+    $k = $k + 1
+  }
+  ecrire_capture($dossier, "07_transition", $trans + "\n")
+  # session complète : deux « bas » puis entrée, deux images par touche
+  $r = mn_jouer_menu(mn_items_principal(), mn_cles("bas\nbas\nentree\n"), 0, 3,
+    "R O S E   ·   S T U D I O", "session", 80, 24)
+  ecrire_capture($dossier, "08_session_menu", $r[1] + "\n")
+  >> "  (choix final : " + $r[2] + ")"
+  $rr = mn_jouer_reglages(mn_reglages_defaut(), mn_cles("bas\ndroite\ndroite\nbas\nbas\ndroite\nq\n"), 0, 3, 80, 24)
+  ecrire_capture($dossier, "09_session_reglages", $rr[1] + "\n")
+  >> "Terminé : neuf captures ANSI."
+}
+sinon si ($mode == "mono") {
+  montrer("ACCUEIL", mn_rendu_accueil(6, 80, 24))
+  montrer("MENU", mn_rendu_menu(mn_items_principal(), 1, 6,
+    "R O S E   ·   S T U D I O", "langage compilé en français · exact · sans silence", 80, 24))
+  montrer("SÉLECTION (item 4)", mn_rendu_menu(mn_items_principal(), 4, 6,
+    "R O S E   ·   S T U D I O", "langage compilé en français · exact · sans silence", 80, 24))
+  montrer("RÉGLAGES", mn_rendu_reglages(mn_reglages_defaut(), 1, 6, 80, 24))
+  montrer("DIAGNOSTIC", mn_rendu_diagnostic(mn_diag_exemple(), source_division(), 6, 80, 24))
+}
+sinon si ($mode == "session") {
+  $chemin = ""
+  si (nb_arguments() >= 2) { $chemin = argument(1) }
+  $r = mn_jouer_menu(mn_items_principal(), mn_cles(lire_touches($chemin)), 0, 3,
+    "R O S E   ·   S T U D I O", "session", 80, 24)
+  >> $r[1]
+  >> "(choix final : " + $r[2] + ")"
+}
+sinon si ($mode == "reglages") {
+  $chemin = ""
+  si (nb_arguments() >= 2) { $chemin = argument(1) }
+  $rr = mn_jouer_reglages(mn_reglages_defaut(), mn_cles(lire_touches($chemin)), 0, 3, 80, 24)
+  >> $rr[1]
+  >> "(réglages finaux)"
+  >> $rr[2]
+}
+sinon si ($mode == "info") {
+  >> mn_join_lignes(mn_rendu_info(6, 80))
+}
+sinon {
+  >> "usage : menus_demo.rose captures [DIR] | mono | session [CLES] | reglages [CLES] | info"
+}
