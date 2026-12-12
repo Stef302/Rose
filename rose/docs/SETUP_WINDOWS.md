@@ -228,3 +228,79 @@ Dans `.github/workflows/verify-windows.yml`, remplacer l'étape
   réussite Wine ne prouve pas Windows.
 - L'exe reste non signé : SmartScreen peut le bloquer côté utilisateur avant
   l'ouverture de la fenêtre.
+
+## 7. 12/12/2026 : `CreateProcess` rend `ERROR_BAD_EXE_FORMAT` — sections non contiguës
+
+Symptôme : `CreateProcess` (donc `Start-Process`) refuse **tout** Setup émis
+par `compilateur/pe_stub_ressources.rose` avec `ERROR_BAD_EXE_FORMAT`
+(« %1 is not a valid Win32 application »), alors que `rose.exe` et
+`rose-tray.exe` sont acceptés, et que Wine ouvre le Setup sans problème.
+
+### 7.1 Mesure : le seul invariant qui sépare acceptés et rejetés
+
+Comparaison champ par champ des PE (12/12/2026) :
+
+| exe | sections | trou avant `.data` | section de taille 0 | verdict Windows |
+|---|---|---:|---|---|
+| `rose.exe` 0.1.98 (diag_engine) | `.text .data .pdata .rsrc` **contiguës** | non | non | **ACCEPTÉ** |
+| `rose-tray.exe` | `.text .data .rsrc` **contiguës** | non | non | **ACCEPTÉ** |
+| `Rose-win-Setup.exe` livré | `.data` à `0x10000`, fin alignée de `.text` = `0x5000` | **oui (0xB000)** | non | **REJETÉ** |
+| Setup minimal `setup 0` | idem | **oui** | **oui (`.rsrc`)** | **REJETÉ** |
+| variantes vA/vB/vC/w1..w8 | idem (jamais modifié) | **oui** | **oui** | **REJETÉ** |
+
+Les variantes déjà testées (sous-système, entrée, SizeOfCode/SizeOfInitData,
+SizeOfImage, version de lien, table d'exceptions, import directory) ne
+changeaient jamais ces deux propriétés : c'est pourquoi elles étaient toutes
+rejetées.
+
+### 7.2 Règle du chargeur Windows (ntoskrnl)
+
+`MiParseImageSectionHeaders` (ntoskrnl 10.0.10240, pseudocode Hex-Rays
+public) rejette une image avec `STATUS_INVALID_IMAGE_FORMAT` (`0xC000007B`)
+quand, pour une section :
+
+- `VirtualAddress != fin alignée de la section précédente` (trou), ou
+- `VirtualSize == 0 && SizeOfRawData == 0` (section nulle).
+
+`.data` vit à `$DBASE = 0x10000` fixé pour les références RIP-relatives du
+code ; `.text` finissait à `align(0x1000 + 0x3A4F) = 0x5000`. Les 0xB000
+octets intermédiaires formaient un trou que Windows refuse (Wine ne vérifie
+pas cette contiguïté).
+
+### 7.3 Correctif (`compilateur/pe_stub_ressources.rose`, `emit_pe`)
+
+1. `.text` déclare `VirtualSize = max(code_len, $DBASE - 4096)` (zone zéro
+   remplie par le chargeur ; `SizeOfRawData` inchangé) ;
+2. `.rsrc` vide garde `VirtualSize = 512` et 512 octets bruts à zéro (plus
+   de section nulle) ; la data directory 2 vaut `0/0` quand il n'y a pas de
+   ressources ;
+3. `SizeOfImage = align(rsrc_rva + rsrc_raw, 4096)`.
+
+Après correctif, le Setup a exactement les invariants des PE acceptés :
+`.text(0x1000) → .data(0x10000) → .rsrc(0x14000)` contiguës, `SizeOfImage =
+0x38E000` = fin alignée, aucune section nulle.
+
+### 7.4 Preuve locale
+
+- `setup_orig.exe` régénéré = octet-identique au `Rose-win-Setup.exe` livré
+  (md5 `b4c0be1b4381fa11cb2903d504b0f3a9`) : l'environnement reproduit exactement l'exe testé.
+- `setup_fix.exe` ne diffère de l'original que par **3 octets** : offset
+  `0xD1` (SizeOfImage) et `0x190-0x191` (VirtualSize de `.text`). Code,
+  données et ressources sont octet-identiques ; `pefile` ne signale rien et
+  l'arbre de ressources/imports est identique.
+- Sous Wine amd64 (qemu), `setup_fix.exe` ouvre toujours la fenêtre
+  1120×780 complète : la correction ne change rien à l'exécution.
+
+### 7.5 Variantes pour la CI Windows (une seule exécution)
+
+| fichier | trou corrigé | `.rsrc` non vide | SizeOfImage aligné | prédiction |
+|---|---|---|---|---|
+| `diag_v1_gap.exe` | oui | non | oui | ? (teste la section nulle seule) |
+| `diag_v2_rsrc.exe` | non | oui | oui | ? (teste le trou seul) |
+| `min0_fix.exe` | oui | oui | oui | **ACCEPTÉ attendu** |
+| `diag_v1_gap_full.exe` | oui | oui | non | ? (teste SizeOfImage) |
+| `setup_fix.exe` | oui | oui | oui | **ACCEPTÉ attendu** |
+| `diag_v4_compact.exe` | oui (`$DBASE=0x5000`) | oui | oui | **ACCEPTÉ attendu** |
+
+Fichiers dans `/tmp/opencode/setup_pe/`, patch prêt à appliquer :
+`/tmp/opencode/setup_pe/fix_sections_contigues.patch`.
