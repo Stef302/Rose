@@ -14,6 +14,18 @@
 # émission : un rectangle hors écran ferait écrire le noyau hors du
 # framebuffer (corruption du userland, écran bruité, USB cassé).
 #
+# eadk_display_wait_for_vblank (svc #21) existe dans eadk.h mais n'est PAS
+# appelé ici : sur n0110 le ST7789V est piloté par FSMC en écritures
+# synchrones, sans DMA (ion/src/device/shared/drivers/display.cpp de la
+# version publique : USE_DMA_FOR_PUSH_COLOR = 0) ; waitForVBlank ne sert
+# qu'à éviter le TEARING (il lit la broche TE), pas la corruption, et 182
+# pushs ne peuvent pas déborder une file DMA qui n'existe pas.
+#
+# L'écran bruité après extinction/rallumage vient de la PERTE de la mémoire
+# d'image du LCD par Ion::Power::suspend() (voir AppsContainer::didSuspend),
+# pas du nombre de pushs : l'app doit redessiner après le réveil et laisser
+# le menu traiter ON_OFF (voir mr_corps_app).
+#
 # Se concatène après les deux émetteurs, depuis la RACINE du dépôt :
 #   cat compilateur/emetteur_thumb_arm.rose compilateur/emetteur_nwa.rose \
 #       calculatrice/mini_rose_texte.rose > /tmp/opencode/mini_rose/prog.rose
@@ -25,9 +37,12 @@
 # Sorties : /tmp/opencode/mini_rose/{mini_rose,mini_svc,mini_hote,mini_test,mini_police}.nwa
 #
 # Cinq variantes émises à partir du MÊME générateur :
-#   1. mini_rose.nwa : l'app livrée, dessine par svc #20, puis BOUCLE sur
-#                      eadk_event_get (svc #23) jusqu'à eadk_event_back (= 5)
-#                      et rend la main au menu ;
+#   1. mini_rose.nwa : l'app livrée, dessine par svc #20, puis boucle sur
+#                      eadk_event_get (svc #23) : ON_OFF (8), HOME (6) et
+#                      BACK (5) rendent la main au menu (l'extinction est
+#                      traitée par l'OS), tout autre événement ou timeout
+#                      redessine TOUT l'écran (au réveil le LCD a perdu sa
+#                      mémoire d'image) ;
 #   2. mini_svc.nwa  : même dessin svc, puis sortie (preuve qemu sans crash) ;
 #   3. mini_hote.nwa : dessine en ENREGISTRANT les rectangles en mémoire et
 #                      les écrit sur stdout (preuve qemu exacte des rectangles) ;
@@ -262,25 +277,101 @@ fn mr_ecran_police($mode: entier) -> liste<entier> {
   retour $c
 }
 
-# ── Boucle d'événements : attendre la touche BACK ─────────────────────────
+# ── Corps de l'app : dessin, boucle d'événements, veille ──────────────────
 # eadk_event_get(int32_t* timeout) = svc #23 (SVC_EVENTS_GET_EVENT, svcall.h).
 # r0 = pointeur vers le délai restant en ms : Epsilon le DÉRÉFÉRENCE (jamais
 # nul), il est donc sur la pile, ré-armé à chaque tour (il est décrémenté par
-# l'appel). Retour : r0 = eadk_event_t ; eadk.h : eadk_event_back = 5.
-# sub sp, #8 : garde la pile alignée sur 8 (AAPCS) ; l'appel se fait par svc,
-# sans trampoline.
-fn mr_attendre_back() -> liste<entier> {
-  $c = at_sub_sp(8)
-  $debut = longueur($c) - 1
-  $t = at_cat($c, at_movw(0, 1000)); $c = $t    # timeout = 1000 ms
-  $t = at_cat($c, at_str_sp(0, 0)); $c = $t
-  $t = at_cat($c, at_add_sp_imm(0, 0)); $c = $t # r0 = sp = &timeout
-  $t = at_cat($c, at_svc(23)); $c = $t          # eadk_event_get
-  $t = at_cat($c, at_cmp_imm(0, 5)); $c = $t    # eadk_event_back ?
-  $ici = longueur($c) - 1
-  $t = at_cat($c, at_bne($debut - ($ici + 4))); $c = $t
+# l'appel). Retour : r0 = eadk_event_t (eadk.h n'a pas de constante pour
+# ON_OFF, mais la valeur est 8 = eadk_key_on_off ; HOME = 6, BACK = 5).
+#
+# Politique de veille / extinction, imposée par le noyau Epsilon :
+#   - AppsContainer::processEvent traite ON_OFF (didSuspend -> suspend) ;
+#     une app externe qui AVALE l'événement empêche donc l'extinction.
+#     handlePreemption du noyau (ion/src/device/kernel, cf. PR numworks#1874)
+#     ne suspend que si l'app est « stalling » ; sinon il livre ON_OFF à l'app.
+#   - ON_OFF (8), HOME (6), BACK (5) rendent donc la main au menu, qui traite
+#     l'extinction et redessine la fenêtre au réveil
+#     (AppsContainer::didSuspend force window()->redraw(true)).
+#   - tout autre événement (y compris le timeout = réveil possible) redessine
+#     TOUT l'écran : à l'extinction, le contrôleur LCD est arrêté et sa
+#     mémoire d'image est perdue (« frame memory is lost », commentaire de
+#     AppsContainer::didSuspend), donc sans redessin l'écran reste du bruit.
+#
+# Structure compacte (aucun saut long) :
+#   push {r4, r5, r6, lr} ; sub sp, #8 ; bl dessin ; b boucle
+# arret : add sp, #8 ; pop {r4, r5, r6, pc}
+# boucle : timeout = 1000 ; svc #23 ; si 8/6/5 -> arret ;
+#          bl dessin ; b boucle
+# dessin : 182 svc #20 ; bx lr
+# Les branches vers arret/boucle sont courtes (recul de ~20-30 octets) ; les
+# deux bl dessin sont complétés par mr_patch_bl (la cible est émise après).
+fn mr_corps_app() -> liste<entier> {
+  # luminosité : 240 = MaxBrightness du firmware (défaut des préférences) ;
+  # une app externe court-circuite AppsContainer, qui sinon la repose à
+  # chaque touche.
+  $c = at_movw(0, 240)
+  $t = at_cat($c, at_svc(2)); $c = $t            # eadk_backlight_set_brightness
+  $t = at_cat($c, at_push(112, 1)); $c = $t      # push {r4, r5, r6, lr}
+  $t = at_cat($c, at_sub_sp(8)); $c = $t
+  # Premier dessin AVANT d'attendre : sinon l'écran reste celui du menu (ou du
+  # bruit après un réveil) jusqu'au premier timeout. bl est complété à la fin
+  # (mr_patch_bl) car la cible dessin n'est pas encore émise.
+  $pos_bl = longueur($c) - 1
+  $t = at_cat($c, at_bl(0)); $c = $t
+  $t = at_cat($c, at_b(2)); $c = $t              # b boucle (saute arret)
+  # arret : rend la main au menu (l'appelant pop {r4,r5,r6,pc} rend à l'OS)
+  $arret = longueur($c) - 1
   $t = at_cat($c, at_add_sp(8)); $c = $t
-  retour $c
+  $t = at_cat($c, at_pop(112, 1)); $c = $t
+  # boucle :
+  $debut = longueur($c) - 1
+  $t = at_cat($c, at_movw(0, 1000)); $c = $t     # timeout = 1000 ms
+  $t = at_cat($c, at_str_sp(0, 0)); $c = $t
+  $t = at_cat($c, at_add_sp_imm(0, 0)); $c = $t  # r0 = sp = &timeout
+  $t = at_cat($c, at_svc(23)); $c = $t           # eadk_event_get
+  # Event est un enum uint8_t : les bits hauts de r0 ne sont pas garantis par
+  # l'ABI. Zéro-extension de l'octet bas avant les comparaisons.
+  $t = at_cat($c, at_lsl_imm(0, 0, 24)); $c = $t
+  $t = at_cat($c, at_lsr_imm(0, 0, 24)); $c = $t
+  $t = at_cat($c, at_cmp_imm(0, 8)); $c = $t     # ON_OFF ?
+  $ici = longueur($c) - 1
+  $t = at_cat($c, at_beq($arret - ($ici + 4))); $c = $t
+  $t = at_cat($c, at_cmp_imm(0, 6)); $c = $t     # HOME ?
+  $ici = longueur($c) - 1
+  $t = at_cat($c, at_beq($arret - ($ici + 4))); $c = $t
+  $t = at_cat($c, at_cmp_imm(0, 5)); $c = $t     # BACK ?
+  $ici = longueur($c) - 1
+  $t = at_cat($c, at_beq($arret - ($ici + 4))); $c = $t
+  $pos_bl2 = longueur($c) - 1
+  $t = at_cat($c, at_bl(0)); $c = $t             # bl dessin (patché aussi)
+  $ici = longueur($c) - 1
+  $t = at_cat($c, at_b($debut - ($ici + 4))); $c = $t  # b boucle
+  # dessin : une seule copie, appelée par bl.
+  $pos_dessin = longueur($c) - 1
+  $t = at_cat($c, mr_dessin(0)); $c = $t
+  $t = at_cat($c, at_bx(14)); $c = $t            # bx lr
+  $t = mr_patch_bl($c, $pos_bl, $pos_dessin); $c = $t
+  retour mr_patch_bl($c, $pos_bl2, $pos_dessin)
+}
+
+# Remplace le bl émis à $pos (4 octets) par bl vers $cible (offset relatif à
+# PC+4). Nécessaire quand la cible est émise APRÈS le bl et n'est pas à une
+# distance connue d'avance.
+fn mr_patch_bl($c: liste<entier>, $pos: entier, $cible: entier) -> liste<entier> {
+  $bl = at_bl($cible - ($pos + 4))
+  $r = [0]
+  $k = 1                     # index 0 = sentinelle ; octet d offset j = index j+1
+  tant_que ($k < longueur($c)) {
+    si ($k - 1 == $pos) {
+      $j = 0
+      tant_que ($j < 4) { joindre($r, $bl[$j + 1]); $j = $j + 1 }
+      $k = $k + 4
+    } sinon {
+      joindre($r, $c[$k])
+      $k = $k + 1
+    }
+  }
+  retour $r
 }
 
 # ── Icône NWI lue sur disque (liste Rose à porteuse, convention at_cat) ───
@@ -476,12 +567,9 @@ fn mr_test_qemu($chemin: chaine, $nom: liste<entier>, $icone: liste<entier>) -> 
   retour $n
 }
 
-# ── 1. App livrée : dessine, attend BACK, puis rend la main au menu ───────
+# ── 1. App livrée : dessine, boucle (veille/réveil), rend la main au menu ─
 $icone = mr_icon_brut($racine + "calculatrice/mini_rose_texte.nwi")
-$cf = at_push(112, 1)                     # push {r4, r5, r6, lr}
-$t = at_cat($cf, mr_dessin(0)); $cf = $t
-$t = at_cat($cf, mr_attendre_back()); $cf = $t
-$t = at_cat($cf, at_pop(112, 1)); $cf = $t # pop {r4, r5, r6, pc}
+$cf = mr_corps_app()
 $n = mr_elf_nwa($sortie + "mini_rose.nwa", $cf, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone, -1, [0])
 >> "nwa (app)  : " + chaine($n) + " octets, code " + chaine(longueur($cf) - 1) + " octets, icone " + chaine(longueur($icone) - 1)
 
