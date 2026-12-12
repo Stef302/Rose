@@ -736,3 +736,126 @@ sha256 `2569b2de…7e217dc` / `86a826b6…54e6276d`, validé par
 - Fonctions : une lettre, 3 paramètres, 16 cadres, pas de fermetures ;
   `retour` hors fonction arrête le script.
 - Validation matérielle toujours impossible ici (pas de calculatrice branchée).
+
+## 13. Graphiques dans le langage : un jardin partagé, une seule primitive hôte (12/12/2026)
+
+_État daté. Sources finales, diffs, captures et `.nwa` : `/tmp/opencode/app_rose3/`
+(volatil). Aucun fichier du dépôt modifié hors cette section : les diffs sont
+des copies prêtes à appliquer. Outils : C0 0.1.98 (`fix25.elf`),
+`qemu-arm-static`, `llvm-mc`/`llvm-objdump`/`llvm-size`, `nwlink`. Les AOT
+tournent sous `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`._
+
+La calculatrice sait dessiner l'interface (éditeur, menus) mais le **langage**
+n'avait aucune primitive de dessin. Cette étape ajoute au langage interprété
+les formes `efface`, `rectangle`, `cercle`, `ligne` (plus `triangle`, `motif`,
+`degrade`) et les constantes de couleur, et les rend utilisables **sur les deux
+cibles** : la calculatrice (Mini Rose, qemu + EADK simulée) et le Rose standard
+0.1.98 sur PC.
+
+### 13.1 Principe : le moteur garde la brique, le jardin garde les formes
+
+| Couche | Contenu |
+|---|---|
+| Moteur (Mini Rose) | la **seule** primitive hôte `dessine_rect(x, y, l, h, couleur)` liée à l'EADK (`eadk_display_push_rect_uniform`, `svc #20`), et les **10 constantes** `NOIR BLANC ROUGE VERT JAUNE CYAN MAGENTA ORANGE LIME GRIS` (RGB565) |
+| Jardin (`jardins/graphique.rose`) | tous les algorithmes en Rose pur : `efface`, `rectangle`, `cercle` (disque par lignes horizontales), `ligne` (Bresenham), `triangle`, `motif` (damier), `degrade` (mélange RGB565), `racine`, `div_ent`, `canal_*`, `compose`, `melange` |
+| Hôte PC | `dessine_rect` fourni par le programme : la mire mémoire des tests (aucune primitive pixel n'existe dans le moteur PC ; `jardins/gui_native.rose` gère des fenêtres et des widgets, pas des pixels) |
+
+Le jardin est écrit dans le **sous-ensemble commun** aux deux interpréteurs
+(voir l'en-tête de `jardins/graphique.rose`) : fonctions sans annotation de type, variables
+d'une lettre (locales préfixées `$`), `si`/`sinon`, `tant_que`, `et`/`ou`.
+Recette de portabilité mesurée : parenthéser la condition ENTIÈRE (Rose refuse
+`(a * b) <= v` mais accepte `(a * b <= v)`), ne jamais utiliser `%` sur une
+valeur de type `?` (Rose exige deux entiers), et ne jamais mettre un appel à
+arguments dans une liste d'arguments (`f(1, g(2))` clobbe les arguments posés :
+limite PRÉEXISTANTE de Mini Rose, contournée dans le jardin par une variable).
+
+Sur PC : `importer "jardins/graphique.rose"` puis un hôte qui définit
+`dessine_rect`. Sur calculatrice : l'app Rose Studio **embarque le même
+fichier** et l'exécute en préambule (avant le script de l'éditeur) dans le
+même tampon.
+
+### 13.2 Extensions de Mini Rose nécessaires (`app6.rose`)
+
+- **Noms de fonction de longueur libre** : un identifiant minuscule (lettres
+  et `_`) est haché par `(h * 119 + c) % 128` et le code `hachage * 32 +
+  longueur` indexe les tables `g_fn_*` (128 emplacements) ; plus de limite à
+  une lettre. Un nom qui n'est pas un mot minuscule (ex. `NOIR`) n'est pas
+  défini : le corps est ignoré, ce qui laisse le jardin commun aux cibles.
+- **Jusqu'à 8 paramètres** (l'appel les pose un par un, `rc_fn_param`).
+- **Syntaxe `$x`** : le préfixe `$` de Rose est accepté devant une variable.
+- **Appel en instruction** : `efface(...)` sans affectation.
+- **Constantes de couleur** en majuscules, avec `()` facultatif (`NOIR` ou
+  `NOIR()`).
+- **ABI ARM étendue de 4 à 7 arguments** (`compilateur/abaissement_rir_arm.rose`) :
+  r0..r3 comme avant, puis r4..r6 ; le prologue pousse déjà `r4-r7`, donc le
+  callee relit les arguments 5..7 avant de réutiliser les registres. Les
+  appels EXTERNES restent limités à 3 arguments (r3 porte l'adresse).
+  Preuve : `params5` = 54 321, `params7` = 7 654 321 au banc qemu.
+
+### 13.3 Empreinte mesurée
+
+| Élément | v5 (§12) | v6 graphique | Delta |
+|---|---|---|---|
+| interpréteur Thumb (`rose_app6.o`) | 11 172 o | **14 350 o** | +3 178 o |
+| runtime `rc_*` `.text` / `.bss` | 1 372 / 2 568 o | **1 470 / 7 488 o** | +98 / +4 920 o (table de 128 noms) |
+| runtime des valeurs `.text` | 3 100 o | **3 190 o** | +90 o (gardes de poignées) |
+| runtime graphique (nouveau) | — | **716 o** `.text`, 36 o `.bss` | liaison EADK, cercle, Bresenham |
+| UI (`ui6.o`) `.text` / `.bss` | 6 904 / 5 840 o | **15 625 / 34 516 o** | exemples + jardin embarqué + tampon de 8 192 mots |
+| `.nwa` / `.bin` | 41 272 / 24 820 o | **56 364 / 37 468 o** | +15 092 / +12 648 o |
+| `.text` final | 20 536 o | **24 032 o** | +3 496 o |
+| `.bss` / `.heap` EADK | 45 020 / 217 112 o | **78 652 / 183 480 o** | −33 632 o de tas |
+
+Le `.nwa` final `rose_studio6.nwa` est validé `nwlink nwa-name` (« Rose Studio »),
+`nwa-bin` (37 468 o) et `nwa-elf` ; sha256 `f8b1cc51…3b26e0f104` /
+`4994cde5…004448e0`.
+
+### 13.4 Captures (qemu ARM, EADK simulée, 320×240 rendus en 640×480)
+
+Même harnais que §12.4 : rejeu clavier dans l'app réelle, chaque
+`push_rect_uniform` / `draw_string` capturé par `stub_eadk.c` puis rendu par
+`rendu5.py`. Les scénarios visuels **chargent l'exemple par le menu** (DOWN,
+OK, DOWN × k, OK) puis EXE ; l'app garde le dessin à l'écran (elle ne repeint
+pas l'éditeur par-dessus). Chaque PNG est vérifié par sondes de pixels, pas à
+l'œil.
+
+| PNG (`/tmp/opencode/app_rose3/captures/`) | Exemple | Résultat |
+|---|---|---|
+| `ecran6_menu_exemples_002.png` | menu | les 8 exemples, dont maison / drapeau / fractale |
+| `ecran6_maison_009.png` | maison | éffacé cyan, sol vert, mur jaune, toit rouge (2 lignes), porte orange, fenêtre cyan, soleil (cercle jaune) |
+| `ecran6_drapeau_010.png` | drapeau | fond blanc, mât gris, dégradé rouge→orange, damier jaune/vert, triangle lime, soleil |
+| `ecran6_fractale_011.png` | fractale | arbre récursif lime sur noir (1 744 rectangles) |
+| `ecran6_factorielle_004.png` | factorielle | non-régression texte : `= 120` |
+
+Sondes (trames rejouées) : 16/16 pixels attendus pour les trois dessins,
+`= 120` retrouvé pour le texte, les trois noms présents dans le menu.
+
+Les mêmes exemples sont exécutés par le **Rose standard 0.1.98** (oracle) :
+`importer "jardins/graphique.rose"` + une mire `dessine_rect` qui imprime
+`R x y l h couleur`, 2 299 rectangles, rendus en
+`captures/hote_{maison,drapeau,fractale}.png`.
+
+### 13.5 Banc qemu des primitives (`bench_graph6.elf`)
+
+Les scripts passent par l'interpréteur abaissé, l'EADK est simulée par une
+trame mémoire et des sondes de pixels vérifient le résultat (`TOUTES LES
+SONDES PASSENT`) : rectangle plein et rogné (coordonnées négatives), cercle
+(centre, bords, extérieur), rayon nul, lignes horizontale / verticale /
+diagonale / à pente négative, triangle, damier, dégradé, 5 et 7 paramètres,
+et les trois exemples complets. Non-régression des valeurs : chaînes, tables,
+`fn` récursive, arène à récupération (600 itérations) inchangés.
+
+### 13.6 Limites connues
+
+- **Un appel à arguments dans une liste d'arguments** (`f(1, g(2))`) donne un
+  résultat faux : les arguments sont posés dans une table globale partagée
+  (bug préexistant de Mini Rose, non corrigé ici ; le jardin l'évite).
+- **Noms de fonction hachés sur 128 emplacements** : une collision entre deux
+  noms définis dans la même session écrase le premier (le jeu livré est
+  vérifié sans collision avec le multiplicateur 119).
+- 16 cadres d'appel, 26 variables par cadre, `$` = une lettre.
+- Les constantes de couleur sont paires après étiquetage ; les valeurs brutes
+  impaires qui traîneraient dans une variable seraient prises pour des
+  poignées : `runtime_valeurs6.c` ajoute des gardes de bornes (une poignée
+  invalide devient 0 au lieu de lire hors bornes).
+- Validation matérielle toujours impossible ici (pas de calculatrice
+  branchée) : `nwlink` + qemu/EADK simulée seulement.

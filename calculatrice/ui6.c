@@ -1,0 +1,711 @@
+/* ui.c -- Rose Studio v2 : editeur de scripts Rose pour NumWorks.
+ *
+ * Ecran 320x240 RGB565, clavier EADK.
+ * - menu principal : Editeur / Exemples / Aide / A propos
+ * - editeur : defilement, curseur clignotant, selection (MAJ+fleches),
+ *   coloration syntaxique SANS BLEU (rouge vif + lime)
+ * - exemples Rose integres, charges dans l'editeur puis executes par
+ *   l'interpreteur Rose abaisse en Thumb (app.rose -> rose_executer)
+ * - panneau de sortie (resultats / erreur)
+ * - memoire douce du dernier script (menu <-> editeur dans la session)
+ */
+#include <eadk.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+/* Metadonnees exigees par le format .nwa. */
+const char eadk_app_name[] __attribute__((section(".rodata.eadk_app_name"))) = "Rose Studio";
+const uint32_t eadk_api_level __attribute__((section(".rodata.eadk_api_level"))) = 0;
+
+/* ---- interpreteur Rose compile en Thumb ---- */
+extern int rose_executer(int *script, int n);
+
+/* ---- etat du runtime rc_* (runtime_app.c) ---- */
+void rc_reset(void);
+int rc_nout(void);
+int rc_out(int k);
+int rv_texte(int v, char *buf, int max);
+void rv_reset(void);
+int rc_erreur(void);
+
+/* ---- runtime graphique (runtime_graph6.c) ---- */
+int rg_appels(void);
+void rg_reset(void);
+
+/* ---- utilitaires sans libc ---- */
+static int slen(const char *s) { int n = 0; while (s[n]) n++; return n; }
+static void scopy(char *d, const char *s) { while ((*d++ = *s++)) {} }
+static void scatch(char *d, const char *s) { while (*d) d++; while ((*d++ = *s++)) {} }
+
+static void u32str(uint32_t x, char *out) {
+  char tmp[12]; int i = 0;
+  if (x == 0) tmp[i++] = '0';
+  while (x) { tmp[i++] = (char)('0' + x % 10); x /= 10; }
+  int j = 0; while (i) out[j++] = tmp[--i];
+  out[j] = 0;
+}
+static void i32str(int32_t x, char *out) {
+  if (x < 0) { *out++ = '-'; u32str((uint32_t)(-(int64_t)x), out); }
+  else u32str((uint32_t)x, out);
+}
+
+/* ---- ecran ---- */
+#define ECRAN_L 320
+#define ECRAN_H 240
+#define CH 7              /* largeur du glyphe (petite police KD : 7x14) */
+#define LH 15             /* pas de ligne */
+#define X0 4
+#define Y_ED 20
+#define NLI 7             /* lignes visibles dans l'editeur */
+#define Y_SORTIE (Y_ED + NLI * LH + 2)
+#define NSORTIE 6
+#define Y_PIED 226
+
+/* Palette : ROUGE VIF + LIME, aucun bleu. */
+#define NOIR 0x0000
+#define BLANC 0xFFFF
+#define ROUGE 0xF800        /* rouge vif : en-tetes, mots-cles, erreurs */
+#define ROUGE_SOMBRE 0xA000 /* rouge sombre : operateurs */
+#define LIME 0x07E0         /* lime : nombres, curseur, selection */
+#define LIME_CLAIR 0xB7E0   /* lime clair : chaines */
+#define GRIS 0x8410         /* commentaires, textes secondaires */
+#define GRIS_FONCE 0x4208
+
+/* ---- tampon d'edition ---- */
+#define MAXL 16
+#define MAXC 44
+static char lignes[MAXL][MAXC + 1];
+static int llen[MAXL];
+static int nlig = 1;
+static int lig, col;
+static int haut;          /* premiere ligne affichee (defilement) */
+static int sel_ancre = -1; /* colonne d'ancrage de la selection, -1 = aucune */
+static int curseur_on = 1;
+
+/* ---- memoire douce du dernier script ---- */
+static char sauv_lignes[MAXL][MAXC + 1];
+static int sauv_llen[MAXL];
+static int sauv_nlig;
+static int sauv_lig, sauv_col;
+
+/* ---- resultats ---- */
+static int sorties[32];
+static int nsorties;
+static int err;
+static int execute;
+static int dessin_actif;   /* un script graphique a dessine : garder l'ecran */
+
+/* ---- ecrans ---- */
+enum { ECRAN_MENU, ECRAN_EDIT, ECRAN_EXEMPLES, ECRAN_AIDE, ECRAN_APROPOS };
+static int ecran = ECRAN_MENU;
+static int menu_sel;
+static int ex_sel;
+
+/* ---- exemples Rose integres ---- */
+/* les 5 exemples de base, puis les exemples de DESSIN generes depuis
+ * exemples_dessin.rose (gen_exemples.py -> exemples_inc.h) */
+static const char *const exemple_noms[] = {
+  "factorielle", "fibonacci", "boucle", "si / sinon", "tant_que"
+};
+static const char *const exemple_desc[] = {
+  "n! par une boucle", "suite de Fibonacci", "carres de 0 a 4",
+  "test pair / impair", "compte a rebours"
+};
+static const char *const exemple_code[] = {
+  "# factorielle de 5\n"
+  "n = 5\n"
+  "f = 1\n"
+  "i = 1\n"
+  "tant_que i <= n {\n"
+  "  f = f * i\n"
+  "  i = i + 1\n"
+  "}\n"
+  ">> f",
+
+  "# Fibonacci\n"
+  "a = 0\n"
+  "b = 1\n"
+  "i = 0\n"
+  "tant_que i < 6 {\n"
+  "  >> a\n"
+  "  c = a + b\n"
+  "  a = b\n"
+  "  b = c\n"
+  "  i = i + 1\n"
+  "}",
+
+  "# carres\n"
+  "i = 0\n"
+  "tant_que i < 5 {\n"
+  "  >> i * i\n"
+  "  i = i + 1\n"
+  "}",
+
+  "# pair ou impair\n"
+  "x = 7\n"
+  "si x % 2 == 0 {\n"
+  "  >> 100\n"
+  "} sinon {\n"
+  "  >> 200\n"
+  "}\n"
+  "si x > 5 {\n"
+  "  >> x\n"
+  "} sinon {\n"
+  "  >> 0\n"
+  "}",
+
+  "# compte a rebours\n"
+  "n = 3\n"
+  "tant_que n > 0 {\n"
+  "  >> n\n"
+  "  n = n - 1\n"
+  "}"
+};
+#define NEX_BASE 5
+
+#include "exemples_inc.h"   /* exemple_dessin_noms / _code / NEX_DESSIN */
+
+#define NEX (NEX_BASE + NEX_DESSIN)
+static const char *nom_exemple(int q) {
+  return q < NEX_BASE ? exemple_noms[q] : exemple_dessin_noms[q - NEX_BASE];
+}
+static const char *desc_exemple(int q) {
+  return q < NEX_BASE ? exemple_desc[q] : "dessin : voir le script";
+}
+static const char *code_exemple(int q) {
+  return q < NEX_BASE ? exemple_code[q] : exemple_dessin_code[q - NEX_BASE];
+}
+
+/* ---- coloration ---- */
+static int est_lettre(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+static int est_chiffre(int c) { return c >= '0' && c <= '9'; }
+
+/* vrai si le mot [d, f) est un mot-cle Rose */
+static int mot_cle(const char *s, int d, int f) {
+  static const char *const cles[] = {"si", "sinon", "tant_que", "fn", "retour", "pour", "vrai", "faux", "et", "ou", "non"};
+  int k;
+  for (k = 0; k < (int)(sizeof(cles) / sizeof(cles[0])); k++) {
+    const char *m = cles[k];
+    int n = slen(m), j;
+    if (f - d != n) continue;
+    for (j = 0; j < n; j++) if (s[d + j] != m[j]) break;
+    if (j == n) return 1;
+  }
+  return 0;
+}
+
+/* couleur de chaque caractere de la ligne l (aucun bleu) */
+static void colorer(int l, eadk_color_t *c) {
+  const char *s = lignes[l];
+  int n = llen[l], i = 0;
+  while (i < n) {
+    char ch = s[i];
+    if (ch == '"') {
+      int j = i;
+      c[j++] = LIME_CLAIR;
+      while (j < n && s[j] != '"') c[j++] = LIME_CLAIR;
+      if (j < n) c[j++] = LIME_CLAIR;
+      i = j;
+    } else if (ch == '#') {
+      while (i < n) c[i++] = GRIS;
+    } else if (est_chiffre((unsigned char)ch)) {
+      int j = i;
+      while (j < n && est_chiffre((unsigned char)s[j])) c[j++] = LIME;
+      i = j;
+    } else if (est_lettre((unsigned char)ch)) {
+      int j = i;
+      while (j < n && est_lettre((unsigned char)s[j])) j++;
+      eadk_color_t q = mot_cle(s, i, j) ? ROUGE : BLANC;
+      while (i < j) c[i++] = q;
+    } else if (ch == '+' || ch == '-' || ch == '*' || ch == '/' || ch == '%' ||
+               ch == '=' || ch == '<' || ch == '>' || ch == '!' || ch == '&' || ch == '|') {
+      c[i++] = ROUGE_SOMBRE;
+    } else {
+      c[i++] = BLANC;
+    }
+  }
+}
+
+/* ---- dessin ---- */
+static void texte(const char *s, int x, int y, eadk_color_t fg, eadk_color_t bg) {
+  eadk_display_draw_string(s, (eadk_point_t){(uint16_t)x, (uint16_t)y}, false, fg, bg);
+}
+static void plein(int x, int y, int w, int h, eadk_color_t c) {
+  eadk_display_push_rect_uniform((eadk_rect_t){(uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h}, c);
+}
+static void bandeau(const char *titre, const char *droite) {
+  plein(0, 0, ECRAN_L, 16, ROUGE);
+  texte(titre, 4, 1, BLANC, ROUGE);
+  if (droite) texte(droite, 244, 1, LIME_CLAIR, ROUGE);
+}
+static void pied(const char *s) {
+  texte(s, X0, Y_PIED, GRIS, NOIR);
+}
+
+/* ---- selection (sur la ligne courante) ---- */
+static int sel_debut(void) {
+  int a = sel_ancre < 0 ? col : sel_ancre;
+  return a < col ? a : col;
+}
+static int sel_fin(void) {
+  int a = sel_ancre < 0 ? col : sel_ancre;
+  return a > col ? a : col;
+}
+static int a_selection(void) { return sel_ancre >= 0 && sel_ancre != col; }
+
+/* ---- editeur de texte ---- */
+static void sauvegarder_script(void) {
+  int l, k;
+  for (l = 0; l < nlig; l++) {
+    for (k = 0; k <= llen[l]; k++) sauv_lignes[l][k] = lignes[l][k];
+    sauv_llen[l] = llen[l];
+  }
+  sauv_nlig = nlig;
+  sauv_lig = lig;
+  sauv_col = col;
+}
+static void restaurer_script(void) {
+  int l, k;
+  if (sauv_nlig <= 0) return;
+  for (l = 0; l < sauv_nlig; l++) {
+    for (k = 0; k <= sauv_llen[l]; k++) lignes[l][k] = sauv_lignes[l][k];
+    llen[l] = sauv_llen[l];
+  }
+  nlig = sauv_nlig;
+  lig = sauv_lig < nlig ? sauv_lig : nlig - 1;
+  col = sauv_col <= llen[lig] ? sauv_col : llen[lig];
+}
+static void vider_editeur(void) {
+  int l;
+  for (l = 0; l < MAXL; l++) { lignes[l][0] = 0; llen[l] = 0; }
+  nlig = 1; lig = 0; col = 0; haut = 0; sel_ancre = -1;
+}
+static void charger_exemple(int q) {
+  const char *s = code_exemple(q);
+  int l = 0, k = 0;
+  vider_editeur();
+  while (*s && l < MAXL) {
+    char c = *s++;
+    if (c == '\n') { lignes[l][k] = 0; llen[l] = k; l++; k = 0; }
+    else if (k < MAXC) lignes[l][k++] = c;
+  }
+  lignes[l][k] = 0; llen[l] = k; l++;
+  nlig = l; lig = 0; col = 0; haut = 0;
+  execute = 0; nsorties = 0; err = 0;
+}
+
+static void dessiner_editeur(void) {
+  eadk_color_t coul[MAXC];
+  char un[2] = {0, 0};
+  char titre[16];
+  int l;
+  scopy(titre, "ligne ");
+  i32str(lig + 1, titre + 6);
+  bandeau("EDITEUR", titre);
+  if (lig < haut) haut = lig;
+  if (lig >= haut + NLI) haut = lig - NLI + 1;
+  for (l = 0; l < NLI; l++) {
+    int src = haut + l;
+    int y = Y_ED + l * LH;
+    int k, x;
+    if (src >= nlig) break;
+    colorer(src, coul);
+    x = X0;
+    for (k = 0; k < llen[src]; k++) {
+      eadk_color_t fg = coul[k], bg = NOIR;
+      if (src == lig && a_selection() && k >= sel_debut() && k < sel_fin()) {
+        fg = NOIR; bg = LIME;
+      }
+      un[0] = lignes[src][k];
+      texte(un, x, y, fg, bg);
+      x += CH;
+    }
+    if (src == lig && curseur_on && !a_selection()) {
+      int cx = X0 + col * CH;
+      plein(cx, y, 2, 13, LIME);
+    }
+  }
+  plein(0, Y_SORTIE - 3, ECRAN_L, 1, GRIS_FONCE);
+}
+
+static void dessiner_resultats(void) {
+  char buf[24];
+  int k, y = Y_SORTIE;
+  int debut;
+  if (!execute) {
+    texte("EXE : executer", X0, y, GRIS, NOIR);
+    return;
+  }
+  {
+    int place = err ? NSORTIE - 1 : NSORTIE;
+    debut = nsorties > place ? nsorties - place : 0;
+    for (k = debut; k < nsorties && k < debut + place; k++) {
+      int l;
+      scopy(buf, "= ");
+      l = rv_texte(sorties[k], buf + 2, 20);
+      buf[2 + l] = 0;
+      texte(buf, X0, y, LIME, NOIR);
+      y += LH;
+    }
+    if (debut > 0) texte("...", 300, Y_SORTIE, GRIS, NOIR);
+  }
+  if (err) {
+    scopy(buf, "erreur ");
+    i32str(err, buf + 7);
+    texte(buf, X0, y, ROUGE, NOIR);
+    y += LH;
+  }
+  if (!nsorties && !err) texte("(aucune sortie)", X0, y, GRIS, NOIR);
+}
+
+/* ---- menu principal ---- */
+static const char *const menu_items[] = {"Editeur", "Exemples", "Aide", "A propos"};
+
+static void dessiner_menu(void) {
+  int k, y;
+  bandeau("ROSE STUDIO", "v2");
+  texte("ROSE STUDIO", 4, 34, ROUGE, NOIR);
+  texte("atelier de scripts Rose", 4, 50, GRIS, NOIR);
+  plein(4, 66, 312, 2, LIME);
+  y = 84;
+  for (k = 0; k < 4; k++) {
+    if (k == menu_sel) {
+      plein(8, y - 2, 304, 20, LIME);
+      texte(menu_items[k], 16, y, NOIR, LIME);
+    } else {
+      texte(menu_items[k], 16, y, BLANC, NOIR);
+    }
+    y += 26;
+  }
+  pied("HAUT/BAS:choisir  OK:valider  BACK:quitter");
+}
+
+static void dessiner_exemples(void) {
+  int k, y = 36;
+  bandeau("EXEMPLES", NULL);
+  for (k = 0; k < NEX; k++) {
+    if (k == ex_sel) {
+      plein(8, y - 2, 304, 20, LIME);
+      texte(nom_exemple(k), 16, y, NOIR, LIME);
+      texte(desc_exemple(k), 120, y, NOIR, LIME);
+    } else {
+      texte(nom_exemple(k), 16, y, BLANC, NOIR);
+      texte(desc_exemple(k), 120, y, GRIS, NOIR);
+    }
+    y += 22;
+  }
+  pied("HAUT/BAS:choisir  OK:charger  BACK:menu");
+}
+
+static void dessiner_aide(void) {
+  static const char *const l[] = {
+    "Syntaxe Rose supportee",
+    "- entiers : 42",
+    "- variables : a .. z",
+    "- operateurs : + - * / %",
+    "- comparaisons : < <= > >= == !=",
+    "- logiques : et  ou",
+    "- x = expression",
+    "- >> expression   (affiche)",
+    "- si cond { ... } sinon { ... }",
+    "- tant_que cond { ... }",
+    "- commentaire : # ...",
+    "Touches : EXE executer, OK ligne,",
+    "MAJ+fleches selection, BACK menu"
+  };
+  int k;
+  bandeau("AIDE", NULL);
+  for (k = 0; k < (int)(sizeof(l) / sizeof(l[0])); k++)
+    texte(l[k], X0, 28 + k * LH, k == 0 ? LIME : BLANC, NOIR);
+  pied("BACK:menu");
+}
+
+static void dessiner_apropos(void) {
+  static const char *const l[] = {
+    "ROSE STUDIO v2",
+    "Editeur de scripts Rose",
+    "pour NumWorks",
+    "",
+    "Palette : rouge vif + lime,",
+    "aucun bleu.",
+    "",
+    "Interpreteur ecrit en Rose,",
+    "abaisse en Thumb par",
+    "l'emetteur ARM de Rose."
+  };
+  int k;
+  bandeau("A PROPOS", NULL);
+  for (k = 0; k < (int)(sizeof(l) / sizeof(l[0])); k++)
+    texte(l[k], X0, 30 + k * LH, k == 0 ? ROUGE : BLANC, NOIR);
+  pied("BACK:menu");
+}
+
+static void dessiner_ecran(void) {
+  plein(0, 0, ECRAN_L, ECRAN_H, NOIR);
+  switch (ecran) {
+    case ECRAN_MENU: dessiner_menu(); break;
+    case ECRAN_EDIT: dessiner_editeur(); dessiner_resultats(); pied("EXE:executer OK:ligne BACK:menu"); break;
+    case ECRAN_EXEMPLES: dessiner_exemples(); break;
+    case ECRAN_AIDE: dessiner_aide(); break;
+    case ECRAN_APROPOS: dessiner_apropos(); break;
+  }
+}
+
+/* ---- tampon ---- */
+static void inserer(char c) {
+  int k;
+  if (a_selection()) {
+    int d = sel_debut(), f = sel_fin();
+    for (k = f; k <= llen[lig]; k++) lignes[lig][d + k - f] = lignes[lig][k];
+    llen[lig] -= f - d;
+    col = d;
+    sel_ancre = -1;
+  }
+  if (llen[lig] >= MAXC) return;
+  for (k = llen[lig]; k > col; k--) lignes[lig][k] = lignes[lig][k - 1];
+  lignes[lig][col] = c;
+  llen[lig]++;
+  col++;
+  lignes[lig][llen[lig]] = 0;
+}
+
+static void effacer_arriere(void) {
+  int k;
+  if (a_selection()) {
+    int d = sel_debut(), f = sel_fin();
+    for (k = f; k <= llen[lig]; k++) lignes[lig][d + k - f] = lignes[lig][k];
+    llen[lig] -= f - d;
+    col = d;
+    sel_ancre = -1;
+    return;
+  }
+  if (col == 0) {
+    if (lig == 0) return;
+    /* fusion avec la ligne precedente */
+    int prec = llen[lig - 1];
+    if (prec + llen[lig] > MAXC) return;
+    for (k = 0; k <= llen[lig]; k++) lignes[lig - 1][prec + k] = lignes[lig][k];
+    llen[lig - 1] = prec + llen[lig];
+    for (k = lig; k < nlig - 1; k++) { scopy(lignes[k], lignes[k + 1]); llen[k] = llen[k + 1]; }
+    nlig--;
+    lig--;
+    col = prec;
+    return;
+  }
+  for (k = col - 1; k < llen[lig]; k++) lignes[lig][k] = lignes[lig][k + 1];
+  llen[lig]--;
+  col--;
+}
+
+static void nouvelle_ligne(void) {
+  int k;
+  if (nlig >= MAXL) return;
+  for (k = nlig; k > lig + 1; k--) {
+    scopy(lignes[k], lignes[k - 1]);
+    llen[k] = llen[k - 1];
+  }
+  lignes[lig + 1][0] = 0;
+  llen[lig + 1] = 0;
+  nlig++;
+  lig++;
+  col = 0;
+  sel_ancre = -1;
+}
+
+/* ---- execution ---- */
+/* tampon unique : le jardin graphique puis le script de l'editeur (les corps
+ * de fonctions gardent des positions dans ce tampon) */
+static int script[8192];
+#define SCRIPT_MAX 8188
+
+#include "jardin_inc.h"   /* JARDIN_SOURCE : jardins/graphique.rose embarque */
+
+static int event_vers_caractere(eadk_event_t e) {
+  switch (e) {
+    case eadk_event_zero: return '0';
+    case eadk_event_one: return '1';
+    case eadk_event_two: return '2';
+    case eadk_event_three: return '3';
+    case eadk_event_four: return '4';
+    case eadk_event_five: return '5';
+    case eadk_event_six: return '6';
+    case eadk_event_seven: return '7';
+    case eadk_event_eight: return '8';
+    case eadk_event_nine: return '9';
+    case eadk_event_plus: return '+';
+    case eadk_event_minus: return '-';
+    case eadk_event_multiplication: return '*';
+    case eadk_event_division: return '/';
+    case eadk_event_power: return '^';
+    case eadk_event_left_parenthesis: return '(';
+    case eadk_event_right_parenthesis: return ')';
+    case eadk_event_equal: return '=';
+    case eadk_event_greater: return '>';
+    case eadk_event_lower: return '<';
+    case eadk_event_left_brace: return '{';
+    case eadk_event_right_brace: return '}';
+    case eadk_event_space: return ' ';
+    case eadk_event_left_bracket: return '[';
+    case eadk_event_right_bracket: return ']';
+    case eadk_event_comma: return ',';
+    case eadk_event_percent: return '%';
+    case eadk_event_underscore: return '_';
+    case eadk_event_colon: return ':';
+    case eadk_event_semicolon: return ';';
+    case eadk_event_double_quotes: return '"';
+    default: break;
+  }
+  /* les codes d'evenements des lettres ne sont pas contigus (eadk.h) */
+  switch (e) {
+    case eadk_event_lower_a: return 'a';
+    case eadk_event_upper_a: return 'A';
+    case eadk_event_lower_b: return 'b';
+    case eadk_event_upper_b: return 'B';
+    case eadk_event_lower_c: return 'c';
+    case eadk_event_upper_c: return 'C';
+    case eadk_event_lower_d: return 'd';
+    case eadk_event_upper_d: return 'D';
+    case eadk_event_lower_e: return 'e';
+    case eadk_event_upper_e: return 'E';
+    case eadk_event_lower_f: return 'f';
+    case eadk_event_upper_f: return 'F';
+    case eadk_event_lower_g: return 'g';
+    case eadk_event_upper_g: return 'G';
+    case eadk_event_lower_h: return 'h';
+    case eadk_event_upper_h: return 'H';
+    case eadk_event_lower_i: return 'i';
+    case eadk_event_upper_i: return 'I';
+    case eadk_event_lower_j: return 'j';
+    case eadk_event_upper_j: return 'J';
+    case eadk_event_lower_k: return 'k';
+    case eadk_event_upper_k: return 'K';
+    case eadk_event_lower_l: return 'l';
+    case eadk_event_upper_l: return 'L';
+    case eadk_event_lower_m: return 'm';
+    case eadk_event_upper_m: return 'M';
+    case eadk_event_lower_n: return 'n';
+    case eadk_event_upper_n: return 'N';
+    case eadk_event_lower_o: return 'o';
+    case eadk_event_upper_o: return 'O';
+    case eadk_event_lower_p: return 'p';
+    case eadk_event_upper_p: return 'P';
+    case eadk_event_lower_q: return 'q';
+    case eadk_event_upper_q: return 'Q';
+    case eadk_event_lower_r: return 'r';
+    case eadk_event_upper_r: return 'R';
+    case eadk_event_lower_s: return 's';
+    case eadk_event_upper_s: return 'S';
+    case eadk_event_lower_t: return 't';
+    case eadk_event_upper_t: return 'T';
+    case eadk_event_lower_u: return 'u';
+    case eadk_event_upper_u: return 'U';
+    case eadk_event_lower_v: return 'v';
+    case eadk_event_upper_v: return 'V';
+    case eadk_event_lower_w: return 'w';
+    case eadk_event_upper_w: return 'W';
+    case eadk_event_lower_x: return 'x';
+    case eadk_event_upper_x: return 'X';
+    case eadk_event_lower_y: return 'y';
+    case eadk_event_upper_y: return 'Y';
+    case eadk_event_lower_z: return 'z';
+    case eadk_event_upper_z: return 'Z';
+    default: break;
+  }
+  return 0;
+}
+
+static void executer_script(void) {
+  int n = 0, l, k;
+  const char *j = JARDIN_SOURCE;
+  script[0] = 0; /* porteuse Rose */
+  while (*j && n < SCRIPT_MAX) script[++n] = (unsigned char)*j++;
+  if (n < SCRIPT_MAX) script[++n] = '\n';
+  for (l = 0; l < nlig; l++) {
+    for (k = 0; k < llen[l]; k++) {
+      if (n < SCRIPT_MAX) script[++n] = (unsigned char)lignes[l][k];
+    }
+    if (n < SCRIPT_MAX) script[++n] = '\n';
+  }
+  rc_reset();
+  rv_reset();
+  rg_reset();
+  rose_executer(script, n);
+  if (rg_appels() > 0) dessin_actif = 1;  /* garder le dessin a l'ecran */
+  nsorties = rc_nout();
+  if (nsorties > 32) nsorties = 32;
+  for (k = 0; k < nsorties; k++) sorties[k] = rc_out(k);
+  err = rc_erreur();
+  execute = 1;
+}
+
+/* ---- boucle principale ---- */
+void main(void) {
+  int k;
+  for (k = 0; k < MAXL; k++) { lignes[k][0] = 0; llen[k] = 0; }
+  lig = 0; col = 0;
+  restaurer_script();
+  dessiner_ecran();
+  for (;;) {
+    int32_t timeout = 400; /* clignotement du curseur */
+    eadk_event_t e = eadk_event_get(&timeout);
+    if (e == 0xFFFC) break; /* QUIT : fin de scenario (rejeu qemu) */
+    if (ecran == ECRAN_MENU) {
+      if (e == eadk_event_back) break;
+      if (e == eadk_event_up) { menu_sel = (menu_sel + 3) % 4; }
+      else if (e == eadk_event_down) { menu_sel = (menu_sel + 1) % 4; }
+      else if (e == eadk_event_ok || e == eadk_event_exe) {
+        if (menu_sel == 0) { restaurer_script(); ecran = ECRAN_EDIT; }
+        else if (menu_sel == 1) ecran = ECRAN_EXEMPLES;
+        else if (menu_sel == 2) ecran = ECRAN_AIDE;
+        else ecran = ECRAN_APROPOS;
+      }
+      dessiner_ecran();
+      continue;
+    }
+    if (ecran == ECRAN_EXEMPLES) {
+      if (e == eadk_event_back) ecran = ECRAN_MENU;
+      else if (e == eadk_event_up) ex_sel = (ex_sel + NEX - 1) % NEX;
+      else if (e == eadk_event_down) ex_sel = (ex_sel + 1) % NEX;
+      else if (e == eadk_event_ok || e == eadk_event_exe) {
+        charger_exemple(ex_sel);
+        sauvegarder_script();
+        ecran = ECRAN_EDIT;
+      }
+      dessiner_ecran();
+      continue;
+    }
+    if (ecran == ECRAN_AIDE || ecran == ECRAN_APROPOS) {
+      if (e == eadk_event_back) ecran = ECRAN_MENU;
+      dessiner_ecran();
+      continue;
+    }
+    /* ECRAN_EDIT */
+    /* un dessin reste a l'ecran tant qu'aucune touche reelle n'est pressee
+     * (l'evenement d'attente du clignotement n'est pas une touche) */
+    if (dessin_actif && (e == eadk_event_back || e == eadk_event_exe ||
+                         e == eadk_event_ok || e == eadk_event_backspace ||
+                         e == eadk_event_left || e == eadk_event_right ||
+                         e == eadk_event_up || e == eadk_event_down ||
+                         event_vers_caractere(e))) dessin_actif = 0;
+    if (e == eadk_event_back) { sauvegarder_script(); ecran = ECRAN_MENU; }
+    else if (e == eadk_event_exe) { executer_script(); sauvegarder_script(); }
+    else if (e == eadk_event_ok) { nouvelle_ligne(); }
+    else if (e == eadk_event_backspace) { effacer_arriere(); }
+    else if (e == eadk_event_left) { if (col > 0) col--; sel_ancre = -1; }
+    else if (e == eadk_event_right) { if (col < llen[lig]) col++; sel_ancre = -1; }
+    else if (e == eadk_event_up) { if (lig > 0) { lig--; if (col > llen[lig]) col = llen[lig]; } sel_ancre = -1; }
+    else if (e == eadk_event_down) { if (lig + 1 < nlig) { lig++; if (col > llen[lig]) col = llen[lig]; } sel_ancre = -1; }
+    else if (e == eadk_event_shift_left) {
+      if (sel_ancre < 0) sel_ancre = col;
+      if (col > 0) col--;
+    } else if (e == eadk_event_shift_right) {
+      if (sel_ancre < 0) sel_ancre = col;
+      if (col < llen[lig]) col++;
+    } else {
+      int c = event_vers_caractere(e);
+      if (c) inserer((char)c);
+      else curseur_on = !curseur_on; /* delai d'attente : clignotement */
+    }
+    if (!dessin_actif) dessiner_ecran();
+  }
+}

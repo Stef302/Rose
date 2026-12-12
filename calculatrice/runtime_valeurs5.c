@@ -226,6 +226,9 @@ static int g_file[RV_OBJMAX];
 static int g_nouvel[RV_OBJMAX];
 static int g_noff[RV_OBJMAX];
 static int g_rac[RV_RACINES];
+/* diagnostic : dernier handle invalide vu a la recuperation (0 = aucun) */
+int rv_handle_invalide;
+int rv_handle_ou;
 
 static void marquer(int v) {
   int t = 0;
@@ -266,8 +269,13 @@ int rv_recupere(void) {
       for (j = 0; j < l; j++) g_arene[d + j] = g_arene[o + j];
     } else {
       for (j = 0; j < l; j++) {
-        int e = g_arene[o + j];
-        g_arene[d + j] = est_int(e) ? e : poignee(g_nouvel[indice(e)]);
+        int e = g_arene[o + j], ie;
+        if (est_int(e)) { g_arene[d + j] = e; continue; }
+        ie = indice(e);
+        if (ie < 0 || ie >= g_nobj || !g_vivant[ie]) {
+          rv_handle_invalide = e; rv_handle_ou = 1;
+          g_arene[d + j] = 0;
+        } else g_arene[d + j] = poignee(g_nouvel[ie]);
       }
     }
   }
@@ -279,7 +287,13 @@ int rv_recupere(void) {
   g_nobj = n;
   g_reclams++;
   for (k = 0; k < nrac; k++)
-    if (!est_int(g_rac[k])) g_rac[k] = poignee(g_nouvel[indice(g_rac[k])]);
+    if (!est_int(g_rac[k])) {
+      int ik = indice(g_rac[k]);
+      if (ik < 0 || ik >= g_nobj || !g_vivant[ik]) {
+        rv_handle_invalide = g_rac[k]; rv_handle_ou = 2;
+        g_rac[k] = 0;
+      } else g_rac[k] = poignee(g_nouvel[ik]);
+    }
   rc_racines_pose(g_rac, nrac);
   return g_fin;
 }
