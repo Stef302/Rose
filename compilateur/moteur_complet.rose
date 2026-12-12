@@ -6159,7 +6159,11 @@ fn val_add($a: chaine, $b: chaine) -> chaine {
   si ($ta == "c" ou $tb == "c") { retour cx_add($a, $b) }
   si ($ta == "q" et $tb == "q") { retour irr_add($a, $b) }
   si ($ta == "q" ou $tb == "q") { retour "i:0" }
-  si ($ta == "s" et $tb == "s") { retour vs(vpay($a) + vpay($b)) }
+  si ($ta == "s" et $tb == "s") {
+    # "s:" + (a + b) == a + b quand $a porte déjà l'étiquette : une copie
+    # de la chaîne accumulée en moins que vs(vpay($a) + vpay($b)).
+    retour $a + vpay($b)
+  }
   si ($ta == "i" et $tb == "i") { retour vi(badd(vpay($a), vpay($b))) }
   $ra = $a; $rb = $b
   si ($ta == "i") { $ra = rat_make(vpay($a), "1") }
