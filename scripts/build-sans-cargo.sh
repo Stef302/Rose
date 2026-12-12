@@ -551,6 +551,29 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 (out / "kare.ttf").write_bytes(
     mod.woff2_vers_ttf(root / "docs/assets/fonts/kare/Kare.woff2"))
+# DIB 32 bits du logo (RCDATA 10) : le Setup écrit en Rose ne décode pas le
+# PNG à l'exécution (pas d'inflate dans le stub) ; il affiche ce DIB par
+# StretchDIBits. Le PNG reste embarqué tel quel en RCDATA 1.
+from PIL import Image as _Image
+import struct as _struct
+_im = _Image.open(root / "docs/apple-touch-icon.png").convert("RGBA")
+_w, _h = _im.size
+_px = _im.load()
+_lignes = []
+for _y in range(_h - 1, -1, -1):          # BMP : lignes de bas en haut
+    _ligne = bytearray()
+    for _x in range(_w):
+        _r, _g, _b, _a = _px[_x, _y]
+        _f = _a / 255.0
+        # pré-composé sur le fond du panneau latéral #120D0C (BGR)
+        _ligne += bytes((int(round(_b * _f + 0x0C * (1 - _f))),
+                         int(round(_g * _f + 0x0D * (1 - _f))),
+                         int(round(_r * _f + 0x12 * (1 - _f))), 0))
+    _lignes.append(bytes(_ligne))
+_pixels = b"".join(_lignes)
+(out / "logo.dib").write_bytes(
+    _struct.pack("<IiiHHIIiiII", 40, _w, _h, 1, 32, 0, len(_pixels), 0, 0, 0, 0)
+    + _pixels)
 for src, dst in [
     ("installateur/velopack/rose-installeur.png", "rose-installeur.png"),
     ("installateur/assets/rose.ico", "rose.ico"),
@@ -614,6 +637,7 @@ def add(t, ident, p):
     assert p.exists(), p
     lines.append("%d\t%d\t%s\t%d" % (t, ident, p, p.stat().st_size))
 add(10, 1, out / "rose-installeur.png")
+add(10, 10, out / "logo.dib")   # DIB affiché par StretchDIBits (vu 2 du logo)
 add(8, 2, out / "kare.ttf")
 add(10, 3, win / "rose.exe")   # moteur C0, identique à payload/rose.exe
 add(10, 5, win / "rose-shell.exe")
