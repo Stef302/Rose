@@ -16750,6 +16750,27 @@ fn g5_emit_idx($lbl: entier) -> entier {
   g5_emit(ldroff(11, 6, 8))       # x11 = nombre d'octets du descripteur
   g5_emit(movz(14, 0))            # x14 = ci (point de code courant)
   g5_emit(movz(15, 0))            # x15 = bo (décalage octet courant)
+  # ASCII 8 octets d'un coup (même point d'arrêt : ci <= i).
+  $lrap = g5_next(1)
+  g5_emit(movz(9, 32896))
+  g5_emit(movk(9, 32896, 1))
+  g5_emit(movk(9, 32896, 2))
+  g5_emit(movk(9, 32896, 3))
+  g5_mark($lrap)
+  g5_emit(addi(17, 14, 8))
+  g5_emit(cmpr(17, 7))
+  g5_branch(112, $lscan)          # ci+8 > i -> lent
+  g5_emit(addi(17, 15, 8))
+  g5_emit(cmpr(17, 11))
+  g5_branch(112, $lscan)          # bo+8 > len -> lent
+  g5_emit(addr(17, 6, 15))
+  g5_emit(ldroff(18, 17, 16))
+  g5_emit(andr(18, 18, 9))
+  g5_emit(cmpi(18, 0))
+  g5_branch(101, $lscan)          # pas ASCII -> lent
+  g5_emit(addi(15, 15, 8))
+  g5_emit(addi(14, 14, 8))
+  g5_branch(0, $lrap)
   g5_mark($lscan)
   g5_emit(cmpr(15, 11))           # bo >= len ?
   g5_branch(110, $loob)           # hors bornes
@@ -16973,6 +16994,25 @@ fn g5_emit_len($lbl: entier) -> entier {
   g5_emit(ldroff(10, 9, 8))       # x10 = nombre d'octets
   g5_emit(movz(0, 0))             # x0 = nombre de points de code
   g5_emit(movz(11, 0))            # x11 = i (octet courant)
+  # ASCII 8 octets d'un coup : 8 têtes de séquence certaines.
+  $lrap = g5_next(1)
+  g5_emit(movz(14, 32896))
+  g5_emit(movk(14, 32896, 1))
+  g5_emit(movk(14, 32896, 2))
+  g5_emit(movk(14, 32896, 3))
+  g5_mark($lrap)
+  g5_emit(addi(7, 11, 8))
+  g5_emit(cmpr(7, 10))
+  g5_branch(112, $lbl + 3)        # i+8 > len -> boucle lente
+  g5_emit(addi(7, 11, 16))
+  g5_emit(addr(7, 9, 7))
+  g5_emit(ldroff(12, 7, 0))
+  g5_emit(andr(12, 12, 14))
+  g5_emit(cmpi(12, 0))
+  g5_branch(101, $lbl + 3)        # pas ASCII -> boucle lente
+  g5_emit(addi(0, 0, 8))
+  g5_emit(addi(11, 11, 8))
+  g5_branch(0, $lrap)
   g5_mark($lbl + 3)
   g5_emit(cmpr(11, 10))
   g5_branch(110, $lbl + 4)  # b.ge : i >= len -> terminé
@@ -17695,6 +17735,29 @@ fn g5_emit_sous($lbl: entier) -> entier {
   g5_emit(movz(15, 0))             # x15 = bo (décalage octet courant)
   g5_emit(movz(16, 0))             # x16 = bo_a (décalage de a)
   g5_emit(movz(20, 0))             # x20 = drapeau « a atteint »
+  # ASCII 8 octets d'un coup : tant que ci+8 <= a, bo+8 <= len et que les
+  # 8 octets lus n'ont aucun bit 0x80, ci et bo avancent de 8 (point d'arrêt
+  # identique : la boucle lente reprend à ci <= a).
+  $lrap = g5_next(1)
+  g5_emit(movz(9, 32896))
+  g5_emit(movk(9, 32896, 1))
+  g5_emit(movk(9, 32896, 2))
+  g5_emit(movk(9, 32896, 3))
+  g5_mark($lrap)
+  g5_emit(addi(17, 14, 8))
+  g5_emit(cmpr(17, 12))
+  g5_branch(112, $lbl + 1)         # ci+8 > a -> lent
+  g5_emit(addi(17, 15, 8))
+  g5_emit(cmpr(17, 11))
+  g5_branch(112, $lbl + 1)         # bo+8 > len -> lent
+  g5_emit(addr(17, 10, 15))
+  g5_emit(ldroff(18, 17, 16))
+  g5_emit(andr(18, 18, 9))
+  g5_emit(cmpi(18, 0))
+  g5_branch(101, $lbl + 1)         # pas ASCII -> lent
+  g5_emit(addi(15, 15, 8))
+  g5_emit(addi(14, 14, 8))
+  g5_branch(0, $lrap)
   g5_mark($lbl + 1)                # boucle de balayage
   g5_emit(cmpr(14, 13))
   g5_branch(110, $lbl + 2)  # ci >= b -> fin
@@ -17745,12 +17808,25 @@ fn g5_emit_sous($lbl: entier) -> entier {
   g5_mark($lbl + 8)
   g5_emit(cmpr(6, 3))
   g5_branch(110, $lbl + 9)
+  $lc8 = g5_next(1)
+  g5_emit(addi(17, 6, 8))
+  g5_emit(cmpr(17, 3))
+  g5_branch(113, $lc8)            # j+8 <= len -> copie 8 octets
   g5_emit(addr(7, 16, 6))
   g5_emit(addi(7, 7, 16))
   g5_emit(ldrbr(7, 10, 7))
   g5_emit(addi(4, 6, 16))
   g5_emit(strbr(7, 5, 4))
   g5_emit(addi(6, 6, 1))
+  g5_branch(0, $lbl + 8)
+  g5_mark($lc8)
+  g5_emit(addr(7, 16, 6))
+  g5_emit(addr(7, 10, 7))
+  g5_emit(ldroff(17, 7, 16))
+  g5_emit(addi(4, 6, 16))
+  g5_emit(addr(4, 5, 4))
+  g5_emit(stroff(17, 4, 0))
+  g5_emit(addi(6, 6, 8))
   g5_branch(0, $lbl + 8)
   g5_mark($lbl + 9)
   g5_emit(g5_tag1(0, 5))
