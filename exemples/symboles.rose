@@ -3,20 +3,25 @@
 #
 # Exécution : rose run exemples/symboles.rose
 #
-# Mesuré avec le moteur 0.1.98 (fix25) : x, /, !=, <=, >=, ^2 et !
-# fonctionnent ; la racine et pi sont acceptées par le langage mais
-# encore incomplètes dans le moteur auto-hébergé.
+# Mesuré avec le moteur 0.1.98 auto-hébergé : ×, ÷, /, !=, <=, >=, ^2, !
+# et racine(n) (√n symbolique, simplifié quand c'est un carré parfait)
+# fonctionnent ; pi reste incomplet dans le moteur auto-hébergé.
+
+$x = 7
 
 >> "Symboles acceptés par Rose :"
 >> "  ×   multiplication     2×3     = " + chaine(2×3)
+>> "  ÷   division           6÷2     = " + chaine(6÷2)
 >> "  /   division           6/2     = " + chaine(6/2)
 >> "  !=  different          2!=3    = " + chaine(2!=3)
 >> "  <=  inferieur ou egal  2<=3    = " + chaine(2<=3)
 >> "  >=  superieur ou egal  2>=3    = " + chaine(2>=3)
 >> "  ^2  carre              3^2     = " + chaine(3^2)
 >> "  !   factorielle        5!      = " + chaine(5!)
+>> "  √   racine carree      racine(2) = " + chaine(racine(2))
+>> "  √   carre parfait      racine(4) = " + chaine(racine(4))
+>> "  × et x sont DISTINCTS : $x = " + chaine($x) + " alors que 2×3 = " + chaine(2×3)
 >> ""
 >> "Formes que le moteur auto-heberge ne calcule pas encore :"
->> "  racine(2) (ou 2 sous le radical) : primitive manquante"
 >> "  pi                              : primitive manquante"
 >> "  infini                          : non reconnu"

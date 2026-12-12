@@ -393,16 +393,17 @@ Cause : aucune branche `afficher` dans `call_prim`. Correctif (une ligne) :
 
 (`show()` existe déjà : `>> val_str($v)`.)
 
-## C. Complexe : aucun support au RUNTIME
+## C. Complexe : aucun support au RUNTIME  →  CORRIGÉ (12/12/2026, tag `c`)
 
-Le type complexe n'existe que dans le vérificateur (`lsrc_*`), pas dans le
-modèle de valeurs de l'interpréteur : `val_type`, `val_str`, `val_add`,
-`val_mul`, `val_div`, `val_pow`, `val_cmp` n'ont AUCUN tag complexe, et
-`eval_expr` n'a pas de cas pour le nœud `(c re im)`. Conséquence : le nœud `c`
-tombe dans le « jeton inconnu » (consomme 1 jeton, rend 0) et la boucle
-d'affichage imprime chaque morceau séparément :
+Constat initial : le type complexe n'existait que dans le vérificateur
+(`lsrc_*`), pas dans le modèle de valeurs de l'interpréteur : `val_type`,
+`val_str`, `val_add`, `val_mul`, `val_div`, `val_pow`, `val_cmp` n'avaient
+AUCUN tag complexe, et `eval_expr` n'avait pas de cas pour le nœud
+`(c re im)`. Conséquence : le nœud `c` tombait dans le « jeton inconnu »
+(consomme 1 jeton, rend 0) et la boucle d'affichage imprimait chaque morceau
+séparément :
 
-| Programme | Oracle | Self |
+| Programme | Oracle | Self (avant) |
 |---|---|---|
 | `>> 2+3i` | `2+3i` | 5 lignes `2 0 3 0 0` |
 | `>> i` | `i` | `0 0 0 1 0` |
@@ -411,9 +412,74 @@ d'affichage imprime chaque morceau séparément :
 | `>> type(2+3i)` | `complexe` | `entier` + `0 0` |
 
 Le RIR self conserve `(bin + (n 2) (c 0 3))` là où l'oracle replie en `(c 2 3)`.
-Détail du sujet déjà traité par un autre agent : ne pas dupliquer ici ; ce
-constat sert à confirmer que TOUT le type est absent, pas seulement
-l'affichage.
+
+### Correctif (`compilateur/moteur_complet.rose`, diff `complexes_moteur.diff`)
+
+`moteur_complet.rose` est la source UNIQUE du moteur auto-hébergé : le
+correctif profite donc à Rose standard ET à Mini Rose. Représentation :
+
+```
+complexe  =  "c:" + re + "|" + im        (re, im : valeurs i:/r:/f:)
+```
+
+Aucune composante numérique ne contient `|` : découpage non ambigu. Un
+imaginaire NUL se replie sur la partie réelle (`8+0i` → l'entier `8`).
+
+| Endroit | Ajout |
+|---|---|
+| `eval_expr` | branche `(c re im)` (consomme les 2 composantes + `)`) ; `lit_nombre` accepte `-N`, `N.M`, `N/M`, `NeK` comme jeton littéral |
+| `val_type` | `c` → `complexe` |
+| `val_str` | `c` → `cx_texte` : `2+3i`, `4i`, `i`, `-i`, `2-i` |
+| `val_add/sub/mul/div` | dispatch `cx_add/sub/mul/div` (arithmétique EXACTE en rationnels) |
+| `val_neg`, `val_pow` | `cx_neg`, `cx_pow` (puissance entière par carrés successifs) |
+| `call_prim` | `re`, `im`, `conj`, `modulus`, `arg` |
+| `cx_*` | module exact sur carré parfait sinon 18 décimales (`cx_isqrt` Newton bigint) ; `arg` = atan2 décimal (4 réductions + série, échelle 10^18) |
+
+### Preuve de parité
+
+`/tmp/opencode/complexes/parite.rose` : 36 expressions (littéraux, sommes,
+produits, quotients, puissances imaginaires, `re`/`im`/`conj`/`modulus`/`arg`,
+`type`, repliements `8+0i`, `i*i`, `5i-5i`). Sortie identique ORACLE vs moteur
+corrigé : **36/36**.
+
+### Mesures
+
+Ces mesures sont faites sur l'arbre au DÉBUT de la session
+(`b07f845`), avec `fix26.elf` construit depuis `moteur_complet.rose` + ce
+correctif :
+
+- Build shardé (`scripts/build_shards.sh --c0 fix25.elf --shards 4 --par 4`) :
+  460 s, ELF `fix26.elf` 4 077 901 o.
+- `rose verif` (oracle) sur la source modifiée : `vérifié`.
+- Batterie `tests_selfhost` (144 sources, nonces exécutables contre le cache
+  de résultat) : **144/144 sorties identiques** au moteur de référence
+  `base_engine.elf` (arbre courant d'alors, même build shardé, sans ce
+  correctif) ; rc identiques (137 rc=0, 7 erreurs connues). Vs fix25 :
+  143/144, seul `t35_factorielle` diffère — régression PRÉEXISTANTE de
+  l'arbre (`20!` tronqué à 2^60), déjà documentée §Parité plus bas.
+
+⚠ Depuis, HEAD a bougé (19 commits, dont `fd6cab4` « cadre par fonction ») :
+sur HEAD, le correctif REBASÉ est sémantiquement identique mais le moteur
+planté sur des programmes entiers SANS complexe. Ce n'est pas ce
+correctif : voir la section « T. Fragilité d'émission » ci-dessous. Le
+correctif est aussi fourni en diff contre `b07f845`
+(`/tmp/opencode/complexes/complexes_b07f845.diff`).
+
+### Divergences restantes connues (hors parité stricte)
+
+| Cas | Moteur corrigé | Oracle |
+|---|---|---|
+| `modulus(2+3i)` | `3.605551275463989293` (18 décimales) | `3.605551275463989` (f64 le plus court) |
+| `arg(2+3i)` | `0.982793723247328992` | `0.982793723247329` |
+| `1/(2+3i)` | `0.[153846]-0.[230769]i` (exact) | `0.15384615384615385-0.23076923076923078i` |
+| `-$a` | `-2-3i` | erreur « Unaire - sur un complexe » |
+| `$a ^ 2` | `-5+12i` | erreur « Puissance sur une base complexe » |
+| `$a == $a` | `vrai` | erreur « conversion vers entier impossible » |
+
+Le moteur corrigé est EXACT (rationnels) là où l'oracle passe en f64 : les
+décimales diffèrent au-delà de la précision f64. Artefacts :
+`/tmp/opencode/complexes/` (diff, parite.rose, oracle.out/apres.out/avant.out,
+batteries comparées).
 
 ## D. `supprimer(table, clé)` DÉTRUIT la table
 
@@ -590,6 +656,124 @@ qui expose les flottants au bug d'affichage F.
 | `-7 ^ -2` | erreur « 0^exposant négatif » | `1/49` | self juste |
 | `chaine(3.5)` | `3` | `7/2` | les deux faux (attendu `3.5`) |
 | `-1/2` (affichage) | `-1.5` | `-1.5` | PARTAGÉ, les deux faux |
+| `√2·√2` | `4` | `2` | self juste (l'oracle opère sur le radicande, §U) |
+| `√2·√8` | `16` | `4` | self juste |
+| `√2+√8` | `10` | `√18` | self juste |
+| `√8−√2` | `6` | `√2` | self juste |
+| `2·√2` | `4` | `√8` | self juste |
+| `√8/√2` | `4` | `2` | self juste |
+| `√2 == √2` | erreur de conversion | `vrai` | self juste |
+
+Les lignes `√` sont mesurées sur le moteur corrigé (ELF E4, 12/12/2026).
+
+## T. Fragilité d'émission sur HEAD : toute addition notable à `call_prim` casse `>> 1+2`
+
+**Constat daté : 12/12/2026, HEAD `fd6cab4`** (« vitesse : boucle
+canonique native, cadre par fonction 9 232 -> 1 616 o »). Ce n'est PAS un
+bug de complexes : le programme qui plante (`>> 1+2`) n'en contient aucun.
+
+Symptôme : un moteur construit par `scripts/build_shards.sh` depuis HEAD +
+une addition d'une vingtaine d'opérations à `call_prim` (les branches
+`re/im/conj/modulus/arg` du correctif complexes, par exemple) SEGFAUTE sur
+`>> 1+2`, `$z = 5; >> $z * 2`, `type($z)`… Mesure gdb : au point de plantage,
+`mcf_programme` vient de rendre une valeur NULLE (0) ; `longueur(0)`
+déréférence alors l'adresse 0 (`ldr x2,[x1]` avec x1=0, routine native
+`longueur`). Le programme entier `$z=5; >> $z*2` est replié par
+`mcf_programme` ; c'est son retour qui est nul.
+
+Témoins (même arbre, même chemin de build, sources dans
+`/tmp/opencode/complexes/`) :
+
+| Variante | Contenu ajouté | `>> 1+2` |
+|---|---|---|
+| `v0.rose` | 23 fonctions triviales | OK |
+| `v1.rose` | mes 23 helpers complexes, AUCUN dispatch | OK |
+| `v3.rose` | v1 + dispatch arithmétique (`val_*`) | OK |
+| `v4.rose` | v1 + branche `(c re im)` d'`eval_expr` | OK |
+| `v5d.rose` | v1 + UNE branche `re` dans `call_prim` | OK |
+| `v5.rose` | v1 + les 5 branches `re/im/conj/modulus/arg` | **SEGFAUTE** |
+| `v5e.rose` | idem, branches déplacées en FIN de `call_prim` | **SEGFAUTE** |
+| `v5b.rose` | v5 + 64 octets de marge de cadre | **SEGFAUTE** (le +64 déplace l'échec, ne le corrige pas) |
+| `v6.rose` | dispatch compact `cx_prim` (une seule branche) | **SEGFAUTE** |
+| `v7.rose` | dispatch déplacé dans `eval_expr` | **SEGFAUTE** |
+
+Preuves complémentaires : le code machine de `mcf_programme` est IDENTIQUE
+(à la relocalisation près) entre `v5` (plante) et `v5d` (marche), et toutes
+ses cibles d'appel se décalent d'une constante unique (2 920 octets) → aucun
+appel mal patché dans cette fonction. Aucune des branches ajoutées n'est
+exécutée par `>> 1+2` (vérifié : le RIR du moteur n'appelle jamais
+`re/im/conj/modulus/arg`). La sortie change donc selon la seule MISE EN PAGE
+du code émis.
+
+Conclusion : fragilité latente de l'émetteur G5 de HEAD (probablement liée
+au cadre par fonction de `fd6cab4`) ; à corriger dans l'émetteur avant
+d'ajouter du code à `call_prim`. Le correctif complexes est validé sur
+l'arbre d'avant ces commits (`b07f845`) : parité oracle 36/36 et
+144/144 tests_selfhost (section C).
+
+### Cause réelle (trouvée le 12/12) : espaces d'identifiants d'étiquettes qui se chevauchent
+
+Ce n'est PAS le cadre par fonction de `fd6cab4`. Trois producteurs
+d'étiquettes coexistaient dans l'émetteur :
+
+| Producteur | Formule | Plage sur un ELF du moteur |
+|---|---|---|
+| runtime (`$g5_lctr`) | compteur | 0 .. quelques centaines |
+| local (`g5_next`) | `(longueur($g5_code)+16)*64+k` | 1024 .. ~66 M |
+| fonctions/opérations (`$lc` de `g5_parse`) | `50000000 + n` | 50 000 000 .. 50 029 041 |
+
+Un ELF du moteur fait ~1,03 M de mots de code : `g5_next` dépasse donc
+50 M et CHEVAUCHE la plage des étiquettes d'opérations. `$g5_lbtabs` étant
+une table append-only où la dernière insertion gagne, une branche locale
+pouvait être réécrite vers l'étiquette d'une opération d'une AUTRE
+fonction.
+
+Preuves (12/12/2026) :
+- 6 branches de `mcf_programme` dans l'ELF `v5` visent hors de la
+  fonction (ex. `b.ne` vers `0x71e3e4` au lieu du code d'allocation
+  `0x6fb104`) ; dans la variante qui marche (`v5d`) les mêmes branches
+  visent DANS la fonction (décalages relatifs 4, 0x1e, 4, 0xf8, 4, 0x188).
+- ces 6 mots réécrits avec les décalages de `v5d` : `>> 7 * 6` rend 42 et
+  `>> 1 + 2 + 3` rend 6.
+- l'ELF reconstruit après correctif n'a AUCUNE branche hors fonction
+  (v5 : 6, v5d : 10) et `>> 1+2`, `>> 7*6`, `>> 1+2+3` passent
+  (`/tmp/opencode/build_fixlab/E1.elf`).
+
+Correctif (commit `a3b7afe`) : trois espaces DISJOINTS documentés dans
+`g5_parse` et `g5_next` — runtime sous ~1000 ; locales à partir de `1e9` ;
+fonctions/opérations à partir de `1e12` (marge : 62 Go de code avant tout
+chevauchement). Les deux bases sont multiples de 256, donc la distribution
+des seaux de `$g5_lbtabs` est inchangée.
+
+## U. Irrationnels `√n` : `racine` non câblée, affichage vide → CORRIGÉ (12/12/2026)
+
+Constat : `>> racine(2)` n'affichait RIEN (le repli `$g5_RL[14]` rendait 0 ;
+`type(racine(2))` = vide) et `racine(2) == racine(2)` rendait `vrai` par
+accident (deux 0). `v_irr`/`tv_irr_*` existaient dans le moteur mais
+n'étaient appelées nulle part.
+
+Correctif (représentation « chaine » de l'interpréteur) : tag `q`, valeur
+`"q:" + radicande` décimal. Un radicande carré parfait n'est jamais stocké
+(il devient l'entier exact).
+- `call_prim` : `racine` (carré parfait → entier ; sinon `q:n` ; radicande
+  négatif conservé tel quel, comme l'affichage `√-4` de l'oracle) ;
+- `val_type` → `irrationnel`, `val_str` → `√n`, `val_truth`, `val_neg` ;
+- `val_cmp` : √x vs √y par radicands, √x vs k via x vs k² ;
+- `val_add/sub/mul/div/pow` : arithmétique EXACTE quand le résultat reste
+  représentable (√x·√y = √(xy), √x/√y = √(xy)/y, √x±√y si xy est un carré,
+  k·√x = √(k²x), (√x)^(2m) = x^m…) ; sinon 0, comme la division par zéro ;
+- front-end : `-`, `*`, `/`, `^` acceptent irrationnel (type résolu à
+  l'exécution), comme `+` le faisait déjà.
+
+Mesures sur le moteur corrigé : `racine(2)`=√2, `racine(8)`=√8,
+`racine(4)`=2, `racine(9)`=3, `type`=irrationnel ; √2·√2=2, √2·√8=4,
+√2+√8=√18, √8−√2=√2, √2−√2=0, 2·√2=√8, √2/√2=1, √8/√2=2, (√2)²=2,
+(√2)³=√8.
+
+Écarts à l'oracle 0.1.93 (voir aussi section S) : l'oracle convertit le
+RADICANDE en f64 avant d'opérer, donc √2·√2 = 4, √2·√8 = 16, √2+√8 = 10,
+√8−√2 = 6, 2·√2 = 4, √8/√2 = 4, et `√2 == √2` LÈVE une erreur. Le moteur
+corrigé est mathématiquement exact là où l'oracle ne l'est pas.
 
 ## Correctifs prioritaires (ordre de gravité)
 
@@ -597,7 +781,7 @@ qui expose les flottants au bug d'affichage F.
 |---|---|---|---|
 | 1 | branche `afficher` | `call_prim` | section B (RIR) |
 | 2 | branches des 67 primitives manquantes (commencer par racine/pi/fraction/cles/valeurs/saisir/supprimer/re/im/conj/modulus) | `call_prim` | section A |
-| 3 | tag complexe complet | `val_*`, `eval_expr`, `call_prim` | section C |
+| 3 | tag complexe complet — **FAIT** (tag `c`, 12/12/2026) | `val_*`, `eval_expr`, `call_prim` | section C |
 | 4 | `supprimer` sans écraser la variable | `call_prim` + `exec_ops` | section D |
 | 5 | comparaison listes/tables | `val_cmp` | section E |
 | 6 | retirer les `+1` de `rat_dec` | `rat_dec` (2 endroits) | section F (prouvé) |
