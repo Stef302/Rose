@@ -115,6 +115,11 @@ jobs:
           Write-Host ("Setup vivant après 9 s : " + $vivant + " | état du job : " + $job.State)
           Write-Host "--- sortie du job :"
           Receive-Job $job -Keep 2>&1 | ForEach-Object { Write-Host $_ }
+          Write-Host ("raison du job : " + $job.ChildJobs[0].JobStateInfo.Reason)
+          if (Test-Path rose_setup_err.bin) {
+            $o = [System.IO.File]::ReadAllBytes("rose_setup_err.bin")
+            Write-Host ("rose_setup_err.bin : " + (($o | ForEach-Object { $_.ToString('x2') }) -join ' ') + " = " + [BitConverter]::ToUInt32($o, 0))
+          } else { Write-Host "rose_setup_err.bin absent" }
           $p = Get-Process -Name 'Rose-win-Setup' -ErrorAction SilentlyContinue | Select-Object -First 1
           Start-Sleep -Seconds 9
           $b = New-Object Drawing.Bitmap([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width, [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
