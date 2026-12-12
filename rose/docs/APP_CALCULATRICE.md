@@ -210,3 +210,121 @@ programme de test `t_ops` et l'interpréteur passent après correction.
 - **Backend** : l'abaissement reste limité aux entiers machine ; les valeurs
   Rose complètes (rationnels, bigint, listes, chaînes) demandent le runtime
   décrit dans `BACKEND_ARM_ROSE.md` §9.6.
+
+## 10. Rose Studio v2 (état du 12/12/2026)
+
+_Sources de ce chantier : `/tmp/opencode/app_rose2/` (volatil). Aucun fichier
+du dépôt n'est modifié, hors cette section. Chaine reproductible :
+`build2.sh` (interpréteur → Thumb, oracle hôte, UI, captures, `.nwa`), les
+étapes Rose sous `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`._
+
+### 10.1 Palette : rouge vif + lime, aucun bleu
+
+| Usage | RGB565 | Rendu |
+|---|---|---|
+| fond | `0x0000` | noir |
+| texte courant | `0xFFFF` | blanc |
+| en-têtes | `0xF800` | barre rouge, texte blanc, « v2 » en lime clair |
+| mots-clés | `0xF800` | rouge vif |
+| opérateurs | `0xA000` | rouge sombre |
+| nombres | `0x07E0` | lime |
+| chaînes | `0xB7E0` | lime clair |
+| curseur | `0x07E0` | barre lime 2×13 px |
+| sélection | `0x07E0` + `0x0000` | fond lime, texte noir |
+| commentaires | `0x8410` | gris |
+| erreurs | `0xF800` | rouge |
+| résultats `= n` | `0x07E0` | lime |
+
+Vérification sur l'ensemble des captures : les seules couleurs émises sont
+`{0x0000, 0x4208, 0x07E0, 0x8410, 0xA000, 0xB7E0, 0xF800, 0xFFFF}` et aucune
+n'a un composant bleu dominant (`b > max(r,g)+4` : 0 occurrence).
+
+### 10.2 Fonctionnalités ajoutées
+
+- **Menu principal** : Éditeur / Exemples / Aide / À propos (`HAUT`/`BAS` choix,
+  `OK` validation, `BACK` quitter).
+- **Exemples intégrés** (5) : factorielle, fibonacci, boucle, si/sinon,
+  tant_que ; `OK` charge l'exemple dans l'éditeur.
+- **Exécution** (`EXE`) avec panneau de sortie : résultats `= n` en lime,
+  erreur `erreur n` en rouge ; les 6 dernières valeurs sont affichées avec un
+  marqueur `...` en cas de troncature.
+- **Défilement vertical** de l'éditeur (7 lignes visibles, suivi du curseur).
+- **Curseur clignotant** : `eadk_event_get` avec un délai de 400 ms ; sous qemu,
+  un événement `TIC` du rejeu alterne curseur affiché / masqué (deux captures).
+- **Sélection** : `MAJ+GAUCHE/DROITE` étend la sélection sur la ligne, effacée
+  par `BACKSPACE` ou remplacée à la saisie ; rendu fond lime / texte noir.
+- **Mémoire douce** : le script est sauvegardé en quittant l'éditeur et
+  restauré en y revenant (mémoire statique de l'app). Une relance *froide* ne
+  peut pas le conserver : l'API EADK n'offre que des données externes en
+  lecture seule (`extern const char* eadk_external_data`) et pas de stockage
+  inscriptible ; le runtime ne le permet donc pas (voir 10.6).
+- **Aide** : écran listant la syntaxe réellement supportée.
+- **Interpréteur** (`app.rose`, toujours écrit en Rose et abaissé en Thumb) :
+  ajout de `si … sinon …`, de `%`, de `et`/`ou` et des commentaires `#` ;
+  `>> expr` n'affiche plus rien après une erreur (ex. `>> 5 / 0` → `erreur 2`).
+
+### 10.3 Captures par écran (qemu ARM, EADK simulée)
+
+Toutes dans `/tmp/opencode/app_rose2/` (PNG 640×480, rendu du rejeu EADK) :
+
+| Écran | Capture | Contenu clé |
+|---|---|---|
+| Menu principal | `ecran_menu_000.png` | 4 entrées, « Editeur » sélectionné |
+| Exemples | `ecran_exemples_002.png` | 5 exemples + descriptions |
+| Aide | `ecran_aide_003.png` | syntaxe supportée |
+| À propos | `ecran_apropos_004.png` | « ROSE STUDIO v2 », palette |
+| Éditeur coloré | `ecran_edition_019.png` | `si x > 3 { >> 12 }` |
+| Couleurs (chaîne) | `ecran_couleurs_022.png` | mot-clé, nombres, opérateurs, chaîne |
+| Sélection | `ecran_selection_006.png` | `bc` en fond lime |
+| Curseur affiché / masqué | `ecran_curseur_003.png` / `ecran_curseur_002.png` | barre lime présente / absente |
+| Défilement | `ecran_defilement_011.png` | « ligne 9 », script défilé |
+| Mémoire douce | `ecran_sauvegarde_008.png` | `a = 7` restauré après menu → éditeur |
+| Exéc. factorielle | `ecran_exec_factorielle_004.png` | `= 120` |
+| Exéc. fibonacci | `ecran_exec_fibonacci_005.png` | `= 0 1 1 2 3 5` |
+| Exéc. boucle | `ecran_exec_boucle_006.png` | `= 0 1 4 9 16` |
+| Exéc. si/sinon | `ecran_exec_si_sinon_007.png` | `= 200` puis `= 7` |
+| Exéc. tant_que | `ecran_exec_tant_que_008.png` | `= 3 2 1` |
+| Erreur | `ecran_erreur_010.png` | `erreur 2` (division par zéro) |
+
+Les sorties des exemples sont produites par le même interpréteur Rose abaissé
+en Thumb, exécuté sous qemu ; elles sont relues dans le texte des trames
+(`capture_exec_*.txt`). `test_interp.elf` (4 scripts, comparaisons incluses)
+sort avec le code 0, et l'oracle hôte (`h_aot`, même `app.rose` sur le moteur
+Rose) redonne `7`, `0 1 2`, `42 9`, `2`.
+
+### 10.4 `.nwa` final
+
+```
+$ nwlink nwa-name rose_studio.nwa
+Rose Studio
+$ nwlink nwa-bin rose_studio.nwa rose_studio.bin    # OK, 17 008 o
+$ nwlink nwa-elf rose_studio.nwa rose_studio.elf    # OK
+```
+
+- `rose_studio.nwa` : 25 004 o, sha256 `08ab4b13fe76fae2b7ef002ef6c7c297198104e73fb0f0bb43e9dcc3a18172e5`
+- `rose_studio.bin` : 17 008 o, sha256 `a9b3dfc2875cd6701d0168188ee5c98fcc715f15f4d9dce2a1822c07a66eea15`
+- code Thumb de l'interpréteur : `rose_app.o` = 8 428 o (code 7 046 o)
+- dans l'ELF final, les seuls `svc` sont `#0x14` (affichage) et `#0x17`
+  (événements) ; `_userland_trampoline_address` = `0x90010030`.
+
+### 10.5 Diffs d'encodeurs
+
+**Aucun nouveau diff.** Les deux correctifs du v1 sont déjà dans le dépôt :
+`diff compilateur/emetteur_thumb_arm.rose /tmp/opencode/app_rose2/…` et idem
+pour `abaissement_rir_arm.rose` sont vides. Les ajouts de la v2 (`sinon`, `%`,
+`et`/`ou`, commentaires) n'utilisent que des abaissements existants
+(`sdiv`+`mls`, `ands`/`orrs`, `cmp`/`cs`, sauts déjà couverts).
+
+### 10.6 Ce qui reste
+
+- **Matériel** : toujours aucune calculatrice branchée ; validation `nwlink`
+  + qemu/EADK simulée seulement (`nwlink install-nwa` à faire).
+- **Persistance froide** : impossible avec l'API EADK actuelle (données
+  externes en lecture seule) ; la mémoire douce ne survit qu'à la session.
+  Un `.noinit` ou un stockage inscriptible d'un futur runtime pourrait s'y
+  brancher sans changer l'UI (`sauvegarder_script`/`restaurer_script`).
+- **Interpréteur** : `^`, fonctions utilisateur, chaînes interprétées ;
+  valeurs entières 32 bits seulement.
+- **Éditeur** : défilement horizontal, couper/coller, multi-lignes pour la
+  sélection.
+- **Performance** : un `draw_string` par caractère ; à mesurer sur l'appareil.
