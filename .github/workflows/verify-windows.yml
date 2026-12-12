@@ -146,3 +146,18 @@ jobs:
         with:
           name: capture-setup
           path: setup_screen.png
+
+      - name: Diagnostic formats PE (temporaire)
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          foreach ($f in 'diag_engine.exe','diag_oldsetup.exe','diag_test0.exe') {
+            Invoke-WebRequest -Uri "https://github.com/Stef302/Rose/releases/download/v0.1.98-fix6/$f" -OutFile $f
+            try {
+              $p = Start-Process -FilePath ".\$f" -PassThru -RedirectStandardOutput "$f.out" -RedirectStandardError "$f.err"
+              Start-Sleep -Seconds 3
+              Write-Host ("$f : LANCE (HasExited=" + $p.HasExited + ")")
+              if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+            } catch { Write-Host ("$f : REJETE - " + $_.Exception.Message) }
+          }
