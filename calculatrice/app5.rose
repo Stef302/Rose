@@ -388,7 +388,27 @@ fn facteur(script: liste<entier>, n: entier) -> entier {
 # Pas de récursion mutuelle : chaque niveau rappelle expr_p(minp+1).
 fn expr_p(script: liste<entier>, n: entier, minp: entier) -> entier {
   si (rc_entre_eval() == 0) { retour 0 }
-  $g = facteur(script, n)
+  saute_esp(script, n)
+  # « non expr » : mot-clé Rose, de précédence comprise ENTRE « et/ou » (0) et
+  # les comparaisons (1) : l'opérande est donc expr_p(1). Un identifiant qui
+  # commence par « non » (nonx, nonce…) n'est pas le mot-clé : même règle de
+  # plus longue prise que mot_code (lettres minuscules et « _ »).
+  $pn = pos()
+  $est_non = 0
+  si (minp <= 1) {
+    si (ch(script, $pn, n) == 110 et ch(script, $pn + 1, n) == 111 et ch(script, $pn + 2, n) == 110) {
+      $sn = ch(script, $pn + 3, n)
+      si (($sn < 97 ou $sn > 122) et $sn != 95) { $est_non = 1 }
+    }
+  }
+  $g = 0
+  si ($est_non == 1) {
+    avance($pn + 3)
+    $vn = expr_p(script, n, 1)
+    si (rv_truth($vn) != 0) { $g = rv_int(0) } sinon { $g = rv_int(1) }
+  } sinon {
+    $g = facteur(script, n)
+  }
   $continuer = 1
   tant_que ($continuer == 1 et rc_arret() == 0) {
     saute_esp(script, n)
@@ -402,9 +422,16 @@ fn expr_p(script: liste<entier>, n: entier, minp: entier) -> entier {
     si ($c == 33 et ch(script, $p + 1, n) == 61) { $est = 1 }
     si ($c == 101 et ch(script, $p + 1, n) == 116) { $est = 2 }   # et
     si ($c == 111 et ch(script, $p + 1, n) == 117) { $est = 2 }   # ou
+    # « div » : division entière, même précédence que « * » ; plus longue
+    # prise : div_ent(a, b) reste un identifiant de fonction.
+    si ($c == 100 et ch(script, $p + 1, n) == 105 et ch(script, $p + 2, n) == 118) {
+      $s3 = ch(script, $p + 3, n)
+      si (($s3 < 97 ou $s3 > 122) et $s3 != 95) { $est = 3 }
+    }
     $prec = 1
     si ($c == 43 ou $c == 45) { $prec = 2 }
     si ($c == 42 ou $c == 47 ou $c == 37) { $prec = 3 }
+    si ($est == 3) { $prec = 3 }
     si ($c == 94) { $prec = 4 }
     si ($est == 2) { $prec = 0 }
     si ($est != 0 et $prec >= minp) {
@@ -413,6 +440,7 @@ fn expr_p(script: liste<entier>, n: entier, minp: entier) -> entier {
         si (ch(script, $p + 1, n) == 61) { $long = 2 }
       }
       si ($est == 2) { $long = 2 }
+      si ($est == 3) { $long = 3 }
       avance($p + $long)
       # « ^ » associe à DROITE (2^3^2 = 2^9 = 512) : même précédence à droite
       si ($c == 94) { $d = expr_p(script, n, $prec) } sinon { $d = expr_p(script, n, $prec + 1) }
@@ -425,6 +453,9 @@ fn expr_p(script: liste<entier>, n: entier, minp: entier) -> entier {
       }
       si ($c == 47) {
         si (rv_est_zero($d) == 1) { rc_err(2) } sinon { $g = rv_div($g, $d) }
+      }
+      si ($est == 3) {
+        si (rv_est_zero($d) == 1) { rc_err(2) } sinon { $g = rv_div_ent($g, $d) }
       }
       si ($est == 2) {
         si ($c == 101) {

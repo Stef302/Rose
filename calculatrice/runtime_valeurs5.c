@@ -206,6 +206,18 @@ int rv_div(int a, int b) {
   if (!est_nombre(a) || !est_nombre(b)) return faute(1);
   return arith(a, b, 3);            /* division EXACTE (2.5 pour 10/4) */
 }
+/* « div » de Rose : division ENTIERE, quotient PLANCHER (vers -infini),
+ * comme bdiv du moteur : -7 div 2 = -4, 7 div -2 = -4. */
+int rv_div_ent(int a, int b) {
+  int x, y, q;
+  if (!est_int(a) || !est_int(b)) return faute(1);
+  x = brut(a);
+  y = brut(b);
+  if (y == 0) return faute(2);
+  q = x / y;
+  if ((x % y != 0) && ((x < 0) != (y < 0))) q--;
+  return encode(q);
+}
 int rv_mod(int a, int b) {
   int x, y, r;
   if (!est_int(a) || !est_int(b)) return faute(1);

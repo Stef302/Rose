@@ -1,0 +1,16 @@
+>> non 0
+>> non 1
+>> non 2 == 3
+>> 7 div 2
+>> -7 div 2
+>> 7 div -2
+>> -7 div -2
+>> 100 div 10 + 3
+>> 2 + 3 div 2
+fn div_ent(a, b) { retour a div b }
+>> div_ent(9, 2)
+x = 5
+>> non x == 4
+>> non x == 5
+>> 42
+>> 7 div 0
