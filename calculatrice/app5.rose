@@ -1,0 +1,458 @@
+# app.rose -- mini-interpréteur Rose pour l'app calculatrice NumWorks.
+#
+# Sous-ensemble exécuté :
+#   littéraux entiers, variables a..z, + - * / % et parenthèses,
+#   comparaisons < <= > >= == !=, et / ou,
+#   >> expr      (affiche une valeur)
+#   x = expr     (affecte une variable)
+#   si expr { ... } sinon { ... }
+#   tant_que expr { ... }
+#   # commentaire jusqu'à la fin de la ligne
+#
+# ABI de `executer` :
+#   executer(script, n) -> entier (0)
+#   `script` = liste Rose d'entiers 32 bits (codes de caractères),
+#   index 1..n, index 0 = porteuse (convention Rose), n = dernier index.
+#   L'état mutable (position, variables, sorties, erreurs) est fourni par le
+#   runtime rc_* (C sur la calculatrice) : Rose 0.1.98 n'a pas d'affectation
+#   par index, donc la table de variables ne peut pas vivre dans une liste Rose.
+#   Sur ARM, `script[i]` est abaissé en ldr [base + i*4].
+
+fn ch(script: liste<entier>, ix: entier, n: entier) -> entier {
+  si (ix < 1 ou ix > n) { retour 0 }
+  retour script[ix]
+}
+
+fn pos() -> entier { retour rc_pos() }
+fn avance(p: entier) -> entier { retour rc_set(p) }
+
+# Saute les espaces à partir d'une position, sans toucher à la position.
+fn saute_depuis(script: liste<entier>, n: entier, q: entier) -> entier {
+  $c = ch(script, $q, $n)
+  tant_que ($c == 32 ou $c == 9) {
+    $q = $q + 1
+    $c = ch(script, $q, $n)
+  }
+  retour $q
+}
+
+# Saute les espaces de la position courante et la met à jour.
+fn saute_esp(script: liste<entier>, n: entier) -> entier {
+  $p = pos()
+  $p = saute_depuis(script, n, $p)
+  avance($p)
+  retour $p
+}
+
+# Comme saute_depuis, mais franchit aussi les fins de ligne et les commentaires
+# « # … » (niveau instruction).
+fn saute_blanc_depuis(script: liste<entier>, n: entier, q: entier) -> entier {
+  $c = ch(script, $q, $n)
+  tant_que ($c == 32 ou $c == 9 ou $c == 10 ou $c == 13 ou $c == 35) {
+    si ($c == 35) {
+      tant_que ($c != 10 et $q <= n) {
+        $q = $q + 1
+        $c = ch(script, $q, $n)
+      }
+    } sinon {
+      $q = $q + 1
+      $c = ch(script, $q, $n)
+    }
+  }
+  retour $q
+}
+
+fn saute_blanc(script: liste<entier>, n: entier) -> entier {
+  $p = pos()
+  $p = saute_blanc_depuis(script, n, $p)
+  avance($p)
+  retour $p
+}
+
+fn nombre(script: liste<entier>, n: entier) -> entier {
+  saute_esp(script, n)
+  $p = pos()
+  $v = 0
+  $c = ch(script, $p, n)
+  tant_que ($c >= 48 et $c <= 57) {
+    $v = $v * 10 + ($c - 48)
+    $p = $p + 1
+    $c = ch(script, $p, n)
+  }
+  avance($p)
+  retour rv_int($v)
+}
+
+# Suffixe d'un primaire : t[i] (indice sur une table ou une chaine).
+fn postfixe(script: liste<entier>, n: entier, v: entier) -> entier {
+  $cont = 1
+  tant_que ($cont == 1) {
+    $s = pos()
+    $r = saute_depuis(script, n, $s)
+    si (ch(script, $r, n) == 91) {
+      avance($r + 1)
+      $ix = expr(script, n)
+      saute_esp(script, n)
+      $q = pos()
+      si (ch(script, $q, n) == 93) { avance($q + 1) }
+      $v = rv_index($v, $ix)
+    } sinon {
+      $cont = 0
+    }
+  }
+  retour $v
+}
+
+fn facteur(script: liste<entier>, n: entier) -> entier {
+  saute_esp(script, n)
+  $p = pos()
+  $c = ch(script, $p, n)
+  si ($c == 40) {
+    avance($p + 1)
+    $v = expr(script, n)
+    saute_esp(script, n)
+    $q = pos()
+    si (ch(script, $q, n) == 41) { avance($q + 1) }
+    retour postfixe(script, n, $v)
+  }
+  si ($c >= 48 et $c <= 57) { retour nombre(script, n) }
+  si ($c == 34) {
+    avance($p + 1)
+    $debut_ch = rv_str_debut()
+    $q = pos()
+    $p0 = $q
+    $d = ch(script, $q, n)
+    tant_que ($d != 34 et $q <= n) {
+      rv_str_ajoute($d)
+      $q = $q + 1
+      $d = ch(script, $q, n)
+    }
+    avance($q + 1)
+    retour rv_str_cree($debut_ch, $q - $p0)
+  }
+  si ($c == 91) {
+    avance($p + 1)
+    $base_tab = rv_tab_debut()
+    $nb_el = 0
+    saute_esp(script, n)
+    $q = pos()
+    si (ch(script, $q, n) != 93) {
+      rv_tab_ajoute(expr(script, n))
+      $nb_el = $nb_el + 1
+      saute_esp(script, n)
+      $q = pos()
+      tant_que (ch(script, $q, n) == 44) {
+        avance($q + 1)
+        rv_tab_ajoute(expr(script, n))
+        $nb_el = $nb_el + 1
+        saute_esp(script, n)
+        $q = pos()
+      }
+    }
+    si (ch(script, $q, n) == 93) { avance($q + 1) }
+    retour postfixe(script, n, rv_tab_cree($base_tab, $nb_el))
+  }
+  si ($c >= 97 et $c <= 122) {
+    si ($c == 108 et ch(script, $p+1, n) == 111) {
+      si (ch(script, $p+2, n) == 110 et ch(script, $p+3, n) == 103) {
+        si (ch(script, $p+4, n) == 117 et ch(script, $p+5, n) == 101) {
+          si (ch(script, $p+6, n) == 117 et ch(script, $p+7, n) == 114) {
+            si (ch(script, $p+8, n) == 40) {
+              avance($p + 9)
+              $a = expr(script, n)
+              saute_esp(script, n)
+              $q = pos()
+              si (ch(script, $q, n) == 41) { avance($q + 1) }
+              retour rv_longueur($a)
+            }
+          }
+        }
+      }
+    }
+    # appel d'une fonction utilisateur : f(arg1, arg2) (etape 3)
+    si (rc_fn_existe($c) == 1) {
+      $qf = saute_depuis(script, n, $p + 1)
+      si (ch(script, $qf, n) == 40) {
+        avance($qf + 1)
+        $npf = rc_fn_np($c)
+        $kf = 0
+        saute_esp(script, n)
+        si (ch(script, pos(), n) != 41) {
+          tant_que ($kf < $npf) {
+            si ($kf > 0) {
+              $qq = pos()
+              si (ch(script, $qq, n) == 44) { avance($qq + 1) }
+            }
+            rc_arg_pose($kf, expr(script, n))
+            $kf = $kf + 1
+          }
+        }
+        saute_esp(script, n)
+        $qq = pos()
+        si (ch(script, $qq, n) == 41) { avance($qq + 1) }
+        $apres = pos()
+        rc_appel_entree($c)
+        $kf = 0
+        tant_que ($kf < $npf) {
+          rc_appel_param($kf, rc_arg_lire($kf))
+          $kf = $kf + 1
+        }
+        rc_retour_efface()
+        avance(rc_fn_debut($c))
+        bloc(script, n)
+        $rf = rc_retour_valeur()
+        rc_retour_efface()
+        rc_appel_sortie()
+        avance($apres)
+        retour postfixe(script, n, $rf)
+      }
+    }
+    avance($p + 1)
+    retour postfixe(script, n, rc_var_get($c))
+  }
+  rc_err(1)
+  avance($p + 1)
+  retour 0
+}
+
+# Expression par précédence : 1 = comparaisons, 2 = + -, 3 = * /.
+# Pas de récursion mutuelle : chaque niveau rappelle expr_p(minp+1).
+fn expr_p(script: liste<entier>, n: entier, minp: entier) -> entier {
+  $g = facteur(script, n)
+  $continuer = 1
+  tant_que ($continuer == 1) {
+    saute_esp(script, n)
+    $p = pos()
+    $c = ch(script, $p, n)
+    $est = 0
+    si ($c == 43 ou $c == 45 ou $c == 42 ou $c == 47 ou $c == 60 ou $c == 62) { $est = 1 }
+    si ($c == 37) { $est = 1 }
+    si ($c == 61 et ch(script, $p + 1, n) == 61) { $est = 1 }
+    si ($c == 33 et ch(script, $p + 1, n) == 61) { $est = 1 }
+    si ($c == 101 et ch(script, $p + 1, n) == 116) { $est = 2 }   # et
+    si ($c == 111 et ch(script, $p + 1, n) == 117) { $est = 2 }   # ou
+    $prec = 1
+    si ($c == 43 ou $c == 45) { $prec = 2 }
+    si ($c == 42 ou $c == 47 ou $c == 37) { $prec = 3 }
+    si ($est == 2) { $prec = 0 }
+    si ($est != 0 et $prec >= minp) {
+      $long = 1
+      si ($c == 60 ou $c == 62 ou $c == 61 ou $c == 33) {
+        si (ch(script, $p + 1, n) == 61) { $long = 2 }
+      }
+      si ($est == 2) { $long = 2 }
+      avance($p + $long)
+      $d = expr_p(script, n, $prec + 1)
+      si ($c == 43) { $g = rv_add($g, $d) }
+      si ($c == 45) { $g = rv_sub($g, $d) }
+      si ($c == 42) { $g = rv_mul($g, $d) }
+      si ($c == 37) {
+        si (rv_est_zero($d) == 1) { rc_err(2) } sinon { $g = rv_mod($g, $d) }
+      }
+      si ($c == 47) {
+        si (rv_est_zero($d) == 1) { rc_err(2) } sinon { $g = rv_div($g, $d) }
+      }
+      si ($est == 2) {
+        si ($c == 101) {
+          si (rv_truth($g) != 0 et rv_truth($d) != 0) { $g = rv_int(1) } sinon { $g = rv_int(0) }
+        } sinon {
+          si (rv_truth($g) != 0 ou rv_truth($d) != 0) { $g = rv_int(1) } sinon { $g = rv_int(0) }
+        }
+      }
+      si ($c == 60) {
+        si ($long == 2) { $g = rv_le($g, $d) } sinon { $g = rv_lt($g, $d) }
+      }
+      si ($c == 62) {
+        si ($long == 2) { $g = rv_ge($g, $d) } sinon { $g = rv_gt($g, $d) }
+      }
+      si ($c == 61) { $g = rv_eq($g, $d) }
+      si ($c == 33) { $g = rv_ne($g, $d) }
+    } sinon {
+      $continuer = 0
+    }
+  }
+  retour $g
+}
+
+fn expr(script: liste<entier>, n: entier) -> entier {
+  retour expr_p(script, n, 0)
+}
+
+# Passe le bloc ouvert à p (juste après « { ») et rend la position après « } ».
+fn sauter_bloc(script: liste<entier>, n: entier, p: entier) -> entier {
+  $prof = 1
+  tant_que ($prof > 0 et $p <= n) {
+    $c = ch(script, $p, n)
+    si ($c == 123) { $prof = $prof + 1 }
+    si ($c == 125) { $prof = $prof - 1 }
+    $p = $p + 1
+  }
+  retour $p
+}
+
+fn bloc(script: liste<entier>, n: entier) -> entier {
+  $fin = 0
+  tant_que ($fin == 0) {
+    saute_blanc(script, n)
+    $p = pos()
+    si ($p > n) {
+      $fin = 1
+    } sinon {
+      si (ch(script, $p, n) == 125) {
+        avance($p + 1)
+        $fin = 1
+      }
+    }
+    si ($fin == 0) {
+      instruction(script, n)
+      si (rc_retour_actif() == 1) { $fin = 1 }
+    }
+  }
+  retour 0
+}
+
+# 1 si le mot « sinon » commence à la position p.
+fn est_sinon(script: liste<entier>, n: entier, p: entier) -> entier {
+  si (ch(script, $p, n) == 115 et ch(script, $p + 1, n) == 105 et
+      ch(script, $p + 2, n) == 110 et ch(script, $p + 3, n) == 111 et
+      ch(script, $p + 4, n) == 110) {
+    retour 1
+  }
+  retour 0
+}
+
+fn instruction(script: liste<entier>, n: entier) -> entier {
+  # Etape 2 : entre deux instructions de premier niveau, aucune valeur n'est
+  # en vol : on peut compacter l'arène sur les seules racines (variables +
+  # sorties). Les boucles de premier niveau récupèrent à chaque itération.
+  si (rc_profondeur() == 0) { rv_recupere() }
+  si (rc_tick() == 1) {
+    avance(n)
+    retour 0
+  }
+  saute_blanc(script, n)
+  $p = pos()
+  si ($p > n) { retour 0 }
+  $c = ch(script, $p, n)
+  # fn nom(p1, p2) { ... } : definition, le corps n'est pas execute
+  si ($c == 102 et ch(script, $p + 1, n) == 110) {
+    avance($p + 2)
+    saute_blanc(script, n)
+    $nom = ch(script, pos(), n)
+    avance(pos() + 1)
+    $q = pos()
+    $np = 0
+    $paq = 0
+    $mult = 1
+    tant_que ($q <= n et ch(script, $q, n) != 41) {
+      $cc = ch(script, $q, n)
+      si ($cc >= 97 et $cc <= 122 et $np < 3) {
+        $paq = $paq + $cc * $mult
+        $mult = $mult * 256
+        $np = $np + 1
+      }
+      $q = $q + 1
+    }
+    avance($q + 1)
+    saute_blanc(script, n)
+    $q2 = pos()
+    si (ch(script, $q2, n) == 123) {
+      rc_fn_def($nom * 16 + $np, $q2 + 1, $paq)
+      avance(sauter_bloc(script, n, $q2 + 1))
+    }
+    retour 0
+  }
+  # retour expr (dans un corps de fonction)
+  si ($c == 114 et ch(script, $p + 1, n) == 101 et ch(script, $p + 2, n) == 116) {
+    avance($p + 6)
+    rc_retour(expr(script, n))
+    retour 0
+  }
+  # >> expr
+  si ($c == 62) {
+    si (ch(script, $p + 1, n) == 62) {
+      avance($p + 2)
+      $v = expr(script, n)
+      si (rc_erreur() == 0) { rc_emit($v) }
+      retour 0
+    }
+  }
+  # si cond { ... } sinon { ... }
+  si ($c == 115) {
+    si (ch(script, $p + 1, n) == 105 et ch(script, $p + 2, n) != 110) {
+      avance($p + 2)
+      $cond = expr(script, n)
+      saute_blanc(script, n)
+      $q = pos()
+      si (ch(script, $q, n) == 123) { avance($q + 1) }
+      si (rv_truth($cond) != 0) {
+        bloc(script, n)
+        si (rc_retour_actif() == 1) { retour 0 }
+        # un « sinon » qui suit le bloc exécuté est sauté
+        saute_blanc(script, n)
+        $r = pos()
+        si (est_sinon(script, n, $r) == 1) {
+          avance($r + 5)
+          saute_blanc(script, n)
+          $q2 = pos()
+          si (ch(script, $q2, n) == 123) { avance(sauter_bloc(script, n, $q2 + 1)) }
+        }
+      } sinon {
+        avance(sauter_bloc(script, n, $q + 1))
+        saute_blanc(script, n)
+        $r = pos()
+        si (est_sinon(script, n, $r) == 1) {
+          avance($r + 5)
+          saute_blanc(script, n)
+          $q2 = pos()
+          si (ch(script, $q2, n) == 123) { avance($q2 + 1) }
+          bloc(script, n)
+          si (rc_retour_actif() == 1) { retour 0 }
+        }
+      }
+      retour 0
+    }
+  }
+  # tant_que cond { ... }
+  si ($c == 116) {
+    si (ch(script, $p + 1, n) == 97) {
+      avance($p + 8)
+      $cond = expr(script, n)
+      saute_blanc(script, n)
+      $q = pos()
+      si (ch(script, $q, n) == 123) { avance($q + 1) }
+      si (rv_truth($cond) != 0) {
+        bloc(script, n)
+        si (rc_retour_actif() == 1) { retour 0 }
+        avance($p)
+      } sinon {
+        avance(sauter_bloc(script, n, $q + 1))
+      }
+      retour 0
+    }
+  }
+  # x = expr
+  si ($c >= 97 et $c <= 122) {
+    $q = saute_depuis(script, n, $p + 1)
+    si (ch(script, $q, n) == 61) {
+      avance($q + 1)
+      rc_var_set($c, expr(script, n))
+      retour 0
+    }
+  }
+  rc_emit($p)
+  rc_err(3)
+  avance($p + 1)
+  retour 0
+}
+
+fn executer(script: liste<entier>, n: entier) -> entier {
+  avance(1)
+  $p = 1
+  tant_que ($p <= n) {
+    instruction(script, n)
+    si (rc_retour_actif() == 1) { retour 0 }
+    $p = pos()
+  }
+  retour 0
+}

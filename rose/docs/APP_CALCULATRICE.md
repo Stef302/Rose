@@ -592,3 +592,147 @@ sans récupération.
   branchée) : `nwlink` + qemu/EADK simulée seulement.
 - Le programme classique COMPLET (§11.3) ne tourne pas encore : il manque `fn`
   (étape 3) et les grands nombres au-delà de 2^30 (étape 4).
+
+## 12. Étapes 2 et 3 : arène à récupération, fonctions utilisateur, captures (12/12/2026)
+
+_État daté. Sources finales, diffs, captures et `.nwa` : `/tmp/opencode/arm5/`
+(volatil). Aucun fichier du dépôt modifié hors cette section : les deux diffs
+sont des copies prêtes à appliquer sur `calculatrice/app4.rose` et
+`calculatrice/runtime_valeurs.c`. Outils : C0 0.1.98 (`fix25.elf`),
+`qemu-arm-static`, `llvm-mc`/`llvm-objdump`, `nwlink`. Les AOT tournent sous
+`systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`._
+
+L'étape 1 (§11.6) saturait l'arène de 4 096 mots / 128 objets : `arene_600`
+finissait en `erreur 4`. Cette section livre **l'étape 2** (arène à
+récupération), **l'étape 3** (fonctions utilisateur `fn`), et les **captures
+d'écran réelles** de Rose Studio avec ces deux étapes.
+
+### 12.1 Étape 2 : récupération par marquage + compactage
+
+Principe (dans `runtime_valeurs5.c`, copie de `runtime_valeurs.c`) :
+
+- **Points sûrs** : entre deux instructions de *premier niveau* seulement
+  (`rc_profondeur() == 0`), c'est-à-dire quand aucune valeur n'est en vol dans
+  l'interpréteur. Une boucle de premier niveau récupère donc à *chaque*
+  itération.
+- **Racines** : les 26 variables `a..z` du cadre courant + les sorties
+  (`rc_racines`/`rc_racines_pose` dans `runtime_app5.c`).
+- **Marquage** des objets atteignables depuis les racines (pile explicite,
+  sans récursion), en suivant les éléments des tables.
+- **Compactage** des descripteurs et des mots d'arène dans l'ordre des anciens
+  indices : la destination d'un objet est toujours ≤ sa source, donc la copie
+  sur place est sûre ; les poignées contenues dans les tables et dans les
+  racines sont traduites (`ancien indice → nouvel indice`).
+
+Le coût vivant est celui du jeu de racines, pas de l'historique : le pic
+mesuré retombe à **24 mots / 3 objets** quel que soit le nombre d'itérations.
+
+Mesures qemu (`bench_valeurs5.elf`, extrait de `captures_valeurs5.txt`) :
+
+| Programme | Étape 1 (§11.6) | Étapes 2+3 |
+|---|---|---|
+| `arene_100` | pic 800 mots, 100 objets | **pic 24 mots, 3 objets**, 304 reprises |
+| `arene_600` | **erreur 4** (pic 4096, 128 objets) | **600**, pic 24, 1 804 reprises |
+| `arene_2000` | — | **2 000**, pic 24, 6 004 reprises |
+| `arene_5000` | — | **5 000**, pic 24, 15 004 reprises |
+| `arene_vivant` (`a="un"`, `b="deux"` vivants pendant 900 créations) | — | `undeux 900` |
+| `arene_table2` (table `[k,"ab","cd"]` 600 fois) | — | `600` |
+| `arene_imbrique` (`t=[[k,k+1],"xy"]` 400 fois puis `t[0][1]`) | — | `400` |
+
+Un programme qui saturait passe donc, et bien au-delà de `arene_600` : 5 000
+itérations avec un pic constant de 24 mots.
+
+**Bug réel trouvé au passage** : le littéral de table de l'étape 1 écrivait ses
+éléments dans l'arène *au fil de l'eau* ; un élément qui alloue (chaîne, table
+imbriquée) écrasait les mots déjà écrits de la table en cours (`t = ["ab", 1]`
+donnait `t[1]` faux, `[[1,2],"xy"]` était corrompu). Correction : les éléments
+sont empilés dans une zone de transit (`g_stage`) et recopiés en bloc par
+`rv_tab_cree` ; la pile de transit gère l'imbrication.
+
+### 12.2 Étape 3 : fonctions utilisateur (`fn`)
+
+Dans `app5.rose` (copie de `app4.rose`) et `runtime_app5.c` :
+
+- **Déclaration** `fn c(x) { ... }` : le corps n'est pas exécuté, l'interpréteur
+  enregistre le nom, le nombre de paramètres et le début du corps (`rc_fn_def`).
+- **Appel** `c(expr, ...)` : les arguments sont évalués dans le cadre de
+  l'appelant, empilés dans des emplacements C, puis un **cadre** est créé
+  (copie du cadre courant : les globales restent lisibles, les affectations de
+  la fonction restent locales), les paramètres sont liés, et le corps est
+  exécuté par `bloc` (`rc_appel_entree`/`rc_appel_param`/`rc_appel_sortie`).
+- **Retour** `retour expr` : drapeau + valeur (`rc_retour*`) ; `bloc`, `si` et
+  `tant_que` s'arrêtent dès que le drapeau est posé. Récursion permise
+  (`fn_fib` récursive rend 13 comme l'oracle).
+- Noms de fonction et de paramètres : une lettre `a..z` (sous-ensemble du
+  langage, comme les variables), 3 paramètres au plus, 16 cadres empilés au
+  plus.
+
+Résultats : `fn_carre` → `49 16` (appel imbriqué `c(c(2))`), `fn_deux` → `34`,
+`fn_fib(7)` → `13`, `fn_locale` → `3 5` (la globale `g` n'est pas modifiée par
+`h`, même sémantique que l'oracle), `fn_chaine` → `bonjour rose`.
+
+### 12.3 Empreinte des deux étapes
+
+| Élément | Étape 1 (§11.6) | Étapes 2+3 | Delta |
+|---|---|---|---|
+| interpréteur Thumb (`rose_app5.o`) | 9 070 o | **11 172 o** | +2 102 o |
+| runtime des valeurs `.text` | 2 258 o | **3 100 o** | +842 o |
+| runtime des valeurs `.bss` | 17 940 o | **36 612 o** | +18 672 o (arène 16 Kio + transit 16 Kio + marquage ~2,3 Kio) |
+| runtime `rc_*` `.text` / `.bss` | 362 / 248 o | **1 372 / 2 568 o** | +1 010 / +2 320 o (cadres) |
+| `.nwa` / `.bin` | 33 752 / 21 004 o | **41 272 / 24 820 o** | +7 520 / +3 816 o |
+| `.text` final (ELF `.nwa`) | 18 310 o | **20 536 o** | +2 226 o |
+| `.bss` / `.heap` | 24 028 / 238 104 o | **45 020 / 217 112 o** | −20 992 o de tas EADK |
+| pile (qemu, peinture) | ≤ 1 228 o | **≤ 4 364 o** (récursion `fn_fib`) | ~1 100 o typique |
+
+Le plan §11.5 estimait +1–2 Kio pour l'étape 2 et +2 Kio pour l'étape 3 : les
+deux ensemble coûtent 2 102 o de Thumb. Il reste 212 Kio de tas EADK.
+
+### 12.4 Captures d'écran (7 PNG, 320×240 rendus en 640×480)
+
+Méthode : le script est **tapé dans l'éditeur** de l'app par rejeu clavier
+EADK, `EXE` l'exécute ; les appels EADK de l'app (`eadk_display_draw_string`,
+trampoline index 0 sur la calculatrice, `eadk_display_push_rect_uniform`,
+`svc #0x14`) sont capturés par `stub_eadk.c` sous qemu, puis rendus par
+`rendu5.py` avec la source du script en légende. Les écrans `avant` utilisent
+l'interpréteur/runtime de l'étape 1, les écrans `apres` ceux des étapes 2–3 :
+seule la paire `arene_*` change d'un coup.
+
+| PNG (`/tmp/opencode/arm5/`) | Script tapé | Résultat à l'écran |
+|---|---|---|
+| `ecran5_chaines_035.png` | `s = "bonjour"` / `>> s` / `>> longueur(s)` | `= bonjour`, `= 7` |
+| `ecran5_tables_041.png` | `t = [10, 20, 30]` / `>> t[1]` / `>> t[0] + t[2]` | `= 20`, `= 40` |
+| `ecran5_boucle_045.png` | `i = 0` / `tant_que i < 5 {` / `>> i * i` / `i = i + 1` / `}` | `= 0`, `= 1`, `= 4`, `= 9`, `= 16` |
+| `ecran5_si_sinon_049.png` | `x = 7` / `si x % 2 == 0 {` / `>> 100` / `} sinon {` / `>> 200` / `}` | `= 200` |
+| `ecran5_fonction_045.png` | `fn c(x) {` / `retour x * x` / `}` / `>> c(7)` / `>> c(c(2))` | `= 49`, `= 16` |
+| `ecran5_arene_avant_058.png` | `k = 0` / `tant_que k < 600 {` / `s = "abcdefgh"` / `k = k + 1` / `}` / `>> k` | **`erreur 4`** (étape 1) |
+| `ecran5_arene_apres_058.png` | le même script | **`= 600`** (étape 2) |
+
+### 12.5 Comparaison à l'oracle `fix25.elf`
+
+Les 24 scripts du banc sont exécutés par le moteur complet
+(`comparer_oracle.py`) : **21 identiques**, 1 écart attendu (`debordement13` :
+l'oracle rend `6227020800`, l'ARM signale `erreur 3` au-delà de 2^30 = le mur
+« grands nombres » de l'étape 4), et 2 scripts non comparables
+(`arene_table2`, `arene_imbrique` : listes hétérogènes, que le Rose complet
+refuse par typage « Liste hétérogène : entier puis chaine » alors que le
+sous-ensemble ARM les accepte).
+
+### 12.6 `.nwa` final
+
+`rose_studio5.nwa` (41 272 o) → `rose_studio5.bin` (24 820 o),
+sha256 `2569b2de…7e217dc` / `86a826b6…54e6276d`, validé par
+`nwlink nwa-name` (« Rose Studio ») et `nwlink nwa-bin`.
+
+### 12.7 Ce qui reste
+
+- **Récupération suspendue pendant un appel de fonction** : les temporaires de
+  l'appelant vivent dans des variables locales Rose, invisibles du collecteur ;
+  une boucle *dans un corps de fonction* qui créerait 600 chaînes saturerait
+  encore. Levée possible en déversant ces temporaires dans des racines C.
+- **Grands nombres** (étape 4) : toujours 2^30 maximum ; `30!` et au-delà
+  restent l'étape suivante.
+- **GC mark-sweep partageant** (étape 5) : le compactage récupère déjà à chaque
+  instruction ; un GC réduirait les copies quand les valeurs sont partagées.
+- Fonctions : une lettre, 3 paramètres, 16 cadres, pas de fermetures ;
+  `retour` hors fonction arrête le script.
+- Validation matérielle toujours impossible ici (pas de calculatrice branchée).
