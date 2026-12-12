@@ -1,0 +1,13 @@
+d = table()
+inserer(d, "x", 10)
+inserer(d, "y", 20)
+inserer(d, "x", 30)
+>> d["x"]
+>> longueur(d)
+>> cle_existe(d, "z")
+supprimer(d, "x")
+>> cle_existe(d, "x")
+>> longueur(d)
+e = table()
+inserer(e, "s", "bonjour")
+>> e["s"]

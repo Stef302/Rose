@@ -1,0 +1,12 @@
+d = table()
+inserer(d, "a", 1)
+inserer(d, "b", 2)
+>> d["a"]
+>> cle_existe(d, "b")
+>> longueur(d)
+>> cles(d)
+>> valeurs(d)
+inserer(d, "a", 9)
+>> d["a"]
+supprimer(d, "b")
+>> cle_existe(d, "b")

@@ -1,0 +1,15 @@
+fn cinq(a, b, c, d, e) { retour a + b * 10 + c * 100 + d * 1000 + e * 10000 }
+>> cinq(1, 2, 3, 4, 5)
+fn liste(a, b) { retour [a, b, a + b] }
+>> liste(3, 4)
+fn txt(a, b) { retour a + "-" + b }
+>> txt("un", "deux")
+fn dec(a, b) { retour a / b }
+>> dec(1, 4)
+>> dec(4, 2)
+fn dic(k) {
+  $t = table()
+  inserer($t, k, 7)
+  retour $t
+}
+>> dic("q")["q"]

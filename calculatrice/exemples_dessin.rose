@@ -1,0 +1,40 @@
+# exemples_dessin.rose -- les 3 exemples visuels de Rose Studio, source unique.
+#
+# Chaque section « # ==== nom » est UN programme Rose exécutable, écrit dans
+# le sous-ensemble commun à Mini Rose (calculatrice) et Rose standard :
+# il suppose le jardin graphique déjà chargé (efface, rectangle, cercle,
+# ligne, triangle, motif, degrade, div_ent, NOIR() ... GRIS()).
+# gen_exemples.py en tire les chaînes C de l'app et du banc qemu.
+
+# ==== maison
+# maison : mur, toit, porte, fenetre, soleil
+efface(CYAN())
+rectangle(0, 170, 320, 70, VERT())
+rectangle(100, 90, 120, 100, JAUNE())
+ligne(80, 90, 160, 30, ROUGE())
+ligne(160, 30, 240, 90, ROUGE())
+rectangle(140, 140, 30, 50, ORANGE())
+rectangle(115, 105, 25, 25, CYAN())
+cercle(270, 50, 25, JAUNE())
+
+# ==== drapeau
+# drapeau : mat, degrade, damier, triangle, soleil
+efface(BLANC())
+rectangle(50, 20, 12, 210, GRIS())
+degrade(70, 20, 200, 100, ROUGE(), ORANGE())
+motif(70, 120, 200, 40, 10, JAUNE(), VERT())
+triangle(70, 160, 40, LIME())
+cercle(230, 60, 30, JAUNE())
+
+# ==== fractale
+# arbre fractal : chaque branche en engendre deux
+fn arbre(x, y, l) {
+  si l < 3 { retour 0 }
+  ligne(x, y, x, y - l, LIME())
+  $k = div_ent(l * 2, 3)
+  arbre(x - l, y - l, $k)
+  arbre(x + l, y - l, $k)
+  retour 0
+}
+efface(NOIR())
+arbre(160, 220, 70)

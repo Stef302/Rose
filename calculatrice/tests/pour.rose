@@ -1,0 +1,6 @@
+$s = 0
+pour i de 0 vers 5 { $s = $s + i }
+>> $s
+$p = 1
+pour k de 1 vers 5 { $p = $p * k }
+>> $p

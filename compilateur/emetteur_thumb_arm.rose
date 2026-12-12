@@ -661,7 +661,7 @@ fn at_bcond_wide(cond: entier, off: entier) -> liste<entier> {
 # slots [sp, #4k] et un grattoir au-dessus. 8 octets d'alignement : après
 # le push (20 o), le cadre doit valoir 4 modulo 8.
 fn at_cadre(nslots: entier) -> entier {
-  $f = $nslots * 4 + 8 * 4           # slots + 8 mots de grattoir
+  $f = $nslots * 4 + 16 * 4          # slots + 16 mots de grattoir (appels a 6+ args)
   si ($f % 8 != 4) { $f = $f + 4 }
   retour $f
 }
