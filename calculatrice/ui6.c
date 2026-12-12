@@ -33,6 +33,12 @@ int rc_vars_efface(void);
 int rg_appels(void);
 void rg_reset(void);
 
+/* Appelee par l'interpreteur (runtime_app5.c) tous les 8192 tours d'un
+ * script : un appel EADK rend la main au noyau (interruptions, chien de
+ * garde). Sans cela, un script purement calculatoire ne rend jamais la main
+ * et la calculatrice finit par se reinitialiser. */
+void rc_yield_app(void) { eadk_timing_msleep(1); }
+
 /* ---- utilitaires sans libc ---- */
 static int slen(const char *s) { int n = 0; while (s[n]) n++; return n; }
 static void scopy(char *d, const char *s) { while ((*d++ = *s++)) {} }
@@ -245,9 +251,19 @@ static void colorer(int l, eadk_color_t *c) {
 
 /* ---- dessin ---- */
 static void texte(const char *s, int x, int y, eadk_color_t fg, eadk_color_t bg) {
+  if (x < 0 || y < 0 || x >= ECRAN_L || y >= ECRAN_H) return;
   eadk_display_draw_string(s, (eadk_point_t){(uint16_t)x, (uint16_t)y}, false, fg, bg);
 }
+/* Rectangle TOUJOURS rogne a l'ecran : svc #20 ne recoit jamais de
+ * coordonnee negative ni de dimension qui depasse (uint16_t cote noyau). */
 static void plein(int x, int y, int w, int h, eadk_color_t c) {
+  if (w <= 0 || h <= 0) return;
+  if (x < 0) { w += x; x = 0; }
+  if (y < 0) { h += y; y = 0; }
+  if (x >= ECRAN_L || y >= ECRAN_H) return;
+  if (w > ECRAN_L - x) w = ECRAN_L - x;
+  if (h > ECRAN_H - y) h = ECRAN_H - y;
+  if (w <= 0 || h <= 0) return;
   eadk_display_push_rect_uniform((eadk_rect_t){(uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h}, c);
 }
 static void bandeau(const char *titre, const char *droite) {
@@ -306,7 +322,7 @@ static void charger_exemple(int q) {
     if (c == '\n') { lignes[l][k] = 0; llen[l] = k; l++; k = 0; }
     else if (k < MAXC) lignes[l][k++] = c;
   }
-  lignes[l][k] = 0; llen[l] = k; l++;
+  if (l < MAXL) { lignes[l][k] = 0; llen[l] = k; l++; }
   nlig = l; lig = 0; col = 0; haut = 0;
   execute = 0; nsorties = 0; err = 0;
 }

@@ -122,7 +122,7 @@ fn nombre(script: liste<entier>, n: entier) -> entier {
 # Suffixe d'un primaire : t[i] (indice sur une table ou une chaine).
 fn postfixe(script: liste<entier>, n: entier, v: entier) -> entier {
   $cont = 1
-  tant_que ($cont == 1) {
+  tant_que ($cont == 1 et rc_arret() == 0) {
     $s = pos()
     $r = saute_depuis(script, n, $s)
     si (ch(script, $r, n) == 91) {
@@ -353,7 +353,13 @@ fn facteur(script: liste<entier>, n: entier) -> entier {
         $qq = pos()
         si (ch(script, $qq, n) == 41) { avance($qq + 1) }
         $apres = pos()
-        rc_appel_entree($mcf)
+        # Profondeur d'appel depassee : ne JAMAIS executer le corps quand le
+        # cadre n'a pas ete cree (sinon recursion sans fin sur la pile).
+        si (rc_appel_entree($mcf) == 0) {
+          rc_err(5)
+          avance($apres)
+          retour 0
+        }
         $kf = 0
         tant_que ($kf < $npf) {
           rc_appel_param($kf, rc_arg_lire($kf))
@@ -381,9 +387,10 @@ fn facteur(script: liste<entier>, n: entier) -> entier {
 # Expression par précédence : 1 = comparaisons, 2 = + -, 3 = * /.
 # Pas de récursion mutuelle : chaque niveau rappelle expr_p(minp+1).
 fn expr_p(script: liste<entier>, n: entier, minp: entier) -> entier {
+  si (rc_entre_eval() == 0) { retour 0 }
   $g = facteur(script, n)
   $continuer = 1
-  tant_que ($continuer == 1) {
+  tant_que ($continuer == 1 et rc_arret() == 0) {
     saute_esp(script, n)
     $p = pos()
     $c = ch(script, $p, n)
@@ -438,6 +445,7 @@ fn expr_p(script: liste<entier>, n: entier, minp: entier) -> entier {
       $continuer = 0
     }
   }
+  rc_sortie_eval()
   retour $g
 }
 
@@ -458,8 +466,9 @@ fn sauter_bloc(script: liste<entier>, n: entier, p: entier) -> entier {
 }
 
 fn bloc(script: liste<entier>, n: entier) -> entier {
+  si (rc_entre_eval() == 0) { retour 0 }
   $fin = 0
-  tant_que ($fin == 0) {
+  tant_que ($fin == 0 et rc_arret() == 0) {
     saute_blanc(script, n)
     $p = pos()
     si ($p > n) {
@@ -475,6 +484,7 @@ fn bloc(script: liste<entier>, n: entier) -> entier {
       si (rc_retour_actif() == 1) { $fin = 1 }
     }
   }
+  rc_sortie_eval()
   retour 0
 }
 
@@ -558,9 +568,11 @@ fn instruction(script: liste<entier>, n: entier) -> entier {
   # sorties). Les boucles de premier niveau récupèrent à chaque itération.
   si (rc_profondeur() == 0) { rv_recupere() }
   si (rc_tick() == 1) {
+    rc_err(4)
     avance(n)
     retour 0
   }
+  si (rc_arret() == 1) { retour 0 }
   saute_blanc(script, n)
   $p = pos()
   si ($p > n) { retour 0 }
@@ -634,6 +646,7 @@ fn instruction(script: liste<entier>, n: entier) -> entier {
       si (rv_truth($cond) != 0) {
         bloc(script, n)
         si (rc_retour_actif() == 1) { retour 0 }
+        si (rc_arret() == 1) { retour 0 }
         # un « sinon » (ou « sinon si ») qui suit le bloc exécuté est sauté
         saute_blanc(script, n)
         $r = pos()
@@ -663,6 +676,7 @@ fn instruction(script: liste<entier>, n: entier) -> entier {
             si (ch(script, $q2, n) == 123) { avance($q2 + 1) }
             bloc(script, n)
             si (rc_retour_actif() == 1) { retour 0 }
+            si (rc_arret() == 1) { retour 0 }
           }
         }
       }
@@ -680,6 +694,7 @@ fn instruction(script: liste<entier>, n: entier) -> entier {
       si (rv_truth($cond) != 0) {
         bloc(script, n)
         si (rc_retour_actif() == 1) { retour 0 }
+        si (rc_arret() == 1) { retour 0 }
         avance($p)
       } sinon {
         avance(sauter_bloc(script, n, $q + 1))
@@ -796,7 +811,7 @@ fn instruction(script: liste<entier>, n: entier) -> entier {
 fn executer(script: liste<entier>, n: entier) -> entier {
   avance(1)
   $p = 1
-  tant_que ($p <= n) {
+  tant_que ($p <= n et rc_arret() == 0) {
     instruction(script, n)
     si (rc_retour_actif() == 1) { retour 0 }
     $p = pos()

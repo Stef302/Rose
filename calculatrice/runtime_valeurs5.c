@@ -59,6 +59,15 @@ static int brut(int v) { return v >> 1; }
 static int encode(int n) { return (int)((unsigned)n << 1); }
 static int poignee(int ix) { return (ix << 1) | 1; }
 static int indice(int v) { return v >> 1; }
+/* Garde de poignee : une valeur impaire n'est un indice sur que si elle
+ * designe un objet existant. Sans ce test, rv_truth/cmp/rv_index/rv_texte
+ * lisaient g_tag/g_len/g_off hors bornes sur une poignee perimee. */
+static int poignee_valide(int v) {
+  int ix;
+  if (est_int(v)) return 0;
+  ix = indice(v);
+  return ix >= 0 && ix < g_nobj;
+}
 
 /* type d'une valeur : -1 = entier, sinon l'etiquette de l'objet (garde de
  * bornes : une poignee invalide est vue comme un entier). */
@@ -259,6 +268,7 @@ int rv_ne(int a, int b) { return encode(cmp(a, b) != 0 ? 1 : 0); }
 int rv_truth(int v) {
   int64_t n, d;
   if (numerique(v, &n, &d)) return n != 0;
+  if (!poignee_valide(v)) return 0;
   return g_len[indice(v)] != 0;
 }
 
@@ -553,6 +563,7 @@ int rv_texte(int v, char *buf, int max) {
     if (n < max) buf[n++] = '}';
     return n;
   }
+  if (!poignee_valide(v)) { if (n < max) buf[n++] = '?'; return n; }
   if (n < max) buf[n++] = '[';
   for (k = 0; k < g_len[indice(v)] && n < max; k++) {
     if (k && n < max) buf[n++] = ',';
@@ -636,8 +647,10 @@ int rv_recupere(void) {
       g_tag[m] = g_tag[i]; g_off[m] = g_noff[i]; g_len[m] = g_len[i]; m++;
     } }
   g_fin = fin;
-  g_nobj = n;
   g_reclams++;
+  /* Les racines sont encore des indices ANCIENS : les valider contre l'ancien
+   * g_nobj (avant l'affectation), sinon un objet vivant d'indice >= au nouveau
+   * nombre d'objets etait declare invalide et la racine mise a 0. */
   for (k = 0; k < nrac; k++)
     if (!est_int(g_rac[k])) {
       int ik = indice(g_rac[k]);
@@ -646,6 +659,7 @@ int rv_recupere(void) {
         g_rac[k] = 0;
       } else g_rac[k] = poignee(g_nouvel[ik]);
     }
+  g_nobj = n;
   rc_racines_pose(g_rac, nrac);
   return g_fin;
 }

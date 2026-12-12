@@ -21,6 +21,14 @@ fn rc_err(e: entier) -> entier
 fn rc_erreur() -> entier
 @dll("", "") @sym("rc_tick")
 fn rc_tick() -> entier
+# 1 = le budget d'instructions est epuise : le script doit s'arreter.
+@dll("", "") @sym("rc_arret")
+fn rc_arret() -> entier
+# Profondeur d'evaluation (bloc / expr_p) : 0 = trop profond, le script s'arrete.
+@dll("", "") @sym("rc_entre_eval")
+fn rc_entre_eval() -> entier
+@dll("", "") @sym("rc_sortie_eval")
+fn rc_sortie_eval() -> entier
 @dll("", "") @sym("rc_dbg")
 fn rc_dbg(v: entier) -> entier
 # Runtime de valeurs (etape 1 : entiers etiquetes, chaines courtes, tables fixes).
