@@ -6648,9 +6648,16 @@ fn ent_tronc($v: chaine) -> chaine {
   retour $q
 }
 # fact_big : brique d'ADAPTATION (chaine décimale <-> entier natif).
-# L'algorithme vit dans jardins/math.rose : factorielle_jardin.
+# NE PAS passer par factorielle_jardin : le backend G5 n'émet PAS de
+# multiplication bigint (rose/docs/AZ_ROADMAP.md §B1) — `*` sur deux valeurs
+# au-delà de ±2^59 reste en 64 bits et TRONQUE le produit (mesuré : 20! rend
+# 20! mod 2^61 dès que le produit dépasse le payload tagué). Ici on reste en
+# arithmétique décimale exacte (bmul), dont les limbs internes sont petits.
 fn fact_big($n: entier) -> chaine {
-  retour chaine(factorielle_jardin($n))
+  $r = "1"
+  $k = 2
+  tant_que ($k <= $n) { $r = bmul($r, chaine($k)); $k = $k + 1 }
+  retour $r
 }
 
 # ── Analyse du dump (globaux remplis uniquement par joindre) ──────────

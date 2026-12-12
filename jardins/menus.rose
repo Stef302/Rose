@@ -1,0 +1,1203 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# jardins/menus.rose — MENUS ANIMÉS EN ROSE PUR (TUI sobre, ANSI exact)
+# ═══════════════════════════════════════════════════════════════════════════
+# Bibliothèque de menus et d'écrans animés pour le terminal, écrite en Rose
+# pur : aucune dépendance (ni Rust, ni C, ni .so, ni Python), aucune horloge,
+# aucun clavier brut.
+#
+# Modèle d'animation : $t est un COMPTEUR D'IMAGES (entier), pas un temps.
+# `mn_vague` fait le travail d'un sinus en arithmétique entière exacte
+# (triangle 0..23). Une boucle réelle incrémente $t à chaque image ; l'horloge
+# du moteur n'étant pas utilisable, rien ne dépend du temps machine : la même
+# image est produite pour le même $t (captures comparables à l'octet près).
+#
+# Entrée clavier : le moteur n'expose pas de lecture de touche brute, le
+# clavier est donc un SCRIPT de touches (une par ligne), exactement comme
+# `rose console` lit un fichier de script. Un terminal peut fournir ses
+# touches ligne à ligne ; un futur lecteur brut remplacerait `mn_cles`.
+#
+# API principale
+#   mn_items_principal()                  entrées du menu principal
+#   mn_rendu_menu(items, sel, t, ...)      écran complet (liste de lignes ANSI)
+#   mn_jouer_menu(items, cles, ...)        transcript ANSI + choix final
+#   mn_rendu_accueil(t, ...)               page d'accueil
+#   mn_rendu_reglages(reglages, sel, t, ...)
+#   mn_reglages_defaut()                  les neuf réglages
+#   mn_jouer_reglages(reglages, cles, ...) transcript + réglages finaux encodés
+#   mn_rendu_info(t, largeur)              page info (longue, défile)
+#   mn_rendu_diagnostic(diag, t, ...)      écran de diagnostic
+#   mn_rendu_fondu(avant, apres, k, n)     transition (balayage vertical)
+#   mn_diff(avant, apres)                  redessin différentiel ANSI
+#
+# Convention des listes : les listes RENDUES sont rembourrées à l'index 0
+# (le vérificateur refuse []), l'élément 0 est une sentinelle vide et
+# `mn_nb(l) = longueur(l) - 1` ; les listes de DONNÉES littérales passées en
+# argument peuvent ne pas l'être (`mn_debut` détecte les deux formes).
+#
+# Le préfixe `mn_` évite toute collision avec les autres jardins.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ── 1. ANSI et couleurs (0xRRGGBB, comme jardins/ascii_ui.rose) ────────────
+fn mn_echap() -> chaine { retour caractere(27) }
+fn mn_fin() -> chaine { retour caractere(27) + "[0m" }
+fn mn_gras() -> chaine { retour caractere(27) + "[1m" }
+fn mn_italique() -> chaine { retour caractere(27) + "[3m" }
+
+fn mn_fg($col: entier) -> chaine {
+  retour mn_echap() + "[38;2;" + chaine($col div 65536) + ";" +
+         chaine(($col div 256) % 256) + ";" + chaine($col % 256) + "m"
+}
+fn mn_fd($col: entier) -> chaine {
+  retour mn_echap() + "[48;2;" + chaine($col div 65536) + ";" +
+         chaine(($col div 256) % 256) + ";" + chaine($col % 256) + "m"
+}
+fn mn_rgb($r: entier, $g: entier, $b: entier) -> entier {
+  retour ($r % 256) * 65536 + ($g % 256) * 256 + ($b % 256)
+}
+fn mn_c_rouge() -> entier { retour mn_rgb(254, 4, 1) }
+fn mn_c_vert() -> entier { retour mn_rgb(129, 206, 36) }
+fn mn_c_vert_fonce() -> entier { retour mn_rgb(74, 124, 20) }
+fn mn_c_or() -> entier { retour mn_rgb(255, 215, 95) }
+fn mn_c_cyan() -> entier { retour mn_rgb(95, 215, 255) }
+fn mn_c_gris() -> entier { retour mn_rgb(138, 138, 138) }
+fn mn_c_blanc() -> entier { retour mn_rgb(255, 255, 255) }
+fn mn_c_sombre() -> entier { retour mn_rgb(58, 58, 58) }
+fn mn_c_nuit() -> entier { retour mn_rgb(11, 18, 6) }
+
+# Moyenne pondérée exacte : (a*(den-num) + b*num) / den, sans négatif.
+fn mn_lerp($a: entier, $b: entier, $num: entier, $den: entier) -> entier {
+  $d = $den
+  si ($d <= 0) { retour $a }
+  $f = $num
+  si ($f < 0) { $f = 0 }
+  si ($f > $d) { $f = $d }
+  $ar = $a div 65536
+  $ag = ($a div 256) % 256
+  $ab = $a % 256
+  $br = $b div 65536
+  $bg = ($b div 256) % 256
+  $bb = $b % 256
+  retour mn_rgb(($ar * ($d - $f) + $br * $f) div $d,
+                ($ag * ($d - $f) + $bg * $f) div $d,
+                ($ab * ($d - $f) + $bb * $f) div $d)
+}
+
+# Palette rouge → vert en 24 pas (index 0..23), comme PALETTE_RV du prototype.
+fn mn_pal($i: entier) -> entier {
+  $k = $i
+  si ($k < 0) { $k = 0 }
+  si ($k > 23) { $k = 23 }
+  retour mn_lerp(mn_c_rouge(), mn_c_vert(), $k, 23)
+}
+
+# ── 2. Ondes entières (le « sinus » du prototype, sans flottant) ───────────
+# Triangle de période $periode, rendu sur 0..23. Décalage $i par caractère.
+fn mn_vague($t: entier, $i: entier, $periode: entier) -> entier {
+  $p = $periode
+  si ($p < 2) { $p = 2 }
+  $x = ($t + $i) % $p
+  si ($x < 0) { $x = $x + $p }
+  $d = $x * 2
+  si ($d > $p) { $d = $p * 2 - $d }
+  retour $d * 23 div $p
+}
+fn mn_pouls($t: entier, $i: entier) -> entier { retour mn_vague($t, $i, 48) }
+fn mn_abs($x: entier) -> entier { si ($x < 0) { retour 0 - $x } retour $x }
+fn mn_borne($x: entier, $bas: entier, $haut: entier) -> entier {
+  si ($x < $bas) { retour $bas }
+  si ($x > $haut) { retour $haut }
+  retour $x
+}
+
+# ── 3. Chaînes : répétition, ajustement, largeur visible, jointure ─────────
+fn mn_repete($m: chaine, $n: entier) -> chaine {
+  $s = ""
+  $i = 0
+  tant_que ($i < $n) { $s = $s + $m; $i = $i + 1 }
+  retour $s
+}
+fn mn_ajuster($s: chaine, $n: entier) -> chaine {
+  si ($n <= 0) { retour "" }
+  $l = longueur($s)
+  si ($l >= $n) { retour sous_chaine($s, 0, $n) }
+  retour $s + mn_repete(" ", $n - $l)
+}
+fn mn_ajuster_droite($s: chaine, $n: entier) -> chaine {
+  si ($n <= 0) { retour "" }
+  $l = longueur($s)
+  si ($l >= $n) { retour sous_chaine($s, 0, $n) }
+  retour mn_repete(" ", $n - $l) + $s
+}
+fn mn_centre($s: chaine, $n: entier) -> chaine {
+  $l = longueur($s)
+  si ($l >= $n) { retour sous_chaine($s, 0, $n) }
+  $g = ($n - $l) div 2
+  retour mn_repete(" ", $g) + $s + mn_repete(" ", $n - $l - $g)
+}
+fn mn_tronque($s: chaine, $n: entier) -> chaine {
+  si ($n <= 0) { retour "" }
+  si (longueur($s) <= $n) { retour $s }
+  si ($n == 1) { retour "…" }
+  retour sous_chaine($s, 0, $n - 1) + "…"
+}
+fn mn_contient($s: chaine, $mot: chaine) -> booleen {
+  $n = longueur($s)
+  $m = longueur($mot)
+  si ($m == 0) { retour vrai }
+  $i = 0
+  tant_que ($i + $m <= $n) {
+    si (sous_chaine($s, $i, $i + $m) == $mot) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+# Retour à la ligne par mots : chaque ligne commence par $prefixe et ne
+# dépasse pas $largeur caractères visibles (texte simple, sans ANSI).
+fn mn_enveloppe($texte: chaine, $largeur: entier, $prefixe: chaine) -> liste<chaine> {
+  $l = [""]
+  $mot = ""
+  $courant = $prefixe
+  $i = 0
+  $n = longueur($texte)
+  tant_que ($i <= $n) {
+    si ($i == $n ou $texte[$i] == " ") {
+      si (longueur($mot) > 0) {
+        si (longueur($courant) > longueur($prefixe) et
+            longueur($courant) + 1 + longueur($mot) > $largeur) {
+          joindre($l, $courant)
+          $courant = $prefixe
+        }
+        si (longueur($courant) > longueur($prefixe)) { $courant = $courant + " " }
+        $courant = $courant + $mot
+        $mot = ""
+      }
+    } sinon {
+      $mot = $mot + $texte[$i]
+    }
+    $i = $i + 1
+  }
+  si (longueur($courant) > longueur($prefixe)) { joindre($l, $courant) }
+  retour $l
+}
+
+# Colore les $n premiers caractères d'une ligne avec $col, le reste en blanc.
+fn mn_etiquette($ligne: chaine, $n: entier, $col: entier) -> chaine {
+  si (longueur($ligne) <= $n) { retour mn_fg($col) + $ligne + mn_fin() }
+  retour mn_fg($col) + sous_chaine($ligne, 0, $n) + mn_fin() +
+         mn_fg(mn_c_blanc()) + sous_chaine($ligne, $n, longueur($ligne)) + mn_fin()
+}
+
+# Largeur VISIBLE : les séquences ANSI (ESC … 'm') ne comptent pas.
+fn mn_largeur($s: chaine) -> entier {
+  $n = longueur($s)
+  $i = 0
+  $w = 0
+  tant_que ($i < $n) {
+    si (ordre($s[$i]) == 27) {
+      $i = $i + 1
+      tant_que ($i < $n et $s[$i] != "m") { $i = $i + 1 }
+      $i = $i + 1
+    } sinon {
+      $w = $w + 1
+      $i = $i + 1
+    }
+  }
+  retour $w
+}
+
+# Texte sans les séquences ANSI.
+fn mn_brut($s: chaine) -> chaine {
+  $n = longueur($s)
+  $i = 0
+  $out = ""
+  tant_que ($i < $n) {
+    si (ordre($s[$i]) == 27) {
+      $i = $i + 1
+      tant_que ($i < $n et $s[$i] != "m") { $i = $i + 1 }
+      $i = $i + 1
+    } sinon {
+      $out = $out + $s[$i]
+      $i = $i + 1
+    }
+  }
+  retour $out
+}
+
+# Complète une ligne ANSI à exactement $n caractères visibles.
+fn mn_completer($s: chaine, $n: entier) -> chaine {
+  $w = mn_largeur($s)
+  si ($w >= $n) { retour $s }
+  retour $s + mn_repete(" ", $n - $w)
+}
+fn mn_centrer_ansi($s: chaine, $n: entier) -> chaine {
+  $w = mn_largeur($s)
+  si ($w >= $n) { retour $s }
+  $g = ($n - $w) div 2
+  retour mn_repete(" ", $g) + $s + mn_repete(" ", $n - $w - $g)
+}
+
+# Jointure équilibrée (comme rnat_join du moteur) : O(n log n) octets copiés.
+fn mn_joindre($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
+  si ($f - $d <= 1) {
+    si ($f - $d == 1) { retour $p[$d] }
+    retour ""
+  }
+  $m = ($d + $f) div 2
+  retour mn_joindre($p, $d, $m) + mn_joindre($p, $m, $f)
+}
+fn mn_join($p: liste<chaine>) -> chaine {
+  retour mn_joindre($p, 0, longueur($p))
+}
+# Joint une liste de lignes par "\n" (sans saut final).
+fn mn_join_lignes($p: liste<chaine>) -> chaine {
+  $out = ""
+  $i = 1
+  tant_que ($i < longueur($p)) {
+    si ($i > 1) { $out = $out + "\n" }
+    $out = $out + $p[$i]
+    $i = $i + 1
+  }
+  retour $out
+}
+
+# ── 4. Effets : scintillement, tirets, gerbe, bandeau, ticker, barre, jauge ─
+fn mn_scintille($mot: chaine, $t: entier) -> chaine {
+  $out = ""
+  $n = longueur($mot)
+  $i = 0
+  tant_que ($i < $n) {
+    $ch = $mot[$i]
+    si ($ch == " ") {
+      $out = $out + $ch
+    } sinon {
+      si (($i * 7 + $t * 3) % 17 == 0) {
+        $out = $out + mn_gras() + mn_fg(mn_c_blanc()) + $ch + mn_fin()
+      } sinon {
+        $out = $out + mn_gras() + mn_fg(mn_pal(mn_vague($t, $i * 2, 40))) + $ch + mn_fin()
+      }
+    }
+    $i = $i + 1
+  }
+  retour $out
+}
+
+fn mn_motif($i: entier) -> chaine {
+  $k = $i % 4
+  si ($k < 0) { $k = $k + 4 }
+  si ($k == 0) { retour "─" }
+  si ($k == 1) { retour "═" }
+  si ($k == 2) { retour "─" }
+  retour "·"
+}
+fn mn_tirets($t: entier, $largeur: entier) -> chaine {
+  $out = ""
+  $i = 0
+  tant_que ($i < $largeur) {
+    $out = $out + mn_gras() + mn_fg(mn_pal(mn_vague($t, $i, 46))) +
+            mn_motif($i - $t) + mn_fin()
+    $i = $i + 1
+  }
+  retour $out
+}
+
+# Générateur congruentiel linéaire (déterministe, état entier exact).
+fn mn_lcg($etat: entier) -> entier {
+  retour ($etat * 1103515245 + 12345) % 2147483648
+}
+fn mn_etincelle($i: entier) -> chaine {
+  $k = $i % 5
+  si ($k < 0) { $k = $k + 5 }
+  si ($k == 0) { retour "✦" }
+  si ($k == 1) { retour "✧" }
+  si ($k == 2) { retour "·" }
+  si ($k == 3) { retour "+" }
+  retour "*"
+}
+# Densité en pourcentage (0..100) : 16 = 16 % de la largeur.
+fn mn_gerbe($t: entier, $largeur: entier, $densite: entier) -> chaine {
+  si ($densite <= 0) { retour mn_repete(" ", $largeur) }
+  $etat = ($t * 2654435761 + 12345) % 2147483647
+  $out = ""
+  $i = 0
+  tant_que ($i < $largeur) {
+    $etat = mn_lcg($etat)
+    si ($etat % 100 < $densite) {
+      $out = $out + mn_gras() + mn_fg(mn_pal($etat % 24)) + mn_etincelle($etat div 7) + mn_fin()
+    } sinon {
+      $out = $out + " "
+    }
+    $i = $i + 1
+  }
+  retour $out
+}
+
+fn mn_bandeau($titre: chaine, $t: entier, $sous: chaine, $largeur: entier) -> chaine {
+  $cote = 6
+  $out = mn_tirets($t, $cote) + "  " + mn_gras() + mn_fg(mn_c_blanc()) + $titre + mn_fin() +
+          "  " + mn_tirets($t + $cote, $cote)
+  si (longueur($sous) > 0) {
+    $out = $out + "   " + mn_italique() + mn_fg(mn_c_gris()) + $sous + mn_fin()
+  }
+  retour mn_completer($out, $largeur)
+}
+
+fn mn_ticker($t: entier, $largeur: entier, $msg: chaine) -> chaine {
+  $n = longueur($msg)
+  si ($n == 0) { retour mn_repete(" ", $largeur) }
+  $off = ($t * 3) % $n
+  $out = ""
+  $i = 0
+  tant_que ($i < $largeur) {
+    $ch = $msg[($off + $i) % $n]
+    $col = mn_pal(mn_vague($t, $i, 30))
+    si ($ch == "·") { $col = mn_c_rouge() }
+    $out = $out + mn_fg($col) + $ch + mn_fin()
+    $i = $i + 1
+  }
+  retour $out
+}
+
+fn mn_barre($texte: chaine, $t: entier, $largeur: entier) -> chaine {
+  si ($largeur <= 0) { retour "" }
+  $pad = mn_ajuster($texte, $largeur)
+  $flux = ($t * 3) % $largeur
+  $out = ""
+  $i = 0
+  tant_que ($i < $largeur) {
+    $k = ($i - $flux) % $largeur
+    si ($k < 0) { $k = $k + $largeur }
+    $fond = mn_pal(mn_vague($t, $i, 36))
+    si ($k == 0 ou $k == 1) { $fond = mn_c_blanc() }
+    $out = $out + mn_gras() + mn_fg(mn_c_nuit()) + mn_fd($fond) + $pad[$i] + mn_fin()
+    $i = $i + 1
+  }
+  retour $out
+}
+
+# Jauge : num/den remplis sur n cases, l'étincelle court sur la partie pleine.
+fn mn_jauge($num: entier, $den: entier, $n: entier, $t: entier) -> chaine {
+  $remplis = 0
+  si ($den > 0 et $n > 0) { $remplis = ($num * $n + $den div 2) div $den }
+  si ($remplis < 0) { $remplis = 0 }
+  si ($remplis > $n) { $remplis = $n }
+  $etincelle = 0
+  si ($remplis > 2) { $etincelle = ($t * 3) % $remplis }
+  $out = mn_gras() + mn_fg(mn_c_rouge()) + "◀" + mn_fin() + " "
+  $j = 0
+  tant_que ($j < $n) {
+    $ch = "▱"
+    $col = mn_c_sombre()
+    si ($j < $remplis) {
+      $ch = "▰"
+      $col = mn_pal($j * 23 div ($n - 1))
+      si ($j == $etincelle) { $ch = "✦"; $col = mn_c_blanc() }
+    }
+    $out = $out + mn_gras() + mn_fg($col) + $ch + mn_fin()
+    $j = $j + 1
+  }
+  $out = $out + " " + mn_gras() + mn_fg(mn_c_vert()) + "▶" + mn_fin()
+  retour $out
+}
+
+# ── 5. La marque et l'emblème ─────────────────────────────────────────────
+fn mn_est_petale($ch: chaine) -> booleen {
+  retour $ch == "," ou $ch == "." ou $ch == "`" ou $ch == "/" ou
+         $ch == "\\" ou $ch == "'" ou $ch == "(" ou $ch == ")"
+}
+fn mn_est_tige($ch: chaine) -> booleen {
+  retour $ch == "|" ou $ch == "_"
+}
+fn mn_fleur_car($ch: chaine, $x: entier, $y: entier, $t: entier) -> chaine {
+  si ($ch == " ") { retour " " }
+  si (mn_est_petale($ch)) {
+    retour mn_gras() + mn_fg(mn_pal(mn_vague($t, $x * 3 + $y * 5, 34))) + $ch + mn_fin()
+  }
+  si (mn_est_tige($ch)) {
+    retour mn_fg(mn_lerp(mn_c_vert(), mn_c_vert_fonce(), 50, 100)) + $ch + mn_fin()
+  }
+  retour mn_fg(mn_c_vert_fonce()) + $ch + mn_fin()
+}
+
+# Marque du coin : 6 lignes de 9 colonnes visibles.
+fn mn_marque($t: entier) -> liste<chaine> {
+  $motif = ["   ,-.   ", "  /   \\  ", " |  .  | ", "  \\   /  ", "   `-|   ", "     |   "]
+  $out = [""]
+  $y = 0
+  tant_que ($y < 6) {
+    $ligne = $motif[$y]
+    $r = ""
+    $x = 0
+    tant_que ($x < longueur($ligne)) {
+      $r = $r + mn_fleur_car($ligne[$x], $x, $y, $t)
+      $x = $x + 1
+    }
+    joindre($out, $r)
+    $y = $y + 1
+  }
+  retour $out
+}
+fn mn_marque_largeur() -> entier { retour 9 }
+
+# Emblème (accueil / info) : la rose encadrée, 12 lignes de 46 colonnes.
+fn mn_embleme($t: entier) -> liste<chaine> {
+  $bord = mn_fg(mn_c_vert_fonce())
+  $out = [""]
+  joindre($out, $bord + "╭" + mn_repete("─", 44) + "╮" + mn_fin())
+  $creux = [",-.", "/   \\", "|  .  |", "\\   /", "`-|", "  |", " _|_"]
+  $y = 0
+  tant_que ($y < 7) {
+    $dedans = mn_repete(" ", 20) + $creux[$y]
+    $r = ""
+    $x = 0
+    tant_que ($x < longueur($dedans)) {
+      $r = $r + mn_fleur_car($dedans[$x], $x, $y + 1, $t)
+      $x = $x + 1
+    }
+    joindre($out, $bord + "│" + mn_fin() + mn_completer($r, 44) + $bord + "│" + mn_fin())
+    $y = $y + 1
+  }
+  joindre($out, $bord + "│" + mn_fin() + mn_repete(" ", 44) + $bord + "│" + mn_fin())
+  joindre($out, $bord + "│" + mn_fin() +
+          mn_centrer_ansi(mn_gras() + mn_fg(mn_c_blanc()) + "Rose 0.1.98" + mn_fin(), 44) +
+          $bord + "│" + mn_fin())
+  joindre($out, $bord + "│" + mn_fin() +
+          mn_centrer_ansi(mn_fg(mn_c_gris()) + "menus animés · ROSE · STUDIO" + mn_fin(), 44) +
+          $bord + "│" + mn_fin())
+  joindre($out, $bord + "╰" + mn_repete("─", 44) + "╯" + mn_fin())
+  retour $out
+}
+
+# ── 6. Entrées de menu : encodage « cle|icone|nom|desc|detail » ────────────
+fn mn_item($cle: chaine, $icone: chaine, $nom: chaine, $desc: chaine, $detail: chaine) -> chaine {
+  retour $cle + "|" + $icone + "|" + $nom + "|" + $desc + "|" + $detail
+}
+fn mn_champ($s: chaine, $k: entier) -> chaine {
+  $n = longueur($s)
+  $j = 0
+  $no = 1
+  $debut = 0
+  tant_que ($j < $n) {
+    si ($s[$j] == "|") {
+      si ($no == $k) { retour sous_chaine($s, $debut, $j) }
+      $no = $no + 1
+      $debut = $j + 1
+    }
+    $j = $j + 1
+  }
+  si ($no == $k) { retour sous_chaine($s, $debut, $n) }
+  retour ""
+}
+fn mn_nb($l: liste<chaine>) -> entier { retour longueur($l) - 1 }
+# Premier index réel d'une liste : 1 si elle est rembourrée (sentinelle "" en
+# 0), 0 sinon (les listes littérales ne sont pas rembourrées).
+fn mn_debut($l: liste<chaine>) -> entier {
+  si (longueur($l) > 0 et $l[0] == "") { retour 1 }
+  retour 0
+}
+
+fn mn_items_principal() -> liste<chaine> {
+  $l = [""]
+  joindre($l, mn_item("compile", "⚙", "COMPILER",
+    "jetons → arbre → vérif → RIR → 3 voies",
+    "le source se fait scanner, l'arbre pousse, la RIR s'émet, la porte triple tombe"))
+  joindre($l, mn_item("erreurs", "✖", "ERREURS",
+    "le diagnostic, rien que le diagnostic",
+    "✗ erreur[code], fichier:ligne:colonne, caret — aucune explication ici"))
+  joindre($l, mn_item("expliquer", "◆", "EXPLIQUER",
+    "pourquoi · règle · correctif · test gelé",
+    "la pédagogie vit ici, séparée des erreurs"))
+  joindre($l, mn_item("reglages", "✿", "RÉGLAGES",
+    "logo · animation · rendu · accent",
+    "neuf réglages en direct, avec aperçu et sauvegarde"))
+  joindre($l, mn_item("info", "❀", "INFO",
+    "la rose plein format · moteur · notations",
+    "le logo, la référence du langage, les codes de diagnostic"))
+  joindre($l, mn_item("charger", "▤", "CHARGER",
+    "un fichier .rose de votre disque",
+    "compiler ou vérifier un vrai fichier, avec les vraies positions"))
+  joindre($l, mn_item("hasard", "⚄", "HASARD",
+    "un cas tiré au sort",
+    "une erreur au hasard, animée, sans explication"))
+  joindre($l, mn_item("quit", "⏻", "QUITTER",
+    "à bientôt dans le jardin",
+    "fermer le studio"))
+  retour $l
+}
+
+fn mn_msg_ticker() -> chaine {
+  retour "INTERPRÉTER · VÉRIFIER · COMPILER · AUTO-HÉBERGER · ÉMETTRE · RIR · JIT · AOT · " +
+         "46 DORÉS · 119 PARITÉS · 104 FICHIERS · MIT · "
+}
+
+# Le menu `rose methode` actuel (six façons d'exécuter), refait en items.
+# La clé de chaque item EST le nom de méthode accepté par la CLI.
+fn mn_items_methode() -> liste<chaine> {
+  $l = [""]
+  joindre($l, mn_item("interprete", "⚡", "INTERPRÉTÉ",
+    "démarrage immédiat, RIR mis en cache",
+    "aucun échauffement : la forme interne est gardée pour les exécutions suivantes"))
+  joindre($l, mn_item("jit", "♨", "JIT",
+    "compile à chaud les boucles (rapide après warmup)",
+    "les premières exécutions échauffent, puis les boucles accélèrent"))
+  joindre($l, mn_item("aot", "▲", "AOT NATIF",
+    "binaire natif compilé à l'avance (le plus rapide)",
+    "refuse les programmes hors du sous-ensemble natif, sans produire de fichier"))
+  joindre($l, mn_item("comp", "▦", "EXÉCUTABLE",
+    "autonome : moteur + source dans un seul fichier",
+    "portable sans installation ; pas un binaire optimisé (voir AOT)"))
+  joindre($l, mn_item("transpile", "⇄", "TRANSPILER",
+    "générer du JS / Python / C lisible",
+    "ne lance rien : le texte produit se lit et s'intègre ailleurs"))
+  joindre($l, mn_item("bc", "◈", "BYTECODE RVM",
+    ".rosebc exécuté dans la machine virtuelle Rose",
+    "un snapshot complet, exécuté ensuite par rose rvm"))
+  retour $l
+}
+
+# ── 7. Écrans ─────────────────────────────────────────────────────────────
+# En-tête : la marque à gauche, le titre à droite (6 lignes).
+fn mn_entete($t: entier, $titre: chaine, $sous: chaine, $largeur: entier) -> liste<chaine> {
+  $marque = mn_marque($t)
+  $texte = [""]
+  joindre($texte, mn_scintille(mn_tronque($titre, $largeur - 12), $t))
+  joindre($texte, mn_italique() + mn_fg(mn_c_gris()) + mn_tronque($sous, $largeur - 12) + mn_fin())
+  joindre($texte, mn_gras() + mn_fg(mn_c_vert()) + "v0.1.98 " + mn_fin() +
+          mn_fg(mn_c_gris()) + "· MIT · " + mn_fin() +
+          mn_gras() + mn_fg(mn_c_vert()) + "#81CE24" + mn_fin() +
+          mn_fg(mn_c_or()) + " ✦ " + mn_fin() +
+          mn_gras() + mn_fg(mn_c_rouge()) + "#FE0401" + mn_fin())
+  joindre($texte, mn_tirets($t, 30))
+  $out = [""]
+  $y = 1
+  tant_que ($y <= 6) {
+    $droite = ""
+    si ($y <= mn_nb($texte)) { $droite = $texte[$y] }
+    joindre($out, $marque[$y] + "   " + mn_completer($droite, $largeur - 12))
+    $y = $y + 1
+  }
+  retour $out
+}
+
+fn mn_ligne_vide($largeur: entier) -> chaine { retour mn_repete(" ", $largeur) }
+
+# Remplit / rogne une liste de lignes à exactement $hauteur lignes.
+fn mn_cadrer_hauteur($lignes: liste<chaine>, $hauteur: entier, $largeur: entier) -> liste<chaine> {
+  $out = [""]
+  $y = 1
+  tant_que ($y <= $hauteur) {
+    $l = ""
+    si ($y <= mn_nb($lignes)) { $l = $lignes[$y] }
+    joindre($out, mn_completer($l, $largeur))
+    $y = $y + 1
+  }
+  retour $out
+}
+
+fn mn_rendu_accueil($t: entier, $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $l = [""]
+  joindre($l, "")
+  $em = mn_embleme($t)
+  $y = 1
+  tant_que ($y <= mn_nb($em)) {
+    joindre($l, mn_centrer_ansi($em[$y], $largeur))
+    $y = $y + 1
+  }
+  joindre($l, "")
+  joindre($l, mn_centrer_ansi(mn_scintille("R O S E   ·   L E   L A N G A G E", $t + 4), $largeur))
+  joindre($l, mn_centrer_ansi(mn_tirets($t, 40), $largeur))
+  joindre($l, "")
+  joindre($l, mn_centrer_ansi(mn_gras() + mn_fg(mn_c_vert()) + "⏎ " + mn_fin() +
+                             mn_fg(mn_c_gris()) + "entrer dans le studio" + mn_fin(), $largeur))
+  joindre($l, "")
+  joindre($l, mn_gerbe($t, $largeur, 14))
+  joindre($l, mn_ticker($t, $largeur, mn_msg_ticker()))
+  retour mn_cadrer_hauteur($l, $hauteur, $largeur)
+}
+
+fn mn_rendu_menu($items: liste<chaine>, $sel: entier, $t: entier,
+                 $titre: chaine, $sous: chaine, $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $bar_w = $largeur - 3
+  si ($bar_w < 20) { $bar_w = 20 }
+  $l = mn_entete($t, $titre, $sous, $largeur)
+  joindre($l, "")
+  joindre($l, mn_gerbe($t, $largeur, 12))
+  joindre($l, "")
+  $i = 1
+  tant_que ($i <= mn_nb($items)) {
+    $it = $items[$i]
+    $icone = mn_champ($it, 2)
+    $nom = mn_champ($it, 3)
+    $desc = mn_champ($it, 4)
+    si ($i == $sel) {
+      $txt = $icone + "  " + mn_ajuster($nom, 12) + " " + $desc
+      joindre($l, mn_gras() + mn_fg(mn_c_blanc()) + " ▶ " + mn_fin() + mn_barre($txt, $t, $bar_w))
+    } sinon {
+      joindre($l, "   " + mn_gras() + mn_fg(mn_pal(($i * 4) % 24)) + $icone + mn_fin() +
+              "  " + mn_gras() + mn_fg(mn_c_gris()) + mn_ajuster($nom, 12) + mn_fin() +
+              " " + mn_fg(mn_c_sombre()) + mn_tronque($desc, $bar_w - 16) + mn_fin())
+    }
+    $i = $i + 1
+  }
+  joindre($l, "")
+  $detail = ""
+  si ($sel >= 1 et $sel <= mn_nb($items)) { $detail = mn_champ($items[$sel], 5) }
+  joindre($l, "  " + mn_fg(mn_c_cyan()) + mn_tronque($detail, $largeur - 2) + mn_fin())
+  joindre($l, "")
+  joindre($l, "  " + mn_gras() + mn_fg(mn_c_vert()) + "↑↓ " + mn_fin() +
+          mn_fg(mn_c_gris()) + "déplacer  " + mn_fin() +
+          mn_gras() + mn_fg(mn_c_vert()) + "⏎ " + mn_fin() +
+          mn_fg(mn_c_gris()) + "ouvrir  " + mn_fin() +
+          mn_gras() + mn_fg(mn_c_vert()) + "1-" + chaine(mn_nb($items)) + " " + mn_fin() +
+          mn_fg(mn_c_gris()) + "direct  " + mn_fin() +
+          mn_gras() + mn_fg(mn_c_rouge()) + "q " + mn_fin() +
+          mn_fg(mn_c_gris()) + "retour" + mn_fin())
+  joindre($l, mn_ticker($t, $largeur, mn_msg_ticker()))
+  retour mn_cadrer_hauteur($l, $hauteur, $largeur)
+}
+
+# ── 8. Réglages ──────────────────────────────────────────────────────────
+# Encodage : « cle|nom|valeur|min|max|pas|genre »
+#   genre n : numérique (min..max par pas)
+#   genre b : booléen (valeur 0/1)
+#   genre l : choix dans une liste (valeur = index, min..max)
+fn mn_reglage($cle: chaine, $nom: chaine, $valeur: entier, $bas: entier,
+              $haut: entier, $pas: entier, $genre: chaine) -> chaine {
+  retour $cle + "|" + $nom + "|" + chaine($valeur) + "|" + chaine($bas) + "|" +
+         chaine($haut) + "|" + chaine($pas) + "|" + $genre
+}
+fn mn_reglages_defaut() -> liste<chaine> {
+  $l = [""]
+  joindre($l, mn_reglage("logo_w", "Largeur du logo", 15, 9, 31, 1, "n"))
+  joindre($l, mn_reglage("logo_h", "Hauteur du logo", 7, 3, 14, 1, "n"))
+  joindre($l, mn_reglage("logo_seuil", "Épaisseur du tracé", 34, 18, 60, 2, "n"))
+  joindre($l, mn_reglage("logo_rendu", "Rendu du logo", 0, 0, 2, 1, "l"))
+  joindre($l, mn_reglage("accent", "Dominante vert ↔ rouge", 50, 0, 100, 5, "n"))
+  joindre($l, mn_reglage("vitesse", "Vitesse d'animation", 100, 25, 300, 25, "n"))
+  joindre($l, mn_reglage("gerbes", "Densité des gerbes", 16, 0, 40, 4, "n"))
+  joindre($l, mn_reglage("ticker", "Bandeau défilant", 1, 0, 1, 1, "b"))
+  joindre($l, mn_reglage("compact", "En-tête compact", 0, 0, 1, 1, "b"))
+  retour $l
+}
+fn mn_option_rendu($i: entier) -> chaine {
+  si ($i == 0) { retour "braille" }
+  si ($i == 1) { retour "blocs" }
+  retour "ascii"
+}
+fn mn_valeur_reglage($r: chaine) -> chaine {
+  $v = entier(mn_champ($r, 3))
+  $genre = mn_champ($r, 7)
+  si ($genre == "b") { si ($v == 1) { retour "OUI" } retour "NON" }
+  si ($genre == "l") { retour mn_option_rendu($v) }
+  si (mn_champ($r, 1) == "logo_seuil") { retour chaine($v div 100) + "." + chaine((($v % 100) + 100) % 100) }
+  si (mn_champ($r, 1) == "accent") { retour chaine($v) + "%" }
+  si (mn_champ($r, 1) == "vitesse") { retour chaine($v div 100) + "×" }
+  si (mn_champ($r, 1) == "gerbes") { retour chaine($v) + "%" }
+  retour chaine($v)
+}
+fn mn_lset($l: liste<chaine>, $i: entier, $v: chaine) -> liste<chaine> {
+  $r = [""]
+  $k = 1
+  tant_que ($k <= mn_nb($l)) {
+    si ($k == $i) { joindre($r, $v) } sinon { joindre($r, $l[$k]) }
+    $k = $k + 1
+  }
+  retour $r
+}
+fn mn_reglage_ajuster($reglages: liste<chaine>, $i: entier, $sens: entier) -> liste<chaine> {
+  si ($i < 1 ou $i > mn_nb($reglages)) { retour $reglages }
+  $r = $reglages[$i]
+  $v = entier(mn_champ($r, 3))
+  $bas = entier(mn_champ($r, 4))
+  $haut = entier(mn_champ($r, 5))
+  $pas = entier(mn_champ($r, 6))
+  $genre = mn_champ($r, 7)
+  $nv = $v
+  si ($genre == "b") {
+    si ($v == 1) { $nv = 0 } sinon { $nv = 1 }
+  } sinon si ($genre == "l") {
+    $nv = $v + $sens
+    si ($nv > $haut) { $nv = $bas }
+    si ($nv < $bas) { $nv = $haut }
+  } sinon {
+    $nv = $v + $sens * $pas
+    $nv = mn_borne($nv, $bas, $haut)
+  }
+  $nr = mn_reglage(mn_champ($r, 1), mn_champ($r, 2), $nv, $bas, $haut, $pas, $genre)
+  retour mn_lset($reglages, $i, $nr)
+}
+fn mn_reglage_frac_num($r: chaine) -> entier {
+  $v = entier(mn_champ($r, 3))
+  $bas = entier(mn_champ($r, 4))
+  $haut = entier(mn_champ($r, 5))
+  si ($haut <= $bas) { retour $v }
+  retour $v - $bas
+}
+fn mn_reglage_frac_den($r: chaine) -> entier {
+  $haut = entier(mn_champ($r, 5))
+  $bas = entier(mn_champ($r, 4))
+  si ($haut <= $bas) { retour 1 }
+  retour $haut - $bas
+}
+fn mn_encode_reglages($reglages: liste<chaine>) -> chaine {
+  $out = ""
+  $i = 1
+  tant_que ($i <= mn_nb($reglages)) {
+    si ($i > 1) { $out = $out + "\n" }
+    $out = $out + $reglages[$i]
+    $i = $i + 1
+  }
+  retour $out
+}
+fn mn_decode_reglages($txt: chaine) -> liste<chaine> {
+  $l = [""]
+  $debut = 0
+  $i = 0
+  $n = longueur($txt)
+  tant_que ($i <= $n) {
+    si ($i == $n ou $txt[$i] == "\n") {
+      joindre($l, sous_chaine($txt, $debut, $i))
+      $debut = $i + 1
+    }
+    $i = $i + 1
+  }
+  retour $l
+}
+
+fn mn_rendu_reglages($reglages: liste<chaine>, $sel: entier, $t: entier,
+                     $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $l = mn_entete($t, "R É G L A G E S", "aperçu réel du coin haut-gauche — tout s'applique ici", $largeur)
+  joindre($l, "")
+  joindre($l, mn_gerbe($t, $largeur, 10))
+  joindre($l, "")
+  $i = 1
+  tant_que ($i <= mn_nb($reglages)) {
+    $r = $reglages[$i]
+    $nom = mn_ajuster(mn_champ($r, 2), 24)
+    $val = mn_ajuster_droite(mn_valeur_reglage($r), 7)
+    $jauge = mn_jauge(mn_reglage_frac_num($r), mn_reglage_frac_den($r), 14, $t + $i)
+    si ($i == $sel) {
+      joindre($l, mn_gras() + mn_fg(mn_c_blanc()) + " ▶ " + mn_fin() +
+              mn_barre($nom + " " + $val, $t, 36) + "  " + $jauge)
+    } sinon {
+      joindre($l, "   " + mn_fg(mn_c_gris()) + $nom + mn_fin() +
+              mn_gras() + mn_fg(mn_c_vert()) + $val + mn_fin() + "  " + $jauge)
+    }
+    $i = $i + 1
+  }
+  joindre($l, "")
+  joindre($l, "  " + mn_gras() + mn_fg(mn_c_vert()) + "↑↓ " + mn_fin() +
+          mn_fg(mn_c_gris()) + "choisir  " + mn_fin() +
+          mn_gras() + mn_fg(mn_c_vert()) + "←→ " + mn_fin() +
+          mn_fg(mn_c_gris()) + "régler  " + mn_fin() +
+          mn_gras() + mn_fg(mn_c_vert()) + "⏎ " + mn_fin() +
+          mn_fg(mn_c_gris()) + "basculer  " + mn_fin() +
+          mn_gras() + mn_fg(mn_c_or()) + "r " + mn_fin() +
+          mn_fg(mn_c_gris()) + "reset  " + mn_fin() +
+          mn_gras() + mn_fg(mn_c_cyan()) + "e " + mn_fin() +
+          mn_fg(mn_c_gris()) + "exporter  " + mn_fin() +
+          mn_gras() + mn_fg(mn_c_rouge()) + "q " + mn_fin() +
+          mn_fg(mn_c_gris()) + "retour" + mn_fin())
+  joindre($l, "  " + mn_fg(mn_c_sombre()) + "rose_studio.json" + mn_fin())
+  retour mn_cadrer_hauteur($l, $hauteur, $largeur)
+}
+
+# ── 9. Tableaux et page info ─────────────────────────────────────────────
+# Lignes encodées « a|b|c » ; largeurs = liste des largeurs de colonnes.
+fn mn_tableau($titre: chaine, $cols: liste<chaine>, $largeurs: liste<entier>,
+              $lignes: liste<chaine>, $couleur: entier) -> liste<chaine> {
+  $out = [""]
+  $ncol = longueur($largeurs)
+  $larg_tot = 1
+  $j = 0
+  tant_que ($j < $ncol) { $larg_tot = $larg_tot + $largeurs[$j] + 2; $j = $j + 1 }
+  $b = mn_fg($couleur)
+  $haut = $b + "┌" + mn_repete("─", $larg_tot - 2) + "┐" + mn_fin()
+  joindre($out, $haut)
+  $mid = $b + "├" + mn_repete("─", $larg_tot - 2) + "┤" + mn_fin()
+  si (longueur($titre) > 0) {
+    joindre($out, $b + "│" + mn_fin() + mn_gras() + mn_fg($couleur) +
+            mn_ajuster(" " + $titre, $larg_tot - 2) + mn_fin() + $b + "│" + mn_fin())
+    joindre($out, $mid)
+  }
+  # en-tête des colonnes
+  $ent = $b + "│" + mn_fin()
+  $j = 0
+  tant_que ($j < $ncol) {
+    $ent = $ent + " " + mn_gras() + mn_fg($couleur) +
+           mn_ajuster($cols[$j], $largeurs[$j]) + mn_fin() + $b + "│" + mn_fin()
+    $j = $j + 1
+  }
+  joindre($out, $ent)
+  # lignes
+  $i = mn_debut($lignes)
+  tant_que ($i < longueur($lignes)) {
+    $ligne = $lignes[$i]
+    $r = $b + "│" + mn_fin()
+    $j = 0
+    tant_que ($j < $ncol) {
+      $cell = mn_champ($ligne, $j + 1)
+      $r = $r + " " + mn_ajuster($cell, $largeurs[$j]) + $b + "│" + mn_fin()
+      $j = $j + 1
+    }
+    joindre($out, $r)
+    $i = $i + 1
+  }
+  joindre($out, $b + "└" + mn_repete("─", $larg_tot - 2) + "┘" + mn_fin())
+  retour $out
+}
+
+fn mn_rendu_info($t: entier, $largeur: entier) -> liste<chaine> {
+  $l = mn_entete($t, "I N F O", "le logo plein format ne vit qu'ici", $largeur)
+  joindre($l, "")
+  $em = mn_embleme($t + 2)
+  $y = 1
+  tant_que ($y <= mn_nb($em)) {
+    joindre($l, mn_centrer_ansi($em[$y], $largeur))
+    $y = $y + 1
+  }
+  joindre($l, "")
+  joindre($l, mn_centrer_ansi(mn_scintille("R O S E   ·   L E   L A N G A G E", $t + 6), $largeur))
+  joindre($l, mn_centrer_ansi(mn_tirets($t, 60), $largeur))
+  joindre($l, "")
+  joindre($l, "  " + mn_bandeau("Pipeline", $t, "", $largeur - 4))
+  joindre($l, "  " + mn_fg(mn_c_vert()) + "SOURCE " + mn_fg(mn_c_gris()) + "texte" + mn_fg(mn_c_rouge()) + " ─▶ " +
+          mn_fg(mn_c_vert()) + "LEXER " + mn_fg(mn_c_gris()) + "jetons" + mn_fg(mn_c_rouge()) + " ─▶ " +
+          mn_fg(mn_c_vert()) + "AST " + mn_fg(mn_c_gris()) + "arbre" + mn_fg(mn_c_rouge()) + " ─▶ " +
+          mn_fg(mn_c_vert()) + "VÉRIF " + mn_fg(mn_c_gris()) + "règles" + mn_fin())
+  joindre($l, "  " + mn_fg(mn_c_vert()) + "RIR " + mn_fg(mn_c_gris()) + "intermédiaire" + mn_fg(mn_c_rouge()) + " ─▶ " +
+          mn_fg(mn_c_vert()) + "3 VOIES " + mn_fg(mn_c_gris()) + "interp · JIT · AOT" + mn_fin())
+  joindre($l, "")
+  $m = mn_tableau("Moteur & modes", ["Élément", "État"], [16, 44],
+    ["moteur|Rust 0.1.98 · MIT · num-bigint",
+     "interprète|exact, rationnels sans arrondi",
+     "JIT|Cranelift · i64 taggé → BigInt",
+     "AOT|LLVM ORC · rose llvm",
+     "transpilation|RIR → C++ → g++ -O3",
+     "WASM|chemin séquentiel équilibré",
+     "installeur|Velopack · delta + rollback"], mn_c_vert())
+  $y = 1
+  tant_que ($y <= mn_nb($m)) { joindre($l, "  " + $m[$y]); $y = $y + 1 }
+  $ch = mn_tableau("Chiffres clés", ["Mesure", "Valeur"], [22, 30],
+    ["tests dorés|46 / 46",
+     "parités|119",
+     "auto-hébergés|104 fichiers",
+     "parité C++|54 / 54",
+     "1000000!|5 565 709 chiffres · ~0,93 s",
+     "bench global|0,09 s (C++ 0,19 s)",
+     "rejets polis AOT|21 · 0 silence"], mn_c_rouge())
+  $y = 1
+  tant_que ($y <= mn_nb($ch)) { joindre($l, "  " + $ch[$y]); $y = $y + 1 }
+  $no = mn_tableau("Notations", ["Écriture", "Sens", "Sortie"], [12, 28, 22],
+    ["5!|factorielle exacte|120",
+     "10#|primorielle 2·3·5·7|210",
+     "5?|terminal 1!+…+5!|154",
+     "3$|super-factorielle 1!·2!·3!|12",
+     "approx(100)|Stirling complet|9.332622e157",
+     "1 / 3|rationnel exact|0.[3]",
+     "2 ^ 64|entier illimité|18446744073709551616"], mn_c_or())
+  $y = 1
+  tant_que ($y <= mn_nb($no)) { joindre($l, "  " + $no[$y]); $y = $y + 1 }
+  $dg = mn_tableau("Codes de diagnostic", ["Code", "Phase", "Message"], [6, 18, 40],
+    ["E001|lexeur|caractère inconnu · chaîne non terminée",
+     "E002|analyseur|token inattendu · accolade manquante",
+     "E101|vérifieur|variable 'x' utilisée sans valeur",
+     "E102|exécution|division par zéro",
+     "E103|exécution|index hors bornes : n (liste de m)",
+     "E104|vérifieur|fonction 'f' inconnue",
+     "E105|vérifieur|n attendus, m reçus",
+     "E106|exécution|conversion chaine → entier impossible",
+     "E107|exécution|clé absente 'k'",
+     "E901|AOT|construction refusée en AOT",
+     "E902|moteur|≈ réservé au moteur installé"], mn_c_rouge())
+  $y = 1
+  tant_que ($y <= mn_nb($dg)) { joindre($l, "  " + $dg[$y]); $y = $y + 1 }
+  joindre($l, "")
+  $chant = [""]
+  joindre($chant, "  ✓ front-end Rose : lexer 54 · analyseur 56 · vérif 103 · RIR 104")
+  joindre($chant, "  ✓ l'émetteur (3 000 lignes de Rose) s'émet lui-même")
+  joindre($chant, "  … traducteur RIR → C++ en Rose")
+  joindre($chant, "  … Le Jardin : modules, imports, versions")
+  joindre($chant, "  … complexes natifs · préfixe de mesure · export polyglotte")
+  $pan = mn_tableau("le chantier, sans filtre", ["État"], [$largeur - 8], $chant, mn_c_vert())
+  $y = 1
+  tant_que ($y <= mn_nb($pan)) { joindre($l, "  " + $pan[$y]); $y = $y + 1 }
+  joindre($l, "")
+  joindre($l, mn_centrer_ansi(mn_italique() + mn_fg(mn_c_gris()) +
+          "Stef302 · licence MIT · la suite est la spécification" + mn_fin(), $largeur))
+  retour $l
+}
+
+# ── 10. Diagnostic ───────────────────────────────────────────────────────
+# diag : « code|fichier|ligne|colonne|message|regle|correctif »
+fn mn_diag($code: chaine, $fichier: chaine, $ligne: entier, $col: entier,
+           $message: chaine, $regle: chaine, $correctif: chaine) -> chaine {
+  retour $code + "|" + $fichier + "|" + chaine($ligne) + "|" + chaine($col) + "|" +
+         $message + "|" + $regle + "|" + $correctif
+}
+fn mn_diag_exemple() -> chaine {
+  retour mn_diag("E102", "exemples/division.rose", 7, 17,
+    "division par zéro",
+    "une division entière par zéro n'a pas de valeur : le programme s'arrête avant d'écrire un résultat faux.",
+    "vérifiez le diviseur avec si ($d != 0) { ... } avant l'opération.")
+}
+# source : lignes du fichier (liste), numérotées à partir de 1.
+fn mn_rendu_diagnostic($diag: chaine, $source: liste<chaine>, $t: entier,
+                       $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $code = mn_champ($diag, 1)
+  $fichier = mn_champ($diag, 2)
+  $ligne = entier(mn_champ($diag, 3))
+  $col = entier(mn_champ($diag, 4))
+  $message = mn_champ($diag, 5)
+  $regle = mn_champ($diag, 6)
+  $correctif = mn_champ($diag, 7)
+  $l = mn_entete($t, "E R R E U R S", "le diagnostic, rien que le diagnostic", $largeur)
+  joindre($l, "")
+  joindre($l, "  " + mn_bandeau("ERREURS", $t, $fichier, $largeur - 4))
+  joindre($l, "")
+  joindre($l, "  " + mn_gras() + mn_fg(mn_c_rouge()) + "✗ erreur[" + $code + "]" + mn_fin() +
+          "  " + mn_fg(mn_c_blanc()) + $fichier + ":" + chaine($ligne) + ":" + chaine($col) + mn_fin())
+  joindre($l, "")
+  # contexte : 3 lignes avant, la ligne fautive, 1 après
+  $sdeb = mn_debut($source)
+  $sfn = longueur($source) - 1
+  $debut = $ligne - 3
+  si ($debut < $sdeb) { $debut = $sdeb }
+  $fin = $ligne + 1
+  si ($fin > $sfn) { $fin = $sfn }
+  $y = $debut
+  tant_que ($y <= $fin) {
+    $num = mn_ajuster_droite(chaine($y), 4)
+    $txt = ""
+    si ($y >= $sdeb et $y <= $sfn) { $txt = $source[$y] }
+    si ($y == $ligne) {
+      joindre($l, "  " + mn_gras() + mn_fg(mn_c_rouge()) + $num + " │ " + $txt + mn_fin())
+      joindre($l, "  " + mn_fg(mn_c_rouge()) + "     │ " + mn_repete(" ", $col - 1) + "^" + mn_fin())
+    } sinon {
+      joindre($l, "  " + mn_fg(mn_c_gris()) + $num + " │ " + mn_fg(mn_c_sombre()) + $txt + mn_fin())
+    }
+    $y = $y + 1
+  }
+  joindre($l, "")
+  $rl = mn_enveloppe($regle, $largeur - 2, "  règle      ")
+  $y = 1
+  tant_que ($y <= mn_nb($rl)) {
+    joindre($l, mn_etiquette($rl[$y], 13, mn_c_or()))
+    $y = $y + 1
+  }
+  $cl = mn_enveloppe($correctif, $largeur - 2, "  correctif  ")
+  $y = 1
+  tant_que ($y <= mn_nb($cl)) {
+    joindre($l, mn_etiquette($cl[$y], 13, mn_c_vert()))
+    $y = $y + 1
+  }
+  joindre($l, "")
+  joindre($l, mn_ticker($t, $largeur, mn_msg_ticker()))
+  retour mn_cadrer_hauteur($l, $hauteur, $largeur)
+}
+
+# ── 11. Touches : script, application, boucles ───────────────────────────
+fn mn_trim($s: chaine) -> chaine {
+  $n = longueur($s)
+  $d = 0
+  tant_que ($d < $n et (ordre($s[$d]) == 32 ou ordre($s[$d]) == 9 ou ordre($s[$d]) == 13)) { $d = $d + 1 }
+  $f = $n
+  tant_que ($f > $d et (ordre($s[$f - 1]) == 32 ou ordre($s[$f - 1]) == 9 ou ordre($s[$f - 1]) == 13)) { $f = $f - 1 }
+  retour sous_chaine($s, $d, $f)
+}
+# Script = une touche par ligne. Les lignes vides sont ignorées.
+fn mn_cles($script: chaine) -> liste<chaine> {
+  $l = [""]
+  $debut = 0
+  $i = 0
+  $n = longueur($script)
+  tant_que ($i <= $n) {
+    si ($i == $n ou $script[$i] == "\n") {
+      $k = mn_trim(sous_chaine($script, $debut, $i))
+      si (longueur($k) > 0) { joindre($l, $k) }
+      $debut = $i + 1
+    }
+    $i = $i + 1
+  }
+  retour $l
+}
+fn mn_cle($cles: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos < 1 ou $pos > mn_nb($cles)) { retour "" }
+  retour $cles[$pos]
+}
+fn mn_est_chiffre_cle($cle: chaine) -> booleen {
+  si (longueur($cle) != 1) { retour faux }
+  $o = ordre($cle)
+  retour $o >= 49 et $o <= 57
+}
+# Rendu : [selection, action] avec action ∈ rester | choisir | quitter.
+fn mn_appliquer($items: liste<chaine>, $sel: entier, $cle: chaine) -> liste<chaine> {
+  $n = mn_nb($items)
+  $s = $sel
+  $act = "rester"
+  si ($cle == "haut" ou $cle == "gauche" ou $cle == "z" ou $cle == "k") {
+    $s = $s - 1
+    si ($s < 1) { $s = $n }
+  } sinon si ($cle == "bas" ou $cle == "droite" ou $cle == "s" ou $cle == "j") {
+    $s = $s + 1
+    si ($s > $n) { $s = 1 }
+  } sinon si ($cle == "entree" ou $cle == "espace" ou $cle == "⏎" ou $cle == "") {
+    $act = "choisir"
+  } sinon si ($cle == "q" ou $cle == "echap" ou $cle == "quitter") {
+    $act = "quitter"
+  } sinon si (mn_est_chiffre_cle($cle)) {
+    $d = ordre($cle) - 48
+    si ($d >= 1 et $d <= $n) { $s = $d; $act = "choisir" }
+  }
+  $r = [""]
+  joindre($r, chaine($s))
+  joindre($r, $act)
+  retour $r
+}
+
+# Redessin différentiel ANSI : écran vierge → efface tout ; sinon une
+# séquence de positionnement par ligne changée, suivie de l'effacement de
+# fin de ligne. C'est l'équivalent du Live de Rich du prototype.
+fn mn_diff($avant: liste<chaine>, $apres: liste<chaine>) -> chaine {
+  si (longueur($avant) <= 1) {
+    retour mn_echap() + "[2J" + mn_echap() + "[H" + mn_join_lignes($apres)
+  }
+  $out = ""
+  $y = 1
+  tant_que ($y <= longueur($apres)) {
+    $a = ""
+    si ($y <= longueur($avant)) { $a = $avant[$y] }
+    $b = $apres[$y]
+    si ($a != $b) {
+      $out = $out + mn_echap() + "[" + chaine($y) + ";1H" + $b + mn_echap() + "[K"
+    }
+    $y = $y + 1
+  }
+  retour $out
+}
+
+# Joue un menu : $frames images par touche, puis applique la touche.
+# Retour : [transcript ANSI, choix].
+fn mn_jouer_menu($items: liste<chaine>, $cles: liste<chaine>, $t_depart: entier,
+                 $frames: entier, $titre: chaine, $sous: chaine,
+                 $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $sel = 1
+  $pos = 1
+  $t = $t_depart
+  $avant = [""]
+  $trans = ""
+  $choix = ""
+  $encours = vrai
+  tant_que ($encours) {
+    $f = 0
+    tant_que ($f < $frames) {
+      $apres = mn_rendu_menu($items, $sel, $t, $titre, $sous, $largeur, $hauteur)
+      $trans = $trans + mn_diff($avant, $apres)
+      $avant = $apres
+      $t = $t + 1
+      $f = $f + 1
+    }
+    $cle = mn_cle($cles, $pos)
+    $pos = $pos + 1
+    si ($cle == "") {
+      $encours = faux
+    } sinon {
+      $r = mn_appliquer($items, $sel, $cle)
+      $sel = entier($r[1])
+      $act = $r[2]
+      si ($act == "choisir") {
+        $choix = mn_champ($items[$sel], 1)
+        $encours = faux
+      } sinon si ($act == "quitter") {
+        $choix = "quit"
+        $encours = faux
+      }
+    }
+    si ($pos > mn_nb($cles) et $encours et $frames <= 0) { $encours = faux }
+  }
+  # dernière image stable
+  $apres = mn_rendu_menu($items, $sel, $t, $titre, $sous, $largeur, $hauteur)
+  $trans = $trans + mn_diff($avant, $apres)
+  $r = [""]
+  joindre($r, $trans)
+  joindre($r, $choix)
+  retour $r
+}
+
+# Joue l'écran de réglages. Touches : haut/bas/entree/gauche/droite/r/x/e/q.
+# Retour : [transcript ANSI, réglages finaux encodés].
+fn mn_jouer_reglages($reglages: liste<chaine>, $cles: liste<chaine>, $t_depart: entier,
+                     $frames: entier, $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $sel = 1
+  $pos = 1
+  $t = $t_depart
+  $regl = $reglages
+  $avant = [""]
+  $trans = ""
+  $encours = vrai
+  tant_que ($encours) {
+    $f = 0
+    tant_que ($f < $frames) {
+      $apres = mn_rendu_reglages($regl, $sel, $t, $largeur, $hauteur)
+      $trans = $trans + mn_diff($avant, $apres)
+      $avant = $apres
+      $t = $t + 1
+      $f = $f + 1
+    }
+    $cle = mn_cle($cles, $pos)
+    $pos = $pos + 1
+    si ($cle == "") {
+      $encours = faux
+    } sinon si ($cle == "haut") {
+      $sel = $sel - 1
+      si ($sel < 1) { $sel = mn_nb($regl) }
+    } sinon si ($cle == "bas") {
+      $sel = $sel + 1
+      si ($sel > mn_nb($regl)) { $sel = 1 }
+    } sinon si ($cle == "droite" ou $cle == "d") {
+      $regl = mn_reglage_ajuster($regl, $sel, 1)
+    } sinon si ($cle == "gauche" ou $cle == "a") {
+      $regl = mn_reglage_ajuster($regl, $sel, -1)
+    } sinon si ($cle == "entree") {
+      $regl = mn_reglage_ajuster($regl, $sel, 1)
+    } sinon si ($cle == "r") {
+      $regl = mn_reglages_defaut()
+    } sinon si ($cle == "x") {
+      $regl = mn_lset($regl, 1, mn_reglage("logo_w", "Largeur du logo", 21, 9, 31, 1, "n"))
+      $regl = mn_lset($regl, 2, mn_reglage("logo_h", "Hauteur du logo", 10, 3, 14, 1, "n"))
+      $regl = mn_lset($regl, 3, mn_reglage("logo_seuil", "Épaisseur du tracé", 28, 18, 60, 2, "n"))
+      $regl = mn_lset($regl, 4, mn_reglage("logo_rendu", "Rendu du logo", 2, 0, 2, 1, "l"))
+      $regl = mn_lset($regl, 5, mn_reglage("accent", "Dominante vert ↔ rouge", 80, 0, 100, 5, "n"))
+    } sinon si ($cle == "q" ou $cle == "echap") {
+      $encours = faux
+    }
+  }
+  $apres = mn_rendu_reglages($regl, $sel, $t, $largeur, $hauteur)
+  $trans = $trans + mn_diff($avant, $apres)
+  $r = [""]
+  joindre($r, $trans)
+  joindre($r, mn_encode_reglages($regl))
+  retour $r
+}
+
+# ── 12. Transitions ─────────────────────────────────────────────────────
+# Balayage vertical : les $k premières lignes (sur $n) viennent de $apres.
+fn mn_rendu_fondu($avant: liste<chaine>, $apres: liste<chaine>, $k: entier, $n: entier) -> liste<chaine> {
+  $h = longueur($apres)
+  si ($h < longueur($avant)) { $h = longueur($avant) }
+  $seuil = 0
+  si ($n > 0) { $seuil = $k * $h div $n }
+  $out = [""]
+  $y = 1
+  tant_que ($y <= $h) {
+    $l = ""
+    si ($y <= $seuil) {
+      si ($y < longueur($apres)) { $l = $apres[$y] }
+    } sinon {
+      si ($y < longueur($avant)) { $l = $avant[$y] }
+    }
+    joindre($out, $l)
+    $y = $y + 1
+  }
+  retour $out
+}
