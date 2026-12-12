@@ -1197,3 +1197,379 @@ ci-dessous.
  # ── Valeurs ───────────────────────────────────────────────────────────
  fn val_type($v: chaine) -> chaine {
 ```
+# 11. Cinquième passe (11-12/12/2026) : `bi_mul`, `bsub_pos`, `bcmp`, `bnorm`, chemins ASCII du runtime
+
+Méthode inchangée (§1) : A/B sur ELF natifs compilés par le même C0
+(`fix25.elf`, pipeline `rir` puis `aot-rir`), CPU épinglé, médiane de 3
+tirages, A/A entrelacés ; jamais de mesure sous l'interpréteur ni sous
+l'oracle. Copies, harnais et moteurs reconstruits : `/tmp/opencode/vitesse5/`
+(dossier volatile). Aucun fichier de code du dépôt modifié ; les correctifs
+sont en §11.5.
+
+Quatre correctifs Rose indépendants, plus un volet runtime :
+
+1. `bi_mul_ecole` : convolution directe (un seul `joindre` par limb de
+   sortie, aucune rangée intermédiaire copiée) au lieu d'une rangée de
+   `bi_mul_small` + `bi_add_shift` par limb du multiplicateur ;
+2. `bsub_pos` : blocs de 8 chiffres comme `badd_pos` (au lieu d'un
+   `digit_at` O(position) par chiffre et d'une concaténation à gauche) ;
+3. `bcmp` : lecture des blocs en fenêtre de 64 points de code ;
+4. `bnorm` : `longueur()` mis en cache au lieu d'être recalculé à chaque
+   tour de la boucle des zéros de tête ;
+5. volet runtime : balayage et copie ASCII 8 octets d'un coup dans
+   `sous_chaine`, `index` et `longueur` (`g5_emit_sous`, `g5_emit_idx`,
+   `g5_emit_len`). Le motif UTF-8 reste le repli des octets non ASCII.
+
+## 11.1 Micro A/B natifs
+
+A/B entrelacés (A, B, A2, B2), médiane de 3 exécutions par variante,
+construction des données hors chrono. `gain` = min(A, A2) / min(B, B2).
+
+### `bi_mul_ecole` (chemin général de `bmul`, deux opérandes > 9 chiffres)
+
+| L chiffres | K produits | A s | A2 s | B s | B2 s | A/A | B/B | gain |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 1 200 | 0,0331 | 0,0330 | 0,0150 | 0,0145 | 0,3 % | 3,4 % | **×2,29** |
+| 300 | 400 | 0,0753 | 0,0759 | 0,0221 | 0,0223 | 0,8 % | 0,9 % | **×3,40** |
+
+### `bsub_pos` (L chiffres, K soustractions, A ≥ B)
+
+| L | K | A s | A2 s | B s | B2 s | A/A | B/B | gain |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 000 | 200 | 1,4795 | 1,4775 | 0,1038 | 0,1048 | 0,1 % | 1,0 % | **×14,23** |
+
+### `bcmp` (même préfixe, balayage complet, 3 comparaisons par tour)
+
+| L | K | A s | A2 s | B s | B2 s | A/A | B/B | gain |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 000 | 200 | 0,1706 | 0,1705 | 0,0575 | 0,0585 | 0,1 % | 1,7 % | **×2,97** |
+
+### `bnorm` (chaîne de L chiffres avec 6 zéros de tête)
+
+| L | K | A s | A2 s | B s | B2 s | A/A | B/B | gain |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 000 | 200 | 0,0028 | 0,0027 | 0,0015 | 0,0016 | 3,7 % | 6,7 % | **×1,80** |
+
+### Rejetés (mesurés)
+
+| variante | mesure | raison |
+|---|---|---|
+| `bi_huit_chiffres` sans boucle de concat | ×0,98 / ×1,00 | pas le goulot |
+| `bmul_small_fen` formatage à branche rapide | ×1,05 | sous le bruit d'adresse |
+| `bmul_small_fen` deux blocs par tranche | ×0,98 | plus de travail par tranche |
+| `bmul_small_fen` blocs de 9 chiffres | boucle sans fin | débordement i64 (produit ~1e18, tag G5) |
+| `bi_depuis_chaine` en fenêtre de 128 | ×1,02 | marginal après `bi_mul` |
+
+## 11.2 Validation (original contre variante, sorties comparées)
+
+Programmes natifs comparant l'original renommé et la variante sur les mêmes
+entrées, dans les deux ordres :
+
+| paire | cas | écarts |
+|---|---:|---:|
+| `bi_mul_ecole` | 60 produits aléatoires (1..37 limbs) + 64 cas limites (zéro, un, chaînes de retenues `B-1`) | **0** |
+| `bsub_pos` | 80 soustractions aléatoires (1..90 chiffres) + 144 paires limites | **0** |
+| `bcmp` | 80 comparaisons aléatoires + 144 paires limites (deux ordres) | **0** |
+| `bnorm` | 80 normalisations + 144 paires limites | **0** |
+
+## 11.3 Non-régression `tests_selfhost/` (144 tests)
+
+| paire | identiques | divergents |
+|---|---:|---:|
+| fix25 vs B (moteur, correctifs Rose) | **144** | 0 |
+| fix25 vs C (moteur + volet runtime) | **144** | 0 |
+
+## 11.4 Volet runtime : validation et mesure
+
+Les 144 tests tournent sous `run`, qui exécute aussi du code émis par le
+moteur (c'est `run` qui a révélé le bug du chemin 8 octets de la
+concaténation, cf. plus bas). La validation native reste la preuve directe :
+chaque programme est compilé avec B (sans le volet) puis avec C (avec), et
+les deux ELF exécutés sont comparés :
+
+| programme | B | C |
+|---|---|---|
+| `g5b501_unicode_latin1` | `café / naïve élève / 11 / ca / 224 / à` | identique |
+| `g5b502_unicode_grec_cyrillique` | `αβγ / Привет / 6 / 937 / Ω / При` | identique |
+| `g5b503_unicode_cjk` | `日本語 / 한국어 / 3 / 26085 / 日 / 本語` | identique |
+| `g5b504_unicode_astral` | `🎯🏁 / 𝔘𝄞 / 2 / 127919 / 🎯 / 🎯` | identique |
+| `g5b505_unicode_compare_concat` | `vrai / faux / café 🎯 / vrai / vrai` | identique |
+| ASCII long + préfixe `é` | `N:14364 S:1311486 T:7000 U:abc / B:14365:abc:b` | identique |
+
+Gain mesuré (même programme `bmul_small_fen` + pilote factoriel, compilé par
+B puis par C, A/B entrelacé, médiane de 3) :
+
+| charge | B s | C s | gain |
+|---|---:|---:|---:|
+| factorielle N=800 | 0,0313 | 0,0209 | **×1,50** |
+| factorielle N=1 500 | 0,1322 | 0,0824 | **×1,60** |
+
+Contrôles sans opération de chaîne longue : `boucle` ×0,98, `fibiter` ×1,00,
+`chaine` (concaténation) ×1,00 (aucune de ces charges n'utilise le balayage
+de chaîne) — le gain est bien celui des balayages `sous_chaine`/`index`/
+`longueur`, pas un effet d'adresse.
+
+Rejeté : le même chemin 8 octets dans la copie de `g5_emit_cat` donnait
+`chaine` ×1,74 et la factorielle ×1,72, MAIS cassait `t90_graine`,
+`t91_prng` et `t92_hasard_bornes` sous `run` (sortie vide ou SIGSEGV ;
+la compilation native complète, elle, restait correcte). Non retenu : un
+runtime qui casse le générateur aléatoire n'est pas livrable.
+
+## 11.5 Bout en bout (9 domaines, moteur A = passe 4, B = passe 5)
+
+Même harnais que §10.4 (`run` interprété, démarrage inclus, indicatif),
+médiane de 3 tirages :
+
+| domaine | N | A s | B s | B/A |
+|---|---:|---:|---:|---:|
+| boucle | 20 000 | 0,0718 | 0,0625 | 0,87 |
+| appel | 4 000 | 0,0443 | 0,0460 | 1,04 |
+| liste | 500 | 0,0643 | 0,0770 | 1,20 |
+| chaine | 10 000 | 0,1629 | 0,1721 | 1,06 |
+| table | 300 | 0,0766 | 0,0949 | 1,24 |
+| recursif | 100 | 0,0183 | 0,0159 | 0,87 |
+| exact | 1 500 | 0,1761 | 0,1849 | 1,05 |
+| fibiter | 50 000 | 0,1966 | 0,1724 | 0,88 |
+| crible | 20 000 | 0,4175 | 0,3574 | 0,86 |
+
+Un second tirage de `table`/`liste`/`chaine`/`exact` donne table 1,20,
+liste 1,01, chaine 1,05, exact 0,96 : ces écarts sont les effets de
+DISPOSITION déjà caractérisés en §8.2 (aucune fonction de ces domaines
+n'est modifiée ici ; `liste` et `exact` changent de signe d'un tirage à
+l'autre). Seuls les micro A/B natifs de §11.1 attribuent.
+
+## 11.6 Diffs prêts à appliquer
+
+Fichier `compilateur/moteur_complet.rose`, mêmes noms de fonctions (aucun
+site d'appel ne change). Les diffs complets sont aussi dans
+`/tmp/opencode/vitesse5/engine/correctifs.diff` et `runtime.diff`
+(volatiles).
+
+### Correctifs Rose (moteur B)
+
+```diff
+@@ -5006,10 +5006,11 @@
+ # ── Arithmétique entière exacte sur chaînes décimales ─────────────────
+ fn bnorm($a: chaine) -> chaine {
+   $neg = faux
+-  si (longueur($a) > 0 et sous_chaine($a, 0, 1) == "-") { $neg = vrai; $a = sous_chaine($a, 1, longueur($a)) }
++  $n = longueur($a)
++  si ($n > 0 et sous_chaine($a, 0, 1) == "-") { $neg = vrai; $a = sous_chaine($a, 1, $n); $n = $n - 1 }
+   $i = 0
+-  tant_que ($i < longueur($a) - 1 et sous_chaine($a, $i, $i + 1) == "0") { $i = $i + 1 }
+-  $r = sous_chaine($a, $i, longueur($a))
++  tant_que ($i < $n - 1 et sous_chaine($a, $i, $i + 1) == "0") { $i = $i + 1 }
++  $r = sous_chaine($a, $i, $n)
+   si ($neg et $r != "0") { $r = "-" + $r }
+   retour $r
+ }
+ fn babs($a: chaine) -> chaine {
+   si (longueur($a) > 0 et sous_chaine($a, 0, 1) == "-") { retour sous_chaine($a, 1, longueur($a)) }
+   retour $a
+ }
+ fn bneg($a: chaine) -> chaine {
+   si ($a == "0") { retour "0" }
+   si (longueur($a) > 0 et sous_chaine($a, 0, 1) == "-") { retour sous_chaine($a, 1, longueur($a)) }
+   retour "-" + $a
+ }
+ fn bcmp($a: chaine, $b: chaine) -> entier {
+   $la = longueur($a)
+   $lb = longueur($b)
+   $ia = 0
+   $ib = 0
+   $sa = 0
+   $sb = 0
+   si ($la > 0 et sous_chaine($a, 0, 1) == "-") { $sa = 1; $ia = 1; $la = $la - 1 }
+   si ($lb > 0 et sous_chaine($b, 0, 1) == "-") { $sb = 1; $ib = 1; $lb = $lb - 1 }
+   si ($sa != $sb) {
+     si ($sa == 1) { retour -1 }
+     retour 1
+   }
+   $c = 0
+   si ($la > $lb) { $c = 1 }
+   si ($la < $lb) { $c = -1 }
+   si ($c == 0) {
+     $k = 0
+     tant_que ($k < $la et $c == 0) {
+-      $n = 8
+-      si ($la - $k < 8) { $n = $la - $k }
+-      $xa = entier(sous_chaine($a, $ia + $k, $ia + $k + $n))
+-      $xb = entier(sous_chaine($b, $ib + $k, $ib + $k + $n))
+-      si ($xa > $xb) { $c = 1 }
+-      si ($xa < $xb) { $c = -1 }
+-      $k = $k + $n
++      $fin = $k + 64
++      si ($fin > $la) { $fin = $la }
++      $xa = sous_chaine($a, $ia + $k, $ia + $fin)
++      $xb = sous_chaine($b, $ib + $k, $ib + $fin)
++      $n = $fin - $k
++      $d = 0
++      tant_que ($d < $n et $c == 0) {
++        $t = 8
++        si ($n - $d < 8) { $t = $n - $d }
++        $va = entier(sous_chaine($xa, $d, $d + $t))
++        $vb = entier(sous_chaine($xb, $d, $d + $t))
++        si ($va > $vb) { $c = 1 }
++        si ($va < $vb) { $c = -1 }
++        $d = $d + $t
++      }
++      $k = $fin
+     }
+   }
+   si ($sa == 1) { $c = 0 - $c }
+   retour $c
+ }
+@@ -5112,19 +5123,55 @@
+ fn bsub_pos($a: chaine, $b: chaine) -> chaine {
+-  $i = longueur($a) - 1
+-  $j = longueur($b) - 1
+-  $borrow = 0
+-  $r = ""
+-  tant_que ($i >= 0) {
+-    $d = digit_at($a, $i) - $borrow
+-    si ($j >= 0) { $d = $d - digit_at($b, $j) }
+-    si ($d < 0) { $d = $d + 10; $borrow = 1 } sinon { $borrow = 0 }
+-    $r = chaine($d) + $r
+-    $i = $i - 1
+-    $j = $j - 1
+-  }
+-  retour bnorm($r)
++  $la = longueur($a)
++  $lb = longueur($b)
++  si ($la < 17 ou $lb < 17) {
++    $i = $la - 1
++    $j = $lb - 1
++    $borrow = 0
++    $r = ""
++    tant_que ($i >= 0) {
++      $d = digit_at($a, $i) - $borrow
++      si ($j >= 0) { $d = $d - digit_at($b, $j) }
++      si ($d < 0) { $d = $d + 10; $borrow = 1 } sinon { $borrow = 0 }
++      $r = chaine($d) + $r
++      $i = $i - 1
++      $j = $j - 1
++    }
++    retour bnorm($r)
++  }
++  $ia = $la
++  $ib = $lb
++  $borrow = 0
++  $mor = [""]
++  tant_que ($ia > 0) {
++    $d = $ia - 8
++    si ($d < 0) { $d = 0 }
++    $da = entier(sous_chaine($a, $d, $ia))
++    $ia = $d
++    $db = 0
++    si ($ib > 0) {
++      $d = $ib - 8
++      si ($d < 0) { $d = 0 }
++      $db = entier(sous_chaine($b, $d, $ib))
++      $ib = $d
++    }
++    $s = $da - $db - $borrow
++    $borrow = 0
++    si ($s < 0) { $s = $s + 100000000; $borrow = 1 }
++    joindre($mor, brib_huit($s))
++  }
++  $rev = [""]
++  $k = longueur($mor) - 1
++  tant_que ($k >= 1) { joindre($rev, $mor[$k]); $k = $k - 1 }
++  retour bnorm(tv_join($rev))
+ }
+@@ -10411,15 +10458,42 @@
+ fn bi_mul_ecole(a: liste<entier>, b: liste<entier>) -> liste<entier> {
+-  $acc = bi_zero()
+-  $j = 0
+-  tant_que ($j < b[1]) {
+-    $row = bi_mul_small(a, b[2 + $j])
+-    $acc = bi_add_shift($acc, $row, $j)
+-    $j = $j + 1
+-  }
+-  retour $acc
++  # Convolution directe : chaque paire (i, j) est lue UNE fois, un seul
++  # joindre par limb de sortie, aucune rangée intermédiaire copiée.
++  # p = ai*bj < 1e16 ; q = p div B < 1e8 ; r = p % B < 1e8.
++  # total = B*Σq + Σr + retenue : rsum < n*B (i64) et qsum < n*B (i64).
++  $na = $a[1]
++  $nb = $b[1]
++  $n = $na + $nb
++  $tmp = [0]
++  $carry = 0
++  $k = 0
++  tant_que ($k < $n) {
++    $i0 = 0
++    si ($k >= $nb) { $i0 = $k - $nb + 1 }
++    $i1 = $k
++    si ($i1 >= $na) { $i1 = $na - 1 }
++    $rsum = $carry
++    $qsum = 0
++    $i = $i0
++    tant_que ($i <= $i1) {
++      $p = $a[2 + $i] * $b[2 + $k - $i]
++      $qsum = $qsum + ($p div 100000000)
++      $rsum = $rsum + ($p % 100000000)
++      $i = $i + 1
++    }
++    $limb = $rsum % 100000000
++    $carry = $qsum + ($rsum div 100000000)
++    joindre($tmp, $limb)
++    $k = $k + 1
++  }
++  tant_que ($carry > 0) {
++    joindre($tmp, $carry % 100000000)
++    $carry = $carry div 100000000
++  }
++  $r = bi_normalise(0, $tmp)
++  retour $r
+ }
+```
+
+### Volet runtime (moteur C) : `g5_emit_sous`, `g5_emit_idx`, `g5_emit_len`
+
+```diff
++  # dans g5_emit_sous, après movz(20, 0) et avant g5_mark($lbl + 1)
++  $lrap = g5_next(1)
++  g5_emit(movz(9, 32896))
++  g5_emit(movk(9, 32896, 1))
++  g5_emit(movk(9, 32896, 2))
++  g5_emit(movk(9, 32896, 3))
++  g5_mark($lrap)
++  g5_emit(addi(17, 14, 8))
++  g5_emit(cmpr(17, 12))
++  g5_branch(112, $lbl + 1)         # ci+8 > a -> lent
++  g5_emit(addi(17, 15, 8))
++  g5_emit(cmpr(17, 11))
++  g5_branch(112, $lbl + 1)         # bo+8 > len -> lent
++  g5_emit(addr(17, 10, 15))
++  g5_emit(ldroff(18, 17, 16))
++  g5_emit(andr(18, 18, 9))
++  g5_emit(cmpi(18, 0))
++  g5_branch(101, $lbl + 1)         # pas ASCII -> lent
++  g5_emit(addi(15, 15, 8))
++  g5_emit(addi(14, 14, 8))
++  g5_branch(0, $lrap)
+
++  # dans la copie de g5_emit_sous, après branch(110, $lbl + 9)
++  $lc8 = g5_next(1)
++  g5_emit(addi(17, 6, 8))
++  g5_emit(cmpr(17, 3))
++  g5_branch(113, $lc8)            # j+8 <= len -> copie 8 octets
++  ...
++  g5_mark($lc8)
++  g5_emit(addr(7, 16, 6))
++  g5_emit(addr(7, 10, 7))
++  g5_emit(ldroff(17, 7, 16))
++  g5_emit(addi(4, 6, 16))
++  g5_emit(addr(4, 5, 4))
++  g5_emit(stroff(17, 4, 0))
++  g5_emit(addi(6, 6, 8))
++  g5_branch(0, $lbl + 8)
+
++  # dans g5_emit_idx, avant g5_mark($lscan) : même balayage 8 octets
++  # (bornes ci+8 <= i et bo+8 <= len), sortie vers $lscan.
+
++  # dans g5_emit_len, avant g5_mark($lbl + 3) : même balayage
++  # (borne i+8 <= len), $0 += 8 par groupe, sortie vers $lbl + 3.
+
++```

@@ -5006,10 +5006,11 @@ fn iset($l: liste<entier>, $i: entier, $v: entier) -> liste<entier> {
 # ── Arithmétique entière exacte sur chaînes décimales ─────────────────
 fn bnorm($a: chaine) -> chaine {
   $neg = faux
-  si (longueur($a) > 0 et sous_chaine($a, 0, 1) == "-") { $neg = vrai; $a = sous_chaine($a, 1, longueur($a)) }
+  $n = longueur($a)
+  si ($n > 0 et sous_chaine($a, 0, 1) == "-") { $neg = vrai; $a = sous_chaine($a, 1, $n); $n = $n - 1 }
   $i = 0
-  tant_que ($i < longueur($a) - 1 et sous_chaine($a, $i, $i + 1) == "0") { $i = $i + 1 }
-  $r = sous_chaine($a, $i, longueur($a))
+  tant_que ($i < $n - 1 et sous_chaine($a, $i, $i + 1) == "0") { $i = $i + 1 }
+  $r = sous_chaine($a, $i, $n)
   si ($neg et $r != "0") { $r = "-" + $r }
   retour $r
 }
@@ -5023,9 +5024,10 @@ fn bneg($a: chaine) -> chaine {
   retour "-" + $a
 }
 fn bcmp($a: chaine, $b: chaine) -> entier {
-  # Comparaison décimale en UNE passe : signe, longueur, puis blocs de
-  # 8 chiffres convertis en entiers natifs (limbs base 10^8). Évite les
-  # longueur()/sous_chaine() répétés et la copie des deux opérandes.
+  # Même comparaison par blocs de 8 chiffres, mais les blocs se lisent dans
+  # une FENÊTRE de 64 points de code : le balayage O(position) de
+  # sous_chaine n'est payé qu'une fois par fenêtre au lieu d'une fois par
+  # bloc (O(n²/8) -> O(n²/64)).
   $la = longueur($a)
   $lb = longueur($b)
   $ia = 0
@@ -5044,13 +5046,22 @@ fn bcmp($a: chaine, $b: chaine) -> entier {
   si ($c == 0) {
     $k = 0
     tant_que ($k < $la et $c == 0) {
-      $n = 8
-      si ($la - $k < 8) { $n = $la - $k }
-      $xa = entier(sous_chaine($a, $ia + $k, $ia + $k + $n))
-      $xb = entier(sous_chaine($b, $ib + $k, $ib + $k + $n))
-      si ($xa > $xb) { $c = 1 }
-      si ($xa < $xb) { $c = -1 }
-      $k = $k + $n
+      $fin = $k + 64
+      si ($fin > $la) { $fin = $la }
+      $xa = sous_chaine($a, $ia + $k, $ia + $fin)
+      $xb = sous_chaine($b, $ib + $k, $ib + $fin)
+      $n = $fin - $k
+      $d = 0
+      tant_que ($d < $n et $c == 0) {
+        $t = 8
+        si ($n - $d < 8) { $t = $n - $d }
+        $va = entier(sous_chaine($xa, $d, $d + $t))
+        $vb = entier(sous_chaine($xb, $d, $d + $t))
+        si ($va > $vb) { $c = 1 }
+        si ($va < $vb) { $c = -1 }
+        $d = $d + $t
+      }
+      $k = $fin
     }
   }
   si ($sa == 1) { $c = 0 - $c }
@@ -5112,19 +5123,55 @@ fn badd_pos($a: chaine, $b: chaine) -> chaine {
   retour bnorm(tv_join($rev))
 }
 fn bsub_pos($a: chaine, $b: chaine) -> chaine {
-  $i = longueur($a) - 1
-  $j = longueur($b) - 1
-  $borrow = 0
-  $r = ""
-  tant_que ($i >= 0) {
-    $d = digit_at($a, $i) - $borrow
-    si ($j >= 0) { $d = $d - digit_at($b, $j) }
-    si ($d < 0) { $d = $d + 10; $borrow = 1 } sinon { $borrow = 0 }
-    $r = chaine($d) + $r
-    $i = $i - 1
-    $j = $j - 1
+  # Même algorithme par blocs de 8 chiffres que badd_pos : lecture des blocs
+  # en entiers natifs et assemblage par liste + tv_join (linéaire), au lieu
+  # d'un digit_at (O(position)) par chiffre et d'une concaténation à gauche
+  # (O(n²)).
+  $la = longueur($a)
+  $lb = longueur($b)
+  si ($la < 17 ou $lb < 17) {
+    $i = $la - 1
+    $j = $lb - 1
+    $borrow = 0
+    $r = ""
+    tant_que ($i >= 0) {
+      $d = digit_at($a, $i) - $borrow
+      si ($j >= 0) { $d = $d - digit_at($b, $j) }
+      si ($d < 0) { $d = $d + 10; $borrow = 1 } sinon { $borrow = 0 }
+      $r = chaine($d) + $r
+      $i = $i - 1
+      $j = $j - 1
+    }
+    retour bnorm($r)
   }
-  retour bnorm($r)
+  $ia = $la
+  $ib = $lb
+  $borrow = 0
+  $mor = [""]
+  tant_que ($ia > 0) {
+    $da = 0
+    si ($ia > 0) {
+      $d = $ia - 8
+      si ($d < 0) { $d = 0 }
+      $da = entier(sous_chaine($a, $d, $ia))
+      $ia = $d
+    }
+    $db = 0
+    si ($ib > 0) {
+      $d = $ib - 8
+      si ($d < 0) { $d = 0 }
+      $db = entier(sous_chaine($b, $d, $ib))
+      $ib = $d
+    }
+    $s = $da - $db - $borrow
+    $borrow = 0
+    si ($s < 0) { $s = $s + 100000000; $borrow = 1 }
+    joindre($mor, brib_huit($s))
+  }
+  $rev = [""]
+  $k = longueur($mor) - 1
+  tant_que ($k >= 1) { joindre($rev, $mor[$k]); $k = $k - 1 }
+  retour bnorm(tv_join($rev))
 }
 fn badd($a: chaine, $b: chaine) -> chaine {
   $na = faux
@@ -10411,15 +10458,42 @@ fn bi_mul_small(a: liste<entier>, q: entier) -> liste<entier> {
 
 # École : une rangée de produits par limb du multiplicateur, accumulation
 # par bi_add_shift. O(na*nb) produits, O((na+nb)*nb) copies de limbs.
-fn bi_mul_ecole(a: liste<entier>, b: liste<entier>) -> liste<entier> {
-  $acc = bi_zero()
-  $j = 0
-  tant_que ($j < b[1]) {
-    $row = bi_mul_small(a, b[2 + $j])
-    $acc = bi_add_shift($acc, $row, $j)
-    $j = $j + 1
+fn bi_mul_ecole($a: liste<entier>, $b: liste<entier>) -> liste<entier> {
+  # Convolution directe : chaque paire (i, j) est lue UNE fois, un seul
+  # joindre par limb de sortie, aucune rangée intermédiaire copiée.
+  # p = ai*bj < 1e16 ; q = p div B < 1e8 ; r = p % B < 1e8.
+  # total = B*Σq + Σr + retenue : rsum < n*B (i64) et qsum < n*B (i64).
+  $na = $a[1]
+  $nb = $b[1]
+  $n = $na + $nb
+  $tmp = [0]
+  $carry = 0
+  $k = 0
+  tant_que ($k < $n) {
+    $i0 = 0
+    si ($k >= $nb) { $i0 = $k - $nb + 1 }
+    $i1 = $k
+    si ($i1 >= $na) { $i1 = $na - 1 }
+    $rsum = $carry
+    $qsum = 0
+    $i = $i0
+    tant_que ($i <= $i1) {
+      $p = $a[2 + $i] * $b[2 + $k - $i]
+      $qsum = $qsum + ($p div 100000000)
+      $rsum = $rsum + ($p % 100000000)
+      $i = $i + 1
+    }
+    $limb = $rsum % 100000000
+    $carry = $qsum + ($rsum div 100000000)
+    joindre($tmp, $limb)
+    $k = $k + 1
   }
-  retour $acc
+  tant_que ($carry > 0) {
+    joindre($tmp, $carry % 100000000)
+    $carry = $carry div 100000000
+  }
+  $r = bi_normalise(0, $tmp)
+  retour $r
 }
 
 fn bi_bas(a: liste<entier>, m: entier) -> liste<entier> {
