@@ -1034,6 +1034,11 @@ $st_hover = dzero(8)           # 0 aucun, 1 bouton gauche, 2 bouton droit, 3 fer
 $st_mx = dzero(8)              # x de la souris (WM_LBUTTON*/WM_MOUSEMOVE)
 $st_my = dzero(8)              # y de la souris
 $ui_hwnd = dzero(8)            # HWND (pour InvalidateRect depuis le WndProc)
+$ui_err = dzero(8)            # GetLastError() au moment de l'échec
+$ui_err_path = dstrw("rose_setup_err.bin")
+$ui_err_titre = dstrw("ROSE Setup")
+$ui_err_reg = dstrw("RegisterClassExW a echoue : la fenetre ne peut pas etre creee. Le code d'erreur Windows est ecrit dans rose_setup_err.bin.")
+$ui_err_win = dstrw("CreateWindowExW a echoue : la fenetre n'a pas pu etre creee. Le code d'erreur Windows est ecrit dans rose_setup_err.bin.")
 $ui_hdc_ecran = dzero(8)       # HDC de BeginPaint (cible du BitBlt final)
 $ui_dc_mem = dzero(8)          # DC mémoire du double buffer
 $ui_bmp_mem = dzero(8)         # bitmap du double buffer
@@ -1235,6 +1240,38 @@ fn plogo($x: entier, $y: entier, $w: entier, $h: entier) -> entier {
 }
 
 # ── Initialisation des objets GDI (une fois, après hInstance) ───────────
+# Échec fatal de la création de fenêtre : le code GetLastError est écrit en
+# 4 octets bruts dans rose_setup_err.bin (lisible par la CI), puis une boîte
+# de message l'annonce, puis ExitProcess(1). Ne rend jamais la main.
+fn echec_fatal($ptxt: entier, $ptitre: entier) -> entier {
+  ccall(54)                                  # GetLastError
+  cmovst($ui_err, 0)
+  clea(1, $ui_err_path); cmovimm32(2, 1073741824); cmovimm32r(8, 0); cxor(9)
+  cmovstk32(32, 2); cmovstk32(40, 128); cmovstk32(48, 0)
+  ccall(22); cmovst($ui_hf, 0)                # CreateFileW
+  clea(1, $ui_hf); cldmem(1, 1, 0)
+  clea(2, $ui_err)
+  cmovimm32r(8, 4)
+  clea(9, $ui_wr)
+  cmovstk32(32, 0)
+  ccall(23)                                  # WriteFile (4 octets)
+  clea(1, $ui_hf); cldmem(1, 1, 0); ccall(24) # CloseHandle
+  cxor(1); clea(2, $ptxt); clea(8, $ptitre); cmovimm32r(9, 16)
+  ccall(53)                                  # MessageBoxW (MB_ICONERROR)
+  cmovimm32(1, 1); ccall(16)                  # ExitProcess(1)
+  cret()
+  retour 0
+}
+# Deuxième essai d'enregistrement de classe : sans icône ni brosse de fond
+# (les deux champs que Windows peut refuser).
+fn retry_register($wc: entier) -> entier {
+  clea(1, $wc); cstmem32(1, 0, 80)                  # cbSize = sizeof(WNDCLASSEXW)
+  clea(1, $wc); cmovimm32(2, 0); cstmem(1, 32, 2)   # hIcon = NULL
+  clea(1, $wc); cmovimm32(2, 0); cstmem(1, 48, 2)   # hbrBackground = NULL
+  clea(1, $wc); ccall(1)                            # RegisterClassExW
+  retour 0
+}
+
 fn ui_init($hinst: entier) -> entier {
   ppinceau($ui_b_fond, $ui_C_FOND)
   ppinceau($ui_b_barre, $ui_C_BARRE)
@@ -1759,6 +1796,8 @@ fn setup_gui() -> entier {
   joindre($impnoms, "RoundRect"); joindre($impdll, 6)             # 50
   joindre($impnoms, "CreateRoundRectRgn"); joindre($impdll, 6)    # 51
   joindre($impnoms, "SetWindowRgn"); joindre($impdll, 1)          # 52
+  joindre($impnoms, "MessageBoxW"); joindre($impdll, 1)          # 53
+  joindre($impnoms, "GetLastError"); joindre($impdll, 2)         # 54
   gimports()
 
   $wc = dzero(80)               # WNDCLASSEXW
@@ -1786,9 +1825,16 @@ fn setup_gui() -> entier {
   clea(1, $cls); cstmem(3, 64, 1)
   cmovimm32(0, 6); cstmem(3, 48, 0)
   cmovrr(1, 3); ccall(1)                # RegisterClassExW
+  # Mesures des blocs de secours AU MÊME NIVEAU que leur émission (une mesure
+  # traversant un appel de fonction n'est pas vue par l'appelant sous C0).
+  $sd_r = drydebut(); $mr = mdebut(); retry_register($wc); $lr = mfin($mr); dryfin($sd_r)
+  $sd_f = drydebut(); $mf = mdebut(); echec_fatal($ui_err_reg, $ui_err_titre); $lf = mfin($mf); dryfin($sd_f)
   ctestrax()
-  cjnz(12)
-  cmovimm32(1, 1); ccall(16); cret()
+  cjnz32($lr + 8 + $lf)   # + test(2) + jne(6) du 2e essai
+  retry_register($wc)
+  ctestrax()
+  cjnz32($lf)
+  echec_fatal($ui_err_reg, $ui_err_titre)
 
   cxor(1)
   clea(2, $cls)
@@ -1802,6 +1848,10 @@ fn setup_gui() -> entier {
   ccall(2)                             # CreateWindowExW
   clea(2, $hwnd); cstmem(2, 0, 0)
   clea(2, $ui_hwnd); cstmem(2, 0, 0)
+  $sd_w = drydebut(); $mw = mdebut(); echec_fatal($ui_err_win, $ui_err_titre); $lw = mfin($mw); dryfin($sd_w)
+  ctestrax()
+  cjnz32($lw)
+  echec_fatal($ui_err_win, $ui_err_titre)
   # Coins arrondis de la fenêtre : SetWindowRgn(CreateRoundRectRgn(...)).
   cmovimm32(1, 0); cmovimm32(2, 0); cmovimm32r(8, 1121); cmovimm32r(9, 781)
   cmovstk32(32, 20); cmovstk32(40, 20); ccall(51)
