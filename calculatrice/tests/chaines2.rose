@@ -1,0 +1,10 @@
+s = "abcdef"
+>> sous_chaine(s, 0, 0)
+>> sous_chaine(s, 3, 99)
+>> sous_chaine(s, 99, 100)
+>> s[0]
+>> s[5]
+>> concatener([])
+>> concatener(["a", "b", "c"])
+>> longueur("")
+>> "x" + "y" + "z"

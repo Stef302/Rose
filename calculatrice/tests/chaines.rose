@@ -1,0 +1,8 @@
+s = "bonjour"
+>> s[2]
+>> sous_chaine(s, 1, 4)
+>> concatener(["ab", "cd"])
+>> ordre("A")
+>> caractere(66)
+>> s + "!"
+>> longueur(s)

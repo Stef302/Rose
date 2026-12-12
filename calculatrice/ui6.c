@@ -27,6 +27,7 @@ int rc_out(int k);
 int rv_texte(int v, char *buf, int max);
 void rv_reset(void);
 int rc_erreur(void);
+int rc_vars_efface(void);
 
 /* ---- runtime graphique (runtime_graph6.c) ---- */
 int rg_appels(void);
@@ -109,7 +110,7 @@ static const char *const exemple_noms[] = {
 };
 static const char *const exemple_desc[] = {
   "n! par une boucle", "suite de Fibonacci", "carres de 0 a 4",
-  "test pair / impair", "compte a rebours"
+  "test pair / impair", "compte a rebours", "decimaux, listes, dict, pour"
 };
 static const char *const exemple_code[] = {
   "# factorielle de 5\n"
@@ -159,9 +160,25 @@ static const char *const exemple_code[] = {
   "tant_que n > 0 {\n"
   "  >> n\n"
   "  n = n - 1\n"
-  "}"
+  "}",
+
+  "# nouveautes du langage\n"
+  ">> 1.5 + 2.25\n"
+  "s = \"bonjour\"\n"
+  ">> s[2]\n"
+  ">> sous_chaine(s, 1, 4)\n"
+  "l = [1, 2]\n"
+  "joindre(l, 3)\n"
+  ">> l\n"
+  "d = table()\n"
+  "inserer(d, \"a\", 7)\n"
+  ">> d[\"a\"]\n"
+  "$t = 0\n"
+  "pour i de 0 vers 4 { $t = $t + i }\n"
+  ">> $t\n"
+  ">> 2 ^ 10"
 };
-#define NEX_BASE 5
+#define NEX_BASE 6
 
 #include "exemples_inc.h"   /* exemple_dessin_noms / _code / NEX_DESSIN */
 
@@ -548,6 +565,8 @@ static int event_vers_caractere(eadk_event_t e) {
     case eadk_event_left_bracket: return '[';
     case eadk_event_right_bracket: return ']';
     case eadk_event_comma: return ',';
+    case eadk_event_dot: return '.';
+    case eadk_event_exclamation: return '!';
     case eadk_event_percent: return '%';
     case eadk_event_underscore: return '_';
     case eadk_event_colon: return ':';
@@ -626,6 +645,7 @@ static void executer_script(void) {
     }
     if (n < SCRIPT_MAX) script[++n] = '\n';
   }
+  rc_vars_efface();   /* pas de poignee perimee d'une execution a l'autre */
   rc_reset();
   rv_reset();
   rg_reset();

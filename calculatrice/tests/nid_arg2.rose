@@ -1,0 +1,7 @@
+fn f(a, b) { retour a * 10 + b }
+fn g(x) { retour x }
+>> f(1, g(2))
+>> f(g(3), 4)
+fn h(a, b, c) { retour a * 100 + b * 10 + c }
+fn k(x) { retour x + 1 }
+>> h(1, k(2), 3)

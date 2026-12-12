@@ -88,6 +88,10 @@ fn rc_fn_debut(nom: entier) -> entier
 fn rc_arg_pose(k: entier, v: entier) -> entier
 @dll("", "") @sym("rc_arg_lire")
 fn rc_arg_lire(k: entier) -> entier
+@dll("", "") @sym("rc_arg_entree")
+fn rc_arg_entree() -> entier
+@dll("", "") @sym("rc_arg_sortie")
+fn rc_arg_sortie() -> entier
 @dll("", "") @sym("rc_appel_entree")
 fn rc_appel_entree(nom: entier) -> entier
 @dll("", "") @sym("rc_appel_param")
@@ -110,3 +114,38 @@ fn rc_retour_efface() -> entier
 fn rg_rect(a: entier, b: entier, c: entier) -> entier
 @dll("", "") @sym("rc_fn_param")
 fn rc_fn_param(code: entier, k: entier, c: entier) -> entier
+# Etape 5 : decimaux exacts (rationnels), chaines, listes, dict, puissance.
+@dll("", "") @sym("rv_ratio")
+fn rv_ratio(num: entier, den: entier) -> entier
+@dll("", "") @sym("rv_pow")
+fn rv_pow(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_sous_chaine")
+fn rv_sous_chaine(s: entier, debut: entier, fin: entier) -> entier
+@dll("", "") @sym("rv_ordre")
+fn rv_ordre(s: entier) -> entier
+@dll("", "") @sym("rv_caractere")
+fn rv_caractere(c: entier) -> entier
+@dll("", "") @sym("rv_concatener")
+fn rv_concatener(t: entier) -> entier
+@dll("", "") @sym("rv_joindre")
+fn rv_joindre(t: entier, v: entier) -> entier
+@dll("", "") @sym("rv_dict_cree")
+fn rv_dict_cree() -> entier
+@dll("", "") @sym("rv_dict_set")
+fn rv_dict_set(d: entier, cle: entier, v: entier) -> entier
+@dll("", "") @sym("rv_dict_existe")
+fn rv_dict_existe(d: entier, cle: entier) -> entier
+@dll("", "") @sym("rv_dict_cles")
+fn rv_dict_cles(d: entier) -> entier
+@dll("", "") @sym("rv_dict_valeurs")
+fn rv_dict_valeurs(d: entier) -> entier
+@dll("", "") @sym("rv_dict_supprime")
+fn rv_dict_supprime(d: entier, cle: entier) -> entier
+@dll("", "") @sym("rc_pour_entree")
+fn rc_pour_entree(c: entier, a: entier, corps: entier) -> entier
+@dll("", "") @sym("rc_pour_borne")
+fn rc_pour_borne(b: entier) -> entier
+@dll("", "") @sym("rc_pour_sortie")
+fn rc_pour_sortie() -> entier
+@dll("", "") @sym("rc_vars_efface")
+fn rc_vars_efface() -> entier

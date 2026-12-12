@@ -1,0 +1,4 @@
+fn g(a, b, c) { retour a * 100 + b * 10 + c }
+>> g(1, 2, 3)
+fn t(a, b) { retour "[" + a + "|" + b + "]" }
+>> t("x", "y")

@@ -30,7 +30,22 @@ static int g_fn_param[RC_MAXFONC][RC_MAXPARAM];
 static int g_retour;               /* 1 = un « retour » est en cours */
 static int g_retour_val;
 static int g_args[8];              /* arguments évalués avant l'appel */
+/* Pile de sauvegarde des arguments : un appel imbriqué dans une liste
+ * d'arguments (f(1, g(2))) réutilise g_args ; on sauve/restaure autour de
+ * chaque liste évaluée. 64 niveaux (au-delà, même classe de limite que les
+ * 16 cadres : les arguments externes ne sont plus restaurés). */
+#define RC_MAXARGS 64
+static int g_args_sauve[RC_MAXARGS][8];
+static int g_nargs;
 static int g_fn_courant;           /* fonction en cours d'appel */
+
+/* --- etat des boucles « pour » (pile, cadres imbriques compris) --- */
+#define RC_MAXPOUR 8
+static int g_pour_c[RC_MAXPOUR];
+static int g_pour_cur[RC_MAXPOUR];
+static int g_pour_fin[RC_MAXPOUR];
+static int g_pour_corps[RC_MAXPOUR];
+static int g_npour;
 
 void rc_reset(void) {
   g_pos = 0;
@@ -40,9 +55,56 @@ void rc_reset(void) {
   g_prof = 0;
   g_retour = 0;
   g_retour_val = 0;
+  g_npour = 0;
   /* les variables globales et les fonctions survivent d'une exécution à
    * l'autre (REPL / préambule de jardin chargé avant le script) */
 }
+
+/* efface les 26 variables de tous les cadres (tests / nouvelle session) */
+int rc_vars_efface(void) {
+  int i, j;
+  for (i = 0; i < RC_MAXCADRES; i++)
+    for (j = 0; j < 26; j++) g_cadres[i][j] = 0;
+  return 0;
+}
+
+/* « pour i de a vers b » : borne finale EXCLUSIVE, comme Rose.
+ * Le corps est re-execute en revenant au MOT « pour » : la continuation est
+ * reconnue par la position du corps (identite unique de la boucle), donc
+ * rc_pour_borne publie la borne puis rc_pour_entree decide. Les valeurs sont
+ * des entiers ETIQUETES : +1 = +2 sur l'encodage. */
+static int g_pour_fin_attente;
+int rc_pour_borne(int b) { g_pour_fin_attente = b; return b; }
+int rc_pour_entree(int c, int a, int corps) {
+  int k;
+  if (g_npour > 0) {
+    k = g_npour - 1;
+    if (g_pour_corps[k] == corps) {          /* continuation de CETTE boucle */
+      g_pour_cur[k] += 2;
+      if (g_pour_cur[k] < g_pour_fin[k]) {
+        if (g_pour_c[k] >= 'a' && g_pour_c[k] <= 'z')
+          g_cadres[g_prof][g_pour_c[k] - 'a'] = g_pour_cur[k];
+        return 1;
+      }
+      g_npour--;
+      return 0;
+    }
+  }
+  if (g_npour >= RC_MAXPOUR) { g_err = 5; return 0; }
+  if ((a & 1) || (g_pour_fin_attente & 1)) { g_err = 1; return 0; }
+  /* Rose affecte la variable de boucle a la borne initiale meme quand la
+   * boucle ne tourne pas (mesure : « pour j de 3 vers 0 » laisse j = 3). */
+  if (c >= 'a' && c <= 'z') g_cadres[g_prof][c - 'a'] = a;
+  if ((a >> 1) >= (g_pour_fin_attente >> 1)) return 0;
+  g_pour_c[g_npour] = c;
+  g_pour_cur[g_npour] = a;
+  g_pour_fin[g_npour] = g_pour_fin_attente;
+  g_pour_corps[g_npour] = corps;
+  g_npour++;
+  if (c >= 'a' && c <= 'z') g_cadres[g_prof][c - 'a'] = a;
+  return 1;
+}
+int rc_pour_sortie(void) { if (g_npour > 0) g_npour--; return g_npour; }
 
 int rc_pos(void) { return g_pos; }
 int rc_set(int p) { g_pos = p; return p; }
@@ -118,6 +180,28 @@ int rc_fn_debut(int code) { int nom = code / 32; return (nom >= 0 && nom < RC_MA
 
 int rc_arg_pose(int k, int v) { if (k >= 0 && k < 8) g_args[k] = v; return v; }
 int rc_arg_lire(int k) { return (k >= 0 && k < 8) ? g_args[k] : 0; }
+
+/* Sauvegarde/restauration de g_args autour d'une liste d'arguments : les
+ * appels imbriqués (f(1, g(2))) écrivent dans le même g_args, donc les
+ * arguments déjà évalués de l'appelant seraient écrasés sans cela. */
+int rc_arg_entree(void) {
+  int k;
+  if (g_nargs < RC_MAXARGS) {
+    for (k = 0; k < 8; k++) g_args_sauve[g_nargs][k] = g_args[k];
+  }
+  g_nargs++;
+  return g_nargs;
+}
+int rc_arg_sortie(void) {
+  if (g_nargs > 0) {
+    g_nargs--;
+    if (g_nargs < RC_MAXARGS) {
+      int k;
+      for (k = 0; k < 8; k++) g_args[k] = g_args_sauve[g_nargs][k];
+    }
+  }
+  return g_nargs;
+}
 
 /* Nouveau cadre = copie du cadre courant (les globales restent visibles),
  * puis les paramètres sont liés par rc_appel_param. */

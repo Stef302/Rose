@@ -1,0 +1,9 @@
+l = []
+joindre(l, 5)
+joindre(l, 6)
+>> l
+>> longueur(l)
+n = ["a", "b"]
+joindre(n, "c")
+>> n[2]
+>> longueur(n)

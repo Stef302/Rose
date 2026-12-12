@@ -1,0 +1,8 @@
+$a = 2
+$b = 6
+$s = 0
+pour i de $a vers $b { $s = $s + i }
+>> $s
+pour k de 5 vers 5 { >> 111 }
+pour j de 3 vers 0 { >> 222 }
+>> j
