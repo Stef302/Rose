@@ -7,8 +7,12 @@
 # peint un rectangle rouge et rend la main proprement.
 # Donc ici chaque glyphe est peint en RECTANGLES PLEINS par svc #20, avec une
 # police bitmap 5x7 : une barre horizontale par plage de pixels allumés.
-# La couleur est reposée dans r2 avant CHAQUE svc (r0-r3 sont volatils, AAPCS) :
-# la garder d'un appel au suivant ne marchait pas sur l'appareil.
+# r0-r3 sont volatils à travers un svc (AAPCS) : les TROIS arguments
+# (r0 = x|y<<16, r1 = w|h<<16, r2 = couleur) sont reposés par movw/movt depuis
+# des constantes avant CHAQUE svc, et aucun registre n'est supposé conservé.
+# Les rectangles sont rognés à 0<=x, 0<=y, x+w<=320, y+h<=240, w,h>0 avant
+# émission : un rectangle hors écran ferait écrire le noyau hors du
+# framebuffer (corruption du userland, écran bruité, USB cassé).
 #
 # Se concatène après les deux émetteurs, depuis la RACINE du dépôt :
 #   cat compilateur/emetteur_thumb_arm.rose compilateur/emetteur_nwa.rose \
@@ -141,21 +145,31 @@ fn mr_glyphe($c: entier) -> liste<entier> {
 
 # ── Générateurs de code Thumb ─────────────────────────────────────────────
 # Convention des registres pour mr_barre / mr_texte :
-#   r2 = couleur (reposée par mr_barre avant CHAQUE svc, jamais conservée)
-#   r5 = y << 16       (posé à chaque ligne)
-#   r6 = échelle << 16 (hauteur d'une barre, posée une fois par texte)
-#   r4 = curseur d'enregistrement (mode hôte seulement)
+#   AUCUN registre n'est supposé conservé à travers un svc. r0, r1 et r2 sont
+#   matérialisés par movw/movt depuis des constantes juste avant CHAQUE appel
+#   (AAPCS : r0-r3 sont volatils ; le correctif précédent ne reposait que r2,
+#   ce qui laissait r0/r1 dépendre de valeurs supposées survivre).
+#   r4 = curseur d'enregistrement (mode hôte seulement, aucun svc).
 
-# Une barre horizontale de largeur w à l'abscisse x.
+# Rogne un rectangle aux bornes de l'écran 320x240.
+# Retourne [x, y, w, h] (4 éléments) ou [0] si le rectangle est vide.
+fn mr_rogne($x: entier, $y: entier, $w: entier, $h: entier) -> liste<entier> {
+  si ($x < 0) { $w = $w + $x; $x = 0 }
+  si ($y < 0) { $h = $h + $y; $y = 0 }
+  si ($x + $w > 320) { $w = 320 - $x }
+  si ($y + $h > 240) { $h = 240 - $y }
+  si ($w <= 0 ou $h <= 0) { retour [0] }
+  retour [$x, $y, $w, $h]
+}
+
+# Une barre horizontale de largeur w et hauteur h à (x, y).
 # mode 0 = EADK : svc #20 ; mode 1 = hôte : enregistre (r0, r1, r2).
-# r0-r3 sont volatiles à travers un svc (AAPCS) : r2 est REPOSÉ ici, avant
-# chaque appel, et n'est jamais gardé d'un appel au suivant.
-fn mr_barre($r: liste<entier>, $x: entier, $w: entier, $coul: entier, $mode: entier) -> liste<entier> {
+fn mr_barre($r: liste<entier>, $x: entier, $y: entier, $w: entier, $h: entier, $coul: entier, $mode: entier) -> liste<entier> {
+  $g = mr_rogne($x, $y, $w, $h)
+  si (longueur($g) != 4) { retour $r }
   $c = $r
-  $t = at_cat($c, at_movs_imm(0, $x)); $c = $t
-  $t = at_cat($c, at_orrs(0, 5)); $c = $t
-  $t = at_cat($c, at_movs_imm(1, $w)); $c = $t
-  $t = at_cat($c, at_orrs(1, 6)); $c = $t
+  $t = at_cat($c, at_mov_imm32(0, $g[0] + $g[1] * 65536)); $c = $t
+  $t = at_cat($c, at_mov_imm32(1, $g[2] + $g[3] * 65536)); $c = $t
   $t = at_cat($c, at_movw(2, $coul)); $c = $t
   si ($mode == 0) {
     $t = at_cat($c, at_svc(20)); $c = $t
@@ -170,15 +184,11 @@ fn mr_barre($r: liste<entier>, $x: entier, $w: entier, $coul: entier, $mode: ent
 
 # Rectangle plein : r0 = x|y<<16, r1 = w|h<<16, r2 = couleur.
 fn mr_rect($r: liste<entier>, $x: entier, $y: entier, $w: entier, $h: entier, $coul: entier, $mode: entier) -> liste<entier> {
+  $g = mr_rogne($x, $y, $w, $h)
+  si (longueur($g) != 4) { retour $r }
   $c = $r
-  $t = at_cat($c, at_movs_imm(0, $x)); $c = $t
-  $t = at_cat($c, at_movs_imm(3, $y)); $c = $t
-  $t = at_cat($c, at_lsl_imm(3, 3, 16)); $c = $t
-  $t = at_cat($c, at_orrs(0, 3)); $c = $t
-  $t = at_cat($c, at_movw(1, $w)); $c = $t
-  $t = at_cat($c, at_movw(3, $h)); $c = $t
-  $t = at_cat($c, at_lsl_imm(3, 3, 16)); $c = $t
-  $t = at_cat($c, at_orrs(1, 3)); $c = $t
+  $t = at_cat($c, at_mov_imm32(0, $g[0] + $g[1] * 65536)); $c = $t
+  $t = at_cat($c, at_mov_imm32(1, $g[2] + $g[3] * 65536)); $c = $t
   $t = at_cat($c, at_movw(2, $coul)); $c = $t
   si ($mode == 0) {
     $t = at_cat($c, at_svc(20)); $c = $t
@@ -194,8 +204,6 @@ fn mr_rect($r: liste<entier>, $x: entier, $y: entier, $w: entier, $h: entier, $c
 # Texte complet : chaque ligne de glyphe est découpée en plages allumées.
 fn mr_texte($r: liste<entier>, $texte: liste<entier>, $x0: entier, $y0: entier, $ech: entier, $coul: entier, $mode: entier) -> liste<entier> {
   $c = $r
-  $t = at_cat($c, at_movs_imm(6, $ech)); $c = $t
-  $t = at_cat($c, at_lsl_imm(6, 6, 16)); $c = $t
   $d = [16, 8, 4, 2, 1]
   $ci = 0
   tant_que ($ci < longueur($texte)) {
@@ -203,8 +211,6 @@ fn mr_texte($r: liste<entier>, $texte: liste<entier>, $x0: entier, $y0: entier, 
     $ligne = 0
     tant_que ($ligne < 7) {
       $bits = $g[$ligne]
-      $t = at_cat($c, at_movs_imm(5, $y0 + $ligne * $ech)); $c = $t
-      $t = at_cat($c, at_lsl_imm(5, 5, 16)); $c = $t
       $col = 0
       tant_que ($col < 5) {
         si (partie_entiere($bits / $d[$col]) % 2 == 1) {
@@ -221,7 +227,7 @@ fn mr_texte($r: liste<entier>, $texte: liste<entier>, $x0: entier, $y0: entier, 
               $encore = 0
             }
           }
-          $c = mr_barre($c, $x0 + ($ci * 6 + $deb) * $ech, ($col - $deb) * $ech, $coul, $mode)
+          $c = mr_barre($c, $x0 + ($ci * 6 + $deb) * $ech, $y0 + $ligne * $ech, ($col - $deb) * $ech, $ech, $coul, $mode)
         } sinon {
           $col = $col + 1
         }
