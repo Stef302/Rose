@@ -35,14 +35,18 @@
 #
 # Entrées : calculatrice/mini_rose_texte.nwi (icône NWI, faite par
 #           `nwlink png-nwi` sur la rose officielle, fond noir, coins blancs).
-# Sorties : /tmp/opencode/mini_rose/{mini_rose,mini_svc,mini_hote,mini_test,mini_police}.nwa
+# Sorties : /tmp/opencode/mini_rose/{mini_rose,mini_rose_reprise,mini_svc,
+#           mini_hote,mini_test,mini_police,mini_trace,mini_trace_hote}.nwa
 #
-# Cinq variantes émises à partir du MÊME générateur :
+# Six variantes émises à partir du MÊME générateur :
 #   1. mini_rose.nwa : l'app livrée, dessine par svc #20, puis boucle sur
-#                      eadk_event_get (svc #23) : ON_OFF (8) = réveil,
-#                      redessine TOUT et continue (l'app est reprise) ;
-#                      HOME (6) et BACK (5) rendent la main au menu ;
-#                      tout autre événement ou timeout redessine aussi ;
+#                      eadk_event_get (svc #23) : ON_OFF (8), HOME (6) et
+#                      BACK (5) rendent la main au menu ; tout autre
+#                      événement ou timeout redessine TOUT (au réveil le LCD
+#                      a perdu sa mémoire d'image). Voir la politique
+#                      détaillée en mr_corps_app ;
+#   1b. mini_rose_reprise.nwa : EXPÉRIMENTALE, ON_OFF différé (drapeau, puis
+#                      redessin au prochain événement) ; non livrée ;
 #   2. mini_svc.nwa  : même dessin svc, puis sortie (preuve qemu sans crash) ;
 #   3. mini_hote.nwa : dessine en ENREGISTRANT les rectangles en mémoire et
 #                      les écrit sur stdout (preuve qemu exacte des rectangles) ;
@@ -284,34 +288,51 @@ fn mr_ecran_police($mode: entier) -> liste<entier> {
 # l'appel). Retour : r0 = eadk_event_t (eadk.h n'a pas de constante pour
 # ON_OFF, mais la valeur est 8 = eadk_key_on_off ; HOME = 6, BACK = 5).
 #
-# Politique de veille / reprise, prouvée par les sources Epsilon :
+# Politique de veille / reprise. Faits LUS dans les sources Epsilon :
 #   - ON_OFF : la touche met l'appareil en veille (le noyau gère la touche ;
 #     Ion::Power::suspend() arrête le contrôleur LCD). Au réveil, le noyau
 #     POUSSE l'événement OnOff pour prévenir l'userland : « The very next
 #     event is the OnOffEvent to notify the userland that a switchOnOff has
-#     happened » (ion/src/device/kernel/drivers/power.cpp, suspend).
-#   - App INTERNE : AppsContainer::processEvent (epsilon/apps/apps_container.cpp
-#     :222-230) traite HOME/BACK en basculant sur l'accueil, et ON_OFF par
-#     didSuspend() (:127-149). didSuspend ne suspend PAS : c'est le
-#     traitement APRÈS-réveil (son commentaire :139 dit que suspend a coupé
-#     le LCD et que la mémoire d'image est perdue), il force
-#     window()->redraw(true) et l'app RESTE active.
-#   - App EXTERNE : l'entrée est appelée par switchToExternalApp (:256-279) ;
-#     à son RETOUR, l'userland fait TOUJOURS
-#     switchToBuiltinApp(homeAppSnapshot()) (:274). Rendre la main sur
-#     ON_OFF = aller à l'accueil : c'est le bug constaté sur l'appareil.
-#   - Donc, pour être REPRISE comme une app interne, l'app ne rend PAS la main
-#     sur ON_OFF : elle redessine TOUT l'écran (mémoire d'image perdue) et
-#     continue d'attendre. HOME (6) et BACK (5), eux, rendent la main.
+#     happened » (kernel/drivers/power.cpp, suspend - noyau non public).
+#   - App INTERNE : AppsContainer::processEvent (apps_container.cpp:222-230)
+#     traite HOME/BACK en basculant sur l'accueil, et ON_OFF par didSuspend()
+#     (:127-149). didSuspend ne suspend PAS : c'est le traitement APRÈS-réveil
+#     (son commentaire :139 dit que suspend a coupé le LCD et que la mémoire
+#     d'image est perdue) ; il force window()->redraw(true) et l'app RESTE
+#     active, le redessin réel étant DIFFÉRÉ par la boucle Escher (drapeau sale).
+#   - App EXTERNE : switchToExternalApp (:256-279) appelle l'entrée ; à son
+#     RETOUR l'userland fait TOUJOURS switchToBuiltinApp(homeAppSnapshot())
+#     (:274) = retour à l'accueil.
+#
+# MESURÉ sur l'appareil (deux builds consécutifs, firmware 26.3.0) :
+#   - rendre la main sur ON_OFF (19383ea) : AUCUN reset, retour à l'accueil ;
+#   - REDESSINER puis reboucler sur ON_OFF (483c629) : RESET de la calculatrice.
+#     Seul changement entre les deux : le test de l'événement 8 ; aucun svc
+#     ajouté, prologue/épilogue inchangés, rectangles valides dans les deux.
+#   - ni continuer après ON_OFF sans redessiner (b4db9dd) ni redessiner sur
+#     timeout (19383ea redessine chaque seconde) ne resettent : c'est la
+#     COMBINAISON redessin + ON_OFF qui est fatale. Le noyau étant privé, le
+#     mécanisme exact (svc pendant la fenêtre de suspension, état du LCD non
+#     réinitialisé, chien de garde) n'est pas prouvable ici.
+#
+# $politique : 0 = ON_OFF rend la main (LIVRÉ : no-reset prouvé sur l'appareil) ;
+#              1 = reprise DIFFÉRÉE (EXPÉRIMENTAL, non validé matériellement) :
+#                  ON_OFF arme un drapeau et reboucle SANS redessiner ; le
+#                  redessin se fait au prochain événement (timeout = réveil
+#                  stabilisé, ou touche). Cumule les deux comportements
+#                  mesurés sans reset sans le geste fatal.
+#   - HOME (6) et BACK (5) rendent la main dans les deux politiques.
 #   - Tout autre événement ou timeout redessine AUSSI tout : si l'OnOff a été
 #     consommé par le noyau, le réveil n'arrive que par un timeout (1 s).
 #
-# Structure compacte (aucun saut long) :
+# Structure compacte (aucun saut long), politique 0 :
 #   push {r4, r5, r6, r7, lr} ; sub sp, #8 ; bl dessin ; b boucle
 # arret : add sp, #8 ; pop {r4, r5, r6, r7, pc}
-# boucle : timeout = 1000 ; svc #23 ; si 6 ou 5 -> arret ;
+# boucle : timeout = 1000 ; svc #23 ; si 8/6/5 -> arret ;
 #          bl dessin ; b boucle
 # dessin : 182 svc #20 ; bx lr
+# Politique 1 : sur 8, drapeau [sp+4] = 1 et b boucle ; sinon, si le drapeau
+# est posé, le remettre à 0 avant bl dessin.
 # Les branches vers arret/boucle sont courtes (recul de ~20-30 octets) ; les
 # deux bl dessin sont complétés par mr_patch_bl (la cible est émise après).
 #
@@ -327,9 +348,14 @@ fn mr_ecran_police($mode: entier) -> liste<entier> {
 # (ion/backlight.h) est un réglage de l'OS : la valeur littérale a été la
 # seule interaction matérielle NOUVELLE au lancement entre b4db9dd (qui ne
 # resetait pas) et c58aeae (qui resetait) - cf. le rapport joint au commit.
-fn mr_corps_app() -> liste<entier> {
+fn mr_corps_app($politique: entier) -> liste<entier> {
   $c = at_push(240, 1)                           # push {r4, r5, r6, r7, lr}
   $t = at_cat($c, at_sub_sp(8)); $c = $t
+  si ($politique == 1) {
+    # drapeau de redessin différé en [sp+4] (0 = rien à repeindre)
+    $t = at_cat($c, at_movs_imm(0, 0)); $c = $t
+    $t = at_cat($c, at_str_sp(0, 4)); $c = $t
+  }
   # Premier dessin AVANT d'attendre : sinon l'écran reste celui du menu (ou du
   # bruit après un réveil) jusqu'au premier timeout. bl est complété à la fin
   # (mr_patch_bl) car la cible dessin n'est pas encore émise.
@@ -350,14 +376,34 @@ fn mr_corps_app() -> liste<entier> {
   # l'ABI. Zéro-extension de l'octet bas avant les comparaisons.
   $t = at_cat($c, at_lsl_imm(0, 0, 24)); $c = $t
   $t = at_cat($c, at_lsr_imm(0, 0, 24)); $c = $t
-  # ON_OFF (8) n'est PAS comparé : au réveil le noyau nous le livre comme
-  # notification ; on redessine et on continue (reprise), jamais de retour.
+  si ($politique == 0) {
+    # ON_OFF rend la main : c'est le build dont l'absence de reset est PROUVÉE
+    # sur l'appareil (19383ea) ; redessiner dans cette fenêtre reset (483c629).
+    $t = at_cat($c, at_cmp_imm(0, 8)); $c = $t   # ON_OFF ?
+    $ici = longueur($c) - 1
+    $t = at_cat($c, at_beq($arret - ($ici + 4))); $c = $t
+  }
   $t = at_cat($c, at_cmp_imm(0, 6)); $c = $t     # HOME ?
   $ici = longueur($c) - 1
   $t = at_cat($c, at_beq($arret - ($ici + 4))); $c = $t
   $t = at_cat($c, at_cmp_imm(0, 5)); $c = $t     # BACK ?
   $ici = longueur($c) - 1
   $t = at_cat($c, at_beq($arret - ($ici + 4))); $c = $t
+  si ($politique == 1) {
+    # ON_OFF : ne PAS dessiner dans la fenêtre qui suit le réveil ; armer le
+    # drapeau et reboucler. Le redessin aura lieu au prochain événement.
+    $t = at_cat($c, at_cmp_imm(0, 8)); $c = $t   # ON_OFF ?
+    $t = at_cat($c, at_bne(4)); $c = $t          # non -> voir le drapeau
+    $t = at_cat($c, at_movs_imm(0, 1)); $c = $t
+    $t = at_cat($c, at_str_sp(0, 4)); $c = $t
+    $ici = longueur($c) - 1
+    $t = at_cat($c, at_b($debut - ($ici + 4))); $c = $t
+    $t = at_cat($c, at_ldr_sp(0, 4)); $c = $t    # drapeau posé ?
+    $t = at_cat($c, at_cmp_imm(0, 0)); $c = $t
+    $t = at_cat($c, at_beq(2)); $c = $t          # non : dessiner
+    $t = at_cat($c, at_movs_imm(0, 0)); $c = $t
+    $t = at_cat($c, at_str_sp(0, 4)); $c = $t
+  }
   $pos_bl2 = longueur($c) - 1
   $t = at_cat($c, at_bl(0)); $c = $t             # bl dessin (patché aussi)
   $ici = longueur($c) - 1
@@ -552,10 +598,10 @@ fn mr_elf_nwa($chemin: chaine, $code: liste<entier>, $nom: liste<entier>, $api: 
 
 # ── Harnais qemu : la même POLITIQUE, eadk_event_get EXTERNE (stub EADK) ──
 # Le pool contient l'adresse de eadk_event_get, relogée par ld.lld
-# (R_ARM_ABS32) contre stub_eadk.o. Même politique que l'app livrée :
-# ON_OFF (8) est ignoré (on reboucle), HOME (6) et BACK (5) sortent
-# (sortie Linux, svc #0). Le stub EADK rejoue les événements demandés.
-fn mr_test_qemu($chemin: chaine, $nom: liste<entier>, $icone: liste<entier>) -> entier {
+# (R_ARM_ABS32) contre stub_eadk.o. Politique 0 : ON_OFF (8), HOME (6) et
+# BACK (5) sortent (sortie Linux, svc #0) ; politique 1 : ON_OFF est ignoré
+# (on reboucle), HOME et BACK sortent. Le stub EADK rejoue les événements.
+fn mr_test_qemu($chemin: chaine, $nom: liste<entier>, $icone: liste<entier>, $politique: entier) -> entier {
   $c = at_sub_sp(8)
   $debut = longueur($c) - 1
   $t = at_cat($c, at_movw(0, 1000)); $c = $t
@@ -565,9 +611,17 @@ fn mr_test_qemu($chemin: chaine, $nom: liste<entier>, $icone: liste<entier>) -> 
   $apres = [0]
   $t = at_cat($apres, at_blx(3)); $apres = $t
   $t = at_cat($apres, at_cmp_imm(0, 5)); $apres = $t   # BACK ?
-  $t = at_cat($apres, at_beq(2)); $apres = $t
-  $t = at_cat($apres, at_cmp_imm(0, 6)); $apres = $t   # HOME ?
-  $t = at_cat($apres, at_bne($debut - ($pos_ldr + 14))); $apres = $t
+  si ($politique == 0) {
+    $t = at_cat($apres, at_beq(6)); $apres = $t
+    $t = at_cat($apres, at_cmp_imm(0, 8)); $apres = $t # ON_OFF ?
+    $t = at_cat($apres, at_beq(2)); $apres = $t
+    $t = at_cat($apres, at_cmp_imm(0, 6)); $apres = $t # HOME ?
+    $t = at_cat($apres, at_bne($debut - ($pos_ldr + 18))); $apres = $t
+  } sinon {
+    $t = at_cat($apres, at_beq(2)); $apres = $t
+    $t = at_cat($apres, at_cmp_imm(0, 6)); $apres = $t # HOME ?
+    $t = at_cat($apres, at_bne($debut - ($pos_ldr + 14))); $apres = $t
+  }
   $t = at_cat($apres, at_add_sp(8)); $apres = $t
   $t = at_cat($apres, at_movs_imm(0, 0)); $apres = $t
   $t = at_cat($apres, at_movs_imm(7, 1)); $apres = $t
@@ -587,11 +641,17 @@ fn mr_test_qemu($chemin: chaine, $nom: liste<entier>, $icone: liste<entier>) -> 
   retour $n
 }
 
-# ── 1. App livrée : dessine, boucle (veille/réveil), rend la main au menu ─
+# ── 1. App livrée : dessine, boucle, ON_OFF rend la main (no-reset prouvé) ─
 $icone = mr_icon_brut($racine + "calculatrice/mini_rose_texte.nwi")
-$cf = mr_corps_app()
+$cf = mr_corps_app(0)
 $n = mr_elf_nwa($sortie + "mini_rose.nwa", $cf, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone, -1, [0])
 >> "nwa (app)  : " + chaine($n) + " octets, code " + chaine(longueur($cf) - 1) + " octets, icone " + chaine(longueur($icone) - 1)
+
+# ── 1b. Variante EXPÉRIMENTALE : ON_OFF différé (redessin au prochain
+#        événement). Non livrée : à tester sur l'appareil avant de la retenir.
+$cf2 = mr_corps_app(1)
+$n = mr_elf_nwa($sortie + "mini_rose_reprise.nwa", $cf2, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone, -1, [0])
+>> "nwa (reprise) : " + chaine($n) + " octets, code " + chaine(longueur($cf2) - 1) + " octets"
 
 # ── 2. qemu : même dessin par svc #20, puis sortie propre ─────────────────
 $cq = at_push(112, 1)
@@ -638,7 +698,7 @@ $n = mr_elf_hote($sortie + "mini_police.nwa", mr_ecran_police(1), $icone)
 >> "nwa (police) : " + chaine($n) + " octets"
 
 # ── 4. qemu : boucle d'événements, eadk_event_get fourni par le stub EADK ──
-$n = mr_test_qemu($sortie + "mini_test.nwa", [77, 105, 110, 105], $icone)
+$n = mr_test_qemu($sortie + "mini_test.nwa", [77, 105, 110, 105], $icone, 0)
 >> "nwa (test) : " + chaine($n) + " octets"
 
 # ═══ 6. Traceur pas à pas des svc (12/12/2026) ═════════════════════════════
