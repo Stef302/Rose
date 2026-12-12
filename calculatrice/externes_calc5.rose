@@ -1,3 +1,7 @@
+# externes_calc6.rose -- fonctions fournies par le runtime C de la calculatrice.
+# (identique à externes_calc5.rose, plus la liaison graphique de dessine_rect)
+
+# ... les rc_* et rv_* de externes_calc5.rose sont repris tels quels ...
 # externes_calc.rose -- fonctions fournies par le runtime C de la calculatrice.
 # Déclarations sans corps : l'abaissement RIR les traite comme EXTERNES
 # (ldr r3, [pc, #pool] ; blx r3 ; mot de pool relogé R_ARM_ABS32).
@@ -98,3 +102,11 @@ fn rc_retour_actif() -> entier
 fn rc_retour_valeur() -> entier
 @dll("", "") @sym("rc_retour_efface")
 fn rc_retour_efface() -> entier
+# Primitive graphique : rectangle uniforme EADK (runtime_graph6.c).
+# L'emetteur ARM ne passe que 3 arguments (r0..r2 ; r3 = adresse de la
+# fonction) : les coordonnées arrivent empaquetées x + 512 + y * 1024 et
+# les couleurs sont des mots RGB565.
+@dll("", "") @sym("rg_rect")
+fn rg_rect(a: entier, b: entier, c: entier) -> entier
+@dll("", "") @sym("rc_fn_param")
+fn rc_fn_param(code: entier, k: entier, c: entier) -> entier

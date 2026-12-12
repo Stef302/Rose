@@ -520,9 +520,14 @@ fn ra_expr(p: entier, fi: entier, d: entier) -> entier {
       ra_range_slot(0, $ra_fn_slots[$fi] + $d + $na)
       $na = $na + 1
     }
-    si ($na > 4) { ra_dit("appel_plus_de_4_args:" + $nom) }
+    # r0..r3 pour les 4 premiers, r4..r6 pour les suivants (appel interne :
+    # le callee les relit dans son prologue avant de les reutiliser). Un
+    # appel EXTERNE reste limite a 3 arguments : r3 porte l'adresse.
+    $kmax = 7
+    si ($externe == 1) { $kmax = 3 }
+    si ($na > $kmax) { ra_dit("appel_plus_de_" + chaine($kmax) + "_args:" + $nom) }
     $k = 0
-    tant_que ($k < $na et $k < 4) {
+    tant_que ($k < $na et $k < $kmax) {
       ra_charge_slot($k, $ra_fn_slots[$fi] + $d + $k)
       $k = $k + 1
     }
@@ -530,7 +535,6 @@ fn ra_expr(p: entier, fi: entier, d: entier) -> entier {
       # Appel externe : movw r3, #:lower16:sym ; movt r3, #:upper16:sym ;
       # blx r3. Les deux demi-mots portent des relocations
       # R_ARM_MOVW_ABS_NC / R_ARM_MOVT_ABS vers le symbole (bit Thumb inclus).
-      si ($na >= 4) { ra_dit("externe_4_args_r3_ecrase:" + $nom) }
       $pos = ra_pos()
       ra_ajoute(at_movw(3, 0))
       ra_ajoute(at_movt(3, 0))
@@ -616,9 +620,10 @@ fn ra_op(fi: entier, oi: entier) -> entier {
 fn ra_fonction(fi: entier) -> entier {
   ra_marque(ra_lab_fn($fi))
   ra_ajoute(at_prologue($ra_fn_slots[$fi]))
-  # paramètres r0..r3 -> slots 0..pn-1
+  # paramètres r0..r3 -> slots 0..3, puis r4..r6 -> slots 4..6 (le prologue
+  # a déjà poussé r4-r7 : les registres gardent les arguments d'entrée).
   $pn = $ra_fn_pn[$fi]
-  si ($pn > 4) { ra_dit("params_plus_de_4") ; $pn = 4 }
+  si ($pn > 7) { ra_dit("params_plus_de_7") ; $pn = 7 }
   $k = 0
   tant_que ($k < $pn) {
     ra_range_slot($k, $k)

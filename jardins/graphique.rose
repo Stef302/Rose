@@ -1,0 +1,212 @@
+# jardins/graphique.rose -- dessin en Rose pur au-dessus d'UNE primitive hôte.
+#
+# ── PRINCIPE ────────────────────────────────────────────────────────────────
+# Le moteur ne garde que la brique élémentaire : dessine_rect(x, y, largeur,
+# hauteur, couleur), qui peint UN rectangle uniforme. C'est la seule chose
+# demandée à l'hôte :
+#   • Mini Rose (calculatrice NumWorks) : dessine_rect est liée à l'EADK
+#     (eadk_display_push_rect_uniform, svc #20) par l'app Rose Studio ;
+#   • Rose standard : le programme hôte fournit dessine_rect (mire mémoire,
+#     ou backend GUI qui peint les rectangles).
+# Tout le reste -- cercle, ligne, triangle, motif, dégradé -- est calculé ici,
+# en Rose pur, par composition de rectangles.
+#
+# ── SOUS-ENSEMBLE COMMUN ─────────────────────────────────────────────────
+# Ce fichier n'utilise que la partie du langage que Mini Rose (calculatrice)
+# et Rose standard partagent : fonctions sans annotation de type, noms de
+# variables d'UNE lettre (les locales préfixées « $ »), si / sinon, tant_que,
+# et / ou. Il s'exécute donc tel quel sur les deux cibles. Les noms des
+# FONCTIONS exportées sont libres ; à l'intérieur, chaque lettre est
+# documentée en commentaire.
+#
+# ── COULEURS ───────────────────────────────────────────────────────────────
+# Écran NumWorks 320x240 en RGB565. Les noms sont exposés en fonctions
+# (NOIR(), ROUGE(), ...) : Mini Rose les reconnaît aussi comme constantes
+# sans parenthèses (NOIR).
+#
+# ── USAGE ──────────────────────────────────────────────────────────────────
+#   importer "jardins/graphique.rose"
+#   efface(NOIR())
+#   rectangle(10, 10, 100, 60, ROUGE())
+#   cercle(160, 120, 40, JAUNE())
+#   ligne(0, 0, 319, 239, LIME())
+
+# ── primitive hôte (définie par le programme qui importe ce jardin) ───────
+# fn dessine_rect(x, y, largeur, hauteur, couleur)
+
+# ── palette RGB565 ────────────────────────────────────────────────────────
+fn NOIR() { retour 0 }
+fn BLANC() { retour 65535 }
+fn ROUGE() { retour 63488 }
+fn VERT() { retour 1376 }
+fn JAUNE() { retour 65504 }
+fn CYAN() { retour 2047 }
+fn MAGENTA() { retour 63519 }
+fn ORANGE() { retour 64800 }
+fn LIME() { retour 2016 }
+fn GRIS() { retour 33808 }
+
+# ── formes ───────────────────────────────────────────────────────────────
+# efface(c) : tout l'écran en couleur c.
+fn efface(c) {
+    retour dessine_rect(0, 0, 320, 240, c)
+}
+
+# rectangle(x, y, l, h, c) : rectangle plein (x, y) de largeur l, hauteur h.
+fn rectangle(x, y, l, h, c) {
+    retour dessine_rect(x, y, l, h, c)
+}
+
+# racine(v) : racine carrée entière par défaut (plancher), par incréments
+# (r = résultat) : les rayons restent petits à l'écran.
+fn racine(v) {
+    $r = 0
+    si (v < 1) { retour 0 }
+    tant_que ($r * $r <= v) { $r = $r + 1 }
+    retour $r - 1
+}
+
+# cercle(x, y, r, c) : disque plein, par lignes horizontales ; d = dy,
+# e = demi-largeur de la ligne.
+fn cercle(x, y, r, c) {
+    si (r < 1) {
+        retour dessine_rect(x, y, 1, 1, c)
+    }
+    $d = 0 - r
+    tant_que ($d <= r) {
+        $e = racine(r * r - $d * $d)
+        dessine_rect(x - $e, y + $d, 2 * $e + 1, 1, c)
+        $d = $d + 1
+    }
+    retour 0
+}
+
+# ligne(x, y, a, b, c) : segment de Bresenham de (x, y) à (a, b), un pixel =
+# un rectangle 1x1. u, v = point courant ; w, z = deltas absolus ;
+# s, t = sens ; e = erreur ; k = erreur doublee ; f = fini.
+fn ligne(x, y, a, b, c) {
+    $u = x
+    $v = y
+    $w = a - $u
+    $z = b - $v
+    $s = 1
+    si ($w < 0) { $w = 0 - $w  $s = 0 - 1 }
+    $t = 1
+    si ($z < 0) { $z = 0 - $z  $t = 0 - 1 }
+    $e = $w - $z
+    $f = 0
+    tant_que ($f == 0) {
+        dessine_rect($u, $v, 1, 1, c)
+        si ($u == a et $v == b) { $f = 1 }
+        si ($f == 0) {
+            $k = 2 * $e
+            $o = 0 - $z
+            si ($k > $o) { $e = $e - $z  $u = $u + $s }
+            si ($k < $w) { $e = $e + $w  $v = $v + $t }
+        }
+    }
+    retour 0
+}
+
+# triangle(x, y, h, c) : triangle isocèle plein, sommet (x, y), hauteur h,
+# lignes de largeur impaire croissante (k = rang de la ligne).
+fn triangle(x, y, h, c) {
+    $k = 0
+    tant_que ($k < h) {
+        dessine_rect(x - $k, y + $k, 2 * $k + 1, 1, c)
+        $k = $k + 1
+    }
+    retour 0
+}
+
+# motif(x, y, l, h, n, a, b) : damier de cases n x n dans le rectangle
+# (x, y, l, h), couleurs a et b alternées ; i, j = colonne, ligne ;
+# w, z = largeur, hauteur de la case (rognée au bord) ; m = couleur.
+fn motif(x, y, l, h, n, a, b) {
+    $j = 0
+    $o = 0
+    tant_que ($j * n < h) {
+        $i = 0
+        $v = $o
+        tant_que ($i * n < l) {
+            $m = b
+            si ($v == 0) { $m = a }
+            $w = n
+            $p = $i * n + $w
+            si ($p > l) { $w = l - $i * n }
+            $z = n
+            $p = $j * n + $z
+            si ($p > h) { $z = h - $j * n }
+            dessine_rect(x + $i * n, y + $j * n, $w, $z, $m)
+            $v = 1 - $v
+            $i = $i + 1
+        }
+        $o = 1 - $o
+        $j = $j + 1
+    }
+    retour 0
+}
+
+# ── couleurs : canaux et mélange (arithmétique entière exacte) ────────────
+# RGB565 : rouge = bits 15..11 (×2048), vert = bits 10..5 (×32), bleu = 4..0.
+fn canal_r(c) {
+    $x = c
+    $r = 0
+    tant_que ($x >= 2048) { $x = $x - 2048  $r = $r + 1 }
+    retour $r
+}
+
+fn canal_g(c) {
+    $x = c - canal_r(c) * 2048
+    $g = 0
+    tant_que ($x >= 32) { $x = $x - 32  $g = $g + 1 }
+    retour $g
+}
+
+fn canal_b(c) {
+    retour c - canal_r(c) * 2048 - canal_g(c) * 32
+}
+
+fn compose(r, g, b) {
+    retour r * 2048 + g * 32 + b
+}
+
+# div_ent(a, b) : division entière tronquée (le « / » de Rose est exact, pas
+# entier). n = signe du résultat, q = quotient.
+fn div_ent(a, b) {
+    $n = 0
+    $x = a
+    si ($x < 0) { $x = 0 - $x  $n = 1 }
+    $q = 0
+    tant_que ($x >= b) { $x = $x - b  $q = $q + 1 }
+    si ($n == 1) { retour 0 - $q }
+    retour $q
+}
+
+# melange(a, b, k, n) : couleur intermédiaire entre a (k=0) et b (k=n-1),
+# canal par canal ; d = n - 1, z = canal bleu.
+fn melange(a, b, k, n) {
+    si (n < 2) { retour a }
+    $d = n - 1
+    $r = canal_r(a) + div_ent((canal_r(b) - canal_r(a)) * k, $d)
+    $g = canal_g(a) + div_ent((canal_g(b) - canal_g(a)) * k, $d)
+    $z = canal_b(a) + div_ent((canal_b(b) - canal_b(a)) * k, $d)
+    retour compose($r, $g, $z)
+}
+
+# degrade(x, y, l, h, a, b) : dégradé vertical de a (haut) à b (bas), au plus
+# 32 bandes ; n = nombre de bandes, k = bande, p/q = bornes de la bande.
+fn degrade(x, y, l, h, a, b) {
+    $n = h
+    si ($n > 32) { $n = 32 }
+    si ($n < 1) { $n = 1 }
+    $k = 0
+    tant_que ($k < $n) {
+        $p = div_ent($k * h, $n)
+        $q = div_ent(($k + 1) * h, $n)
+        $m = melange(a, b, $k, $n)
+        dessine_rect(x, y + $p, l, $q - $p, $m)
+        $k = $k + 1
+    }
+    retour 0
+}

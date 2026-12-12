@@ -23,6 +23,28 @@ fn ch(script: liste<entier>, ix: entier, n: entier) -> entier {
   retour script[ix]
 }
 
+# Code d'un identifiant minuscule commençant à p : hachage * 32 + longueur.
+# Le hachage (h * 119 + c) % 128 indexe les tables g_fn_* du runtime (128
+# noms) ; la longueur se relit par « % 32 » (pas de division : « / » de Rose
+# est exact, pas entier).
+fn mot_code(script: liste<entier>, n: entier, p: entier) -> entier {
+  $h = 0
+  $q = $p
+  $c = ch(script, $q, n)
+  tant_que ($c >= 97 et $c <= 122 ou $c == 95) {
+    $h = ($h * 119 + $c) % 128
+    $q = $q + 1
+    $c = ch(script, $q, n)
+  }
+  retour $h * 32 + ($q - $p)
+}
+
+# 1 si la primitive hote « dessine_rect » commence a p (de + s).
+fn mot_eadk(script: liste<entier>, n: entier, p: entier) -> entier {
+  si (ch(script, $p, n) == 100 et ch(script, $p + 1, n) == 101 et ch(script, $p + 2, n) == 115) { retour 1 }
+  retour 0
+}
+
 fn pos() -> entier { retour rc_pos() }
 fn avance(p: entier) -> entier { retour rc_set(p) }
 
@@ -107,6 +129,12 @@ fn facteur(script: liste<entier>, n: entier) -> entier {
   saute_esp(script, n)
   $p = pos()
   $c = ch(script, $p, n)
+  # « $x » : variable prefixee, syntaxe Rose (le jardin est partage avec Rose)
+  si ($c == 36) {
+    avance($p + 1)
+    $p = pos()
+    $c = ch(script, $p, n)
+  }
   si ($c == 40) {
     avance($p + 1)
     $v = expr(script, n)
@@ -152,6 +180,27 @@ fn facteur(script: liste<entier>, n: entier) -> entier {
     si (ch(script, $q, n) == 93) { avance($q + 1) }
     retour postfixe(script, n, rv_tab_cree($base_tab, $nb_el))
   }
+  # Constante de couleur en MAJUSCULES (RGB565) : NOIR, BLANC, ROUGE, VERT,
+  # JAUNE, CYAN, MAGENTA, ORANGE, LIME, GRIS. Un « () » qui suit est accepté
+  # (le jardin graphique expose les mêmes noms en fonctions NOIR() etc.).
+  si ($c >= 65 et $c <= 90) {
+    $q = $p
+    tant_que (ch(script, $q, n) >= 65 et ch(script, $q, n) <= 90) { $q = $q + 1 }
+    avance($q)
+    si (ch(script, pos(), n) == 40 et ch(script, pos() + 1, n) == 41) { avance(pos() + 2) }
+    si ($c == 78) { retour rv_int(0) }      # NOIR    0x0000
+    si ($c == 66) { retour rv_int(65535) }  # BLANC   0xFFFF
+    si ($c == 82) { retour rv_int(63488) }  # ROUGE   0xF800
+    si ($c == 86) { retour rv_int(1376) }   # VERT    0x0560
+    si ($c == 74) { retour rv_int(65504) }  # JAUNE   0xFFE0
+    si ($c == 67) { retour rv_int(2047) }   # CYAN    0x07FF
+    si ($c == 77) { retour rv_int(63519) }  # MAGENTA 0xF81F
+    si ($c == 79) { retour rv_int(64800) }  # ORANGE  0xFD20
+    si ($c == 76) { retour rv_int(2016) }   # LIME    0x07E0
+    si ($c == 71) { retour rv_int(33808) }  # GRIS    0x8410
+    rc_err(1)
+    retour 0
+  }
   si ($c >= 97 et $c <= 122) {
     si ($c == 108 et ch(script, $p+1, n) == 111) {
       si (ch(script, $p+2, n) == 110 et ch(script, $p+3, n) == 103) {
@@ -169,12 +218,37 @@ fn facteur(script: liste<entier>, n: entier) -> entier {
         }
       }
     }
-    # appel d'une fonction utilisateur : f(arg1, arg2) (etape 3)
-    si (rc_fn_existe($c) == 1) {
-      $qf = saute_depuis(script, n, $p + 1)
+    # primitive hôte du dessin : dessine_rect(x, y, l, h, c), liée à l'EADK
+    si (mot_eadk(script, n, $p) == 1) {
+      $qg = $p
+      tant_que (ch(script, $qg, n) >= 97 et ch(script, $qg, n) <= 122 ou ch(script, $qg, n) == 95) { $qg = $qg + 1 }
+      avance($qg)
+      saute_esp(script, n)
+      $qg = pos()
+      si (ch(script, $qg, n) == 40) { avance($qg + 1) }
+      $kg = 0
+      tant_que ($kg < 5) {
+        si ($kg > 0) {
+          saute_esp(script, n)
+          $qq = pos()
+          si (ch(script, $qq, n) == 44) { avance($qq + 1) }
+        }
+        rc_arg_pose($kg, expr(script, n))
+        $kg = $kg + 1
+      }
+      saute_esp(script, n)
+      $qg = pos()
+      si (ch(script, $qg, n) == 41) { avance($qg + 1) }
+      retour dessine_rect(rc_arg_lire(0), rc_arg_lire(1), rc_arg_lire(2), rc_arg_lire(3), rc_arg_lire(4))
+    }
+    # appel d'une fonction utilisateur : mot minuscule de longueur libre,
+    # haché sur 128 emplacements (mot_code) : f(arg1, arg2) (etape 3)
+    $mcf = mot_code(script, n, $p)
+    si (rc_fn_existe($mcf) == 1) {
+      $qf = saute_depuis(script, n, $p + $mcf % 32)
       si (ch(script, $qf, n) == 40) {
         avance($qf + 1)
-        $npf = rc_fn_np($c)
+        $npf = rc_fn_np($mcf)
         $kf = 0
         saute_esp(script, n)
         si (ch(script, pos(), n) != 41) {
@@ -191,14 +265,14 @@ fn facteur(script: liste<entier>, n: entier) -> entier {
         $qq = pos()
         si (ch(script, $qq, n) == 41) { avance($qq + 1) }
         $apres = pos()
-        rc_appel_entree($c)
+        rc_appel_entree($mcf)
         $kf = 0
         tant_que ($kf < $npf) {
           rc_appel_param($kf, rc_arg_lire($kf))
           $kf = $kf + 1
         }
         rc_retour_efface()
-        avance(rc_fn_debut($c))
+        avance(rc_fn_debut($mcf))
         bloc(script, n)
         $rf = rc_retour_valeur()
         rc_retour_efface()
@@ -334,30 +408,45 @@ fn instruction(script: liste<entier>, n: entier) -> entier {
   $p = pos()
   si ($p > n) { retour 0 }
   $c = ch(script, $p, n)
+  # « $x = ... » : affectation prefixee, syntaxe Rose
+  si ($c == 36) {
+    avance($p + 1)
+    $p = pos()
+    $c = ch(script, $p, n)
+  }
   # fn nom(p1, p2) { ... } : definition, le corps n'est pas execute
   si ($c == 102 et ch(script, $p + 1, n) == 110) {
     avance($p + 2)
     saute_blanc(script, n)
-    $nom = ch(script, pos(), n)
-    avance(pos() + 1)
+    $mc = mot_code(script, n, pos())
+    avance(pos() + $mc % 32)
     $q = pos()
+    $qd = $q
     $np = 0
-    $paq = 0
-    $mult = 1
     tant_que ($q <= n et ch(script, $q, n) != 41) {
       $cc = ch(script, $q, n)
-      si ($cc >= 97 et $cc <= 122 et $np < 3) {
-        $paq = $paq + $cc * $mult
-        $mult = $mult * 256
-        $np = $np + 1
-      }
+      si ($cc >= 97 et $cc <= 122 et $np < 8) { $np = $np + 1 }
       $q = $q + 1
     }
     avance($q + 1)
     saute_blanc(script, n)
     $q2 = pos()
     si (ch(script, $q2, n) == 123) {
-      rc_fn_def($nom * 16 + $np, $q2 + 1, $paq)
+      # un nom qui n'est pas un mot minuscule (ex. NOIR) n'est pas défini par
+      # Mini Rose : le corps est ignoré (le jardin reste commun aux cibles).
+      si ($mc % 32 > 0) {
+        rc_fn_def($mc, $q2 + 1, $np)
+        # les lettres des paramètres sont relues et posées dans le runtime
+        $kp = 0
+        tant_que ($kp < $np) {
+          $cc = ch(script, $qd, n)
+          si ($cc >= 97 et $cc <= 122) {
+            rc_fn_param($mc, $kp, $cc)
+            $kp = $kp + 1
+          }
+          $qd = $qd + 1
+        }
+      }
       avance(sauter_bloc(script, n, $q2 + 1))
     }
     retour 0
@@ -439,6 +528,15 @@ fn instruction(script: liste<entier>, n: entier) -> entier {
       rc_var_set($c, expr(script, n))
       retour 0
     }
+    # appel en instruction, sans affectation : f(args)
+    $mi = mot_code(script, n, $p)
+    si (rc_fn_existe($mi) == 1 ou mot_eadk(script, n, $p) == 1) {
+      $qi = saute_depuis(script, n, $p + $mi % 32)
+      si (ch(script, $qi, n) == 40) {
+        facteur(script, n)
+        retour 0
+      }
+    }
   }
   rc_emit($p)
   rc_err(3)
@@ -455,4 +553,18 @@ fn executer(script: liste<entier>, n: entier) -> entier {
     $p = pos()
   }
   retour 0
+}
+
+# ── liaison hôte graphique ───────────────────────────────────────────────────
+# La SEULE primitive graphique du moteur : dessine_rect(x, y, largeur,
+# hauteur, couleur) envoie un rectangle uniforme à l'EADK (svc #20 sur la
+# calculatrice). Les algorithmes de formes vivent dans jardins/graphique.rose.
+# L'emetteur ARM ne passe que 3 arguments aux fonctions externes : les
+# coordonnées sont empaquetées (x + 512 + y * 1024) pour rg_rect.
+fn paquet(x: entier, y: entier) -> entier {
+  retour rv_add(rv_add(x, rv_int(512)), rv_mul(y, rv_int(1024)))
+}
+
+fn dessine_rect(x: entier, y: entier, largeur: entier, hauteur: entier, couleur: entier) -> entier {
+  retour rg_rect(paquet(x, y), paquet(largeur, hauteur), couleur)
 }
