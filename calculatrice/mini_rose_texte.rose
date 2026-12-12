@@ -40,13 +40,15 @@
 #
 # Six variantes émises à partir du MÊME générateur :
 #   1. mini_rose.nwa : l'app livrée, dessine par svc #20, puis boucle sur
-#                      eadk_event_get (svc #23) : ON_OFF (8), HOME (6) et
-#                      BACK (5) rendent la main au menu ; tout autre
-#                      événement ou timeout redessine TOUT (au réveil le LCD
-#                      a perdu sa mémoire d'image). Voir la politique
-#                      détaillée en mr_corps_app ;
-#   1b. mini_rose_reprise.nwa : EXPÉRIMENTALE, ON_OFF différé (drapeau, puis
-#                      redessin au prochain événement) ; non livrée ;
+#                      eadk_event_get (svc #23) : sur ON_OFF (8) elle NE
+#                      dessine PAS dans la fenêtre qui suit le réveil (la
+#                      seule fenêtre corrélée au reset matériel) : elle arme
+#                      un drapeau et redessine au prochain événement ; HOME
+#                      (6) et BACK (5) rendent la main au menu. Voir la
+#                      politique détaillée en mr_corps_app ;
+#   1b. mini_rose_sortie.nwa : variante de RÉFÉRENCE, ON_OFF rend la main
+#                      (comportement du 19383ea prouvé no-reset, mais qui
+#                      ramène à l'accueil) ;
 #   2. mini_svc.nwa  : même dessin svc, puis sortie (preuve qemu sans crash) ;
 #   3. mini_hote.nwa : dessine en ENREGISTRANT les rectangles en mémoire et
 #                      les écrit sur stdout (preuve qemu exacte des rectangles) ;
@@ -315,24 +317,30 @@ fn mr_ecran_police($mode: entier) -> liste<entier> {
 #     mécanisme exact (svc pendant la fenêtre de suspension, état du LCD non
 #     réinitialisé, chien de garde) n'est pas prouvable ici.
 #
-# $politique : 0 = ON_OFF rend la main (LIVRÉ : no-reset prouvé sur l'appareil) ;
-#              1 = reprise DIFFÉRÉE (EXPÉRIMENTAL, non validé matériellement) :
+# $politique : 1 = reprise DIFFÉRÉE (LIVRÉ à partir de 8deae8c, 12/12/2026) :
 #                  ON_OFF arme un drapeau et reboucle SANS redessiner ; le
-#                  redessin se fait au prochain événement (timeout = réveil
-#                  stabilisé, ou touche). Cumule les deux comportements
-#                  mesurés sans reset sans le geste fatal.
+#                  redessin se fait au prochain événement, donc JAMAIS dans la
+#                  fenêtre ON_OFF -> attente suivante (la seule corrélée au
+#                  reset). Cumule les deux comportements mesurés sans reset
+#                  (rester actif sans dessiner, puis dessiner hors fenêtre) et
+#                  garde l'app active, comme une app interne au réveil.
+#                  Reste à confirmer sur l'appareil : ce harnais ne modélise
+#                  ni la suspension ni le noyau Epsilon.
+#              0 = ON_OFF rend la main (RÉFÉRENCE, émise en mini_rose_sortie :
+#                  no-reset prouvé sur l'appareil, mais retour à l'accueil).
 #   - HOME (6) et BACK (5) rendent la main dans les deux politiques.
 #   - Tout autre événement ou timeout redessine AUSSI tout : si l'OnOff a été
 #     consommé par le noyau, le réveil n'arrive que par un timeout (1 s).
 #
-# Structure compacte (aucun saut long), politique 0 :
-#   push {r4, r5, r6, r7, lr} ; sub sp, #8 ; bl dessin ; b boucle
+# Structure compacte (aucun saut long), politique 1 :
+#   push {r4, r5, r6, r7, lr} ; sub sp, #8 ; drapeau [sp+4] = 0 ; bl dessin ;
+#   b boucle
 # arret : add sp, #8 ; pop {r4, r5, r6, r7, pc}
-# boucle : timeout = 1000 ; svc #23 ; si 8/6/5 -> arret ;
-#          bl dessin ; b boucle
+# boucle : timeout = 1000 ; svc #23 ; zéro-extension ; si 6/5 -> arret ;
+#          si 8 -> drapeau = 1 et b boucle ;
+#          si drapeau -> drapeau = 0 ; bl dessin ; b boucle
 # dessin : 182 svc #20 ; bx lr
-# Politique 1 : sur 8, drapeau [sp+4] = 1 et b boucle ; sinon, si le drapeau
-# est posé, le remettre à 0 avant bl dessin.
+# Politique 0 : sur 8 -> arret (au lieu du drapeau).
 # Les branches vers arret/boucle sont courtes (recul de ~20-30 octets) ; les
 # deux bl dessin sont complétés par mr_patch_bl (la cible est émise après).
 #
@@ -641,17 +649,18 @@ fn mr_test_qemu($chemin: chaine, $nom: liste<entier>, $icone: liste<entier>, $po
   retour $n
 }
 
-# ── 1. App livrée : dessine, boucle, ON_OFF rend la main (no-reset prouvé) ─
+# ── 1. App livrée : ON_OFF = veille/reprise sans dessiner dans la fenêtre
+#        ON_OFF -> attente suivante (redessin au prochain événement) ────────
 $icone = mr_icon_brut($racine + "calculatrice/mini_rose_texte.nwi")
-$cf = mr_corps_app(0)
+$cf = mr_corps_app(1)
 $n = mr_elf_nwa($sortie + "mini_rose.nwa", $cf, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone, -1, [0])
 >> "nwa (app)  : " + chaine($n) + " octets, code " + chaine(longueur($cf) - 1) + " octets, icone " + chaine(longueur($icone) - 1)
 
-# ── 1b. Variante EXPÉRIMENTALE : ON_OFF différé (redessin au prochain
-#        événement). Non livrée : à tester sur l'appareil avant de la retenir.
-$cf2 = mr_corps_app(1)
-$n = mr_elf_nwa($sortie + "mini_rose_reprise.nwa", $cf2, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone, -1, [0])
->> "nwa (reprise) : " + chaine($n) + " octets, code " + chaine(longueur($cf2) - 1) + " octets"
+# ── 1b. Variante de RÉFÉRENCE : ON_OFF rend la main (no-reset prouvé sur
+#        l'appareil, mais retour à l'accueil). Non livrée.
+$cf2 = mr_corps_app(0)
+$n = mr_elf_nwa($sortie + "mini_rose_sortie.nwa", $cf2, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone, -1, [0])
+>> "nwa (sortie) : " + chaine($n) + " octets, code " + chaine(longueur($cf2) - 1) + " octets"
 
 # ── 2. qemu : même dessin par svc #20, puis sortie propre ─────────────────
 $cq = at_push(112, 1)
@@ -698,7 +707,7 @@ $n = mr_elf_hote($sortie + "mini_police.nwa", mr_ecran_police(1), $icone)
 >> "nwa (police) : " + chaine($n) + " octets"
 
 # ── 4. qemu : boucle d'événements, eadk_event_get fourni par le stub EADK ──
-$n = mr_test_qemu($sortie + "mini_test.nwa", [77, 105, 110, 105], $icone, 0)
+$n = mr_test_qemu($sortie + "mini_test.nwa", [77, 105, 110, 105], $icone, 1)
 >> "nwa (test) : " + chaine($n) + " octets"
 
 # ═══ 6. Traceur pas à pas des svc (12/12/2026) ═════════════════════════════
