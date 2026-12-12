@@ -78,6 +78,61 @@ décrits dans [`rose/docs/JARDINS_RAPIDES.md`](../rose/docs/JARDINS_RAPIDES.md).
 Les jardins restent **plus lents que les primitives** sur ces deux fonctions :
 le gain visé est la réduction de la surface du noyau, pas la vitesse brute.
 
+## 2 bis. Menu « info factorielle » et affichage des grands nombres
+
+`math.rose` contient en plus une petite algèbre de présentation autour de
+`n!`, sans délocaliser aucune primitive et sans runtime externe :
+
+| Fonction | Rôle |
+|---|---|
+| `info_factorielle(n)` | menu complet façon Wolfram : valeur, nombre de chiffres, `log10(n!)`, écriture scientifique, factorisation en premiers, produit, nombre de diviseurs, `v2`, `v5`, zéros finaux, dernier chiffre non nul |
+| `valuation_factorielle(n, p)` | exposant de `p` dans `n!` (formule de Legendre) |
+| `nb_diviseurs_factorielle(n)` | `τ(n!) = ∏ (e_p + 1)` |
+| `factorisation_factorielle(n)` | `10!` → `2^8 · 3^4 · 5^2 · 7` |
+| `produit_factorielle(n)` | `n!` écrit `1 · 2 · … · n` |
+| `dernier_chiffre_non_nul(n)` | dernier chiffre de `n!` après retrait des zéros |
+| `log10_factorielle(n)` | `log10(n!)` en virgule fixe entière (pas de primitive `log`) |
+| `notation_scientifique(n)` | `9.3326215 × 10^157` |
+| `grouper_3(s)` | groupes de 3 chiffres séparés par une espace fine `U+2009` |
+| `trancher_grand(valeur, taille)` | tranches de `taille` chiffres, une par ligne |
+| `afficher_grand(n)` / `afficher_par_tranches(n, t)` | tranches de 30 chiffres / taille libre |
+| `factorielle_notation(n)` | `n!` sous la notation habituelle |
+
+Exemple (sortie réelle de `jardins/tests/info_factorielle.rose`) :
+
+```rose
+importer "jardins/math.rose"
+>> info_factorielle(10)
+>> afficher_grand(factorielle_jardin(100))
+```
+
+```text
+── Info factorielle(10) ──
+valeur        : 3628800
+chiffres      : 7
+log10(n!)     : 6.559763
+scientifique  : 3.6288 × 10^6
+factorisation : 2^8 · 3^4 · 5^2 · 7
+produit       : 1 · 2 · 3 · 4 · 5 · 6 · 7 · 8 · 9 · 10
+diviseurs     : 270
+v2, v5        : 8, 2
+zéros finaux  : 2
+dernier non-0 : 8
+
+933 262 154 439 441 526 816 992 388 562
+667 004 907 159 682 643 816 214 685 929
+638 952 175 999 932 299 156 089 414 639
+761 565 182 862 536 979 208 272 237 582
+511 852 109 168 640 000 000 000 000 000
+00 000 000
+```
+
+Le test `jardins/tests/info_factorielle.rose` affiche les menus de 10, 20 et
+100, les tranches de 30 chiffres de `100!`, puis vérifie 21 égalités
+(chiffres de `100!` = 158, `v5` = 24, `v2` = 97, `τ(100!)` =
+39001250856960000, dernier chiffre non nul = 4, `100!` recomposé depuis les
+tranches, etc.).
+
 ## 3. Comment importer un jardin
 
 ```rose
@@ -262,3 +317,15 @@ candidats naturels : rien n'oblige le langage à porter ces noms.
 jardin `ascii` — 10 scènes (DONUT, PLANETE, ADN, NOEUD, COEUR, GALAXIE,
 HYPERSPACE, CRISTAL, MORPHING, CHAOS), HUD, bannière, auto-cycle 15 s,
 touches d'origine (TAB, 1-0, W, B, X, S, espace, Q), capture `.ans`.
+
+## 3. Grands nombres (`bigint.rose`)
+
+`jardins/bigint.rose` : grands entiers en Rose pur, limbs base 10000
+(compatibles entier 32 bits). Fonctions : `big_depuis_entier`,
+`big_vers_chaine`, `big_add`, `big_mul`, `big_factorielle`, `big_puissance`.
+Vérifié contre `fact_big` du moteur : `20!`, `30!`, `100!` identiques
+(md5 du fichier `d8b6b0…`), plus `2^100`, `7^13` et `100!*101 = 101!`.
+
+Les jardins sont livrés avec l'installation : le Setup Windows les embarque
+(RCDATA 20..41, 174 686 o, vérifié dans le PE) et crée `<dossier>/jardins/`
+en extrayant chaque jardin.

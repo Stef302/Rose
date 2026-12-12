@@ -1,0 +1,37 @@
+--- a/calculatrice/app5.rose
++++ b/calculatrice/app5.rose
+@@ -334,6 +334,34 @@
+   $p = pos()
+   si ($p > n) { retour 0 }
+   $c = ch(script, $p, n)
++  # importer "jardins/<nom>.rose" : le jardin est EMBARQUÉ dans le .nwa
++  # (jardins_embarques5.c) ; l'instruction le charge par son nom.
++  # Deux groupes de 4 comparaisons : une seule chaîne de 8 « et » dépasse
++  # la profondeur d'expression que l'émetteur ARM abaisse.
++  $ok = 0
++  si (ch(script, $p, n) == 105 et ch(script, $p + 1, n) == 109 et
++      ch(script, $p + 2, n) == 112 et ch(script, $p + 3, n) == 111) {
++    si (ch(script, $p + 4, n) == 114 et ch(script, $p + 5, n) == 116 et
++        ch(script, $p + 6, n) == 101 et ch(script, $p + 7, n) == 114) { $ok = 1 }
++  }
++  si ($ok == 1) {
++    avance($p + 8)
++    saute_esp(script, n)
++    $q = pos()
++    si (ch(script, $q, n) == 34) {
++      $q = $q + 1
++      $d = rv_str_debut()
++      $z = $q
++      tant_que ($q <= n et ch(script, $q, n) != 34) {
++        rv_str_ajoute(ch(script, $q, n))
++        $q = $q + 1
++      }
++      $j = rc_jardin_charge(rv_str_cree($d, $q - $z))
++      si ($j == 0) { rc_err(6) } sinon { rc_var_set(106, rv_int(rc_jardin_taille($j))) }
++      si (ch(script, $q, n) == 34) { avance($q + 1) }
++    }
++    retour 0
++  }
+   # fn nom(p1, p2) { ... } : definition, le corps n'est pas execute
+   si ($c == 102 et ch(script, $p + 1, n) == 110) {
+     avance($p + 2)

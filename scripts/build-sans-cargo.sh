@@ -649,8 +649,16 @@ add(24, 1, out / "rose-setup.manifest")
 for i in range(1, 8):
     add(3, i, out / ("icone%d.bin" % i))
 add(14, 1, out / "groupe.bin")
+# Jardins Rose (bibliothèques Rose pures) : RCDATA 20.. dans l'ORDRE
+# ALPHABÉTIQUE de jardins/*.rose. Cet ordre est la clé de $jardin_ids /
+# $jardin_noms dans compilateur/pe_stub_ressources.rose : les deux listes
+# doivent rester alignées.
+jardins = sorted((root / "jardins").glob("*.rose"))
+for k, p in enumerate(jardins):
+    add(10, 20 + k, p)
 (out / "setup.tsv").write_text("\n".join(lines) + "\n")
-print("setup :", len(lines), "ressources RCDATA/FONT/MANIFEST/ICON/GROUP")
+print("setup :", len(lines), "ressources RCDATA/FONT/MANIFEST/ICON/GROUP, dont",
+      len(jardins), "jardins")
 PY
   mapfile -t SETUP_LINES < "$ASSETS/setup.tsv"
   SETUP_ARGS=()

@@ -497,3 +497,272 @@ fn hasard_jardin(n: entier) -> entier {
   si ($x < 0) { $x = -$x }
   retour $x % $n
 }
+
+# ══════════════════════════════════════════════════════════════════════════
+# INFO FACTORIELLE (façon Wolfram) + AFFICHAGE DES GRANDS NOMBRES
+# ──────────────────────────────────────────────────────────────────────────
+# Cette section ne délocalise AUCUNE primitive : elle ajoute de
+# l'algorithmique purement Rose autour de n! (menu d'information, log10 en
+# virgule fixe, tranchage lisible des grands entiers). Rien ici ne dépend
+# d'un runtime externe.
+#
+# ⚠ Le nom natif `factorielle` n'est PAS redéfini (le moteur a des
+#   spécialisations sensibles aux noms, et le test d'équivalence
+#   jardins/tests/math.rose compare justement `factorielle_jardin` à la
+#   primitive native `factorielle` : la redéfinir rendrait ce test
+#   circulaire). La notation habituelle est offerte sous le nom
+#   `factorielle_notation` ; un programme peut, s'il le veut, écrire
+#   localement `fn factorielle(n) { retour factorielle_jardin(n) }`.
+#
+# ⚠ LOG10 SANS FLOTTANT : Rose 0.1.98 manipule ici des rationnels exacts
+#   (`0.1` vaut 1/10, `chaine(7/2)` rend "7/2") et il n'y a pas de primitive
+#   `log`. log10 est donc calculé en VIRGULE FIXE ENTIÈRE :
+#     log10(n!) = (nb_chiffres − 1) + log10(mantisse)
+#   avec ln(m) = 2·(z + z³/3 + z⁵/5 + …), z = (m−1)/(m+1),
+#   puis log10(m) = ln(m)/ln(10). La mantisse est lue dans les 10 premiers
+#   chiffres de n!, donc l'erreur affichée à 6 décimales est < 1e-6.
+#
+# ── FONCTIONS AJOUTÉES ────────────────────────────────────────────────────
+#   valuation_factorielle(n, p)      exposant de p dans n! (Legendre)
+#   nb_diviseurs_factorielle(n)      τ(n!) = ∏ (e_p + 1)
+#   factorisation_factorielle(n)     « 2^97 · 3^48 · 5^24 · … »
+#   produit_factorielle(n)           « 1 · 2 · … · n »
+#   dernier_chiffre_non_nul(n)       dernier chiffre de n! après retrait des 0
+#   log10_factorielle(n)             log10(n!) en chaîne décimale (6 décimales)
+#   notation_scientifique(n)         « 9.3326215 × 10^157 »
+#   info_factorielle(n)              le menu complet (multi-lignes)
+#   grouper_3(s)                     espaces fines U+2009 tous les 3 chiffres
+#   trancher_grand(valeur, taille)   tranches de `taille` chiffres, une par ligne
+#   afficher_grand(n)               tranches de 30 chiffres (texte prêt)
+#   afficher_par_tranches(n, t)      idem avec une taille libre
+#   factorielle_notation(n)         n! sous la notation habituelle
+# ══════════════════════════════════════════════════════════════════════════
+
+# ── zero_gauche(s, largeur) : complète s par des '0' à gauche ────────────
+fn zero_gauche(s: chaine, largeur: entier) -> chaine {
+  $r = s
+  tant_que (longueur($r) < largeur) { $r = "0" + $r }
+  retour $r
+}
+
+# ── valuation_factorielle(n, p) : exposant de p dans n! ─────────────────
+# Formule de Legendre : v_p(n!) = Σ floor(n/p^k). Domaine : n ≥ 0, p ≥ 2.
+# Exemple : v5(100!) = 20+4 = 24, v2(100!) = 50+25+12+6+3+1 = 97.
+fn valuation_factorielle(n: entier, p: entier) -> entier {
+  si (p < 2) { retour 0 }
+  $s = 0
+  $pk = p
+  tant_que ($pk <= n) {
+    $s = $s + $n div $pk
+    $pk = $pk * p
+  }
+  retour $s
+}
+
+# ── nb_diviseurs_factorielle(n) : τ(n!) = ∏ (e_p + 1) ──────────────────
+# n = p1^a1·p2^a2… a exactement (a1+1)(a2+1)… diviseurs.
+# τ(10!) = 9·5·3·2 = 270 ; τ(100!) = 39001250856960000.
+fn nb_diviseurs_factorielle(n: entier) -> entier {
+  $d = 1
+  $k = 2
+  tant_que ($k <= n) {
+    si (est_premier_basique($k)) {
+      $e = valuation_factorielle($n, $k)
+      $d = $d * ($e + 1)
+    }
+    $k = $k + 1
+  }
+  retour $d
+}
+
+# ── factorisation_factorielle(n) : n! en facteurs premiers ─────────────
+# 10! → « 2^8 · 3^4 · 5^2 · 7 ». n < 2 → « 1 » (produit vide).
+fn factorisation_factorielle(n: entier) -> chaine {
+  $r = ""
+  $k = 2
+  tant_que ($k <= n) {
+    si (est_premier_basique($k)) {
+      $e = valuation_factorielle($n, $k)
+      si ($e > 0) {
+        si ($r != "") { $r = $r + " · " }
+        $r = $r + chaine($k)
+        si ($e > 1) { $r = $r + "^" + chaine($e) }
+      }
+    }
+    $k = $k + 1
+  }
+  si ($r == "") { retour "1" }
+  retour $r
+}
+
+# ── produit_factorielle(n) : n! écrit comme le produit 1·2·…·n ─────────
+# Détaillé jusqu'à n = 12 ; au-delà, forme abrégée avec le nombre de facteurs
+# (une ligne de 100 facteurs serait illisible dans un menu).
+fn produit_factorielle(n: entier) -> chaine {
+  si (n <= 1) { retour "1" }
+  si (n > 12) { retour "1 · 2 · 3 · … · " + chaine($n) + "  (" + chaine($n) + " facteurs)" }
+  $r = "1"
+  $k = 2
+  tant_que ($k <= n) {
+    $r = $r + " · " + chaine($k)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# ── dernier_chiffre_non_nul(n) : dernier chiffre de n! hors zéros finaux ─
+# On retire les 0 de droite puis on lit l'unité. 10! → 8, 20! → 4, 100! → 4.
+fn dernier_chiffre_non_nul(n: entier) -> entier {
+  $m = factorielle_jardin($n)
+  tant_que ($m % 10 == 0) { $m = $m div 10 }
+  retour $m % 10
+}
+
+# ── ln_fixe(x, echelle, E) : ln(x/echelle) en virgule fixe d'échelle E ───
+# Série atanh : ln(m) = 2·(z + z³/3 + z⁵/5 + …) avec z = (m−1)/(m+1).
+# Domaine : x ≥ echelle > 0 (m ≥ 1, donc z ≥ 0). Toutes les opérations sont
+# des entiers exacts : aucune imprécision binaire, seul le TRONQUAGE de la
+# virgule fixe borne la précision.
+fn ln_fixe(x: entier, echelle: entier, E: entier) -> entier {
+  $z = (($x - $echelle) * $E) div ($x + $echelle)
+  si ($z == 0) { retour 0 }
+  $z2 = ($z * $z) div $E
+  $terme = $z
+  $somme = $z
+  $k = 1
+  $garde = 0
+  tant_que ($terme != 0 et $garde < 400) {
+    $terme = ($terme * $z2) div $E
+    $ajout = $terme div (2 * $k + 1)
+    si ($ajout == 0) { $terme = 0 }
+    $somme = $somme + $ajout
+    $k = $k + 1
+    $garde = $garde + 1
+  }
+  retour 2 * $somme
+}
+
+# ── log10_mantisse(m, echelle) : log10(m/echelle) en virgule fixe 1e8 ───
+# Domaine : echelle ≤ m < 10·echelle (mantisse entre 1 et 10).
+fn log10_mantisse(m: entier, echelle: entier) -> entier {
+  $E = 100000000
+  $lnm = ln_fixe($m, $echelle, $E)
+  $ln10 = ln_fixe(10 * $echelle, $echelle, $E)
+  si ($ln10 == 0) { retour 0 }
+  retour ($lnm * $E) div $ln10
+}
+
+# ── log10_factorielle(n) : log10(n!) en chaîne décimale ────────────────
+# log10(n!) = (nb_chiffres − 1) + log10(mantisse), la mantisse étant lue
+# dans les 10 premiers chiffres de n! (erreur < 1e-6).
+fn log10_factorielle(n: entier) -> chaine {
+  $s = chaine(factorielle_jardin($n))
+  $d = longueur($s)
+  $k = 10
+  si ($d < $k) { $k = $d }
+  $tete = sous_chaine($s, 0, $k)
+  $e = 1
+  $i = 1
+  tant_que ($i < $k) { $e = $e * 10; $i = $i + 1 }
+  $frac = log10_mantisse(entier($tete), $e)
+  # $frac est à l'échelle 1e8 : on garde 6 décimales (tronquées).
+  $frac6 = ($frac * 1000000) div 100000000
+  retour chaine($d - 1) + "." + zero_gauche(chaine($frac6), 6)
+}
+
+# ── notation_scientifique(n) : « m.mmmm × 10^e » (8 chiffres significatifs)
+# 10! → « 3.6288 × 10^6 », 100! → « 9.3326215 × 10^157 ».
+fn notation_scientifique(n: entier) -> chaine {
+  $s = chaine(factorielle_jardin($n))
+  $d = longueur($s)
+  $k = 8
+  si ($d < $k) { $k = $d }
+  $m = sous_chaine($s, 0, $k)
+  tant_que (longueur($m) > 1 et sous_chaine($m, longueur($m) - 1, longueur($m)) == "0") {
+    $m = sous_chaine($m, 0, longueur($m) - 1)
+  }
+  $tete = sous_chaine($m, 0, 1)
+  $queue = sous_chaine($m, 1, longueur($m))
+  si ($queue == "") { retour $tete + " × 10^" + chaine($d - 1) }
+  retour $tete + "." + $queue + " × 10^" + chaine($d - 1)
+}
+
+# ── info_factorielle(n) : le menu complet façon Wolfram ────────────────
+# Renvoie une CHAÎNE multi-lignes (prête pour `>> info_factorielle(n)`).
+fn info_factorielle(n: entier) -> chaine {
+  $s = chaine(factorielle_jardin($n))
+  $r = "── Info factorielle(" + chaine($n) + ") ──\n"
+  $r = $r + "valeur        : " + $s + "\n"
+  $r = $r + "chiffres      : " + chaine(longueur($s)) + "\n"
+  $r = $r + "log10(n!)     : " + log10_factorielle($n) + "\n"
+  $r = $r + "scientifique  : " + notation_scientifique($n) + "\n"
+  $r = $r + "factorisation : " + factorisation_factorielle($n) + "\n"
+  $r = $r + "produit       : " + produit_factorielle($n) + "\n"
+  $r = $r + "diviseurs     : " + chaine(nb_diviseurs_factorielle($n)) + "\n"
+  $r = $r + "v2, v5        : " + chaine(valuation_factorielle($n, 2)) + ", " + chaine(valuation_factorielle($n, 5)) + "\n"
+  $r = $r + "zéros finaux  : " + chaine(valuation_factorielle($n, 5)) + "\n"
+  $r = $r + "dernier non-0 : " + chaine(dernier_chiffre_non_nul($n))
+  retour $r
+}
+
+# ── grouper_3(s) : groupes de 3 chiffres séparés par une espace fine ────
+# Groupement depuis la DROITE (« 12 345 678 »). Séparateur : U+2009
+# (espace fine) ; il reste lisible partout et ne casse pas le copier-coller.
+fn grouper_3(s: chaine) -> chaine {
+  $l = longueur($s)
+  si ($l <= 3) { retour $s }
+  $premier = $l % 3
+  si ($premier == 0) { $premier = 3 }
+  $r = sous_chaine($s, 0, $premier)
+  $i = $premier
+  tant_que ($i < $l) {
+    $r = $r + " " + sous_chaine($s, $i, $i + 3)
+    $i = $i + 3
+  }
+  retour $r
+}
+
+# ── trancher_grand(valeur, taille) : un grand entier en tranches lisibles ─
+# Chaque ligne porte au plus `taille` chiffres (30 par défaut), groupés par 3.
+# Le signe éventuel n'est collé qu'à la première ligne. Une taille < 1
+# retombe sur 30. Ce qui ne se perd jamais : l'ordre des chiffres.
+fn trancher_grand(valeur: entier, taille: entier) -> chaine {
+  $t = taille
+  si ($t < 1) { $t = 30 }
+  $s = chaine($valeur)
+  $signe = ""
+  si (sous_chaine($s, 0, 1) == "-") {
+    $signe = "-"
+    $s = sous_chaine($s, 1, longueur($s))
+  }
+  $l = longueur($s)
+  $r = ""
+  $i = 0
+  tant_que ($i < $l) {
+    $fin = $i + $t
+    si ($fin > $l) { $fin = $l }
+    $g = grouper_3(sous_chaine($s, $i, $fin))
+    si ($i == 0) { $g = $signe + $g }
+    $r = $r + $g
+    $i = $fin
+    si ($i < $l) { $r = $r + "\n" }
+  }
+  retour $r
+}
+
+# ── afficher_grand(n) : tranches de 30 chiffres, texte prêt pour le terminal
+fn afficher_grand(n: entier) -> chaine {
+  retour trancher_grand($n, 30)
+}
+
+# ── afficher_par_tranches(n, taille) : même chose, taille libre ─────────
+fn afficher_par_tranches(n: entier, taille: entier) -> chaine {
+  retour trancher_grand($n, $taille)
+}
+
+# ── factorielle_notation(n) : n! sous la notation habituelle ────────────
+# Simple enveloppe de factorielle_jardin (voir l'avertissement de nommage
+# en tête de section).
+fn factorielle_notation(n: entier) -> entier {
+  retour factorielle_jardin($n)
+}

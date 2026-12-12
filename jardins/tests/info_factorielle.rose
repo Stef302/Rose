@@ -1,0 +1,121 @@
+# jardins/tests/info_factorielle.rose — TESTS du menu `info_factorielle` et
+# de l'affichage en tranches (section « INFO FACTORIELLE » de math.rose).
+#
+# Affiche le menu pour 10, 20 et 100, les tranches de 30 chiffres de 100!,
+# puis vérifie chaque valeur contre une référence indépendante :
+#   - nombre de chiffres de 100! = 158
+#   - v5(100!) = 24 ; v2(100!) = 97
+#   - τ(100!) = 39001250856960000
+#   - dernier chiffre non nul de 100! = 4
+#   - 100! recomposé depuis les tranches = la valeur exacte
+#
+# Exécution (depuis la racine du dépôt) :
+#   systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 \
+#     <moteur 0.1.98> run jardins/tests/info_factorielle.rose
+
+importer "jardins/math.rose"
+
+# Chaque `verifier` rend 0 (✓) ou 1 (✗) ; on EMPILE les résultats dans une
+# liste plutôt que de muter un compteur global depuis une fonction (une
+# affectation `$x = $x + 1` dans une fonction ne remonte pas au global).
+$echecs = [0 : entier]
+
+fn verifier(nom: chaine, obtenu: chaine, attendu: chaine) -> entier {
+  si (obtenu == attendu) {
+    >> "✓ " + $nom + " (" + $obtenu + ")"
+    retour 0
+  }
+  >> "✗ " + $nom + " : obtenu [" + $obtenu + "], attendu [" + $attendu + "]"
+  retour 1
+}
+
+# `factorielle(n)` : la notation habituelle, enveloppe LOCALE du jardin.
+# Le jardin ne redéfinit pas le nom natif (voir l'avertissement dans
+# math.rose) ; c'est le programme de test qui offre ce nom, puis vérifie
+# factorielle(10) contre l'opérateur natif 10!.
+fn factorielle(n: entier) -> entier {
+  retour factorielle_jardin($n)
+}
+
+# ── retrait des espaces fines et des sauts de ligne (pour recomposer) ─────
+fn depouiller(s: chaine) -> chaine {
+  $r = ""
+  $i = 0
+  $l = longueur($s)
+  tant_que ($i < $l) {
+    $c = sous_chaine($s, $i, $i + 1)
+    si ($c != " " et $c != "\n") { $r = $r + $c }
+    $i = $i + 1
+  }
+  retour $r
+}
+
+fn compter_lignes(s: chaine) -> entier {
+  $c = 1
+  $i = 0
+  tant_que ($i < longueur($s)) {
+    si (sous_chaine($s, $i, $i + 1) == "\n") { $c = $c + 1 }
+    $i = $i + 1
+  }
+  retour $c
+}
+
+# ════════════════════════ LE MENU (sortie réelle) ════════════════════════
+>> ""
+>> info_factorielle(10)
+>> ""
+>> info_factorielle(20)
+>> ""
+>> info_factorielle(100)
+
+# ═════════════════ 100! EN TRANCHES DE 30 CHIFFRES ═══════════════════════
+>> ""
+>> "── 100! en tranches de 30 chiffres (espaces fines U+2009) ──"
+>> afficher_grand(factorielle_jardin(100))
+
+# ════════════════════════ VÉRIFICATIONS ═════════════════════════════════
+>> ""
+>> "── Vérifications ──"
+
+# La notation habituelle contre l'opérateur natif.
+joindre($echecs, verifier("factorielle(10) == 10!", chaine(factorielle(10)), chaine(10!))
+joindre($echecs, verifier("factorielle(20) == 20!", chaine(factorielle(20)), chaine(20!))
+joindre($echecs, verifier("factorielle_notation(10)", chaine(factorielle_notation(10)), chaine(10!))
+
+# Métriques exactes de 100! (oracle indépendant : Python math.factorial).
+$facto100 = factorielle_jardin(100)
+joindre($echecs, verifier("chiffres de 100!", chaine(longueur(chaine($facto100))), "158")
+joindre($echecs, verifier("v5(100!)", chaine(valuation_factorielle(100, 5)), "24")
+joindre($echecs, verifier("v2(100!)", chaine(valuation_factorielle(100, 2)), "97")
+joindre($echecs, verifier("τ(100!)", chaine(nb_diviseurs_factorielle(100)), "39001250856960000")
+joindre($echecs, verifier("dernier non nul de 100!", chaine(dernier_chiffre_non_nul(100)), "4")
+joindre($echecs, verifier("τ(10!)", chaine(nb_diviseurs_factorielle(10)), "270")
+joindre($echecs, verifier("factorisation 10!", factorisation_factorielle(10), "2^8 · 3^4 · 5^2 · 7")
+joindre($echecs, verifier("produit 10!", produit_factorielle(10), "1 · 2 · 3 · 4 · 5 · 6 · 7 · 8 · 9 · 10")
+
+# log10 et scientifique (parties sûres, à 6 décimales tronquées).
+joindre($echecs, verifier("log10(10!)", log10_factorielle(10), "6.559763")
+joindre($echecs, verifier("log10(100!)", log10_factorielle(100), "157.970003")
+joindre($echecs, verifier("scientifique 10!", notation_scientifique(10), "3.6288 × 10^6")
+joindre($echecs, verifier("scientifique 100!", notation_scientifique(100), "9.3326215 × 10^157")
+
+# Tranchage : 100! fait 158 chiffres → 6 lignes (5×30 + 8) ;
+# 20! fait 19 chiffres → 1 seule ligne.
+$tranches100 = afficher_grand($facto100)
+joindre($echecs, verifier("100! en 6 lignes", chaine(compter_lignes($tranches100)), "6")
+joindre($echecs, verifier("100! recomposé", depouiller($tranches100), chaine($facto100))
+joindre($echecs, verifier("20! une ligne", chaine(compter_lignes(afficher_grand(factorielle_jardin(20)))), "1")
+joindre($echecs, verifier("tranche(100!, 10)", depouiller(afficher_par_tranches($facto100, 10)), chaine($facto100))
+joindre($echecs, verifier("tranches de 10 : 16 lignes", chaine(compter_lignes(afficher_par_tranches($facto100, 10))), "16")
+joindre($echecs, verifier("négatif", depouiller(afficher_grand(-1234)), "-1234")
+
+$erreurs = 0
+$i = 0
+tant_que ($i < longueur($echecs)) {
+  $erreurs = $erreurs + $echecs[$i]
+  $i = $i + 1
+}
+
+>> ""
+>> "── jardin/math info_factorielle : " + chaine(longueur($echecs)) + " vérifications, " + chaine($erreurs) + " échec(s) ──"
+si ($erreurs > 0) { quitter(1) }
