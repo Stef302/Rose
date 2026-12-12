@@ -298,20 +298,28 @@ fn mr_ecran_police($mode: entier) -> liste<entier> {
 #     AppsContainer::didSuspend), donc sans redessin l'écran reste du bruit.
 #
 # Structure compacte (aucun saut long) :
-#   push {r4, r5, r6, lr} ; sub sp, #8 ; bl dessin ; b boucle
-# arret : add sp, #8 ; pop {r4, r5, r6, pc}
+#   push {r4, r5, r6, r7, lr} ; sub sp, #8 ; bl dessin ; b boucle
+# arret : add sp, #8 ; pop {r4, r5, r6, r7, pc}
 # boucle : timeout = 1000 ; svc #23 ; si 8/6/5 -> arret ;
 #          bl dessin ; b boucle
 # dessin : 182 svc #20 ; bx lr
 # Les branches vers arret/boucle sont courtes (recul de ~20-30 octets) ; les
 # deux bl dessin sont complétés par mr_patch_bl (la cible est émise après).
+#
+# AUCUN svc avant la sauvegarde du cadre : le gestionnaire de svc du noyau
+# n'est pas garanti de conserver r4-r7 pour une app externe (modèle large) ;
+# un r4-r6 corrompu rendu à l'OS au retour peut le faire repartir (reset).
+# r4-r7 sont donc poussés AVANT tout svc et rendus intacts.
+#
+# Luminosité : AUCUN svc #2 ici. L'OS possède la luminosité (préférence
+# persistante, minuterie de gradation, repos à chaque touche par
+# AppsContainer) ; une app externe qui touche le rétroéclairage agit sur un
+# état qu'elle ne possède pas. eadk.h la propose, mais MaxBrightness = 240
+# (ion/backlight.h) est un réglage de l'OS : la valeur littérale a été la
+# seule interaction matérielle NOUVELLE au lancement entre b4db9dd (qui ne
+# resetait pas) et c58aeae (qui resetait) - cf. le rapport joint au commit.
 fn mr_corps_app() -> liste<entier> {
-  # luminosité : 240 = MaxBrightness du firmware (défaut des préférences) ;
-  # une app externe court-circuite AppsContainer, qui sinon la repose à
-  # chaque touche.
-  $c = at_movw(0, 240)
-  $t = at_cat($c, at_svc(2)); $c = $t            # eadk_backlight_set_brightness
-  $t = at_cat($c, at_push(112, 1)); $c = $t      # push {r4, r5, r6, lr}
+  $c = at_push(240, 1)                           # push {r4, r5, r6, r7, lr}
   $t = at_cat($c, at_sub_sp(8)); $c = $t
   # Premier dessin AVANT d'attendre : sinon l'écran reste celui du menu (ou du
   # bruit après un réveil) jusqu'au premier timeout. bl est complété à la fin
@@ -319,10 +327,10 @@ fn mr_corps_app() -> liste<entier> {
   $pos_bl = longueur($c) - 1
   $t = at_cat($c, at_bl(0)); $c = $t
   $t = at_cat($c, at_b(2)); $c = $t              # b boucle (saute arret)
-  # arret : rend la main au menu (l'appelant pop {r4,r5,r6,pc} rend à l'OS)
+  # arret : rend la main au menu (l'appelant pop {r4,r5,r6,r7,pc} rend à l'OS)
   $arret = longueur($c) - 1
   $t = at_cat($c, at_add_sp(8)); $c = $t
-  $t = at_cat($c, at_pop(112, 1)); $c = $t
+  $t = at_cat($c, at_pop(240, 1)); $c = $t
   # boucle :
   $debut = longueur($c) - 1
   $t = at_cat($c, at_movw(0, 1000)); $c = $t     # timeout = 1000 ms
@@ -620,3 +628,558 @@ $n = mr_elf_hote($sortie + "mini_police.nwa", mr_ecran_police(1), $icone)
 # ── 4. qemu : boucle d'événements, eadk_event_get fourni par le stub EADK ──
 $n = mr_test_qemu($sortie + "mini_test.nwa", [77, 105, 110, 105], $icone)
 >> "nwa (test) : " + chaine($n) + " octets"
+
+# ═══ 6. Traceur pas à pas des svc (12/12/2026) ═════════════════════════════
+# But : la calculatrice RESET au lancement et l'app externe ne peut pas
+# installer de gestionnaire de faute (pas de VTOR en mode non privilégié),
+# donc aucun registre de faute n'est capturable. On fait de la calculatrice
+# notre débogueur : avant CHAQUE svc du programme, le panneau ci-dessous
+# affiche (en svc #20 uniquement) le numéro d'étape, le numéro de svc, la
+# valeur des quatre registres d'appel r0..r3 telle qu'elle sera passée, et le
+# pointeur de pile sp. Le svc N'EST EXÉCUTÉ QU'APRÈS un appui sur OK ; si la
+# calculatrice reset pendant l'attente, l'étape affichée juste avant est la
+# coupable.
+#
+# Contraintes tenues :
+#   - le panneau et l'attente n'utilisent QUE svc #20 et svc #23 (jamais la
+#     table trampoline de l'EADK) ;
+#   - tous les rectangles du panneau sont dans 320x240 (mr_rogne les borne) ;
+#   - r0-r3 sont volatils à travers un svc (AAPCS) : l'encadreur les SAUVE sur
+#     la pile avant le panneau et les RESTAURE avant le svc réel - c'est le
+#     modèle de clobber r0-r3 ;
+#   - le délai de svc #23 est RÉ-ARMÉ à 1000 ms (donc > 299 ms, la fenêtre du
+#     noyau Epsilon) avant CHAQUE attente ;
+#   - OK (eadk_key_ok = 4) avance d'une étape, BACK (5) / HOME (6) / ON_OFF
+#     (8) quittent le traceur et rendent la main au menu.
+#
+# Deux variantes du MÊME générateur :
+#   mini_trace.nwa      : appareil (svc #20 / svc #23 réels) - le livrable ;
+#   mini_trace_hote.nwa : harnais qemu, eadk_event_get fourni par le stub EADK
+#                         (un seul symbole externe, R_ARM_ABS32) et chaque
+#                         rectangle ENREGISTRÉ en mémoire (r0,r1,r2) dans un
+#                         tampon sur la pile, écrit sur stdout à la fin.
+#
+# L'état du générateur vit dans des globales MUTÉES par joindre (jamais
+# réaffectées depuis une fonction : Rose ne rebinde pas une globale dans une
+# fonction, on ne s'appuie donc jamais sur $tc = ... inside a fn).
+
+# Table des masques 7 segments, a=1 b=2 c=4 d=8 e=16 f=32 g=64, chiffres 0..F.
+fn mr_segmasque() -> liste<entier> {
+  retour [63, 6, 91, 79, 102, 109, 125, 7, 127, 111, 119, 124, 57, 94, 121, 113]
+}
+
+# add Rdn, Rm (forme haute registre) : 0100 0100 DN Rm Rd.
+fn at_add_hi(rdn: entier, rm: entier) -> liste<entier> {
+  $d = 0
+  si ($rdn >= 8) { $d = 128 }
+  $n = 0
+  si ($rm >= 8) { $n = 64 }
+  retour at_hw(17408 + $d + $n + ($rm % 8) * 8 + ($rdn % 8))
+}
+
+# ── 6a. État global de génération (muté par joindre) ────────────────────
+$tc = [0]        # code Thumb en construction
+$tetq = [0]       # positions des étiquettes, index = numéro d'étiquette
+$tps = [0]        # corrections à plat : type, étiquette, position, condition
+
+# Ajoute un tampon porteuse au code global.
+fn mr_t_em($l: liste<entier>) {
+  $k = 1
+  tant_que ($k < longueur($l)) { joindre($tc, $l[$k]); $k = $k + 1 }
+}
+
+# Pose une étiquette (rend son numéro).
+fn mr_t_lab() -> entier {
+  joindre($tetq, longueur($tc) - 1)
+  retour longueur($tetq) - 1
+}
+
+# Enregistre une correction sur le dernier tampon de $taille octets émis.
+# type : 2 = bl, 5 = b.w.
+fn mr_t_ref($type: entier, $lab: entier, $cond: entier, $taille: entier) {
+  joindre($tps, $type)
+  joindre($tps, $lab)
+  joindre($tps, longueur($tc) - 1 - $taille)
+  joindre($tps, $cond)
+}
+
+# Complète $tc par des zéros jusqu'à un multiple de $a octets.
+fn mr_t_align($a: entier) {
+  tant_que ((longueur($tc) - 1) % $a != 0) { joindre($tc, 0) }
+}
+
+# Applique les corrections (rend une liste NEUVE).
+fn mr_t_patch($code: liste<entier>, $etq: liste<entier>, $ps: liste<entier>) -> liste<entier> {
+  $r = $code
+  $k = 1
+  tant_que ($k + 3 < longueur($ps)) {
+    $type = $ps[$k]
+    $lab = $ps[$k + 1]
+    $pos = $ps[$k + 2]
+    $c = $etq[$lab]
+    si ($type == 2) {
+      $e = at_bl($c - ($pos + 4))
+      $r = at_ecrit_hw($r, $pos, $e[1] + $e[2] * 256)
+      $r = at_ecrit_hw($r, $pos + 2, $e[3] + $e[4] * 256)
+    }
+    si ($type == 5) {
+      $e = at_b_wide($c - ($pos + 4))
+      $r = at_ecrit_hw($r, $pos, $e[1] + $e[2] * 256)
+      $r = at_ecrit_hw($r, $pos + 2, $e[3] + $e[4] * 256)
+    }
+    $k = $k + 4
+  }
+  retour $r
+}
+
+# Met à zéro 4 octets à la position $pos (l'addenda d'une relocation ABS32
+# est le contenu du mot : il DOIT être nul avant le lien).
+fn mr_t_zero($l: liste<entier>, $pos: entier) -> liste<entier> {
+  $r = [0]
+  $k = 1
+  tant_que ($k < longueur($l)) {
+    si ($k - 1 >= $pos et $k - 1 < $pos + 4) {
+      joindre($r, 0)
+    } sinon {
+      joindre($r, $l[$k])
+    }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# Position d'un mot dans une liste (octets), -1 si absent.
+fn mr_t_trouve($l: liste<entier>, $a: entier, $b: entier, $c: entier, $d: entier) -> entier {
+  $pos = -1
+  $k = 1
+  tant_que ($k + 3 < longueur($l)) {
+    si ($l[$k] == $a et $l[$k + 1] == $b et $l[$k + 2] == $c et $l[$k + 3] == $d) {
+      si ($pos < 0) { $pos = $k - 1 }
+    }
+    $k = $k + 1
+  }
+  retour $pos
+}
+
+# ── 6b. Brique de dessin BRUTE (jamais tracée : pas de récursion) ────────
+# mode 0 = appareil (svc #20), mode 1 = harnais (enregistre r0,r1,r2 au
+# curseur r11 ; r4 sert de miroir bas pour str car Thumb-1 n'adresse un
+# immédiat qu'avec r0..r7).
+fn mr_t_brut($x: entier, $y: entier, $w: entier, $h: entier, $coul: entier, $mode: entier) -> liste<entier> {
+  $g = mr_rogne($x, $y, $w, $h)
+  si (longueur($g) != 4) { retour [0] }
+  $c = at_mov_imm32(0, $g[0] + $g[1] * 65536)
+  $t = at_cat($c, at_mov_imm32(1, $g[2] + $g[3] * 65536)); $c = $t
+  $t = at_cat($c, at_movw(2, $coul)); $c = $t
+  si ($mode == 0) {
+    $t = at_cat($c, at_svc(20)); $c = $t
+  } sinon {
+    $t = at_cat($c, at_mov_rr(3, 11)); $c = $t
+    $t = at_cat($c, at_str_imm(0, 3, 0)); $c = $t
+    $t = at_cat($c, at_str_imm(1, 3, 4)); $c = $t
+    $t = at_cat($c, at_str_imm(2, 3, 8)); $c = $t
+    $t = at_cat($c, at_movs_imm(3, 12)); $c = $t
+    $t = at_cat($c, at_add_hi(11, 3)); $c = $t
+  }
+  retour $c
+}
+
+# Texte de contrôle BRUT (étiquettes du panneau) : mêmes plages que mr_texte,
+# mais le rectangle est mr_t_brut.
+fn mr_t_texte($texte: liste<entier>, $x0: entier, $y0: entier, $ech: entier, $coul: entier, $mode: entier) -> liste<entier> {
+  $c = [0]
+  $d = [16, 8, 4, 2, 1]
+  $ci = 0
+  tant_que ($ci < longueur($texte)) {
+    $g = mr_glyphe($texte[$ci])
+    $ligne = 0
+    tant_que ($ligne < 7) {
+      $bits = $g[$ligne]
+      $col = 0
+      tant_que ($col < 5) {
+        si (partie_entiere($bits / $d[$col]) % 2 == 1) {
+          $deb = $col
+          $encore = 1
+          tant_que ($encore == 1) {
+            si ($col < 5) {
+              si (partie_entiere($bits / $d[$col]) % 2 == 1) {
+                $col = $col + 1
+              } sinon {
+                $encore = 0
+              }
+            } sinon {
+              $encore = 0
+            }
+          }
+          $t = at_cat($c, mr_t_brut($x0 + ($ci * 6 + $deb) * $ech, $y0 + $ligne * $ech, ($col - $deb) * $ech, $ech, $coul, $mode)); $c = $t
+        } sinon {
+          $col = $col + 1
+        }
+      }
+      $ligne = $ligne + 1
+    }
+    $ci = $ci + 1
+  }
+  retour $c
+}
+
+# ── 6c. Encadreur : panneau + attente OK + svc réel ─────────────────────
+# Étiquettes globales (1-based, index 0 = sentinelle) : 1 dessin_debut,
+#   2 arret, 3 panneau, 4 hex4, 5 chiffre, 6 attente, 7 svc23.
+fn mr_t_encadre($n: entier, $mode: entier) {
+  # Enregistrement = [0..12] r0..r3, [16] sp du svc, [20] étape, [24] svc,
+  # [28] délai. Deux pushes : {r0-r7, lr} puis {r0-r3} ; le second donne les
+  # r0..r3 à [0..12] et les 4 mots du premier push à [16..28] servent aux
+  # champs ajoutés. sp du svc = sp + 52.
+  mr_t_em(at_push(255, 1))            # push {r0-r7, lr} : sauve les arguments
+  mr_t_em(at_push(15, 0))             # push {r0-r3} : copie à [0..12]
+  mr_t_em(at_add_sp_imm(0, 52))       # r0 = sp + 52 = sp AVANT push
+  mr_t_em(at_str_sp(0, 16))
+  mr_t_em(at_ldr_imm(0, 6, 0))        # étape courante (1-based à l'écran)
+  mr_t_em(at_adds_imm8(0, 1))
+  mr_t_em(at_str_imm(0, 6, 0))
+  mr_t_em(at_str_sp(0, 20))
+  mr_t_em(at_movw(0, $n))
+  mr_t_em(at_str_sp(0, 24))
+  mr_t_em(at_add_sp_imm(0, 0))        # r0 = sp = enregistrement
+  mr_t_em(at_bl(0))
+  mr_t_ref(2, 3, 0, 4)                # bl panneau
+  mr_t_em(at_cmp_imm(0, 0))
+  mr_t_em(at_beq(6))                  # 1 = sortie demandée par le panneau
+  mr_t_em(at_pop(15, 0))
+  mr_t_em(at_add_sp(36))
+  mr_t_em(at_b_wide(0))
+  mr_t_ref(5, 2, 0, 4)                # b.w arret
+  mr_t_em(at_pop(15, 0))
+  mr_t_em(at_add_sp(36))
+  # Action réelle du svc, avec r0-r3 RESTAURÉS (modèle de clobber).
+  si ($n == 20) {
+    si ($mode == 0) {
+      mr_t_em(at_svc(20))
+    } sinon {
+      mr_t_em(at_mov_rr(3, 11))
+      mr_t_em(at_str_imm(0, 3, 0))
+      mr_t_em(at_str_imm(1, 3, 4))
+      mr_t_em(at_str_imm(2, 3, 8))
+      mr_t_em(at_movs_imm(3, 12))
+      mr_t_em(at_add_hi(11, 3))
+    }
+  }
+  si ($n == 23) {
+    si ($mode == 0) {
+      mr_t_em(at_svc(23))
+    } sinon {
+      # harnais : l'événement du PROGRAMME est fixé à BACK - ainsi le seul
+      # appelant du stub est l'attente OK du panneau et le nombre d'étapes
+      # du lancement se vérifie exactement (une étape = un OK consommé).
+      mr_t_em(at_movs_imm(0, 5))
+    }
+  }
+  si ($n == 2) {
+    si ($mode == 0) { mr_t_em(at_svc(2)) }
+  }
+}
+
+# Dessin de l'écran Mini Rose, chaque svc #20 encadré.
+fn mr_t_dessin($mode: entier) {
+  mr_t_rect(0, 0, 320, 240, 0, $mode)
+  mr_t_mot([77, 105, 110, 105, 32, 82, 111, 115, 101], 8, 8, 2, 65535, $mode)
+  mr_t_rect(8, 26, 108, 2, 63488, $mode)
+  mr_t_mot([115, 97, 110, 115, 32, 116, 114, 97, 109, 112, 111, 108, 105, 110, 101], 8, 34, 1, 2016, $mode)
+}
+
+fn mr_t_rect($x: entier, $y: entier, $w: entier, $h: entier, $coul: entier, $mode: entier) {
+  $g = mr_rogne($x, $y, $w, $h)
+  si (longueur($g) == 4) {
+    mr_t_em(at_mov_imm32(0, $g[0] + $g[1] * 65536))
+    mr_t_em(at_mov_imm32(1, $g[2] + $g[3] * 65536))
+    mr_t_em(at_movw(2, $coul))
+    mr_t_encadre(20, $mode)
+  }
+}
+
+fn mr_t_mot($texte: liste<entier>, $x0: entier, $y0: entier, $ech: entier, $coul: entier, $mode: entier) {
+  $d = [16, 8, 4, 2, 1]
+  $ci = 0
+  tant_que ($ci < longueur($texte)) {
+    $g = mr_glyphe($texte[$ci])
+    $ligne = 0
+    tant_que ($ligne < 7) {
+      $bits = $g[$ligne]
+      $col = 0
+      tant_que ($col < 5) {
+        si (partie_entiere($bits / $d[$col]) % 2 == 1) {
+          $deb = $col
+          $encore = 1
+          tant_que ($encore == 1) {
+            si ($col < 5) {
+              si (partie_entiere($bits / $d[$col]) % 2 == 1) {
+                $col = $col + 1
+              } sinon {
+                $encore = 0
+              }
+            } sinon {
+              $encore = 0
+            }
+          }
+          mr_t_barre($x0 + ($ci * 6 + $deb) * $ech, $y0 + $ligne * $ech, ($col - $deb) * $ech, $ech, $coul, $mode)
+        } sinon {
+          $col = $col + 1
+        }
+      }
+      $ligne = $ligne + 1
+    }
+    $ci = $ci + 1
+  }
+}
+
+fn mr_t_barre($x: entier, $y: entier, $w: entier, $h: entier, $coul: entier, $mode: entier) {
+  $g = mr_rogne($x, $y, $w, $h)
+  si (longueur($g) == 4) {
+    mr_t_em(at_mov_imm32(0, $g[0] + $g[1] * 65536))
+    mr_t_em(at_mov_imm32(1, $g[2] + $g[3] * 65536))
+    mr_t_em(at_movw(2, $coul))
+    mr_t_encadre(20, $mode)
+  }
+}
+
+# Une valeur de l'enregistrement (r4) affichée en 8 chiffres hexa en (x, y).
+fn mr_t_valeur($off: entier, $x: entier, $y: entier) {
+  mr_t_em(at_ldr_imm(0, 4, $off))
+  mr_t_em(at_movs_imm(1, $x))
+  mr_t_em(at_movs_imm(2, $y))
+  mr_t_em(at_bl(0))
+  mr_t_ref(2, 4, 0, 4)                # bl hex4
+}
+
+# ── 6d. Le programme traceur complet, émis pour un mode ─────────────────
+# N'assigne JAMAIS $tc / $tetq / $tps (globaux) : les helpers les mutent.
+fn mr_t_gen($mode: entier) {
+  # prologue + cadre
+  mr_t_em(at_push(112, 1))            # push {r4, r5, r6, lr}
+  si ($mode == 1) {
+    # tampon d'enregistrement de 640 Kio sur la pile (harnais seulement)
+    $k = 0
+    tant_que ($k < 2064) { mr_t_em(at_sub_sp(508)); $k = $k + 1 }
+    mr_t_em(at_sub_sp(64))
+    mr_t_em(at_add_sp_imm(7, 0))
+    mr_t_em(at_mov_rr(11, 7))         # r11 = base du tampon
+  }
+  mr_t_em(at_sub_sp(16))
+  mr_t_em(at_add_sp_imm(6, 0))        # r6 = cadre
+  mr_t_em(at_movs_imm(0, 0))
+  mr_t_em(at_str_imm(0, 6, 0))        # étape = 0
+  si ($mode == 1) {
+    mr_t_em(at_mov_rr(1, 11))
+    mr_t_em(at_str_imm(1, 6, 8))      # base du tampon
+  }
+  # premier svc tracé : luminosité
+  mr_t_em(at_movw(0, 240))
+  mr_t_encadre(2, $mode)
+  # dessin de l'écran (étiquette 0)
+  mr_t_lab()
+  mr_t_dessin($mode)
+  # boucle d'événements
+  mr_t_em(at_movw(0, 1000))
+  mr_t_em(at_str_imm(0, 6, 4))
+  mr_t_em(at_adds_imm(0, 6, 4))
+  mr_t_encadre(23, $mode)
+  mr_t_em(at_lsl_imm(0, 0, 24))
+  mr_t_em(at_lsr_imm(0, 0, 24))
+  mr_t_em(at_cmp_imm(0, 8))
+  mr_t_em(at_beq(10))
+  mr_t_em(at_cmp_imm(0, 6))
+  mr_t_em(at_beq(6))
+  mr_t_em(at_cmp_imm(0, 5))
+  mr_t_em(at_beq(2))
+  mr_t_em(at_b_wide(0))
+  mr_t_ref(5, 1, 0, 4)                # b.w dessin_debut
+  # arrêt (étiquette 1)
+  mr_t_lab()
+  mr_t_em(at_add_sp(16))
+  si ($mode == 0) {
+    mr_t_em(at_pop(112, 1))           # pop {r4, r5, r6, pc} : retour au menu
+  } sinon {
+    # harnais : écrit le tampon sur stdout puis sort
+    mr_t_em(at_ldr_imm(1, 6, 8))
+    mr_t_em(at_mov_rr(0, 11))
+    mr_t_em(at_subs_rrr(2, 0, 1))
+    mr_t_em(at_movs_imm(0, 1))
+    mr_t_em(at_movs_imm(7, 4))
+    mr_t_em(at_svc(0))
+    mr_t_em(at_movs_imm(0, 0))
+    mr_t_em(at_movs_imm(7, 1))
+    mr_t_em(at_svc(0))
+  }
+
+  # ══ panneau (étiquette 2) ══════════════════════════════════════════════
+  # r0 = enregistrement : [0..12] r0..r3, [16] sp du svc, [20] étape,
+  #                       [24] numéro de svc, [28] délai ré-armable.
+  # Registres fixes du panneau : r7 = table 7 segments, r10 = couleur,
+  # r11 = curseur du harnais (mode 1). Rend r0 = 1 si une touche de sortie
+  # a été pressée pendant l'attente, 0 après OK.
+  mr_t_align(4)                      # adr exige PC aligné sur 4
+  mr_t_lab()
+  mr_t_em(at_push(240, 1))            # push {r4-r7, lr}
+  mr_t_em(at_mov_rr(4, 0))            # r4 = enregistrement
+  mr_t_em(at_adr(7, 0))               # r7 = table (4 octets plus loin)
+  mr_t_em(at_b(14))                   # saute les 16 octets de table
+  $k = 0
+  $sm = mr_segmasque()
+  tant_que ($k < 16) { mr_t_em([0, $sm[$k]]); $k = $k + 1 }
+  mr_t_em(at_movw(10, 65535))
+  mr_t_em(mr_t_brut(0, 0, 320, 18, 0, $mode))                  # fond
+  mr_t_em(mr_t_texte([83], 2, 0, 1, 2016, $mode))              # S
+  mr_t_em(mr_t_texte([86], 60, 0, 1, 2016, $mode))             # V
+  mr_t_em(mr_t_texte([83, 80], 118, 0, 1, 2016, $mode))        # SP
+  mr_t_em(mr_t_texte([48], 2, 9, 1, 2016, $mode))              # 0
+  mr_t_em(mr_t_texte([49], 60, 9, 1, 2016, $mode))             # 1
+  mr_t_em(mr_t_texte([50], 118, 9, 1, 2016, $mode))            # 2
+  mr_t_em(mr_t_texte([51], 176, 9, 1, 2016, $mode))            # 3
+  mr_t_valeur(20, 8, 0)                                         # étape
+  mr_t_valeur(24, 66, 0)                                        # svc
+  mr_t_valeur(16, 132, 0)                                       # sp
+  mr_t_valeur(0, 8, 9)                                          # r0
+  mr_t_valeur(4, 66, 9)                                         # r1
+  mr_t_valeur(8, 124, 9)                                        # r2
+  mr_t_valeur(12, 182, 9)                                       # r3
+  mr_t_em(mr_t_brut(319, 0, 1, 1, 2748, $mode))                # marqueur 0x0ABC
+  mr_t_em(at_mov_rr(0, 4))
+  mr_t_em(at_adds_imm8(0, 28))
+  mr_t_em(at_bl(0))
+  mr_t_ref(2, 6, 0, 4)                # bl attente
+  mr_t_em(at_pop(240, 0))
+  mr_t_em(at_pop(0, 1))
+
+  # ══ hex4 (étiquette 3) : r0 = valeur, r1 = x, r2 = y ═══════════════════
+  mr_t_lab()
+  mr_t_em(at_push(112, 1))            # push {r4, r5, r6, lr}
+  mr_t_em(at_mov_rr(4, 0))
+  mr_t_em(at_mov_rr(5, 1))
+  mr_t_em(at_mov_rr(6, 2))
+  $k = 0
+  tant_que ($k < 8) {
+    mr_t_em(at_mov_rr(0, 4))
+    si (28 - 4 * $k > 0) { mr_t_em(at_lsr_imm(0, 0, 28 - 4 * $k)) }
+    mr_t_em(at_movs_imm(1, 15))
+    mr_t_em(at_ands(0, 1))
+    mr_t_em(at_mov_rr(1, 5))
+    mr_t_em(at_mov_rr(2, 6))
+    mr_t_em(at_bl(0))
+    mr_t_ref(2, 5, 0, 4)              # bl chiffre
+    mr_t_em(at_adds_imm8(5, 6))
+    $k = $k + 1
+  }
+  mr_t_em(at_pop(112, 0))
+  mr_t_em(at_pop(0, 1))
+
+  # ══ chiffre (étiquette 5) : r0 = quartet, r1 = x, r2 = y ══════════════
+  mr_t_lab()
+  mr_t_em(at_push(112, 1))
+  mr_t_em(at_mov_rr(8, 1))
+  mr_t_em(at_mov_rr(9, 2))
+  mr_t_em(at_ldrb_reg(5, 7, 0))       # r5 = masque 7 segments du quartet
+  mr_t_em(at_mov_rr(6, 9))
+  mr_t_em(at_lsl_imm(6, 6, 16))
+  mr_t_em(at_mov_rr(0, 8))
+  mr_t_em(at_orrs(6, 0))              # r6 = x | y<<16
+  $tbits = [1, 2, 4, 8, 16, 32, 64]
+  $tdx = [1, 4, 4, 1, 0, 0, 1]
+  $tdy = [0, 1, 4, 6, 4, 1, 3]
+  $tsw = [3, 1, 1, 3, 1, 1, 3]
+  $tsh = [1, 2, 2, 1, 2, 2, 1]
+  $k = 0
+  tant_que ($k < 7) {
+    $corps = at_mov_imm32(0, $tdx[$k] + $tdy[$k] * 65536)
+    $t = at_cat($corps, at_adds_rrr(0, 6, 0)); $corps = $t
+    $t = at_cat($corps, at_mov_imm32(1, $tsw[$k] + $tsh[$k] * 65536)); $corps = $t
+    $t = at_cat($corps, at_mov_rr(2, 10)); $corps = $t
+    si ($mode == 0) {
+      $t = at_cat($corps, at_svc(20)); $corps = $t
+    } sinon {
+      $t = at_cat($corps, at_mov_rr(3, 11)); $corps = $t
+      $t = at_cat($corps, at_str_imm(0, 3, 0)); $corps = $t
+      $t = at_cat($corps, at_str_imm(1, 3, 4)); $corps = $t
+      $t = at_cat($corps, at_str_imm(2, 3, 8)); $corps = $t
+      $t = at_cat($corps, at_movs_imm(3, 12)); $corps = $t
+      $t = at_cat($corps, at_add_hi(11, 3)); $corps = $t
+    }
+    mr_t_em(at_movs_imm(1, $tbits[$k]))
+    mr_t_em(at_ands(1, 5))
+    mr_t_em(at_beq(longueur($corps) - 3))
+    mr_t_em($corps)
+    $k = $k + 1
+  }
+  mr_t_em(at_pop(112, 0))
+  mr_t_em(at_pop(0, 1))
+
+  # ══ attente OK (étiquette 5) : r0 = pointeur du délai ═════════════════
+  mr_t_lab()
+  mr_t_em(at_push(240, 1))
+  mr_t_em(at_mov_rr(4, 0))
+  $debut = longueur($tc) - 1
+  mr_t_em(at_movw(0, 1000))           # RÉ-ARME le délai (> 299 ms) à chaque tour
+  mr_t_em(at_str_imm(0, 4, 0))
+  mr_t_em(at_mov_rr(0, 4))
+  si ($mode == 0) {
+    mr_t_em(at_svc(23))
+  } sinon {
+    mr_t_em(at_bl(0))
+    mr_t_ref(2, 7, 0, 4)              # bl svc23
+  }
+  mr_t_em(at_lsl_imm(0, 0, 24))
+  mr_t_em(at_lsr_imm(0, 0, 24))
+  mr_t_em(at_cmp_imm(0, 4))           # OK ?
+  mr_t_em(at_beq(12))
+  mr_t_em(at_cmp_imm(0, 5))           # BACK ?
+  mr_t_em(at_beq(12))
+  mr_t_em(at_cmp_imm(0, 6))           # HOME ?
+  mr_t_em(at_beq(8))
+  mr_t_em(at_cmp_imm(0, 8))           # ON_OFF ?
+  mr_t_em(at_beq(4))
+  $pb = longueur($tc) - 1
+  mr_t_em(at_b($debut - ($pb + 4)))
+  mr_t_em(at_movs_imm(0, 0))
+  mr_t_em(at_b(0))
+  mr_t_em(at_movs_imm(0, 1))
+  mr_t_em(at_pop(240, 0))
+  mr_t_em(at_pop(0, 1))
+
+  # ══ svc23 (étiquette 7) ═══════════════════════════════════════════════
+  mr_t_lab()
+  si ($mode == 0) {
+    mr_t_em(at_svc(23))
+    mr_t_em(at_bx(14))
+  } sinon {
+    mr_t_align(4)
+    mr_t_em(at_push(0, 1))            # push {lr}
+    mr_t_em(at_ldr_pc(3, 4))
+    mr_t_em(at_b(4))
+    mr_t_em(at_nop())
+    mr_t_em(at_mot32(246267631))      # sentinelle 0x0EADBEEF, relogée ABS32
+    mr_t_em(at_blx(3))
+    mr_t_em(at_pop(0, 1))             # pop {pc}
+  }
+}
+
+# ── 6e. Émission des deux variantes ─────────────────────────────────────
+$tsortie = "/tmp/opencode/mini_rose/"
+# appareil
+$tc = [0]
+$tetq = [0]
+$tps = [0]
+mr_t_gen(0)
+$code_dev = mr_t_patch($tc, $tetq, $tps)
+$n = mr_elf_nwa($tsortie + "mini_trace.nwa", $code_dev, [77, 105, 110, 105, 32, 84, 114, 97, 99, 101], 0, $icone, -1, [0])
+>> "nwa (trace) : " + chaine($n) + " octets, code " + chaine(longueur($code_dev) - 1) + " octets"
+# harnais qemu (même générateur, mode 1)
+$tc = [0]
+$tetq = [0]
+$tps = [0]
+mr_t_gen(1)
+$code_hte = mr_t_patch($tc, $tetq, $tps)
+$pos_rel = mr_t_trouve($code_hte, 239, 190, 173, 14)
+$code_hte = mr_t_zero($code_hte, $pos_rel)
+>> "trace hote : relocalisation eadk_event_get à l'octet " + chaine($pos_rel)
+$n = mr_elf_nwa($tsortie + "mini_trace_hote.nwa", $code_hte, [77, 105, 110, 105], 0, $icone, $pos_rel, [101, 97, 100, 107, 95, 101, 118, 101, 110, 116, 95, 103, 101, 116])
+>> "nwa (trace hote) : " + chaine($n) + " octets, code " + chaine(longueur($code_hte) - 1) + " octets"
