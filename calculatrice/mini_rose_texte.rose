@@ -23,8 +23,9 @@
 #
 # L'écran bruité après extinction/rallumage vient de la PERTE de la mémoire
 # d'image du LCD par Ion::Power::suspend() (voir AppsContainer::didSuspend),
-# pas du nombre de pushs : l'app doit redessiner après le réveil et laisser
-# le menu traiter ON_OFF (voir mr_corps_app).
+# pas du nombre de pushs : l'app doit redessiner après le réveil. ON_OFF est
+# une NOTIFICATION d'après-réveil : l'app ne doit PAS rendre la main dessus,
+# sinon l'userland la remplace par l'accueil (voir mr_corps_app).
 #
 # Se concatène après les deux émetteurs, depuis la RACINE du dépôt :
 #   cat compilateur/emetteur_thumb_arm.rose compilateur/emetteur_nwa.rose \
@@ -38,11 +39,10 @@
 #
 # Cinq variantes émises à partir du MÊME générateur :
 #   1. mini_rose.nwa : l'app livrée, dessine par svc #20, puis boucle sur
-#                      eadk_event_get (svc #23) : ON_OFF (8), HOME (6) et
-#                      BACK (5) rendent la main au menu (l'extinction est
-#                      traitée par l'OS), tout autre événement ou timeout
-#                      redessine TOUT l'écran (au réveil le LCD a perdu sa
-#                      mémoire d'image) ;
+#                      eadk_event_get (svc #23) : ON_OFF (8) = réveil,
+#                      redessine TOUT et continue (l'app est reprise) ;
+#                      HOME (6) et BACK (5) rendent la main au menu ;
+#                      tout autre événement ou timeout redessine aussi ;
 #   2. mini_svc.nwa  : même dessin svc, puis sortie (preuve qemu sans crash) ;
 #   3. mini_hote.nwa : dessine en ENREGISTRANT les rectangles en mémoire et
 #                      les écrit sur stdout (preuve qemu exacte des rectangles) ;
@@ -284,23 +284,32 @@ fn mr_ecran_police($mode: entier) -> liste<entier> {
 # l'appel). Retour : r0 = eadk_event_t (eadk.h n'a pas de constante pour
 # ON_OFF, mais la valeur est 8 = eadk_key_on_off ; HOME = 6, BACK = 5).
 #
-# Politique de veille / extinction, imposée par le noyau Epsilon :
-#   - AppsContainer::processEvent traite ON_OFF (didSuspend -> suspend) ;
-#     une app externe qui AVALE l'événement empêche donc l'extinction.
-#     handlePreemption du noyau (ion/src/device/kernel, cf. PR numworks#1874)
-#     ne suspend que si l'app est « stalling » ; sinon il livre ON_OFF à l'app.
-#   - ON_OFF (8), HOME (6), BACK (5) rendent donc la main au menu, qui traite
-#     l'extinction et redessine la fenêtre au réveil
-#     (AppsContainer::didSuspend force window()->redraw(true)).
-#   - tout autre événement (y compris le timeout = réveil possible) redessine
-#     TOUT l'écran : à l'extinction, le contrôleur LCD est arrêté et sa
-#     mémoire d'image est perdue (« frame memory is lost », commentaire de
-#     AppsContainer::didSuspend), donc sans redessin l'écran reste du bruit.
+# Politique de veille / reprise, prouvée par les sources Epsilon :
+#   - ON_OFF : la touche met l'appareil en veille (le noyau gère la touche ;
+#     Ion::Power::suspend() arrête le contrôleur LCD). Au réveil, le noyau
+#     POUSSE l'événement OnOff pour prévenir l'userland : « The very next
+#     event is the OnOffEvent to notify the userland that a switchOnOff has
+#     happened » (ion/src/device/kernel/drivers/power.cpp, suspend).
+#   - App INTERNE : AppsContainer::processEvent (epsilon/apps/apps_container.cpp
+#     :222-230) traite HOME/BACK en basculant sur l'accueil, et ON_OFF par
+#     didSuspend() (:127-149). didSuspend ne suspend PAS : c'est le
+#     traitement APRÈS-réveil (son commentaire :139 dit que suspend a coupé
+#     le LCD et que la mémoire d'image est perdue), il force
+#     window()->redraw(true) et l'app RESTE active.
+#   - App EXTERNE : l'entrée est appelée par switchToExternalApp (:256-279) ;
+#     à son RETOUR, l'userland fait TOUJOURS
+#     switchToBuiltinApp(homeAppSnapshot()) (:274). Rendre la main sur
+#     ON_OFF = aller à l'accueil : c'est le bug constaté sur l'appareil.
+#   - Donc, pour être REPRISE comme une app interne, l'app ne rend PAS la main
+#     sur ON_OFF : elle redessine TOUT l'écran (mémoire d'image perdue) et
+#     continue d'attendre. HOME (6) et BACK (5), eux, rendent la main.
+#   - Tout autre événement ou timeout redessine AUSSI tout : si l'OnOff a été
+#     consommé par le noyau, le réveil n'arrive que par un timeout (1 s).
 #
 # Structure compacte (aucun saut long) :
 #   push {r4, r5, r6, r7, lr} ; sub sp, #8 ; bl dessin ; b boucle
 # arret : add sp, #8 ; pop {r4, r5, r6, r7, pc}
-# boucle : timeout = 1000 ; svc #23 ; si 8/6/5 -> arret ;
+# boucle : timeout = 1000 ; svc #23 ; si 6 ou 5 -> arret ;
 #          bl dessin ; b boucle
 # dessin : 182 svc #20 ; bx lr
 # Les branches vers arret/boucle sont courtes (recul de ~20-30 octets) ; les
@@ -341,9 +350,8 @@ fn mr_corps_app() -> liste<entier> {
   # l'ABI. Zéro-extension de l'octet bas avant les comparaisons.
   $t = at_cat($c, at_lsl_imm(0, 0, 24)); $c = $t
   $t = at_cat($c, at_lsr_imm(0, 0, 24)); $c = $t
-  $t = at_cat($c, at_cmp_imm(0, 8)); $c = $t     # ON_OFF ?
-  $ici = longueur($c) - 1
-  $t = at_cat($c, at_beq($arret - ($ici + 4))); $c = $t
+  # ON_OFF (8) n'est PAS comparé : au réveil le noyau nous le livre comme
+  # notification ; on redessine et on continue (reprise), jamais de retour.
   $t = at_cat($c, at_cmp_imm(0, 6)); $c = $t     # HOME ?
   $ici = longueur($c) - 1
   $t = at_cat($c, at_beq($arret - ($ici + 4))); $c = $t
@@ -542,9 +550,11 @@ fn mr_elf_nwa($chemin: chaine, $code: liste<entier>, $nom: liste<entier>, $api: 
   retour longueur($final) - 1
 }
 
-# ── Harnais qemu : la même boucle, eadk_event_get EXTERNE (stub EADK) ──────
+# ── Harnais qemu : la même POLITIQUE, eadk_event_get EXTERNE (stub EADK) ──
 # Le pool contient l'adresse de eadk_event_get, relogée par ld.lld
-# (R_ARM_ABS32) contre stub_eadk.o. Après BACK : sortie Linux (svc #0).
+# (R_ARM_ABS32) contre stub_eadk.o. Même politique que l'app livrée :
+# ON_OFF (8) est ignoré (on reboucle), HOME (6) et BACK (5) sortent
+# (sortie Linux, svc #0). Le stub EADK rejoue les événements demandés.
 fn mr_test_qemu($chemin: chaine, $nom: liste<entier>, $icone: liste<entier>) -> entier {
   $c = at_sub_sp(8)
   $debut = longueur($c) - 1
@@ -554,8 +564,10 @@ fn mr_test_qemu($chemin: chaine, $nom: liste<entier>, $icone: liste<entier>) -> 
   $pos_ldr = longueur($c) - 1
   $apres = [0]
   $t = at_cat($apres, at_blx(3)); $apres = $t
-  $t = at_cat($apres, at_cmp_imm(0, 5)); $apres = $t
-  $t = at_cat($apres, at_bne($debut - ($pos_ldr + 6 + 4))); $apres = $t
+  $t = at_cat($apres, at_cmp_imm(0, 5)); $apres = $t   # BACK ?
+  $t = at_cat($apres, at_beq(2)); $apres = $t
+  $t = at_cat($apres, at_cmp_imm(0, 6)); $apres = $t   # HOME ?
+  $t = at_cat($apres, at_bne($debut - ($pos_ldr + 14))); $apres = $t
   $t = at_cat($apres, at_add_sp(8)); $apres = $t
   $t = at_cat($apres, at_movs_imm(0, 0)); $apres = $t
   $t = at_cat($apres, at_movs_imm(7, 1)); $apres = $t
