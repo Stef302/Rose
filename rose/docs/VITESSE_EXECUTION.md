@@ -1573,3 +1573,223 @@ site d'appel ne change). Les diffs complets sont aussi dans
 +  # (borne i+8 <= len), $0 += 8 par groupe, sortie vers $lbl + 3.
 
 +```
+
+# 12. Sixième passe (12/12/2026) : cache de mémoïsation en table, champs de position sans boucle
+
+Méthode inchangée (§1) : A/B sur ELF natifs compilés par le même C0
+(`fix25.elf`, pipeline `rir` puis `aot-rir`), CPU épinglé (15), médiane de
+3 à 5 tirages ; jamais de mesure sous l'interpréteur ni sous l'oracle pour
+ATTRIBUER un gain. Copies, harnais et moteur reconstruit :
+`/tmp/opencode/vitesse6/` (dossier volatile). Aucun fichier de code du dépôt
+modifié ; le correctif est en §12.6. Moteur reconstruit : 3 984 077 octets
+(rir 1 471 s, aot-rir 91 s).
+
+Deux correctifs indépendants, mesurés séparément au niveau natif :
+
+1. `cache_get`/`cache_put` : le cache des fonctions pures était deux listes
+   balayées LINÉAIREMENT (jusqu'à 1 024 comparaisons de chaînes entières par
+   appel manqué). Il devient une TABLE clé → valeur.
+2. `rvm_p10`/`rvm_ip`/`rvm_i2` : le remplissage à 10 chiffres se faisait par
+   une boucle de concaténations à gauche (jusqu'à 10 itérations), et la
+   lecture d'un champ sautait les zéros de tête un par un
+   (`sous_chaine` par caractère). Remplissage par gabarit et `entier()`
+   direct.
+
+## 12.1 Micro A/B natifs
+
+La fonction réelle est extraite de `compilateur/moteur_complet.rose` par son
+nom, compilée par C0 dans un petit programme natif, médiane de 5 exécutions.
+
+### `cache_get` : 4 000 recherches MANQUÉES après préremplissage de C entrées
+
+| C entrées | liste linéaire s | table s | gain |
+|---:|---:|---:|---:|
+| 8 | 0,0047 | 0,0043 | ×1,09 |
+| 32 | 0,0055 | 0,0040 | ×1,38 |
+| 128 | 0,0083 | 0,0059 | ×1,41 |
+| 256 | 0,0098 | 0,0055 | ×1,78 |
+| 1 024 | 0,0253 | 0,0083 | **×3,05** |
+
+Le cache réel du domaine `appel` atteint la borne de 1 024 entrées : c'est la
+dernière ligne qui s'applique. REJETÉ : la variante « préfiltre entier » (un
+hash stocké à côté de la clé, comparé avant la chaîne) donne ×1,3 à ×1,7 au
+mieux (0,0074 contre 0,0040 à C=32 ; 0,0418 contre 0,0083 à C=1 024) : un
+entier de plus dans une liste ne bat pas la lecture par longueurs préfixées
+de la table.
+
+### `rvm_p10` + `rvm_ip` : K = 200 000 conversions, n < 100 000
+
+| variante | s |
+|---|---:|
+| actuelle (boucle de concaténations + saut des zéros) | 0,0654 |
+| gabarit de zéros + `entier()` direct | **0,0480** |
+
+Gain ×1,36 sur la paire, qui est sur le chemin de CHAQUE instruction et de
+chaque expression de la RVM (`rvm_instr`, `rvm_exec`, `rvm_eval` rendent tous
+`p10(position) + p10(statut) + valeur`). `entier` accepte les zéros de tête
+(vérifié : `entier("0000000042")` = 42, `entier("0000123456")` = 123456).
+
+## 12.2 Validation du cache en table
+
+Programme natif comparant les deux implémentations sur la MÊME séquence :
+1 500 insertions (au-delà de la borne de 1 024), puis 2 000 recherches
+(mélange de clés présentes et absentes, y compris la clé vide).
+
+| paire | cas | écarts |
+|---|---:|---:|
+| cache linéaire contre cache en table | 2 000 recherches | **0** |
+
+## 12.3 Non-régression `tests_selfhost/` (144 tests)
+
+| paire | identiques | divergents |
+|---|---:|---:|
+| C (avant) vs B (après) | **144** | 0 |
+
+## 12.4 Bout en bout (9 domaines, moteur C = avant, B = après)
+
+Même harnais que §8.6/§9.4 (`run` interprété, démarrage inclus, indicatif),
+médiane de 3 tirages, CPU épinglé. Rust = oracle du dépôt. Le plancher de
+démarrage mesuré le même jour est de 2,25 ms pour Rust et 2,31 ms pour le
+moteur : sur ces petits domaines une part importante du ×absolu est du
+démarrage, et seul l'avant/après se compare.
+
+| domaine | N | Rust s | C s | B s | ×Rust C | ×Rust B | B/C |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| boucle | 20 000 | 0,0045 | 0,0626 | 0,0627 | 13,9 | 13,9 | 1,00 |
+| appel | 4 000 | 0,0060 | 0,0502 | **0,0345** | 8,3 | **5,7** | **1,46** |
+| liste | 500 | 0,0054 | 0,0614 | 0,0703 | 11,3 | 12,9 | 0,87 |
+| chaine | 10 000 | 0,0035 | 0,1589 | 0,1765 | 45,6 | 50,6 | 0,90 |
+| table | 300 | 0,0053 | 0,0857 | 0,0924 | 16,1 | 17,4 | 0,93 |
+| recursif | 100 | 0,0026 | 0,0158 | 0,0160 | 6,0 | 6,1 | 0,99 |
+| exact | 1 500 | 0,0064 | 0,1711 | 0,1843 | 26,7 | 28,7 | 0,93 |
+| fibiter | 50 000 | 0,0026 | 0,1710 | 0,1745 | 66,2 | 67,6 | 0,98 |
+| crible | 20 000 | 0,0401 | 0,3759 | 0,3879 | 9,4 | 9,7 | 0,97 |
+
+Pic RSS : identique à 0,1 Mio près sur les 9 domaines (le cache en table
+occupe la même place que les deux listes).
+
+Confirmation sur `appel` (5 tirages par moteur, A/B entrelacé, deux tours) :
+
+| tour | C s | B s | gain |
+|---|---:|---:|---:|
+| 1 | 0,0499 | 0,0376 | ×1,33 |
+| 2 | 0,0512 | 0,0341 | ×1,50 |
+
+Lecture : seule la ligne `appel` est ATTRIBUABLE aux correctifs (les deux
+micro A/B ci-dessus la composent). Les B/C de 0,87 à 1,00 des autres
+domaines sont les effets d'ADRESSE déjà caractérisés en §8.2 (aucune fonction
+de ces domaines n'est touchée) : ils changent de signe d'un build à l'autre.
+
+## 12.5 Où Rust reste devant
+
+Après cette passe, le domaine le plus proche de Rust reste `appel` (×5,7 au
+lieu de ×8,3), puis `recursif` (×6,1), `crible` (×9,7, sortie divergente
+connue) ; tous les autres sont à ×12 ou plus. Hors démarrage (~2,25 ms),
+`appel` est encore à ~×9 et les autres domaines à ×20 ou plus (×139 sur
+`chaine` ; sur `fibiter` le Rust tient sous son propre plancher de démarrage,
+donc le rapport corrigé n'y a pas de sens) : Rust reste DEVANT partout.
+
+Raisons structurelles, pas des réglages manqués :
+
+- **Valeurs sérialisées** : la RVM encode chaque valeur et chaque position en
+  CHAÎNES décimales (`"i:123"`, `"0000000042|..."`), découpées et reformatées
+  à chaque nœud d'AST ; Rust a des énumérations natives sans allocation par
+  opération.
+- **Listes et tables sérialisées** : `lst_get`/`tab_get` rescanent la chaîne
+  depuis le début (O(n) par accès, §6) ; Rust utilise `Vec`/`HashMap`.
+- **Allocation sans libération** : l'allocateur bump de G5 ne rend jamais
+  rien ; les chaînes intermédiaires s'accumulent (204 Mio de pic sur `chaine`
+  contre ~10,5 Mio pour Rust). Rust libère et réutilise.
+- **Compteur de boucle en bigint décimal** : chaque `pour` fait `bcmp`,
+  `badd` et `vi` (mesuré ~2,5 µs par mise à jour en natif) ; Rust incrémente
+  un registre.
+
+Rose ne gagne que là où une SPÉCIALISATION s'applique (récurrences fib /
+accumulateur prouvées) ; mesuré le même jour, `fib(35)` reste ×2 plus lent
+que l'oracle Rust (7,3 ms contre 3,4 ms), qui est lui aussi optimisé — 3,4 ms
+est impossible pour la récursion naïve de 29,8 M d'appels.
+
+## 12.6 Diff prêt à appliquer
+
+Fichier `compilateur/moteur_complet.rose`, mêmes noms de fonctions (aucun
+site d'appel ne change). Diff complet aussi dans
+`/tmp/opencode/vitesse6/engine/memo_table.diff` (volatile).
+
+```diff
+--- a/compilateur/moteur_complet.rose
++++ b/compilateur/moteur_complet.rose
+@@ -4938,10 +4938,11 @@
+ $fn_pure = [0]          # 1 = fonction pure, mémoïsable (calculé après parse_rir)
+ $fn_fib = [0]
+ $fn_acc = [0]           # récurrence à accumulateur prouvée (detecter_acc)           # 1 = récurrence fibonaccienne PROUVEE dans le RIR (forme strictement vérifiée)
+-$cache_key = [""]       # clés d'appels 1-based
+-$cache_val = [""]       # valeurs correspondantes
++# Cache clé -> valeur : une TABLE (table_get balaie des longueurs préfixées,
++# bien moins cher que comparer 1024 chaînes entières à chaque appel manqué).
++$cache_t = table()
+ # Fenêtre BORNÉE de la mémoïsation : on n'ajoute plus d'entrée au-delà de
+-# $cache_cap (append-only, aucune éviction par `lset` qui recopierait tout).
++# $cache_cap (aucune éviction : une clé absente est un défaut de cache).
+ $cache_cap = 1024      # nombre max d'appels mémoïsés (borne du RSS du cache)
+ 
+ fn io_wr_trouver($p: chaine) -> entier {
+@@ -8272,18 +8273,12 @@
+ # EXACTITUDE : aucune éviction n'est nécessaire — une clé absente est un
+ # défaut de cache, donc un simple recalcul ; jamais une valeur fausse.
+ fn cache_get($key: chaine) -> chaine {
+-  $k = longueur($cache_key) - 1
+-  tant_que ($k >= 1) {
+-    si ($cache_key[$k] == $key) { retour $cache_val[$k] }
+-    $k = $k - 1
+-  }
+-  retour ""
++  $r = ""
++  si (cle_existe($cache_t, $key)) { $r = $cache_t[$key] }
++  retour $r
+ }
+ fn cache_put($key: chaine, $v: chaine) -> entier {
+-  si (longueur($cache_key) < $cache_cap + 1) {
+-    joindre($cache_key, $key)
+-    joindre($cache_val, $v)
+-  }
++  si (longueur($cache_t) < $cache_cap) { inserer($cache_t, $key, $v) }
+   retour 0
+ }
+ fn call_fn_direct($m: table, $fi: entier, $args: liste<chaine>) -> liste<chaine> {
+@@ -23137,26 +23132,23 @@
+ # (10 chiffres). Un séparateur '|' serait ambigu : une valeur Rose (liste,
+ # table, chaîne) peut contenir ce caractère.
+ fn rvm_p10($n: entier) -> chaine {
++  # Remplissage par un gabarit unique : une seule découpe + concaténation,
++  # au lieu d'une boucle de concaténations à gauche (10 itérations).
+   $s = chaine($n)
+-  tant_que (longueur($s) < 10) { $s = "0" + $s }
+-  retour $s
++  $m = longueur($s)
++  si ($m >= 10) { retour $s }
++  retour sous_chaine("0000000000", 0, 10 - $m) + $s
+ }
+ 
+ fn rvm_ip($s: chaine) -> entier {
+-  $t = sous_chaine($s, 0, 10)
+-  $j = 0
+-  tant_que ($j < 9 et sous_chaine($t, $j, $j + 1) == "0") { $j = $j + 1 }
+-  retour entier(sous_chaine($t, $j, 10))
++  # `entier` accepte les zéros de tête (vérifié : "0000000042" -> 42) :
++  # la boucle qui les sautait un par un était du travail pur perdu.
++  retour entier(sous_chaine($s, 0, 10))
+ }
+ 
+ fn rvm_iv($s: chaine) -> chaine { retour sous_chaine($s, 10, longueur($s)) }
+ fn rvm_ival($s: chaine) -> entier { $v = rvm_iv($s); retour entier($v) }
+-fn rvm_i2($s: chaine) -> entier {
+-  $t = sous_chaine($s, 10, 20)
+-  $j = 0
+-  tant_que ($j < 9 et sous_chaine($t, $j, $j + 1) == "0") { $j = $j + 1 }
+-  retour entier(sous_chaine($t, $j, 20))
+-}
++fn rvm_i2($s: chaine) -> entier { retour entier(sous_chaine($s, 10, 20)) }
+ fn rvm_v2($s: chaine) -> chaine { retour sous_chaine($s, 20, longueur($s)) }
+ 
+ # pack(s) = "<longueur>:<s>" — longueur en POINTS DE CODE (sans '|').
+```

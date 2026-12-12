@@ -4938,10 +4938,11 @@ $slot_gidx = [0]        # index global de chaque slot (0 = local)
 $fn_pure = [0]          # 1 = fonction pure, mémoïsable (calculé après parse_rir)
 $fn_fib = [0]
 $fn_acc = [0]           # récurrence à accumulateur prouvée (detecter_acc)           # 1 = récurrence fibonaccienne PROUVEE dans le RIR (forme strictement vérifiée)
-$cache_key = [""]       # clés d'appels 1-based
-$cache_val = [""]       # valeurs correspondantes
+# Cache clé -> valeur : une TABLE (table_get balaie des longueurs préfixées,
+# bien moins cher que comparer 1024 chaînes entières à chaque appel manqué).
+$cache_t = table()
 # Fenêtre BORNÉE de la mémoïsation : on n'ajoute plus d'entrée au-delà de
-# $cache_cap (append-only, aucune éviction par `lset` qui recopierait tout).
+# $cache_cap (aucune éviction : une clé absente est un défaut de cache).
 $cache_cap = 1024      # nombre max d'appels mémoïsés (borne du RSS du cache)
 
 fn io_wr_trouver($p: chaine) -> entier {
@@ -8272,18 +8273,12 @@ fn cache_key_of($name: chaine, $args: liste<chaine>) -> chaine {
 # EXACTITUDE : aucune éviction n'est nécessaire — une clé absente est un
 # défaut de cache, donc un simple recalcul ; jamais une valeur fausse.
 fn cache_get($key: chaine) -> chaine {
-  $k = longueur($cache_key) - 1
-  tant_que ($k >= 1) {
-    si ($cache_key[$k] == $key) { retour $cache_val[$k] }
-    $k = $k - 1
-  }
-  retour ""
+  $r = ""
+  si (cle_existe($cache_t, $key)) { $r = $cache_t[$key] }
+  retour $r
 }
 fn cache_put($key: chaine, $v: chaine) -> entier {
-  si (longueur($cache_key) < $cache_cap + 1) {
-    joindre($cache_key, $key)
-    joindre($cache_val, $v)
-  }
+  si (longueur($cache_t) < $cache_cap) { inserer($cache_t, $key, $v) }
   retour 0
 }
 fn call_fn_direct($m: table, $fi: entier, $args: liste<chaine>) -> liste<chaine> {
@@ -23137,26 +23132,23 @@ fn rvm_octet_c($p: entier) -> chaine { $v = rvm_octet($p); retour chaine($v) }
 # (10 chiffres). Un séparateur '|' serait ambigu : une valeur Rose (liste,
 # table, chaîne) peut contenir ce caractère.
 fn rvm_p10($n: entier) -> chaine {
+  # Remplissage par un gabarit unique : une seule découpe + concaténation,
+  # au lieu d'une boucle de concaténations à gauche (10 itérations).
   $s = chaine($n)
-  tant_que (longueur($s) < 10) { $s = "0" + $s }
-  retour $s
+  $m = longueur($s)
+  si ($m >= 10) { retour $s }
+  retour sous_chaine("0000000000", 0, 10 - $m) + $s
 }
 
 fn rvm_ip($s: chaine) -> entier {
-  $t = sous_chaine($s, 0, 10)
-  $j = 0
-  tant_que ($j < 9 et sous_chaine($t, $j, $j + 1) == "0") { $j = $j + 1 }
-  retour entier(sous_chaine($t, $j, 10))
+  # `entier` accepte les zéros de tête (vérifié : "0000000042" -> 42) :
+  # la boucle qui les sautait un par un était du travail pur perdu.
+  retour entier(sous_chaine($s, 0, 10))
 }
 
 fn rvm_iv($s: chaine) -> chaine { retour sous_chaine($s, 10, longueur($s)) }
 fn rvm_ival($s: chaine) -> entier { $v = rvm_iv($s); retour entier($v) }
-fn rvm_i2($s: chaine) -> entier {
-  $t = sous_chaine($s, 10, 20)
-  $j = 0
-  tant_que ($j < 9 et sous_chaine($t, $j, $j + 1) == "0") { $j = $j + 1 }
-  retour entier(sous_chaine($t, $j, 20))
-}
+fn rvm_i2($s: chaine) -> entier { retour entier(sous_chaine($s, 10, 20)) }
 fn rvm_v2($s: chaine) -> chaine { retour sous_chaine($s, 20, longueur($s)) }
 
 # pack(s) = "<longueur>:<s>" — longueur en POINTS DE CODE (sans '|').
