@@ -725,12 +725,25 @@ fn emit_pe($subsys: entier, $desc: chaine) -> entier {
   $code_len = clen()
   $data_len = dpos()
   $text_raw = al($code_len, 512)
+  # ⚠ CORRECTION 12/12 : le chargeur Windows (MiParseImageSectionHeaders,
+  # ntoskrnl) exige des sections CONTIGUËS : chaque VirtualAddress doit être
+  # égal à la fin alignée de la précédente. .data vit à $DBASE = 0x10000 et
+  # .text finissait à align(0x1000 + code_len) = 0x5000 : le trou 0x5000-0x10000
+  # faisait rendre ERROR_BAD_EXE_FORMAT à CreateProcess. .text déclare donc un
+  # VirtualSize qui va jusqu'à $DBASE (zone zéro remplie par le chargeur) ;
+  # son SizeOfRawData ne change pas.
+  $text_vsize = $code_len
+  si ($DBASE - 4096 > $text_vsize) { $text_vsize = $DBASE - 4096 }
   $data_raw = al($data_len, 512)
   $rsrc_rva = $DBASE + al($data_raw, 4096)
   $rsrc_len = 0
   si (longueur($rparts) > 1) { $rsrc_len = rtotal() }
-  $rsrc_raw = al($rsrc_len, 512)
-  $size_image = $rsrc_rva + $rsrc_raw
+  # Une section de taille nulle est rejetée par le même chargeur : .rsrc vide
+  # garde 512 octets de contenu brut (des zéros) et un VirtualSize non nul.
+  $rsrc_vsize = $rsrc_len
+  si ($rsrc_vsize == 0) { $rsrc_vsize = 512 }
+  $rsrc_raw = al($rsrc_vsize, 512)
+  $size_image = al($rsrc_rva + $rsrc_raw, 4096)
   $off_text = 1024
   $off_data = $off_text + $text_raw
   $off_rsrc = $off_data + $data_raw
@@ -755,16 +768,20 @@ fn emit_pe($subsys: entier, $desc: chaine) -> entier {
   $o = $o + g64(67108864) + g64(8388608) + g64(1048576) + g64(4096)
   $o = $o + g32(0) + g32(16)
   $o = $o + gz(8) + g32($DBASE + $impbase[1]) + g32($imp_end[1] - $impbase[1])  # dir 1 : imports
-  $o = $o + g32($rsrc_rva) + g32($rsrc_len)        # dir 2 : ressources
+  si ($rsrc_len > 0) {
+    $o = $o + g32($rsrc_rva) + g32($rsrc_len)      # dir 2 : ressources
+  } sinon {
+    $o = $o + gz(8)                               # pas de ressources : dir 2 nulle
+  }
   $o = $o + gz(8) + gz(64)
   $o = $o + g32($DBASE + $iatstart[1]) + g32(8 * (longueur($impnoms) - 1))
   $o = $o + gz(24)
 
-  $o = $o + ".text" + gz(3) + g32($code_len) + g32(4096) + g32($text_raw) +
+  $o = $o + ".text" + gz(3) + g32($text_vsize) + g32(4096) + g32($text_raw) +
        g32($off_text) + g32(0) + g32(0) + g16(0) + g16(0) + g32(1610612768)
   $o = $o + ".data" + gz(3) + g32($data_len) + g32($DBASE) + g32($data_raw) +
        g32($off_data) + g32(0) + g32(0) + g16(0) + g16(0) + g32(3221225536)
-  $o = $o + ".rsrc" + gz(3) + g32($rsrc_len) + g32($rsrc_rva) + g32($rsrc_raw) +
+  $o = $o + ".rsrc" + gz(3) + g32($rsrc_vsize) + g32($rsrc_rva) + g32($rsrc_raw) +
        g32($off_rsrc) + g32(0) + g32(0) + g16(0) + g16(0) + g32(1073741888)
   $o = $o + gz(1024 - 512)                        # 3 en-têtes de section
   $o = $o + jb($code) + gz($text_raw - $code_len)
