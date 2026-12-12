@@ -19360,7 +19360,11 @@ fn g5_mark($l: entier) -> entier {
 
 fn g5_masktag($rd: entier, $rn: entier) -> entier { retour 2457726976 + $rn * 32 + $rd }
 
-fn g5_next($k: entier) -> entier { retour (longueur($g5_code) + 16) * 64 + $k }
+fn g5_next($k: entier) -> entier {
+  # Base haute PROPRE (voir g5_parse) : les étiquettes de runtime (g5_lctr)
+  # restent sous ~1000, celles-ci vivent entre 1e9 et 1e9+64*longueur(code).
+  retour 1000000000 + (longueur($g5_code) + 16) * 64 + $k
+}
 
 fn g5_noms($s: chaine) -> chaine {
   $n = longueur($s)
@@ -19605,9 +19609,18 @@ fn g5_parse($src: chaine) -> entier {
   $i = 1
   # Compteur d'étiquettes LOCAL (les mutations locales persistent dans une
   # fonction ; les mutations de globales depuis une fonction ne persistent pas
-  # sous Rose 0.1.98). Base haute : aucun chevauchement avec les étiquettes de
-  # runtime (longueur($g5_code)*64+k, toujours < ~20 M).
-  $lc = 50000000
+  # sous Rose 0.1.98).
+  # TROIS espaces d'étiquettes DISJOINTS (invariant à préserver) :
+  #   runtime (g5_lctr)        : 0 .. quelques centaines ;
+  #   locales g5_next         : 1 000 000 000 + (position+16)*64 + k ;
+  #   fonctions/opérations    : 1 000 000 000 000 + compteur.
+  # L'ancienne base 50 000 000 chevauchait g5_next dès ~781 K mots de code
+  # (un ELF du moteur en fait ~1,03 M) : une clé d'étiquette locale écrasait
+  # alors l'étiquette d'une opération d'une AUTRE fonction et une branche
+  # sautait au milieu d'un corps étranger (SIGSEGV sur `>> 1+2`,
+  # BUGS_MOTEUR section T, mesuré le 12/12/2026). La marge couvre 62 Go de
+  # code avant tout chevauchement avec g5_next.
+  $lc = 1000000000000
   tant_que ($i < longueur($ll)) {
     $t = g4_trim($ll[$i])
     si (g5_sub($t, 0, 9) == "fonction ") {
