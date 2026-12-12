@@ -328,3 +328,267 @@ pour `abaissement_rir_arm.rose` sont vides. Les ajouts de la v2 (`sinon`, `%`,
 - **Éditeur** : défilement horizontal, couper/coller, multi-lignes pour la
   sélection.
 - **Performance** : un `draw_string` par caractère ; à mesurer sur l'appareil.
+
+## 11. Élargir ce qui tourne : mesures, goulots, plan et étape 1 prouvée (12/12/2026)
+
+_État daté. Sources, manifestes et captures : `/tmp/opencode/arm4/` (volatil).
+Aucun fichier du dépôt modifié hors cette section ; les diffs sont des copies
+prêtes à appliquer. Outils : C0 0.1.98 (`fix25.elf`), `qemu-arm-static`,
+`llvm-mc`/`llvm-objdump`, `nwlink`. Les AOT tournent sous
+`systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`._
+
+Question posée : un programme Rose CLASSIQUE (chaînes, grands nombres, tables,
+fonctions) tournera-t-il sur la calculatrice ? Réponse mesurée : **pas avec le
+moteur complet actuel** (§11.4), **oui pour un sous-ensemble classique borné**
+avec un runtime compact reconstruit par étapes (§11.5), dont **l'étape 1 est
+implémentée et prouvée sous qemu** (§11.6).
+
+### 11.1 Empreinte mesurée
+
+App de base (Rose Studio v2, §10, reproduite à l'identique dans `arm4/` :
+mêmes sha256) :
+
+| Élément | Mesure |
+|---|---|
+| `rose_studio.nwa` / `.bin` | 25 004 o / 17 008 o |
+| `.text` final (ELF `.nwa`) | 14 314 o |
+| `.rodata` / `.data` | 1 538 o / 12 o |
+| `.bss` / `.heap` | 6 088 o / 256 044 o (+ 12 o de `.data` = 262 144 o = 256 Kio de SRAM) |
+| `rose_app.o` (interpréteur Thumb) | 7 090 o de `.text` |
+| `ui.o` | 6 878 o `.text` + 5 840 o `.bss` |
+| `runtime_app.o` (état `rc_*`) | 362 o `.text` + 248 o `.bss` |
+| Interpréteur, RIR source | 26 fonctions, 263 ops, 16 347 o de RIR |
+| Tas consommé par les programmes | **0 o** (aucun `malloc` dans les objets ARM ; l'app n'alloue pas) |
+| Pile (qemu, peinture 0xA5) | 948 o (factorielle, fibonacci, boucle, tant_que), 852 o (si/sinon) |
+
+Le tas reste donc **entièrement disponible** aujourd'hui : 256 044 o mesurés
+dans l'ELF (soit la SRAM restante après `.bss`/`.data`), à comparer au budget
+de travail de ~220 Kio cité pour l'app. C'est la contrainte à répartir, pas une
+ressource consommée.
+
+Moteur complet sur PC (même programme, exécution froide : le cache RIR de
+`/tmp/opencode/rircache_*` est clé sur le contenu, chaque essai est donc
+repayé) :
+
+| Programme | maxrss médiane |
+|---|---|
+| `>> 0` (base) | 752 Ko |
+| factorielle 5 | 2 480 Ko |
+| fibonacci | 4 496 Ko |
+| boucle | 3 856 Ko |
+| si/sinon | 4 176 Ko |
+| tant_que | 3 696 Ko |
+| classique (chaîne + table + fonction + 30!) | 5 616 Ko |
+
+Contraste : < 1 Kio de pile et 0 tas sur ARM, contre 2,5–5,6 Mo de RSS pour le
+même petit programme sur le moteur complet (dont ~0,75 Mo de base).
+
+### 11.2 Où passe le code ARM de l'interpréteur (RIR abaissé)
+
+Un instrument de mesure a été ajouté à une COPIE de
+`abaissement_rir_arm.rose` (`arm4/abaissement_mesure.rose`) : chaque op et
+chaque nœud d'expression est imputé de ses octets Thumb émis (coût propre par
+reconstruction de l'arbre post-ordre). Le code total est inchangé (7 090 o).
+
+Par forme d'op RIR (263 ops, 6 884 o hors prologue/épilogue = 206 o) :
+
+| Forme | Octets | Ops | o/op |
+|---|---|---|---|
+| `saut_si_faux_abstrait` | 3 034 | 64 | 47,4 |
+| `saut_si_faux` | 1 162 | 11 | 105,6 |
+| `expr` | 1 042 | 49 | 21,3 |
+| `affect` | 1 030 | 68 | 15,1 |
+| `retour_abstrait` | 224 | 22 | 10,2 |
+| `affect_ast` | 186 | 18 | 10,3 |
+| `saut` | 104 | 26 | 4,0 |
+| `retour` | 102 | 5 | 20,4 |
+
+Par nœud d'expression (coût propre, 845 nœuds, 6 050 o) :
+
+| Primitive | Octets | Nœuds | o/nœud |
+|---|---|---|---|
+| `(bin …)` (arithmétique, comparaisons, `et`/`ou`) | **2 440** | 194 | 12,6 |
+| `entier` (littéral, `movw`+`movt`) | 1 096 | 137 | 8,0 |
+| `(app ch …)` = `script[i]` | 512 | 32 | 16,0 |
+| `(n …)` | 472 | 59 | 8,0 |
+| `(v …)` variable | 416 | 208 | 2,0 |
+| `slot` (paramètre) | 238 | 119 | 2,0 |
+| `(app avance …)` | 200 | 25 | 8,0 |
+
+Par fonction : `expr_p` 2 566 o (98 ops), `instruction` 1 890 o (69),
+`facteur` 486 o, `saute_blanc_depuis` 390 o, `est_sinon` 356 o.
+
+Classement des goulots de CODE : 1) l'évaluation d'expressions (`bin` +
+littéraux = 3 536 o, 58 % des nœuds mesurés) ; 2) les sauts conditionnels
+(`saut_si_faux*` = 4 196 o, 61 % du code des ops) ; 3) l'accès `script[i]` et
+les appels (16 o et 8–18 o chacun) ; 4) la lecture de variables (2 o, marginal).
+Le code suit le nombre d'expressions, pas les types : une valeur étiquetée
+coûte le même encodage qu'un entier.
+
+### 11.3 Le programme classique : fait par le moteur complet, pas par l'ARM actuel
+
+`arm4/prog/classique.rose` (chaîne, table, fonction, grand nombre) :
+
+```
+$ fix25.elf prog/classique.rose
+7
+20
+265252859812191058636308480000000      # 30! : 33 chiffres, dépasse 64 bits
+49
+bonjour !
+```
+
+Son RIR tient en 13 ops `$principal` (5 sorties : 4 `afficher` + 1
+`afficher_abstrait` ; 6 affectations : 4 `affect` + 2 `affect_ast` ; 1
+`saut_si_faux_abstrait` ; 1 `saut`) + `carre`. Passé dans l'abaissement ARM :
+**202 o émis** et 4 trous :
+
+```
+DIAG expr_non_abaisee:s | appel_non_resolu:longueur | expr_non_abaisee:lst | expr_non_abaisee:s |
+```
+
+Autrement dit : le squelette entier est abaissable, mais **chaque valeur non
+entière manque** (littéral chaîne, littéral liste, `longueur`, concaténation).
+Tailles de la représentation de valeurs documentée par `moteur_valeurs.rose`
+(`liste<entier>` plate, 1 mot = 4 o en ARM32) :
+
+| Valeur | Mots | Octets ARM32 |
+|---|---|---|
+| entier `[1, n]` | 2 | 8 |
+| chaîne de n caractères `[3, c…]` | n+1 | 4n+4 |
+| liste de n éléments `[4, e…]` | n+1 | 4n+4 |
+| table de m paires `[5, k, v…]` | 2m+1 | 8m+4 |
+| grand nombre de c chiffres `[6, s, cnt, d…]` | c+3 | 4c+12 |
+
+Exemples : « bonjour » 32 o ; 30! (33 chiffres) 144 o ; 300! (615 chiffres)
+2 472 o ; une liste de 1 000 éléments 4 004 o.
+
+Classement des goulots de RUNTIME pour un programme classique :
+1) **grands nombres** (aucun encodage ARM, et l'entier étiqueté 30 bits déborde
+dès 13! = 6 227 020 800) ; 2) **chaînes** (littéral + concaténation + affichage) ;
+3) **tables/listes** (littéral, indexation) ; 4) **fonctions utilisateur**
+(`fn`, cadres, retour) ; 5) l'appel `longueur`.
+
+### 11.4 Le mur mémoire du moteur complet, chiffré
+
+Mesures froides du moteur complet en construisant des valeurs (maxrss) :
+
+| Programme | maxrss | Élément |
+|---|---|---|
+| base `>> 0` | 752 Ko | plancher du moteur |
+| liste de 100 éléments | 4 976 Ko | |
+| liste de 1 000 | 30 576 Ko | |
+| liste de 2 000 | 91 056 Ko | |
+| liste de 4 000 | 317 296 Ko | |
+| liste de 10 000 | 1 838 576 Ko | |
+| chaîne de 2 000 caractères | 22 896 Ko | |
+| 300! (615 chiffres) | 17 088 Ko | |
+
+La croissance est **quadratique** en N : `joindre` recopie la liste et les
+versions intermédiaires ne sont pas récupérées (4 000 éléments = 317 Mo). Un
+interposeur `malloc` (`arm4/heap_compte.c`) ne voit que 472 o : le moteur
+alloue par sa propre arène, le maxrss est la seule mesure disponible. Avec la
+même stratégie, 220 Kio plafonneraient autour de **quelques dizaines
+d'éléments** de liste. C'est ce mur-là, pas le budget de code, qui interdit le
+moteur complet sur la calculatrice (`fix25.elf` = 3 944 589 o de code,
+~18× le budget).
+
+### 11.5 Plan architectural incrémental (chiffré)
+
+Principe : valeurs étiquetées dans un mot (bit 0 = 0 entier 30 bits, 1 = poignée
+d'objet), objets dans une **arène statique** de mots 32 bits, runtime en C court
+comme `runtime_app.c`. Le budget se répartit ainsi : SRAM 256 Kio = pile 32 Kio
++ `.bss` de l'app (UI, descripteurs, arène) + `.heap` EADK restant.
+
+| Étape | Ce qu'elle débloque | Coût mesuré / estimé | État |
+|---|---|---|---|
+| 0. entiers machine, variables a..z | les 5 exemples actuels | 7 090 o Thumb, 0 o tas, ≤ 948 o pile | fait (§10) |
+| 1. valeurs étiquetées + chaînes courtes + tables fixes en arène | `"…"`, `longueur`, concaténation, `[a,b,c]`, `t[i]` | **mesuré** : +1 980 o Thumb (interpréteur 7 090 → 9 070), +2 258 o runtime C, +17 940 o `.bss` (arène 16 Kio) | **fait et prouvé** (§11.6) |
+| 2. arène à récupération (remise à zéro par instruction + racines) | boucles longues sans saturer | mesuré : 600 chaînes saturent l'arène sans récupération ; estimé +1–2 Kio de code, pic = jeu vivant (~8 mots) | à faire |
+| 3. fonctions utilisateur (`fn`, cadres, récursion) | appels, retour, variables locales | estimé +2 Kio Thumb (l'ABI AAPCS est déjà abaissée) ; ~48 o de pile par niveau | à faire |
+| 4. grands nombres (signe + chiffres décimaux, `mul` O(d²)) | 30!, 100!, factorielles exactes | estimé +2–4 Kio Thumb ; 4 o par chiffre (30! = 144 o, 300! = 2 472 o, 1 000! = 10 272 o) | à faire |
+| 5. GC mark-sweep sur l'arène | programmes longs, valeurs partagées | estimé +1–2 Kio Thumb, tas inchangé | à faire |
+| 6. chaînes UTF-8, tables hachées, rationnels | confort, au-delà du classique | non chiffré | plus tard |
+
+Le tout (étapes 1–5) reste estimé à **~16–21 Kio de Thumb** et un jeu vivant de
+quelques dizaines de Kio : la calculatrice peut tenir un sous-ensemble
+classique. Ce qui ne tient pas : le moteur complet et le calcul formel
+multi-variables (`moteur_complet.rose` = 28 330 l., `fix25.elf` 3,9 Mo).
+
+### 11.6 Étape 1 testée sous qemu, comparée à l'oracle
+
+Sources dans `/arm4/` : `app4.rose` (interpréteur élargi, 10 255 o),
+`runtime_valeurs.c` (runtime C, 2 258 o `.text`), `externes_calc4.rose`
+(déclarations `rv_*`), `bench_valeurs.c` (harnais qemu), `build_valeurs.sh`,
+`build_nwa4.sh`.
+
+Conception : un mot 32 bits, bit 0 = 0 → entier `v >> 1` (±2^30), bit 0 = 1 →
+poignée d'objet (chaîne ou table) dans une arène de 4 096 mots (16 Kio) + 128
+descripteurs. Le runtime expose `rv_add/sub/mul/div/mod`, comparaisons,
+`rv_truth`, `rv_str_*`, `rv_tab_*`, `rv_index`, `rv_longueur`. L'interpréteur
+(`expr_p`, `facteur`, `instruction`) route arithmétique et conditions par ces
+primitives ; **aucun littéral de chaîne ni de liste n'est introduit dans
+`app4.rose`** (l'abaissement ARM ne les couvre pas encore : §11.3).
+
+Mesure de l'app élargie :
+
+| Élément | Base | Élargie |
+|---|---|---|
+| interpréteur Thumb | 7 090 o | 9 070 o |
+| runtime C des valeurs | 362 o (`rc_*`) | 362 + 2 258 o |
+| `.nwa` / `.bin` | 25 004 / 17 008 o | **33 752 / 21 004 o** |
+| `.text` final | 14 314 o | 18 310 o |
+| `.bss` / `.heap` | 6 088 / 256 044 o | 24 028 / 238 104 o |
+
+Le `.nwa` élargi est validé par `nwlink nwa-name` (« Rose Studio ») et
+`nwa-bin` (21 004 o), et il reste **238 Kio de tas EADK** après l'arène.
+
+Capture qemu (`qemu-arm-static ./bench_valeurs.elf`, extrait de
+`arm4/captures_valeurs.txt`) :
+
+```
+PROG entiers          pile=876  arene_pic=0    objets=0   erreur=0 : 7
+PROG chaine           pile=996  arene_pic=7    objets=1   erreur=0 : bonjour 7
+PROG table            pile=1228 arene_pic=3    objets=1   erreur=0 : 20 40
+PROG mixte            pile=1228 arene_pic=17   objets=4   erreur=0 : bonjour 4
+PROG comparaisons     pile=876  arene_pic=6    objets=2   erreur=0 : 1 1 1
+PROG factorielle10    pile=1036 arene_pic=0    objets=0   erreur=0 : 3628800
+PROG debordement13    pile=1036 arene_pic=0    objets=0   erreur=3            (13! > 2^30)
+PROG factorielle      pile=1036 arene_pic=0    objets=0   erreur=0 : 120
+PROG fibonacci        pile=1036 arene_pic=0    objets=0   erreur=0 : 0 1 1 2 3 5
+PROG si_sinon         pile=940  arene_pic=0    objets=0   erreur=0 : 200 7
+PROG arene_100        pile=1036 arene_pic=800  objets=100 erreur=0 : 100
+PROG arene_600        pile=1036 arene_pic=4096 objets=128 erreur=4            (arène pleine)
+```
+
+Comparaison à l'oracle `fix25.elf` sur les mêmes scripts :
+
+| Script | Oracle moteur complet | ARM élargie |
+|---|---|---|
+| `x = 2 ; >> x*3+1` | 7 | 7 |
+| `s = "bonjour" ; >> s ; >> longueur(s)` | bonjour, 7 | bonjour, 7 |
+| `t = [10,20,30] ; >> t[1] ; >> t[0]+t[2]` | 20, 40 | 20, 40 |
+| `s = "bon" ; >> s + "jour"` | bonjour | bonjour |
+| `>> 3 < 4 ; >> "abc" < "abd" ; >> 2 == 2` | vrai vrai vrai | 1 1 1 (même valeur ; le moteur affiche `vrai`) |
+| factorielle 10 | 3 628 800 | 3 628 800 |
+| factorielle 13 | 6 227 020 800 | **erreur 3** (débordement signalé, pas de bouclage silencieux) |
+| `t = [1,2,3] ; >> t[0]*t[1]+t[2]` | 5 | 5 |
+| les 5 exemples de l'app | (identiques, §10) | identiques : 120 ; 0 1 1 2 3 5 ; 0 1 4 9 16 ; 200 7 ; 3 2 1 |
+
+Tout est identique à l'oracle sauf le débordement entier (le mur §11.5 étape 4)
+et l'affichage booléen (`vrai` vs `1`). `arene_600` prouve que l'étape 2 est
+nécessaire : l'arène croît linéairement (800 mots pour 100 chaînes) et sature
+sans récupération.
+
+### 11.7 Ce qui reste
+
+- Étape 2 (récupération d'arène) : racines = variables a..z, sorties, valeurs
+  en cours ; remise à zéro sûre entre instructions.
+- Étape 3 (fonctions), étape 4 (grands nombres), étape 5 (GC) : voir §11.5.
+- L'affichage des chaînes dans l'UI est branché (`rv_texte` dans `ui.c` de la
+  copie), mais aucune capture d'écran de l'app élargie n'a été refaite ici :
+  la preuve de l'étape 1 est l'exécution qemu de l'interpréteur + runtime.
+- Validation matérielle toujours impossible ici (pas de calculatrice
+  branchée) : `nwlink` + qemu/EADK simulée seulement.
+- Le programme classique COMPLET (§11.3) ne tourne pas encore : il manque `fn`
+  (étape 3) et les grands nombres au-delà de 2^30 (étape 4).
