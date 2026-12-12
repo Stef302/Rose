@@ -1793,3 +1793,212 @@ site d'appel ne change). Diff complet aussi dans
  
  # pack(s) = "<longueur>:<s>" — longueur en POINTS DE CODE (sans '|').
 ```
+
+## 13. Compteur de boucle natif, `badd` court, ajout de chaîne sans copie
+
+Constat daté du 12/12/2026. Aucun commit. Base = source du dépôt au commit
+`d44734f` (md5 `897a2aef697e9bba40f6435e4671fc36`), exactement la source du
+moteur A (ELF de la §12) ; C0 = `fix25.elf` ; moteur B7 reconstruit par le
+pipeline `rir` puis `aot-rir` (rir 1 481 s, aot-rir 90 s, ELF 3 986 805 o
+contre 3 984 077 pour A). Copies, harnais, diff et ELF :
+`/tmp/opencode/vitesse7/` (dossier volatile). Mesures sur ELF natifs, CPU
+épinglé (15), un seul processus à la fois ; jamais sous l'interpréteur ni
+sous l'oracle pour ATTRIBUER un gain.
+
+Trois correctifs indépendants, chacun micro-mesuré séparément :
+
+1. **Compteur de boucle de la RVM** (`rvm_instr`, tag `pour`) : la forme
+   actuelle payait par itération `bcmp` bigint + `badd` bigint + `vi`
+   (re-`bnorm`) + `rvm_lier` (re-encodage du nom). Quand
+   `chaine(entier(x)) == x` des DEUX côtés (garantie de représentation
+   identique : pas de zéro de tête, pas de `+`, pas de `-0`), un compteur
+   entier natif suffit : `di < fi`, `di = di + 1`, et le nom pré-encodé une
+   seule fois. Les bornes de plus de 18 chiffres gardent le chemin bigint.
+2. **`badd`** : pour deux opérandes de 1 à 9 chiffres, l'addition native
+   (i64) remplace la boucle de chiffres `digit_at` (O(position) par chiffre)
+   et la concaténation à gauche. Garde de longueur : jamais de dépassement.
+3. **`val_add`, branche chaîne** : `vs(vpay($a) + vpay($b))` recopiait la
+   chaîne accumulée trois fois (découpe de $a, concaténation, ré-étiquetage).
+   Comme `$a` porte déjà `s:`, `$a + vpay($b)` est la même valeur avec une
+   copie de moins.
+
+### 13.1 Micro A/B natifs
+
+Fonctions réelles extraites de `compilateur/moteur_complet.rose`, compilées
+par C0, médiane de 5 exécutions. Sources : `bench_compteur.py` et
+`bench_ops.py` (dans le dossier volatile).
+
+#### Compteur de boucle : K mises à jour + liaison, même checksum
+
+| K | forme actuelle s | forme courte s | gain |
+|---:|---:|---:|---:|
+| 4 000 | 0,0117 | 0,0059 | ×2,00 |
+| 100 000 | 0,0598 | 0,0242 | **×2,47** |
+
+#### `badd(9 chiffres, 1)` contre `chaine(entier(a)+entier(b))`
+
+| K | actuel s | natif s | gain |
+|---:|---:|---:|---:|
+| 2 000 | 0,0068 | 0,0048 | ×1,40 |
+| 8 000 | 0,0084 | 0,0055 | ×1,54 |
+| 20 000 | 0,0273 | 0,0075 | **×3,65** |
+
+#### Ajout de chaîne : `val_add` contre la branche sans copie
+
+| K | actuel s | sans copie s | gain |
+|---:|---:|---:|---:|
+| 2 000 | 0,0320 | 0,0071 | ×4,50 |
+| 8 000 | 0,1043 | 0,0358 | ×2,92 |
+| 20 000 | 0,5045 | 0,1049 | **×4,81** |
+
+#### REJETÉ : `bmod` en voie courte
+
+`chaine(entier(a) % entier(b))` directement dans `bmod` au lieu de passer par
+`bdivmod` (qui calcule aussi le quotient) : ×0,96 / ×0,87 / ×1,13 à
+K = 2 000 / 8 000 / 20 000 = aucun gain reproductible. Le chemin court de
+`bdivmod` est déjà en entiers natifs ; ce qui reste (deux `chaine`, la liste
+de retour) n'est pas le goulot.
+
+### 13.2 Validation
+
+- Non-régression `tests_selfhost/` : **144 identiques, 0 divergent**
+  (mêmes rc et même stdout entre A et B7 sur les 144 `.rose`).
+- Les 9 domaines rendent la MÊME sortie avec A et B7 (le `crible` diverge de
+  l'oracle des deux côtés : divergence connue d'avant cette passe).
+- Micro-benchs : checksums identiques entre variante A et variante B.
+
+### 13.3 Bout en bout (9 domaines, A/B entrelacés)
+
+Même harnais que §8.6/§12.4 (`run` interprété, démarrage inclus), un
+processus à la fois, CPU épinglé, paires A/B alternées, médiane de 5 paires
+(9 pour `liste` et `table`). Rust = oracle du dépôt, médiane de 5.
+
+| domaine | N | Rust s | A s | B7 s | ×Rust A | ×Rust B7 | B7/A |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| boucle | 20 000 | 0,0049 | 0,0594 | 0,0419 | 12,1 | **8,6** | ×1,42 |
+| appel | 4 000 | 0,0065 | 0,0336 | 0,0337 | 5,2 | 5,2 | ×1,00 |
+| liste | 500 | 0,0053 | 0,0716 | 0,0760 | 13,5 | 14,3 | ×0,94 |
+| chaine | 10 000 | 0,0033 | 0,1663 | 0,0377 | 50,4 | **11,4** | **×4,41** |
+| table | 300 | 0,0052 | 0,0884 | 0,0951 | 17,0 | 18,3 | ×0,93 |
+| recursif | 100 | 0,0029 | 0,0159 | 0,0144 | 5,5 | 5,0 | ×1,11 |
+| exact | 1 500 | 0,0058 | 0,1766 | 0,1769 | 30,4 | 30,5 | ×1,00 |
+| fibiter | 50 000 | 0,0023 | 0,1635 | 0,1126 | 71,1 | **49,0** | ×1,45 |
+| crible | 20 000 | 0,0356 | 0,3705 | 0,3176 | 10,4 | 8,9 | ×1,17 |
+
+Pic RSS (médiane, Mio) : `chaine` 204,0 → **66,6** ; `fibiter` 215,2 →
+**141,0** ; `boucle` 82,2 → 57,1 ; `crible` 416,6 → 349,9 ; `appel` 18,2 →
+15,4 ; `recursif` 19,0 → 16,6 ; `exact`, `liste` et `table` inchangés à
+0,1 Mio. La baisse suit la disparition des chaînes intermédiaires de la
+voie bigint (allocateur bump qui ne libère jamais).
+
+Isolation de la part compteur (boucle VIDE, N = 50 000, médiane de 3) :
+A 0,1078 s → B7 0,0896 s (×1,20) ; ajout de chaîne sur variable
+(`$s = $s + $x`, N = 50 000) : A 3,6659 s → B7 0,6726 s (×5,45).
+
+Lecture : `boucle`, `fibiter`, `chaine`, `recursif` et `crible` gagnent de
+façon reproductible ; `appel` et `exact` sont neutres ; `liste` (×0,94) et
+`table` (×0,93) ne sont attribuables à aucune fonction visée et tombent dans
+la bande d'effets d'ADRESSE déjà caractérisée en §8.2 (les rapports y
+changeaient de signe d'un build à l'autre) : à re-mesurer après tout
+changement de base. `exact` reste neutre : `bmul` y domine, pas `badd`.
+
+### 13.4 Où Rust reste devant
+
+Après cette passe : `recursif` ×5,0, `appel` ×5,2, `boucle` ×8,6, `crible`
+×8,9, `chaine` ×11,4, `fibiter` ×49 (Rust y tient sous son plancher de
+démarrage : le rapport corrigé n'a pas de sens), les autres à ×14 et plus.
+Rust reste devant partout, mais `chaine` passe de ×50 à ×11 et `fibiter` de
+×67 à ×49. Ce qui reste est structurel : la RVM manipule des valeurs
+SÉRIALISÉES en chaînes décimales (`"i:123"`, positions à largeur fixe), les
+listes et tables sont des chaînes re-balayées à chaque accès, l'allocateur
+bump ne rend rien, et une chaîne Rose est IMMUABLE : `$s = $s + "x"` restera
+O(longueur) par ajout tant que la valeur n'aura pas une représentation à
+capacité réutilisable (Rust amortit en place). Le correctif de cette passe
+supprime une copie et le compteur bigint, pas cette structure.
+
+### 13.5 Diff prêt à appliquer
+
+Fichier `compilateur/moteur_complet.rose`, mêmes noms de fonctions (aucun
+site d'appel ne change). Diff complet aussi dans
+`/tmp/opencode/vitesse7/engine/vitesse7.diff` (volatile) ; il s'applique sur
+la version courante du dépôt (post-`231ce8c`) avec des décalages
++4/−1/−236 (vérifié par `patch --dry-run`).
+
+```diff
+--- a/moteur_complet.rose
++++ b/moteur_complet.rose
+@@ -5175,6 +5175,15 @@
+   retour bnorm(tv_join($rev))
+ }
+ fn badd($a: chaine, $b: chaine) -> chaine {
++  # Voie courte : deux opérandes de moins de 10 chiffres → l'entier natif
++  # (i64) fait l'addition en une instruction, au lieu d'une boucle de
++  # chiffres avec digit_at (O(position) par chiffre) et concaténation à
++  # gauche. Borné à 9 chiffres de chaque côté : la somme tient dans i64.
++  $la = longueur($a)
++  si ($la >= 1 et $la <= 9) {
++    $lb = longueur($b)
++    si ($lb >= 1 et $lb <= 9) { retour chaine(entier($a) + entier($b)) }
++  }
+   $na = faux
+   $nb = faux
+   si (longueur($a) > 0 et sous_chaine($a, 0, 1) == "-") { $na = vrai }
+@@ -5974,7 +5983,11 @@
+ fn val_eq($a: chaine, $b: chaine) -> booleen { retour val_cmp($a, $b) == 0 }
+ fn val_add($a: chaine, $b: chaine) -> chaine {
+   $ta = vtag($a); $tb = vtag($b)
+-  si ($ta == "s" et $tb == "s") { retour vs(vpay($a) + vpay($b)) }
++  si ($ta == "s" et $tb == "s") {
++    # "s:" + (a + b) == a + b quand $a porte déjà l'étiquette : une copie
++    # de la chaîne accumulée en moins que vs(vpay($a) + vpay($b)).
++    retour $a + vpay($b)
++  }
+   si ($ta == "i" et $tb == "i") { retour vi(badd(vpay($a), vpay($b))) }
+   $ra = $a; $rb = $b
+   si ($ta == "i") { $ra = rat_make(vpay($a), "1") }
+@@ -23714,13 +23727,37 @@
+     $q = $fc + 4
+     rvm_lier($nom, vi($d))
+     $garde = 0
+-    tant_que (bcmp($d, $fm) < 0 et $st == 0 et $garde < 10000000) {
+-      $rr = rvm_exec($dc, $fc, $base, $prof)
+-            $st = rvm_i2($rr)
+-      $v = rvm_v2($rr)
+-      $d = badd($d, "1")
+-      rvm_lier($nom, vi($d))
+-      $garde = $garde + 1
++    # Voie courte : compteur entier natif. `chaine(entier(x)) == x` des DEUX
++    # côtés garantit une représentation décimale identique (pas de zéro de
++    # tête, pas de '+', pas de "-0"), donc la liaison "i:<n>" et la
++    # comparaison `<` sont exactement celles du chemin bigint.
++    $court = faux
++    $di = 0
++    $fi = 0
++    si (longueur($d) <= 18 et longueur($fm) <= 18) {
++      $di = entier($d)
++      $fi = entier($fm)
++      si (chaine($di) == $d et chaine($fi) == $fm) { $court = vrai }
++    }
++    si ($court) {
++      $pn = rvm_pack($nom)
++      tant_que ($di < $fi et $st == 0 et $garde < 10000000) {
++        $rr = rvm_exec($dc, $fc, $base, $prof)
++              $st = rvm_i2($rr)
++        $v = rvm_v2($rr)
++        $di = $di + 1
++        joindre($rvm_env, $pn + rvm_pack("i:" + chaine($di)))
++        $garde = $garde + 1
++      }
++    } sinon {
++      tant_que (bcmp($d, $fm) < 0 et $st == 0 et $garde < 10000000) {
++        $rr = rvm_exec($dc, $fc, $base, $prof)
++              $st = rvm_i2($rr)
++        $v = rvm_v2($rr)
++        $d = badd($d, "1")
++        rvm_lier($nom, vi($d))
++        $garde = $garde + 1
++      }
+     }
+   } sinon si ($tag == 8) {
+     $r = rvm_bool($q); $b = rvm_ival($r); $q = rvm_ip($r)
+```
