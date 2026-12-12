@@ -1,0 +1,22 @@
+# symboles.rose - table des symboles mathématiques que Rose accepte
+# mais que le clavier n'a pas (ou difficilement).
+#
+# Exécution : rose run exemples/symboles.rose
+#
+# Mesuré avec le moteur 0.1.98 (fix25) : x, /, !=, <=, >=, ^2 et !
+# fonctionnent ; la racine et pi sont acceptées par le langage mais
+# encore incomplètes dans le moteur auto-hébergé.
+
+>> "Symboles acceptés par Rose :"
+>> "  x   multiplication     2x3     = " + chaine(2x3)
+>> "  /   division           6/2     = " + chaine(6/2)
+>> "  !=  different          2!=3    = " + chaine(2!=3)
+>> "  <=  inferieur ou egal  2<=3    = " + chaine(2<=3)
+>> "  >=  superieur ou egal  2>=3    = " + chaine(2>=3)
+>> "  ^2  carre              3^2     = " + chaine(3^2)
+>> "  !   factorielle        5!      = " + chaine(5!)
+>> ""
+>> "Formes que le moteur auto-heberge ne calcule pas encore :"
+>> "  racine(2) (ou 2 sous le radical) : primitive manquante"
+>> "  pi                              : primitive manquante"
+>> "  infini                          : non reconnu"
