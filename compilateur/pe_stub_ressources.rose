@@ -80,6 +80,11 @@ $rparts = [""]
 $rsizes = [0]                  # somme des tailles = taille exacte de .rsrc
 
 fn setdry($v: entier) -> entier { joindre($modes, $v); retour 0 }
+# Une mesure peut être IMBRIQUÉE dans une autre : drydebut mémorise le mode
+# courant et dryfin le RESTAURE (dryfin($sd0) aveugle couperait la mesure
+# extérieure).
+fn drydebut() -> entier { $sd = isdry(); setdry(1); retour $sd }
+fn dryfin($sd: entier) -> entier { setdry($sd); retour 0 }
 fn isdry() -> entier { retour $modes[longueur($modes) - 1] }
 fn cb($v: entier) -> entier {
   si (isdry() == 1) { joindre($probe, octet_brut($v % 256)) }
@@ -248,8 +253,29 @@ fn dstrw($s: chaine) -> entier {
   retour $off
 }
 fn probe_size() -> entier { retour longueur($probe) - 1 }
-fn probe_mark() -> entier { retour longueur($probe) - 1 }
-fn probe_delta($m: entier) -> entier { retour (longueur($probe) - 1) - $m }
+# Mesure IMBRIQUÉE : une mesure peut en contenir d'autres (wp_paint contient
+# paint_vues…). La longueur brute inclut l'émission des mesures internes ;
+# on la leur soustrait via un JOURNAL en AJOUT SEUL (C0 interdit d'écrire un
+# élément de liste) : chaque mesure corrigée y est ajoutée, et une mesure
+# parente somme les entrées apparues pendant qu'elle courait.
+$mes_log = [0]
+$mes_marks = [0]
+fn mdebut() -> entier {
+  joindre($mes_marks, longueur($probe) - 1)
+  joindre($mes_marks, longueur($mes_log))
+  retour longueur($mes_marks) - 2
+}
+fn mfin($idx: entier) -> entier {
+  $brut = (longueur($probe) - 1) - $mes_marks[$idx]
+  $k0 = $mes_marks[$idx + 1]
+  $k1 = longueur($mes_log) - 1
+  $imbrique = 0
+  $j = $k0 + 1
+  tant_que ($j <= $k1) { $imbrique = $imbrique + $mes_log[$j]; $j = $j + 1 }
+  $len = $brut - $imbrique
+  joindre($mes_log, $len)
+  retour $len
+}
 fn setentry($off: entier) -> entier { joindre($entry, $off); retour 0 }
 # ⚠ CORRECTION 26/11 : xor r/m,r encode `11 reg rm` = 192 + 8*reg + reg.
 # L'ancienne forme (192 + reg) produisait `31 c1` = `xor ecx,eax` au lieu de
@@ -816,6 +842,7 @@ $ui_hgbl = dzero(8)
 $ui_ptr = dzero(8)
 $ui_pen = dzero(8)
 $ui_face = dstrw("Segoe UI")
+$ui_face_kare = dstrw("Kare")
 
 $ui_b_fond = dzero(8)
 $ui_b_barre = dzero(8)
@@ -834,6 +861,8 @@ $ui_b_texte_faible = dzero(8)
 $ui_b_blanc = dzero(8)
 $ui_b_noir = dzero(8)
 $ui_b_vert_lime = dzero(8)
+$ui_b_vert_h = dzero(8)
+$ui_b_rouge_h = dzero(8)
 
 $ui_f_barre = dzero(8)
 $ui_f_marque = dzero(8)
@@ -850,12 +879,6 @@ $ui_t_marque_side = dstrw("Rose")
 $ui_t_accroche = dstrw("Le langage compilé en français qui se compile lui-même.")
 $ui_t_carte1 = dstrw("{ ROSE } · MIT")
 $ui_t_carte2 = dstrw("MODE UTILISATEUR")
-$ui_t_titre = dstrw("BIENVENUE")
-$ui_t_soustitre = dstrw("Ce programme installe le compilateur Rose, ses binaires Windows et le helper AOT.")
-$ui_t_corps = dstrw("Rose est un langage de programmation en français, auto-hébergé : interprète exact, JIT Cranelift, AOT LLVM et module WASM.")
-$ui_t_note = dstrw("Aucune installation détectée : l'assistant proposera le dossier par défaut.")
-$ui_t_btn1 = dstrw("ANNULER")
-$ui_t_btn2 = dstrw("SUIVANT")
 $ui_t_etat = dstrw("SHA-256 vérifié · prêt")
 $ui_t_droite = dstrw("Rose-win-Setup.exe · Windows x64 · © 2026 Stef302")
 $ui_t_nums = [0]
@@ -910,219 +933,6 @@ tant_que ($i < 5) {
   $i = $i + 1
 }
 
-# ── Interface de l'installateur (thème sombre de rose/src/setup_gui.rs) ──
-# La fenêtre est une WS_POPUP de 1120x780 : la grille de la maquette est
-# donc dessinée à l'échelle 1, sans aucun calcul de facteur d'échelle.
-# Tout est peint en GDI : rectangles (FillRect), cercles (Ellipse), texte
-# (DrawTextW) et logo (StretchDIBits d'un DIB 32 bits embarqué).
-
-# ── Primitives GDI (émettent du code x64) ────────────────────────────────
-fn pfill($rect: entier, $brush: entier) -> entier {
-  cmovld(1, $ui_hdc); clea(2, $rect); cmovld(8, $brush); ccall(32)
-  retour 0
-}
-fn pframe($rect: entier, $brush: entier) -> entier {
-  cmovld(1, $ui_hdc); clea(2, $rect); cmovld(8, $brush); ccall(33)
-  retour 0
-}
-fn ptext($txt: entier, $rect: entier, $flags: entier, $coul: entier,
-         $font: entier) -> entier {
-  cmovld(1, $ui_hdc); cmovld(2, $font); ccall(36)      # SelectObject
-  cmovld(1, $ui_hdc); cmovimm32(2, $coul); ccall(39)   # SetTextColor
-  cmovld(1, $ui_hdc); cmovimm32(2, 1); ccall(38)       # SetBkMode(TRANSPARENT)
-  cmovld(1, $ui_hdc); clea(2, $txt)
-  cmovimm32r(8, 4294967295)                            # cchText = -1
-  clea(9, $rect); cmovstk32(32, $flags); ccall(14)     # DrawTextW
-  retour 0
-}
-fn pellipse($l: entier, $t: entier, $r: entier, $b: entier,
-            $brush: entier) -> entier {
-  cmovld(1, $ui_hdc); cmovld(2, $brush); ccall(36)
-  cmovld(1, $ui_hdc); cmovld(2, $ui_pen); ccall(36)
-  cmovld(1, $ui_hdc)
-  cmovimm32(2, $l); cmovimm32r(8, $t); cmovimm32r(9, $r)
-  cmovstk32(32, $b)
-  ccall(41)                                           # Ellipse
-  retour 0
-}
-fn ppinceau($slot: entier, $coul: entier) -> entier {
-  cmovimm32(1, $coul); ccall(34); cmovst($slot, 0)     # CreateSolidBrush
-  retour 0
-}
-fn ppolice($slot: entier, $haut: entier, $poids: entier) -> entier {
-  cmovimm32(1, $haut); cmovimm32(2, 0); cmovimm32r(8, 0); cmovimm32r(9, 0)
-  cmovstk32(32, $poids); cmovstk32(40, 0); cmovstk32(48, 0); cmovstk32(56, 0)
-  cmovstk32(64, 0); cmovstk32(72, 0); cmovstk32(80, 0); cmovstk32(88, 0)
-  cmovstk32(96, 0)
-  clea(0, $ui_face); cmovstk(104, 0)
-  ccall(40); cmovst($slot, 0)                          # CreateFontW
-  retour 0
-}
-fn pline($x1: entier, $y1: entier, $x2: entier, $y2: entier,
-         $coul: entier) -> entier {
-  cmovimm32(1, 0); cmovimm32(2, 1); cmovimm32r(8, $coul); ccall(35)
-  cmovst($ui_pen, 0)                                   # CreatePen(PS_SOLID,1)
-  cmovld(1, $ui_hdc); cmovld(2, $ui_pen); ccall(36)
-  cmovld(1, $ui_hdc); cmovimm32(2, $x1); cmovimm32r(8, $y1)
-  cmovimm32r(9, 0); ccall(43)                          # MoveToEx
-  cmovld(1, $ui_hdc); cmovimm32(2, $x2); cmovimm32r(8, $y2); ccall(44)
-  retour 0
-}
-fn pdib($x: entier, $y: entier, $w: entier, $h: entier) -> entier {
-  # Rose vectorielle (GDI pur) : pas de décodage PNG ni de DIB, donc aucun
-  # tampon partagé avec le pilote graphique. Centre du bouton = (161, 148).
-  pellipse(118, 78, 204, 164, $ui_b_rouge)            # corolle
-  pellipse(131, 91, 191, 151, $ui_b_rouge_clair)      # pétales internes
-  pellipse(143, 103, 179, 139, $ui_b_rouge)
-  pellipse(152, 112, 170, 130, $ui_b_rouge_clair)
-  pellipse(124, 132, 176, 170, $ui_b_rouge)           # pétale du bas
-  pline(160, 165, 160, 219, 3329434)                  # tige verte
-  pellipse(130, 178, 158, 192, $ui_b_vert)            # feuille gauche
-  pellipse(162, 190, 190, 204, $ui_b_vert)            # feuille droite
-  retour 0
-}
-
-# ── Initialisation des objets GDI (une fois, après hInstance) ───────────
-fn ui_init($hinst: entier) -> entier {
-  ppinceau($ui_b_fond, $ui_C_FOND)
-  ppinceau($ui_b_barre, $ui_C_BARRE)
-  ppinceau($ui_b_lateral, $ui_C_LATERAL)
-  ppinceau($ui_b_lateral_fin, $ui_C_LATERAL_FIN)
-  ppinceau($ui_b_ligne, $ui_C_LIGNE)
-  ppinceau($ui_b_ligne_forte, $ui_C_LIGNE_FORTE)
-  ppinceau($ui_b_carte, $ui_C_CARTE)
-  ppinceau($ui_b_rouge, $ui_C_ROUGE)
-  ppinceau($ui_b_rouge_clair, $ui_C_ROUGE_CLAIR)
-  ppinceau($ui_b_vert, $ui_C_VERT)
-  ppinceau($ui_b_puce, $ui_C_FOND_PUCE)
-  ppinceau($ui_b_texte, $ui_C_TEXTE)
-  ppinceau($ui_b_texte_doux, $ui_C_TEXTE_DOUX)
-  ppinceau($ui_b_texte_faible, $ui_C_TEXTE_FAIBLE)
-  ppinceau($ui_b_blanc, $ui_C_BLANC)
-  ppinceau($ui_b_noir, $ui_C_NOIR_DOUX)
-  ppinceau($ui_b_vert_lime, $ui_C_VERT)
-  cmovimm32(1, 5); cmovimm32(2, 0); cmovimm32r(8, 0); ccall(35)
-  cmovst($ui_pen, 0)                                   # PS_NULL
-  ppolice($ui_f_barre, -20, 400)
-  ppolice($ui_f_marque, -36, 400)
-  ppolice($ui_f_tete, -22, 700)
-  ppolice($ui_f_corps, -13, 400)
-  ppolice($ui_f_petit, -11, 400)
-  ppolice($ui_f_gras, -13, 700)
-  # Logo : RCDATA 1 = DIB 32 bits (BITMAPINFOHEADER + pixels BGRA).
-  cmovld(1, $hinst); cmovimm32(2, 1); cmovimm32r(8, 10); ccall(25)
-  cmovst($ui_hres, 0)                                  # FindResourceW
-  cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(26)
-  cmovst($ui_hgbl, 0)                                  # LoadResource
-  cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ptr, 0)   # LockResource
-  retour 0
-}
-
-# ── Peinture de la fenêtre ───────────────────────────────────────────────
-fn wp_paint($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
-             $wh: entier) -> entier {
-  cmovst($wh, 1)                # mémoire .data = hwnd d'entrée
-  clea(2, $ps); ccall(12)        # BeginPaint(hwnd, &ps)
-  cmovst($hdc, 0)
-  cmovld(1, $wh); clea(2, $rect); ccall(15)   # GetClientRect
-
-  # ── fonds ──
-  pfill($ui_r_fond, $ui_b_fond)
-  pfill($ui_r_barre, $ui_b_barre)
-  pfill($ui_r_filet_barre, $ui_b_ligne_forte)
-  pfill($ui_r_lateral, $ui_b_lateral)
-  pfill($ui_r_lat_line, $ui_b_ligne_forte)
-  pfill($ui_r_pied, $ui_b_lateral_fin)
-  pfill($ui_r_pied_line, $ui_b_ligne_forte)
-  pfill($ui_r_etat, $ui_b_barre)
-  pfill($ui_r_etat_line, $ui_b_ligne_forte)
-  pfill($ui_r_carte1, $ui_b_vert_lime)
-  pfill($ui_r_carte2, $ui_b_vert_lime)
-  pfill($ui_r_carte, $ui_b_carte)
-  pfill($ui_r_filet, $ui_b_rouge)
-  pfill($ui_r_btn1, $ui_b_vert_lime)
-  pfill($ui_r_btn2, $ui_b_rouge)
-  pfill($ui_r_pastille, $ui_b_barre)
-  pframe($ui_r_pastille, $ui_b_ligne_forte)
-
-  # ── logo et marque du panneau latéral ──
-  pdib(104, 78, 111, 141)
-  ptext($ui_t_marque_side, $ui_r_rose_titre, 37, $ui_C_TEXTE, $ui_f_marque)
-  ptext($ui_t_accroche, $ui_r_accroche, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
-
-  # ── étapes du panneau latéral ──
-  $i = 0
-  tant_que ($i < 5) {
-    si ($i == 0) {
-      pellipse(34, 379 + 44 * $i - 14, 62, 379 + 44 * $i + 14, $ui_b_rouge_clair)
-      ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 37, $ui_C_TEXTE, $ui_f_petit)
-      ptext($ui_t_etapes[$i + 1], $ui_r_lab[$i + 1], 36, $ui_C_TEXTE, $ui_f_corps)
-    } sinon {
-      pellipse(34, 379 + 44 * $i - 14, 62, 379 + 44 * $i + 14, $ui_b_puce)
-      ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 37, $ui_C_TEXTE_FAIBLE, $ui_f_petit)
-      ptext($ui_t_etapes[$i + 1], $ui_r_lab[$i + 1], 36, $ui_C_TEXTE_FAIBLE, $ui_f_corps)
-    }
-    $i = $i + 1
-  }
-  ptext($ui_t_carte1, $ui_r_carte1, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
-  ptext($ui_t_carte2, $ui_r_carte2, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
-
-  # ── barre de titre ──
-  ptext($ui_t_marque, $ui_r_marque, 36, $ui_C_TEXTE, $ui_f_barre)
-  ptext($ui_t_sous_titre, $ui_r_sous, 36, $ui_C_TEXTE_DOUX, $ui_f_petit)
-  ptext($ui_t_pastille, $ui_r_pastille_txt, 37, $ui_C_VERT, $ui_f_gras)
-  pline(1000, 28, 1010, 28, $ui_C_TEXTE_DOUX)
-  pframe($ui_r_max, $ui_b_texte_doux)
-  pline(1092, 23, 1102, 33, $ui_C_TEXTE_DOUX)
-  pline(1092, 33, 1102, 23, $ui_C_TEXTE_DOUX)
-
-  # ── contenu (vue Bienvenue) ──
-  ptext($ui_t_titre, $ui_r_tete, 36, $ui_C_TEXTE, $ui_f_tete)
-  ptext($ui_t_soustitre, $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
-  ptext($ui_t_corps, $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
-  ptext($txt, $ui_r_statut, 2064, $ui_C_VERT, $ui_f_corps)
-  ptext($ui_t_note, $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
-
-  # ── pied de page ──
-  ptext($ui_t_btn1, $ui_r_btn1_txt, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
-  ptext($ui_t_btn2, $ui_r_btn2_txt, 37, $ui_C_BLANC, $ui_f_gras)
-
-  # ── barre d'état ──
-  pellipse(11, 759, 21, 769, $ui_b_vert)
-  ptext($ui_t_etat, $ui_r_etat_txt, 36, $ui_C_TEXTE_DOUX, $ui_f_petit)
-  ptext($ui_t_droite, $ui_r_droite_txt, 38, $ui_C_TEXTE_FAIBLE, $ui_f_petit)
-
-  cmovld(1, $wh); clea(2, $ps); ccall(13)      # EndPaint
-  cxor(0); caddrsp(120); cret()
-  retour 0
-}
-fn wp_default() -> entier {
-  cmovrrx(0, 9)                 # RAX = lParam
-  cmovstk(32, 0)                # 5e argument de DefWindowProcW
-  ccall(3)
-  caddrsp(120); cret()
-  retour 0
-}
-fn wp_quit() -> entier {
-  cxor(1); ccall(7)             # PostQuitMessage(0)
-  cxor(0); caddrsp(120); cret()
-  retour 0
-}
-fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
-                $wh: entier, $dq: entier, $dd: entier) -> entier {
-  $p_dispatch = clen()
-  csubrsp(120)
-  dcmpedx(2)                    # WM_DESTROY
-  cjz(6 + 2 + 6 + 2 + $dd)
-  dcmpedx(16)                   # WM_CLOSE
-  cjz(6 + 2 + $dd)
-  dcmpedx(15)                   # WM_PAINT
-  cjz($dd + $dq)
-  wp_default()
-  wp_quit()
-  wp_paint($ps, $rect, $txt, $hdc, $wh)
-  retour $p_dispatch
-}
 
 # ── Utilitaires de l'INSTALLATEUR AUTONOME (site → disque → lancement) ──
 fn cstat($txt: entier, $hwnd: entier, $msg: entier) -> entier {
@@ -1149,11 +959,11 @@ fn cdownload($url: entier, $path: entier) -> entier {
 }
 fn cdownload2($url1: entier, $url2: entier, $path: entier) -> entier {
   cdownload($url1, $path)
-  setdry(1)
-  $m = probe_mark()
+  $sd3 = drydebut()
+  $m = mdebut()
   cdownload($url2, $path)
-  $l = probe_delta($m)
-  setdry(0)
+  $l = mfin($m)
+  dryfin($sd3)
   cjz32($l)
   cdownload($url2, $path)
   ctestrax()
@@ -1199,15 +1009,695 @@ fn cdl_or_extract($url1: entier, $url2: entier, $path: entier, $rid: entier,
                   $hinst: entier, $hres: entier, $hgbl: entier,
                   $ptr: entier, $sz: entier, $wr: entier, $hf: entier) -> entier {
   cdownload2($url1, $url2, $path)
-  setdry(1)
-  $m = probe_mark()
+  $sd5 = drydebut()
+  $m = mdebut()
   cextract($rid, $path, $hinst, $hres, $hgbl, $ptr, $sz, $wr, $hf)
-  $l = probe_delta($m)
-  setdry(0)
+  $l = mfin($m)
+  dryfin($sd5)
   cjz32($l)
   cextract($rid, $path, $hinst, $hres, $hgbl, $ptr, $sz, $wr, $hf)
   retour 0
 }
+
+# ═══ Interface de l'installateur : assistant 5 vues, réactif, GDI ═════════
+# La fenêtre est une WS_POPUP 1120x780 (grille de la maquette à l'échelle 1),
+# arrondie par SetWindowRgn, peinte en DOUBLE BUFFER (CreateCompatibleDC +
+# BitBlt). Tout l'état runtime vit en mémoire .data : les fonctions Rose
+# ci-dessous ÉMETTENT du code x64 (elles ne décident jamais à la
+# compilation d'une valeur runtime) ; les `si` qu'on y lit portent sur des
+# valeurs de COMPILATION (indices de boucle, longueurs mesurées).
+
+# ── État d'exécution (mémoire .data, pas des variables Rose) ─────────────
+$st_vue = dzero(8)             # vue courante 0..4
+$st_occupe = dzero(8)
+$st_hover = dzero(8)           # 0 aucun, 1 bouton gauche, 2 bouton droit, 3 fermer
+$st_mx = dzero(8)              # x de la souris (WM_LBUTTON*/WM_MOUSEMOVE)
+$st_my = dzero(8)              # y de la souris
+$ui_hwnd = dzero(8)            # HWND (pour InvalidateRect depuis le WndProc)
+$ui_hdc_ecran = dzero(8)       # HDC de BeginPaint (cible du BitBlt final)
+$ui_dc_mem = dzero(8)          # DC mémoire du double buffer
+$ui_bmp_mem = dzero(8)         # bitmap du double buffer
+$ui_old_bmp = dzero(8)         # ancien bitmap du DC mémoire
+$ui_fsz = dzero(8)             # taille de la FONT 2
+$ui_font_count = dzero(8)      # nombre de polices ajoutées par AddFontMemResourceEx
+$ui_stretch_res = dzero(8)     # retour de StretchDIBits (diagnostic du logo)
+$ui_szres = dzero(8); $ui_wr = dzero(8); $ui_hf = dzero(8)
+
+# ── Textes des 5 vues (index 1..5, comme les étapes du panneau latéral) ──
+$ui_v_titre = [0]
+$ui_v_sous = [0]
+$ui_v_corps = [0]
+$ui_v_note = [0]
+$ui_v_lb1 = [0]
+$ui_v_lb2 = [0]
+joindre($ui_v_titre, dstrw("BIENVENUE"))
+joindre($ui_v_sous, dstrw("Ce programme installe le compilateur Rose, ses binaires Windows et le helper AOT."))
+joindre($ui_v_corps, dstrw("Rose est un langage de programmation en français, auto-hébergé : interprète exact, JIT, AOT et module WASM."))
+joindre($ui_v_note, dstrw("Aucune installation détectée : l'assistant proposera le dossier par défaut."))
+joindre($ui_v_lb1, dstrw("ANNULER"))
+joindre($ui_v_lb2, dstrw("SUIVANT"))
+
+joindre($ui_v_titre, dstrw("LICENCE"))
+joindre($ui_v_sous, dstrw("Rose est distribué sous licence MIT."))
+joindre($ui_v_corps, dstrw("Copyright (c) 2026 Stef302. Permission est accordée, gratuitement, à toute personne obtenant une copie de ce logiciel et des fichiers associés, d'en faire usage sans restriction, y compris les droits d'utiliser, copier, modifier, fusionner, publier et distribuer."))
+joindre($ui_v_note, dstrw("En continuant, vous acceptez les termes de cette licence."))
+joindre($ui_v_lb1, dstrw("RETOUR"))
+joindre($ui_v_lb2, dstrw("SUIVANT"))
+
+joindre($ui_v_titre, dstrw("OPTIONS"))
+joindre($ui_v_sous, dstrw("Choisissez ce que l'assistant installe."))
+joindre($ui_v_corps, dstrw("Composants : compilateur Rose, lanceurs Windows (shell et tray), icônes et raccourci. Les fichiers sont posés dans le dossier de ce setup."))
+joindre($ui_v_note, dstrw("MODE UTILISATEUR : aucune élévation n'est requise."))
+joindre($ui_v_lb1, dstrw("RETOUR"))
+joindre($ui_v_lb2, dstrw("INSTALLER"))
+
+joindre($ui_v_titre, dstrw("INSTALLATION"))
+joindre($ui_v_sous, dstrw("Installation en cours..."))
+joindre($ui_v_corps, dstrw("Les fichiers sont téléchargés depuis le site Rose, puis posés à côté de ce setup. La progression s'affiche ci-dessous."))
+joindre($ui_v_note, dstrw("Ne fermez pas la fenêtre pendant la copie."))
+joindre($ui_v_lb1, dstrw("RETOUR"))
+joindre($ui_v_lb2, dstrw("INSTALLER"))
+
+joindre($ui_v_titre, dstrw("TERMINÉ"))
+joindre($ui_v_sous, dstrw("Rose est installé."))
+joindre($ui_v_corps, dstrw("Le compilateur, les lanceurs Windows et les icônes sont en place."))
+joindre($ui_v_note, dstrw("Cliquez sur TERMINER pour fermer l'assistant."))
+joindre($ui_v_lb1, dstrw("FERMER"))
+joindre($ui_v_lb2, dstrw("TERMINER"))
+
+$ui_r_close = drect(1078, 10, 1116, 46)
+$ui_C_VERT_H = 5306548       # survol du bouton vert (plus clair)
+$ui_C_ROUGE_H = 4545279      # survol du bouton rouge
+
+# ── Encodages x64 supplémentaires (32 bits, comparaisons registre) ──────
+fn cshr32($reg: entier, $imm: entier) -> entier {
+  si ($reg >= 8) { c8(65) }
+  c8(193); c8(232 + ($reg % 8)); c8($imm)
+  retour 0
+}
+# cmp a, b (32 bits) : 39 /r, REX.R pour b >= 8, REX.B pour a >= 8.
+fn cshl32($reg: entier, $imm: entier) -> entier {
+  si ($reg >= 8) { c8(65) }
+  c8(193); c8(224 + ($reg % 8)); c8($imm)
+  retour 0
+}
+fn cor32($reg: entier, $imm: entier) -> entier {
+  si ($reg >= 8) { c8(65) }
+  c8(129); c8(200 + ($reg % 8)); c32($imm)
+  retour 0
+}
+# je rel32 vers une cible (éventuellement EN ARRIÈRE : disp signé).
+fn cjevers($start: entier) -> entier {
+  $at = clen()
+  c8(15); c8(132); c32($start - ($at + 6))
+  retour 0
+}
+fn ccmprr($a: entier, $b: entier) -> entier {
+  $rex = 0
+  si ($b >= 8) { $rex = $rex + 4 }
+  si ($a >= 8) { $rex = $rex + 1 }
+  si ($rex > 0) { c8(64 + $rex) }
+  c8(57); c8(192 + 8 * ($b % 8) + ($a % 8))
+  retour 0
+}
+# mov r32, [base+disp8] (sans REX.W).
+fn cldmem32($reg: entier, $base: entier, $off: entier) -> entier {
+  $rex = 0
+  si ($reg >= 8) { $rex = $rex + 4 }
+  si ($base >= 8) { $rex = $rex + 1 }
+  si ($rex > 0) { c8(64 + $rex) }
+  c8(139); c8(64 + ($base % 8) + 8 * ($reg % 8)); c8($off)
+  retour 0
+}
+
+# ── Primitives GDI (émettent du code x64) ────────────────────────────────
+fn pfill($rect: entier, $brush: entier) -> entier {
+  cmovld(1, $ui_hdc); clea(2, $rect); cmovld(8, $brush); ccall(32)
+  retour 0
+}
+fn pframe($rect: entier, $brush: entier) -> entier {
+  cmovld(1, $ui_hdc); clea(2, $rect); cmovld(8, $brush); ccall(33)
+  retour 0
+}
+fn ptext($txt: entier, $rect: entier, $flags: entier, $coul: entier,
+         $font: entier) -> entier {
+  cmovld(1, $ui_hdc); cmovld(2, $font); ccall(36)      # SelectObject
+  cmovld(1, $ui_hdc); cmovimm32(2, $coul); ccall(39)   # SetTextColor
+  cmovld(1, $ui_hdc); cmovimm32(2, 1); ccall(38)       # SetBkMode(TRANSPARENT)
+  cmovld(1, $ui_hdc); clea(2, $txt)
+  cmovimm32r(8, 4294967295)                            # cchText = -1
+  clea(9, $rect); cmovstk32(32, $flags); ccall(14)     # DrawTextW
+  retour 0
+}
+fn pellipse($l: entier, $t: entier, $r: entier, $b: entier,
+            $brush: entier) -> entier {
+  cmovld(1, $ui_hdc); cmovld(2, $brush); ccall(36)
+  cmovld(1, $ui_hdc); cmovld(2, $ui_pen); ccall(36)
+  cmovld(1, $ui_hdc)
+  cmovimm32(2, $l); cmovimm32r(8, $t); cmovimm32r(9, $r)
+  cmovstk32(32, $b)
+  ccall(41)                                           # Ellipse
+  retour 0
+}
+fn ppinceau($slot: entier, $coul: entier) -> entier {
+  cmovimm32(1, $coul); ccall(34); cmovst($slot, 0)     # CreateSolidBrush
+  retour 0
+}
+fn ppolice($slot: entier, $face: entier, $haut: entier, $poids: entier) -> entier {
+  cmovimm32(1, $haut); cmovimm32(2, 0); cmovimm32r(8, 0); cmovimm32r(9, 0)
+  cmovstk32(32, $poids); cmovstk32(40, 0); cmovstk32(48, 0); cmovstk32(56, 0)
+  cmovstk32(64, 0); cmovstk32(72, 0); cmovstk32(80, 0); cmovstk32(88, 0)
+  cmovstk32(96, 0)
+  clea(0, $face); cmovstk(104, 0)
+  ccall(40); cmovst($slot, 0)                          # CreateFontW
+  retour 0
+}
+fn pline($x1: entier, $y1: entier, $x2: entier, $y2: entier,
+         $coul: entier) -> entier {
+  cmovimm32(1, 0); cmovimm32(2, 1); cmovimm32r(8, $coul); ccall(35)
+  cmovst($ui_pen, 0)                                   # CreatePen(PS_SOLID,1)
+  cmovld(1, $ui_hdc); cmovld(2, $ui_pen); ccall(36)
+  cmovld(1, $ui_hdc); cmovimm32(2, $x1); cmovimm32r(8, $y1)
+  cmovimm32r(9, 0); ccall(43)                          # MoveToEx
+  cmovld(1, $ui_hdc); cmovimm32(2, $x2); cmovimm32r(8, $y2); ccall(44)
+  retour 0
+}
+# Rectangle à coins arrondis (RoundRect) : l,t,r,b lus DANS le RECT .data.
+fn pround($rect: entier, $brush: entier, $rad: entier) -> entier {
+  cmovld(1, $ui_hdc); cmovld(2, $brush); ccall(36)
+  cmovld(1, $ui_hdc); cmovld(2, $ui_pen); ccall(36)
+  cmovld(1, $ui_hdc)
+  clea(0, $rect); cldmem32(2, 0, 0)                    # left
+  clea(0, $rect); cldmem32(8, 0, 4)                    # top
+  clea(0, $rect); cldmem32(9, 0, 8)                    # right
+  clea(0, $rect); cldmem32(0, 0, 12); cmovstk(32, 0)   # bottom
+  cmovstk32(40, $rad); cmovstk32(48, $rad)
+  ccall(50)                                           # RoundRect
+  retour 0
+}
+
+# ── Sélection conditionnelle d'une brosse (survol, runtime) ─────────────
+fn pfill_sel($rect: entier, $bn: entier, $bh: entier, $which: entier) -> entier {
+  $sd7 = drydebut(); $m = mdebut(); pfill($rect, $bh); $lh = mfin($m); dryfin($sd7)
+  $sd9 = drydebut(); $m = mdebut(); pfill($rect, $bn); $ln = mfin($m); dryfin($sd9)
+  cmovld(0, $st_hover); ccmp32(0, $which); cjne32($lh + 5)
+  pfill($rect, $bh)
+  cjmpfwd32($ln)
+  pfill($rect, $bn)
+  retour 0
+}
+fn pround_sel($rect: entier, $bn: entier, $bh: entier, $which: entier,
+              $rad: entier) -> entier {
+  $sd11 = drydebut(); $m = mdebut(); pround($rect, $bh, $rad); $lh = mfin($m); dryfin($sd11)
+  $sd13 = drydebut(); $m = mdebut(); pround($rect, $bn, $rad); $ln = mfin($m); dryfin($sd13)
+  cmovld(0, $st_hover); ccmp32(0, $which); cjne32($lh + 5)
+  pround($rect, $bh, $rad)
+  cjmpfwd32($ln)
+  pround($rect, $bn, $rad)
+  retour 0
+}
+
+# ── Logo : DIB 32 bits (RCDATA 10) par StretchDIBits ─────────────────────
+# lpBits = pointeur de ressource + 40 (taille du BITMAPINFOHEADER) ; lpBMI =
+# pointeur de ressource. Largeur/hauteur source sont LUES dans l'en-tête.
+fn plogo($x: entier, $y: entier, $w: entier, $h: entier) -> entier {
+  cmovld(0, $ui_ptr); cldmem32(0, 0, 4); cmovstk(56, 0)   # SrcWidth
+  cmovld(0, $ui_ptr); cldmem32(0, 0, 8); cmovstk(64, 0)   # SrcHeight
+  cmovld(0, $ui_ptr); cadd64(0, 40); cmovstk(72, 0)       # lpBits
+  cmovld(0, $ui_ptr); cmovstk(80, 0)                      # lpbmi
+  cmovstk32(88, 0)                                       # DIB_RGB_COLORS
+  cmovstk32(96, 13369376)                                 # SRCCOPY
+  cmovld(1, $ui_hdc)
+  cmovimm32(2, $x); cmovimm32r(8, $y); cmovimm32r(9, $w)
+  cmovstk32(32, $h); cmovstk32(40, 0); cmovstk32(48, 0)
+  ccall(42); cmovst($ui_stretch_res, 0)                   # StretchDIBits
+  retour 0
+}
+
+# ── Initialisation des objets GDI (une fois, après hInstance) ───────────
+fn ui_init($hinst: entier) -> entier {
+  ppinceau($ui_b_fond, $ui_C_FOND)
+  ppinceau($ui_b_barre, $ui_C_BARRE)
+  ppinceau($ui_b_lateral, $ui_C_LATERAL)
+  ppinceau($ui_b_lateral_fin, $ui_C_LATERAL_FIN)
+  ppinceau($ui_b_ligne, $ui_C_LIGNE)
+  ppinceau($ui_b_ligne_forte, $ui_C_LIGNE_FORTE)
+  ppinceau($ui_b_carte, $ui_C_CARTE)
+  ppinceau($ui_b_rouge, $ui_C_ROUGE)
+  ppinceau($ui_b_rouge_clair, $ui_C_ROUGE_CLAIR)
+  ppinceau($ui_b_vert, $ui_C_VERT)
+  ppinceau($ui_b_puce, $ui_C_FOND_PUCE)
+  ppinceau($ui_b_texte, $ui_C_TEXTE)
+  ppinceau($ui_b_texte_doux, $ui_C_TEXTE_DOUX)
+  ppinceau($ui_b_texte_faible, $ui_C_TEXTE_FAIBLE)
+  ppinceau($ui_b_blanc, $ui_C_BLANC)
+  ppinceau($ui_b_noir, $ui_C_NOIR_DOUX)
+  ppinceau($ui_b_vert_lime, $ui_C_VERT)
+  ppinceau($ui_b_vert_h, $ui_C_VERT_H)
+  ppinceau($ui_b_rouge_h, $ui_C_ROUGE_H)
+  cmovimm32(1, 5); cmovimm32(2, 0); cmovimm32r(8, 0); ccall(35)
+  cmovst($ui_pen, 0)                                   # PS_NULL
+  # Kare (FONT 2) : la police est ajoutée à la session GDI ; CreateFontW
+  # avec la famille « Kare » la trouve. Si l'appel échoue, Windows rend la
+  # police système : l'interface reste lisible.
+  cmovld(1, $hinst); cmovimm32(2, 2); cmovimm32r(8, 8); ccall(25)
+  cmovst($ui_hres, 0)                                  # FindResourceW(., 2, FONT)
+  cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
+  cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(28); cmovst($ui_fsz, 0)
+  cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ptr, 0)
+  cmovld(1, $ui_ptr); cmovld(2, $ui_fsz); cxor(8); clea(9, $ui_font_count)
+  ccall(45)                                           # AddFontMemResourceEx
+  # Logo : RCDATA 10 = DIB 32 bits (BITMAPINFOHEADER + pixels BGRA).
+  cmovld(1, $hinst); cmovimm32(2, 10); cmovimm32r(8, 10); ccall(25)
+  cmovst($ui_hres, 0)                                  # FindResourceW
+  cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
+  cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ptr, 0)   # LockResource
+  ppolice($ui_f_barre, $ui_face_kare, -20, 400)
+  ppolice($ui_f_marque, $ui_face_kare, -36, 400)
+  ppolice($ui_f_tete, $ui_face_kare, -28, 700)
+  ppolice($ui_f_corps, $ui_face, -13, 400)
+  ppolice($ui_f_petit, $ui_face, -11, 400)
+  ppolice($ui_f_gras, $ui_face_kare, -13, 700)
+  retour 0
+}
+
+# ── Aides runtime (état, souris, invalidation) ───────────────────────────
+fn invalider() -> entier {
+  cmovld(1, $ui_hwnd); cxor(2); cmovimm32r(8, 1); ccall(30)
+  retour 0
+}
+fn maj_ecran() -> entier {
+  cmovld(1, $ui_hwnd); cxor(2); cmovimm32r(8, 1); ccall(30)
+  cmovld(1, $ui_hwnd); ccall(9)
+  retour 0
+}
+fn fermer() -> entier { cxor(1); ccall(7); retour 0 }
+fn extraire_xy() -> entier {
+  cmovrrx(0, 9); cand32(0, 65535); cmovst($st_mx, 0)   # x = lParam & 0xFFFF
+  cmovrrx(0, 9); cshr32(0, 16); cand32(0, 65535); cmovst($st_my, 0)
+  retour 0
+}
+# cappelvers(pos) : call rel32 vers un bloc ÉMIS AVANT (disp signé).
+fn cappelvers($start: entier) -> entier {
+  $at = clen()
+  c8(232); c32($start - ($at + 5))
+  retour 0
+}
+# zone(l, t, r, b, pos) : si la souris est DANS le rectangle, appelle le bloc
+# d'action situé à $pos (déjà émis). Aucune longueur n'est mesurée : chaque
+# test fait 18 octets (mov 7 + cmp 5 + jcc 6) et l'appel 5.
+fn zone($l: entier, $t: entier, $r: entier, $b: entier, $pos: entier) -> entier {
+  cmovld(0, $st_mx); ccmp32(0, $l); cjb32(59)
+  cmovld(0, $st_mx); ccmp32(0, $r); cjae32(41)
+  cmovld(0, $st_my); ccmp32(0, $t); cjb32(23)
+  cmovld(0, $st_my); ccmp32(0, $b); cjae32(5)
+  cappelvers($pos)
+  retour 0
+}
+
+# ── Peinture : fonds, en-tête, étapes, contenu des vues ──────────────────
+fn paint_fond() -> entier {
+  pfill($ui_r_fond, $ui_b_fond)
+  pfill($ui_r_barre, $ui_b_barre)
+  pfill($ui_r_filet_barre, $ui_b_ligne_forte)
+  pfill($ui_r_lateral, $ui_b_lateral)
+  pfill($ui_r_lat_line, $ui_b_ligne_forte)
+  pfill($ui_r_pied, $ui_b_lateral_fin)
+  pfill($ui_r_pied_line, $ui_b_ligne_forte)
+  pfill($ui_r_etat, $ui_b_barre)
+  pfill($ui_r_etat_line, $ui_b_ligne_forte)
+  pfill($ui_r_carte1, $ui_b_vert_lime)
+  pfill($ui_r_carte2, $ui_b_vert_lime)
+  pround($ui_r_carte, $ui_b_carte, 12)
+  pfill($ui_r_filet, $ui_b_rouge)
+  pround_sel($ui_r_btn1, $ui_b_vert_lime, $ui_b_vert_h, 1, 8)
+  pround_sel($ui_r_btn2, $ui_b_rouge, $ui_b_rouge_h, 2, 8)
+  pfill($ui_r_pastille, $ui_b_barre)
+  pframe($ui_r_pastille, $ui_b_ligne_forte)
+  pfill_sel($ui_r_close, $ui_b_barre, $ui_b_rouge_h, 3)
+  retour 0
+}
+fn paint_entete() -> entier {
+  ptext($ui_t_marque, $ui_r_marque, 36, $ui_C_TEXTE, $ui_f_barre)
+  ptext($ui_t_sous_titre, $ui_r_sous, 36, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  ptext($ui_t_pastille, $ui_r_pastille_txt, 37, $ui_C_VERT, $ui_f_gras)
+  pline(1000, 28, 1010, 28, $ui_C_TEXTE_DOUX)          # réduire
+  pframe($ui_r_max, $ui_b_texte_doux)                  # agrandir
+  pline(1092, 23, 1102, 33, $ui_C_TEXTE_DOUX)          # fermer
+  pline(1092, 33, 1102, 23, $ui_C_TEXTE_DOUX)
+  retour 0
+}
+fn etape_active($i: entier) -> entier {
+  pellipse(34, 379 + 44 * $i - 14, 62, 379 + 44 * $i + 14, $ui_b_rouge_clair)
+  ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 37, $ui_C_TEXTE, $ui_f_petit)
+  ptext($ui_t_etapes[$i + 1], $ui_r_lab[$i + 1], 36, $ui_C_TEXTE, $ui_f_corps)
+  retour 0
+}
+fn etape_inactive($i: entier) -> entier {
+  pellipse(34, 379 + 44 * $i - 14, 62, 379 + 44 * $i + 14, $ui_b_puce)
+  ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 37, $ui_C_TEXTE_FAIBLE, $ui_f_petit)
+  ptext($ui_t_etapes[$i + 1], $ui_r_lab[$i + 1], 36, $ui_C_TEXTE_FAIBLE, $ui_f_corps)
+  retour 0
+}
+fn paint_etapes() -> entier {
+  $j = 0
+  tant_que ($j < 5) {
+    $sd15 = drydebut(); $m = mdebut(); etape_active($j); $la = mfin($m); dryfin($sd15)
+    $sd17 = drydebut(); $m = mdebut(); etape_inactive($j); $li = mfin($m); dryfin($sd17)
+    cmovld(0, $st_vue); ccmp32(0, $j); cjne32($la + 5)
+    etape_active($j)
+    cjmpfwd32($li)
+    etape_inactive($j)
+    $j = $j + 1
+  }
+  retour 0
+}
+fn vue0() -> entier {
+  ptext($ui_v_titre[1], $ui_r_tete, 36, $ui_C_TEXTE, $ui_f_tete)
+  ptext($ui_v_sous[1], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
+  ptext($ui_v_corps[1], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
+  ptext($ui_v_note[1], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  ptext($ui_v_lb1[1], $ui_r_btn1_txt, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_v_lb2[1], $ui_r_btn2_txt, 37, $ui_C_BLANC, $ui_f_gras)
+  retour 0
+}
+fn vue1() -> entier {
+  ptext($ui_v_titre[2], $ui_r_tete, 36, $ui_C_TEXTE, $ui_f_tete)
+  ptext($ui_v_sous[2], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
+  ptext($ui_v_corps[2], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
+  ptext($ui_v_note[2], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  ptext($ui_v_lb1[2], $ui_r_btn1_txt, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_v_lb2[2], $ui_r_btn2_txt, 37, $ui_C_BLANC, $ui_f_gras)
+  retour 0
+}
+fn vue2() -> entier {
+  ptext($ui_v_titre[3], $ui_r_tete, 36, $ui_C_TEXTE, $ui_f_tete)
+  ptext($ui_v_sous[3], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
+  ptext($ui_v_corps[3], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
+  ptext($ui_v_note[3], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  ptext($ui_v_lb1[3], $ui_r_btn1_txt, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_v_lb2[3], $ui_r_btn2_txt, 37, $ui_C_BLANC, $ui_f_gras)
+  retour 0
+}
+fn vue3() -> entier {
+  ptext($ui_v_titre[4], $ui_r_tete, 36, $ui_C_TEXTE, $ui_f_tete)
+  ptext($ui_v_sous[4], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
+  ptext($ui_v_corps[4], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
+  ptext($ui_txt, $ui_r_statut, 2064, $ui_C_VERT, $ui_f_corps)
+  ptext($ui_v_note[4], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  ptext($ui_v_lb1[4], $ui_r_btn1_txt, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_v_lb2[4], $ui_r_btn2_txt, 37, $ui_C_BLANC, $ui_f_gras)
+  retour 0
+}
+fn vue4() -> entier {
+  ptext($ui_v_titre[5], $ui_r_tete, 36, $ui_C_TEXTE, $ui_f_tete)
+  ptext($ui_v_sous[5], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
+  ptext($ui_v_corps[5], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
+  ptext($ui_v_note[5], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  ptext($ui_v_lb1[5], $ui_r_btn1_txt, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_v_lb2[5], $ui_r_btn2_txt, 37, $ui_C_BLANC, $ui_f_gras)
+  retour 0
+}
+# Aiguillage runtime des 5 vues : chaque bloc est mesuré, le test compare
+# $st_vue et saute le bloc s'il ne correspond pas (puis saute la suite s'il
+# correspond).
+fn paint_vues() -> entier {
+  $sd19 = drydebut()
+  $m = mdebut(); vue0(); $l0 = mfin($m)
+  $m = mdebut(); vue1(); $l1 = mfin($m)
+  $m = mdebut(); vue2(); $l2 = mfin($m)
+  $m = mdebut(); vue3(); $l3 = mfin($m)
+  $m = mdebut(); vue4(); $l4 = mfin($m)
+  dryfin($sd19)
+  # Chaque test NE SAUTE QUE son bloc : après un bloc exécuté, les tests
+  # suivants échouent forcément (une seule vue), donc aucun saut de fin
+  # n'est nécessaire et aucun décalage n'est à calculer.
+  cmovld(0, $st_vue); ccmp32(0, 0); cjne32($l0); vue0()
+  cmovld(0, $st_vue); ccmp32(0, 1); cjne32($l1); vue1()
+  cmovld(0, $st_vue); ccmp32(0, 2); cjne32($l2); vue2()
+  cmovld(0, $st_vue); ccmp32(0, 3); cjne32($l3); vue3()
+  cmovld(0, $st_vue); ccmp32(0, 4); cjne32($l4); vue4()
+  retour 0
+}
+
+# ── Installation autonome (déclenchée par INSTALLER, vue 3) ─────────────
+$ui_hinst = dzero(8)
+$ui_dir = dzero(520)              # dossier du setup (260 WCHAR)
+$ui_path_rose = dzero(520)
+$ui_path_shell = dzero(520)
+$ui_path_tray = dzero(520)
+$ui_path_ico1 = dzero(520)
+$ui_path_ico2 = dzero(520)
+$ui_path_ico3 = dzero(520)
+$ui_url_rose_site = dstrw("https://stef302.github.io/Rose/telechargements/rose.exe")
+$ui_url_shell_site = dstrw("https://stef302.github.io/Rose/telechargements/rose-shell.exe")
+$ui_url_tray_site = dstrw("https://stef302.github.io/Rose/telechargements/rose-tray.exe")
+$ui_url_ico1_site = dstrw("https://stef302.github.io/Rose/telechargements/rose.ico")
+$ui_url_ico2_site = dstrw("https://stef302.github.io/Rose/telechargements/rose_app.ico")
+$ui_url_ico3_site = dstrw("https://stef302.github.io/Rose/telechargements/rose_shell.ico")
+$ui_url_rose_gh = dstrw("https://stef302.github.io/Rose/telechargements/rose.exe")
+$ui_url_shell_gh = dstrw("https://stef302.github.io/Rose/telechargements/rose-shell.exe")
+$ui_url_tray_gh = dstrw("https://stef302.github.io/Rose/telechargements/rose-tray.exe")
+$ui_url_ico1_gh = dstrw("https://stef302.github.io/Rose/telechargements/rose.ico")
+$ui_url_ico2_gh = dstrw("https://stef302.github.io/Rose/telechargements/rose.ico")
+$ui_url_ico3_gh = dstrw("https://stef302.github.io/Rose/telechargements/rose_shell.ico")
+$ui_txt_rose = dstrw("Téléchargement de rose.exe depuis le site Rose...")
+$ui_txt_shell = dstrw("Téléchargement de rose-shell.exe...")
+$ui_txt_tray = dstrw("Téléchargement de rose-tray.exe...")
+$ui_txt_icons = dstrw("Installation des icônes et du raccourci...")
+$ui_txt_fini = dstrw("Terminé - préparation du lancement de Rose...")
+$ui_txt_pret = dstrw("Prêt : cliquez sur SUIVANT pour commencer.")
+$ui_rose_rel = dstrw("\\rose.exe")
+$ui_shell_rel = dstrw("\\rose-shell.exe")
+$ui_tray_rel = dstrw("\\rose-tray.exe")
+$ui_ico1_rel = dstrw("\\rose.ico")
+$ui_ico2_rel = dstrw("\\rose_app.ico")
+$ui_ico3_rel = dstrw("\\rose_shell.ico")
+$ui_args_update = dstrw("")
+$ui_verbe_open = dstrw("open")
+
+fn installer() -> entier {
+  cstat($ui_txt, $ui_hwnd, $ui_txt_rose)
+  cdl_or_extract($ui_url_rose_site, $ui_url_rose_gh, $ui_path_rose, 3,
+                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+  cstat($ui_txt, $ui_hwnd, $ui_txt_shell)
+  cdl_or_extract($ui_url_shell_site, $ui_url_shell_gh, $ui_path_shell, 5,
+                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+  cstat($ui_txt, $ui_hwnd, $ui_txt_tray)
+  cdl_or_extract($ui_url_tray_site, $ui_url_tray_gh, $ui_path_tray, 9,
+                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+  cstat($ui_txt, $ui_hwnd, $ui_txt_icons)
+  cdl_or_extract($ui_url_ico1_site, $ui_url_ico1_gh, $ui_path_ico1, 6,
+                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+  cdl_or_extract($ui_url_ico2_site, $ui_url_ico2_gh, $ui_path_ico2, 7,
+                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+  cdl_or_extract($ui_url_ico3_site, $ui_url_ico3_gh, $ui_path_ico3, 8,
+                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+  cstat($ui_txt, $ui_hwnd, $ui_txt_fini)
+  retour 0
+}
+
+# ── Actions de navigation (blocs partagés) ─────────────────────────────
+# Chaque bloc est émis UNE fois en tête du WndProc et appelé par call/ret
+# depuis les tests. Les positions sont passées en PARAMÈTRES : un bloc ne
+# peut référencer que des blocs déjà émis (une liste globale incomplète
+# donnerait un index hors bornes).
+fn incr_vue() -> entier {
+  cmovld(0, $st_vue); cadd32(0, 1); cmovst($st_vue, 0); invalider()
+  retour 0
+}
+fn decr_vue() -> entier {
+  cmovld(0, $st_vue); cadd32(0, -1); cmovst($st_vue, 0); invalider()
+  retour 0
+}
+fn set_hover($n: entier) -> entier {
+  cmovimm32(0, $n); cmovst($st_hover, 0)
+  retour 0
+}
+fn lancer_rose() -> entier {
+  cxor(1)
+  clea(2, $ui_verbe_open)
+  clea(8, $ui_path_rose)
+  clea(9, $ui_args_update)
+  cmovstk32(32, 0)
+  cmovstk32(40, 1)
+  ccall(20)                                # ShellExecuteW
+  retour 0
+}
+fn entrer_installation() -> entier {
+  cmovimm32(0, 3); cmovst($st_vue, 0); maj_ecran()
+  retour 0
+}
+fn avancer($p_incr: entier, $p_lancer: entier, $p_fermer: entier) -> entier {
+  # vue < 4 : vue += 1 ; vue == 4 (TERMINER) : lancer Rose puis fermer
+  cmovld(0, $st_vue); ccmp32(0, 4)
+  cjae32(10)
+  cappelvers($p_incr)
+  cjmpfwd32(10)
+  cappelvers($p_lancer)
+  cappelvers($p_fermer)
+  retour 0
+}
+fn retour_vue($p_fermer: entier, $p_decr: entier) -> entier {
+  # vue 0 ou 4 : fermer ; sinon retour d'une vue
+  cmovld(0, $st_vue); ccmp32(0, 0); cje32(18)
+  cmovld(0, $st_vue); ccmp32(0, 4); cjne32(10)
+  cappelvers($p_fermer)
+  cjmpfwd32(5)
+  cappelvers($p_decr)
+  retour 0
+}
+fn suivant($p_entrer: entier, $p_avancer: entier) -> entier {
+  # vue == 2 : passer à l'installation ; sinon avancer
+  cmovld(0, $st_vue); ccmp32(0, 2); cjne32(10)
+  cappelvers($p_entrer)
+  cjmpfwd32(5)
+  cappelvers($p_avancer)
+  retour 0
+}
+fn calculer_hover($p1: entier, $p2: entier, $p3: entier) -> entier {
+  cmovimm32(0, 0); cmovst($st_hover, 0)
+  zone(348, 690, 538, 734, $p1)
+  zone(902, 690, 1092, 734, $p2)
+  zone(1078, 10, 1116, 46, $p3)
+  retour 0
+}
+
+# ── Blocs du WndProc ────────────────────────────────────────────────────
+fn wp_paint($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
+             $wh: entier) -> entier {
+  cmovst($ui_wh, 1)
+  clea(2, $ps); ccall(12)                  # BeginPaint(hwnd, &ps)
+  cmovst($ui_hdc_ecran, 0)
+  # ── double buffer ──
+  cmovld(1, $ui_hdc_ecran); ccall(46); cmovst($ui_dc_mem, 0)
+  cmovld(1, $ui_hdc_ecran); cmovimm32(2, 1120); cmovimm32r(8, 780); ccall(47)
+  cmovst($ui_bmp_mem, 0)
+  cmovld(1, $ui_dc_mem); cmovld(2, $ui_bmp_mem); ccall(36)
+  cmovst($ui_old_bmp, 0)
+  cmovld(0, $ui_dc_mem); cmovst($ui_hdc, 0)
+  # ── contenu ──
+  paint_fond()
+  paint_entete()
+  paint_etapes()
+  plogo(100, 76, 120, 120)
+  ptext($ui_t_marque_side, $ui_r_rose_titre, 37, $ui_C_TEXTE, $ui_f_marque)
+  ptext($ui_t_accroche, $ui_r_accroche, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  ptext($ui_t_carte1, $ui_r_carte1, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_t_carte2, $ui_r_carte2, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
+  paint_vues()
+  pellipse(11, 759, 21, 769, $ui_b_vert)
+  ptext($ui_t_etat, $ui_r_etat_txt, 36, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  ptext($ui_t_droite, $ui_r_droite_txt, 38, $ui_C_TEXTE_FAIBLE, $ui_f_petit)
+  # ── blit + libération ──
+  cmovld(1, $ui_hdc_ecran); cxor(2); cmovimm32r(8, 0); cmovimm32r(9, 1120)
+  cmovstk32(32, 780)
+  cmovld(0, $ui_dc_mem); cmovstk(40, 0)
+  cmovstk32(48, 0); cmovstk32(56, 0); cmovstk32(64, 13369376)
+  ccall(48)                               # BitBlt
+  cmovld(1, $ui_dc_mem); cmovld(2, $ui_old_bmp); ccall(36)
+  cmovld(1, $ui_bmp_mem); ccall(37)        # DeleteObject
+  cmovld(1, $ui_dc_mem); ccall(49)         # DeleteDC
+  cmovld(1, $ui_wh); clea(2, $ps); ccall(13)   # EndPaint
+  cxor(0); caddrsp(120); cret()
+  retour 0
+}
+fn wp_lbdown($p1: entier, $p2: entier, $p3: entier) -> entier {
+  cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
+  extraire_xy()
+  calculer_hover($p1, $p2, $p3)
+  invalider()
+  caddrsp(120); cret()
+  retour 0
+}
+fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier) -> entier {
+  cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
+  extraire_xy()
+  zone(902, 690, 1092, 734, $p_suivant)
+  zone(348, 690, 538, 734, $p_retour)
+  zone(1078, 10, 1116, 46, $p_fermer)
+  caddrsp(120); cret()
+  retour 0
+}
+fn wp_mm($p1: entier, $p2: entier, $p3: entier, $p_inv: entier) -> entier {
+  cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
+  extraire_xy()
+  cmovld(1, $st_hover)                 # ancien survol dans RCX
+  calculer_hover($p1, $p2, $p3)
+  cmovld(0, $st_hover); ccmprr(0, 1); cje32(5)
+  cappelvers($p_inv)                   # repeindre seulement si changé
+  caddrsp(120); cret()
+  retour 0
+}
+fn wp_hit() -> entier {
+  cmovrrx(0, 9); cshr32(0, 16); cand32(0, 65535)
+  ccmp32(0, 56)
+  cjae32(10)                              # y >= 56 : zone client
+  cmovimm32(0, 2)                         # HTCAPTION (glisser la fenêtre)
+  caddrsp(120); cret()
+  cmovimm32(0, 1)                         # HTCLIENT
+  caddrsp(120); cret()
+  retour 0
+}
+fn wp_default() -> entier {
+  cmovrrx(0, 9)
+  cmovstk(32, 0)
+  ccall(3)
+  retour 0
+}
+fn wp_quit() -> entier {
+  cxor(1); ccall(7)
+  caddrsp(120); cret()
+  retour 0
+}
+$pos_actions = [0]
+$pos_installe = [0]
+fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
+                $wh: entier) -> entier {
+  # Blocs d'action émis en ordre de DÉPENDANCE : chaque bloc ne reçoit que
+  # des positions déjà connues (pas de liste incomplète).
+  $p_incr = clen(); incr_vue(); cret()
+  $p_decr = clen(); decr_vue(); cret()
+  $p_fer = clen(); fermer(); cret()
+  $p_h1 = clen(); set_hover(1); cret()
+  $p_h2 = clen(); set_hover(2); cret()
+  $p_h3 = clen(); set_hover(3); cret()
+  $p_inv = clen(); invalider(); cret()
+  $p_ent = clen(); entrer_installation(); cret()
+  $p_lan = clen(); lancer_rose(); cret()
+  $p_ava = clen(); avancer($p_incr, $p_lan, $p_fer); cret()
+  $p_sui = clen(); suivant($p_ent, $p_ava); cret()
+  $p_ret = clen(); retour_vue($p_fer, $p_decr); cret()
+  joindre($pos_installe, clen())
+  cmovimm32(0, 1); cmovst($st_occupe, 0)
+  installer()
+  cmovimm32(0, 4); cmovst($st_vue, 0)
+  cmovimm32(0, 0); cmovst($st_occupe, 0)
+  invalider()
+  cret()
+  # Les blocs sont émis D'ABORD (leur position est donc connue), la table de
+  # dispatch est émise EN DERNIER et saute EN ARRIÈRE : aucun décalage n'a
+  # besoin d'être mesuré.
+  $pos_quit = clen(); wp_quit()
+  $pos_paint = clen(); wp_paint($ps, $rect, $txt, $hdc, $wh)
+  $pos_lbd = clen(); wp_lbdown($p_h1, $p_h2, $p_h3)
+  $pos_lbu = clen(); wp_lbup($p_sui, $p_ret, $p_fer)
+  $pos_mm = clen(); wp_mm($p_h1, $p_h2, $p_h3, $p_inv)
+  $pos_hit = clen(); wp_hit()
+  $wp = clen()
+  csubrsp(120)
+  dcmpedx(2); cjevers($pos_quit)                      # WM_DESTROY
+  dcmpedx(16); cjevers($pos_quit)                     # WM_CLOSE
+  dcmpedx(15); cjevers($pos_paint)                    # WM_PAINT
+  dcmpedx(513); cjevers($pos_lbd)                     # WM_LBUTTONDOWN
+  dcmpedx(514); cjevers($pos_lbu)                     # WM_LBUTTONUP
+  dcmpedx(512); cjevers($pos_mm)                      # WM_MOUSEMOVE
+  dcmpedx(132); cjevers($pos_hit)                     # WM_NCHITTEST
+  wp_default()
+  caddrsp(120); cret()
+  retour $wp
+}
+
 
 fn setup_gui() -> entier {
   lire_protos()
@@ -1261,69 +1751,37 @@ fn setup_gui() -> entier {
   joindre($impnoms, "StretchDIBits"); joindre($impdll, 6)         # 42
   joindre($impnoms, "MoveToEx"); joindre($impdll, 6)              # 43
   joindre($impnoms, "LineTo"); joindre($impdll, 6)                # 44
+  joindre($impnoms, "AddFontMemResourceEx"); joindre($impdll, 6)  # 45
+  joindre($impnoms, "CreateCompatibleDC"); joindre($impdll, 6)    # 46
+  joindre($impnoms, "CreateCompatibleBitmap"); joindre($impdll, 6)  # 47
+  joindre($impnoms, "BitBlt"); joindre($impdll, 6)                # 48
+  joindre($impnoms, "DeleteDC"); joindre($impdll, 6)              # 49
+  joindre($impnoms, "RoundRect"); joindre($impdll, 6)             # 50
+  joindre($impnoms, "CreateRoundRectRgn"); joindre($impdll, 6)    # 51
+  joindre($impnoms, "SetWindowRgn"); joindre($impdll, 1)          # 52
   gimports()
 
   $wc = dzero(80)               # WNDCLASSEXW
   $cls = dstrw("RoseSetup")
   $titre = dstrw("ROSE - Programme d'installation")
   $msg = dzero(48)              # MSG
-  $hinst = dzero(8)
   $hicon = dzero(8)
   $hwnd = dzero(8)
-  $dir = dzero(520)             # dossier d'installation (260 WCHAR)
-  $szres = dzero(8); $wr = dzero(8); $hf = dzero(8)
-  $path_rose = dzero(520)
-  $path_shell = dzero(520)
-  $path_tray = dzero(520)
-  $path_ico1 = dzero(520)
-  $path_ico2 = dzero(520)
-  $path_ico3 = dzero(520)
-  $url_rose_site = dstrw("https://stef302.github.io/Rose/telechargements/rose.exe")
-  $url_shell_site = dstrw("https://stef302.github.io/Rose/telechargements/rose-shell.exe")
-  $url_tray_site = dstrw("https://stef302.github.io/Rose/telechargements/rose-tray.exe")
-  $url_ico1_site = dstrw("https://stef302.github.io/Rose/telechargements/rose.ico")
-  $url_ico2_site = dstrw("https://stef302.github.io/Rose/telechargements/rose_app.ico")
-  $url_ico3_site = dstrw("https://stef302.github.io/Rose/telechargements/rose_shell.ico")
-  $url_rose_gh = dstrw("https://github.com/Stef302/Rose/releases/latest/download/rose.exe")
-  $url_shell_gh = dstrw("https://github.com/Stef302/Rose/releases/latest/download/rose-shell.exe")
-  $url_tray_gh = dstrw("https://github.com/Stef302/Rose/releases/latest/download/rose-tray.exe")
-  $url_ico1_gh = dstrw("https://raw.githubusercontent.com/Stef302/Rose/main/installateur/assets/rose.ico")
-  $url_ico2_gh = dstrw("https://raw.githubusercontent.com/Stef302/Rose/main/rose/rose.ico")
-  $url_ico3_gh = dstrw("https://raw.githubusercontent.com/Stef302/Rose/main/rose/rose_shell.ico")
-  $txt_initial = dstrw("ROSE - installation complete en cours...")
-  $txt_rose = dstrw("Telechargement de rose.exe depuis le site Rose...")
-  $txt_shell = dstrw("Telechargement de rose-shell.exe...")
-  $txt_tray = dstrw("Telechargement de rose-tray.exe...")
-  $txt_icons = dstrw("Installation des icones et du raccourci...")
-  $txt_fini = dstrw("Termine - lancement de Rose...")
-  $rose_rel = dstrw("\\rose.exe")
-  $shell_rel = dstrw("\\rose-shell.exe")
-  $tray_rel = dstrw("\\rose-tray.exe")
-  $ico1_rel = dstrw("\\rose.ico")
-  $ico2_rel = dstrw("\\rose_app.ico")
-  $ico3_rel = dstrw("\\rose_shell.ico")
-  $args_update = dstrw("")
-  $verbe_open = dstrw("open")
 
-  setdry(1)
-  $m = probe_mark(); wp_quit(); $dq = probe_delta($m)
-  $m = probe_mark(); wp_default(); $dd = probe_delta($m)
-  setdry(0)
-  $wp = 4096
-  emit_wndproc($ui_ps, $ui_rect, $ui_txt, $ui_hdc, $ui_wh, $dq, $dd)
+  $wp = emit_wndproc($ui_ps, $ui_rect, $ui_txt, $ui_hdc, $ui_wh)
   setentry(clen())
 
   csubrsp(120)
   cxor(1); ccall(11)                    # GetModuleHandleW(NULL)
-  clea(2, $hinst); cstmem(2, 0, 0)
+  clea(2, $ui_hinst); cstmem(2, 0, 0)
   cmovrr(1, 0); cmovimm32r(2, 1); ccall(10)   # LoadIconW(NULL, 1)
   clea(2, $hicon); cstmem(2, 0, 0)
-  clea(2, $hinst); cldmem(0, 2, 0); ui_init($hinst)
+  clea(2, $ui_hinst); cldmem(0, 2, 0); ui_init($ui_hinst)
 
   clea(3, $wc)
   cstmem32(3, 0, 80)
-  ctextlea(0, $wp); cstmem(3, 8, 0)
-  clea(2, $hinst); cldmem(1, 2, 0); cstmem(3, 24, 1)
+  ctextlea(0, 4096 + $wp); cstmem(3, 8, 0)
+  clea(2, $ui_hinst); cldmem(1, 2, 0); cstmem(3, 24, 1)
   clea(2, $hicon); cldmem(1, 2, 0); cstmem(3, 32, 1)
   clea(1, $cls); cstmem(3, 64, 1)
   cmovimm32(0, 6); cstmem(3, 48, 0)
@@ -1339,66 +1797,50 @@ fn setup_gui() -> entier {
   cmovstk64(32, 40); cmovstk64(40, 40)
   cmovstk64(48, 1120); cmovstk64(56, 780)
   cmovstkz(64); cmovstkz(72)
-  clea(0, $hinst); cldmem(0, 0, 0); cmovstk(80, 0)
+  clea(0, $ui_hinst); cldmem(0, 0, 0); cmovstk(80, 0)
   cmovstkz(88)
   ccall(2)                             # CreateWindowExW
   clea(2, $hwnd); cstmem(2, 0, 0)
-  cmovrr(1, 0); cmovimm32(2, 1); ccall(8)     # ShowWindow
+  clea(2, $ui_hwnd); cstmem(2, 0, 0)
+  # Coins arrondis de la fenêtre : SetWindowRgn(CreateRoundRectRgn(...)).
+  cmovimm32(1, 0); cmovimm32(2, 0); cmovimm32r(8, 1121); cmovimm32r(9, 781)
+  cmovstk32(32, 20); cmovstk32(40, 20); ccall(51)
+  cmovrr(2, 0)
+  clea(1, $hwnd); cldmem(1, 1, 0)
+  cmovimm32r(8, 1); ccall(52)
+  clea(2, $hwnd); cldmem(1, 2, 0); cmovimm32(2, 1); ccall(8)   # ShowWindow
   clea(2, $hwnd); cldmem(1, 2, 0); ccall(9)   # UpdateWindow
 
-  cstat($ui_txt, $hwnd, $txt_initial)
-
-  # Dossier d'installation = dossier du setup lui-même.
+  # Dossier d'installation = dossier du setup lui-même (calculé au démarrage,
+  # utilisé seulement quand INSTALLER est cliqué).
   cxor(1)
-  clea(2, $dir)
+  clea(2, $ui_dir)
   cmovimm32r(8, 260)
   ccall(17)                     # GetModuleFileNameW
-  clea(1, $dir)
+  clea(1, $ui_dir)
   ccall(19)                     # PathRemoveFileSpecW
-  clea(1, $path_rose); clea(2, $dir); ccall(29)
-  clea(1, $path_rose); clea(2, $rose_rel); ccall(18)
-  clea(1, $path_shell); clea(2, $dir); ccall(29)
-  clea(1, $path_shell); clea(2, $shell_rel); ccall(18)
-  clea(1, $path_tray); clea(2, $dir); ccall(29)
-  clea(1, $path_tray); clea(2, $tray_rel); ccall(18)
-  clea(1, $path_ico1); clea(2, $dir); ccall(29)
-  clea(1, $path_ico1); clea(2, $ico1_rel); ccall(18)
-  clea(1, $path_ico2); clea(2, $dir); ccall(29)
-  clea(1, $path_ico2); clea(2, $ico2_rel); ccall(18)
-  clea(1, $path_ico3); clea(2, $dir); ccall(29)
-  clea(1, $path_ico3); clea(2, $ico3_rel); ccall(18)
+  clea(1, $ui_path_rose); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_path_rose); clea(2, $ui_rose_rel); ccall(18)
+  clea(1, $ui_path_shell); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_path_shell); clea(2, $ui_shell_rel); ccall(18)
+  clea(1, $ui_path_tray); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_path_tray); clea(2, $ui_tray_rel); ccall(18)
+  clea(1, $ui_path_ico1); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_path_ico1); clea(2, $ui_ico1_rel); ccall(18)
+  clea(1, $ui_path_ico2); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_path_ico2); clea(2, $ui_ico2_rel); ccall(18)
+  clea(1, $ui_path_ico3); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_path_ico3); clea(2, $ui_ico3_rel); ccall(18)
 
-  cstat($ui_txt, $hwnd, $txt_rose)
-  cdl_or_extract($url_rose_site, $url_rose_gh, $path_rose, 3,
-                 $hinst, $ui_hres, $ui_hgbl, $ui_ptr, $szres, $wr, $hf)
-  cstat($ui_txt, $hwnd, $txt_shell)
-  cdl_or_extract($url_shell_site, $url_shell_gh, $path_shell, 5,
-                 $hinst, $ui_hres, $ui_hgbl, $ui_ptr, $szres, $wr, $hf)
-  cstat($ui_txt, $hwnd, $txt_tray)
-  cdl_or_extract($url_tray_site, $url_tray_gh, $path_tray, 9,
-                 $hinst, $ui_hres, $ui_hgbl, $ui_ptr, $szres, $wr, $hf)
-  cstat($ui_txt, $hwnd, $txt_icons)
-  cdl_or_extract($url_ico1_site, $url_ico1_gh, $path_ico1, 6,
-                 $hinst, $ui_hres, $ui_hgbl, $ui_ptr, $szres, $wr, $hf)
-  cdl_or_extract($url_ico2_site, $url_ico2_gh, $path_ico2, 7,
-                 $hinst, $ui_hres, $ui_hgbl, $ui_ptr, $szres, $wr, $hf)
-  cdl_or_extract($url_ico3_site, $url_ico3_gh, $path_ico3, 8,
-                 $hinst, $ui_hres, $ui_hgbl, $ui_ptr, $szres, $wr, $hf)
+  cstat($ui_txt, $hwnd, $ui_txt_pret)
 
-  cstat($ui_txt, $hwnd, $txt_fini)
-  cmovimm32r(1, 2500); ccall(31)  # Sleep(2500)
-  cxor(1)
-  clea(2, $verbe_open)
-  clea(8, $path_rose)
-  clea(9, $args_update)
-  cmovstk32(32, 0)
-  cmovstk32(40, 1)
-  ccall(20)                     # ShellExecuteW
-  cxor(1); ccall(7)             # PostQuitMessage(0)
-
-  setdry(1); $m = probe_mark(); cxor(1); ccall(16); cret()
-  $dex = probe_delta($m); setdry(0)
+  $sd47 = drydebut(); $m = mdebut(); cxor(1); ccall(16); cret()
+  $dex = mfin($m); dryfin($sd47)
   $boucle = clen()
+  # L'installation ne tourne PAS dans le WndProc : le clic ne fait que passer
+  # à la vue 3, et la boucle principale exécute ici le bloc d'installation.
+  cmovld(0, $st_vue); ccmp32(0, 3); cjne32(5)
+  cappelvers($pos_installe[1])
   clea(1, $msg); cxor(2); cmovimm32r(8, 0); cmovimm32r(9, 0); ccall(4)
   ctestrax()
   c8(116); c8(4)

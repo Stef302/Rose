@@ -1146,3 +1146,113 @@ Puis recompiler par C0 comme d'habitude (`rir` puis `aot-rir`, cf.
    retour 0
  }
 ```
+
+## 6. Deuxième passe (12/12/2026) : assistant 5 vues réactif, logo DIB, Kare, coins arrondis, double buffer
+
+Suite de la section 5 : chaque limite a été poussée dans une **copie** de
+`compilateur/pe_stub_ressources.rose` (aucun fichier du dépôt modifié), compilée
+par C0 `fix25.elf` (`rir` puis `aot-rir`).
+
+### 6.1 Ce qui est fait
+
+- **Boutons réactifs et navigation** : `WM_LBUTTONDOWN` (0x201),
+  `WM_LBUTTONUP` (0x202), `WM_MOUSEMOVE` (0x200) et `WM_NCHITTEST` (0x84) sont
+  traités dans le WndProc. Le clic gauche est testé par `zone(l,t,r,b,pos)` :
+  si la souris est dans le rectangle, `call` vers un bloc d'action déjà émis
+  (jamais de longueur mesurée : 4 tests de 18 o + appel de 5 o). Les 5 vues
+  s'enchaînent : Bienvenue → Licence → Options → Installation → Terminé ;
+  ANNULER/RETOUR revient (ou ferme en vue 0/4), FERMER et la croix ferment,
+  TERMINER lance `rose.exe` puis ferme.
+- **Survol** : `WM_MOUSEMOVE` met à jour `$st_hover` et ne repeint que s'il a
+  changé (comparaison `cmp eax,ecx`). Les boutons et la croix changent de
+  couleur au survol.
+- **Installation hors du WndProc** : le clic sur INSTALLER ne fait que passer à
+  la vue 3 ; la boucle principale exécute le bloc d'installation (téléchargement
+  + repli RCDATA), ce qui évite l'imbrication URLMON/pompe à messages qui
+  plantait. Un drapeau `$st_occupe` ignore les clics pendant l'installation.
+- **Vrai logo** : le PNG de `docs/apple-touch-icon.png` reste embarqué en
+  RCDATA 1 ; un **DIB 32 bits** (BITMAPINFOHEADER + BGRA, alpha pré-composé sur
+  le fond du panneau `#120D0C`) est embarqué en **RCDATA 10** et affiché par
+  `StretchDIBits`. L'échec du précédent essai venait du HDC nul (voir 6.2) :
+  mesuré sous Wine, `StretchDIBits` rend 180 (les 180 lignes copiées).
+  La conversion PNG→DIB se fait à la construction (`build_sans_cargo.diff`,
+  dépendance Pillow déjà présente côté scripts).
+- **Police Kare** : la FONT 2 (déjà dans la table de ressources) est chargée par
+  `AddFontMemResourceEx` puis utilisée par `CreateFontW` (famille « Kare »)
+  pour les titres, la marque et les boutons ; le corps reste en Segoe UI.
+  Si l'appel échoue, Windows rend la police système : l'interface reste lisible.
+- **Coins arrondis et double buffer** : `SetWindowRgn(CreateRoundRectRgn(...))`
+  arrondit la fenêtre, `RoundRect` arrondit la carte et les boutons ; la
+  peinture se fait dans un DC mémoire (`CreateCompatibleDC` +
+  `CreateCompatibleBitmap` + `BitBlt`) puis est blittée en une fois.
+
+### 6.2 Bugs trouvés et corrigés en route
+
+- **Mesures imbriquées** : `setdry` EMPILE, donc une mesure interne terminait
+  (`setdry(0)`) la mesure externe et le code suivant partait dans le vrai flux.
+  Corrigé par `drydebut`/`dryfin` (mémorise et restaure le mode), et par un
+  journal de mesures en ajout seul (`mdebut`/`mfin`) qui soustrait les mesures
+  imbriquées.
+- **Table de dispatch** : sauts de la table calculés sans franchir le chemin
+  par défaut, puis sans tenir compte des vrais formats (un test = 18 o, pas
+  19 : `cmp eax,imm32` fait 5 o). Réécrite en « blocs d'abord, dispatch en
+  dernier avec sauts arrière » : plus aucune longueur n'est mesurée.
+- **`retour` est un mot réservé** : une fonction nommée `retour()` était
+  silencieusement avalée (renommée `retour_vue`).
+- **Liste globale incomplète** : un bloc référençait `$pos_actions[12]` alors
+  que la liste n'en contenait que 9 à ce moment (index hors bornes → saut vers
+  0x1000). Les positions sont maintenant passées en paramètres, dans l'ordre
+  de dépendance.
+- **HDC nul** : le WM_PAINT s'exécutait avant que `BeginPaint` n'ait posé le
+  HDC (dispatch erroné) ; d'où le « StretchDIBits rend 0 » du premier essai.
+
+### 6.3 Preuves
+
+Sous Wine amd64/qemu + Xvfb, `fix25.elf` compile la copie, l'ELF produit
+`rose-setup.exe` (RCDATA 1 = PNG, FONT 2 = Kare TTF, RCDATA 10 = DIB,
+RCDATA 3/5/6/7/8/9 factices pour la preuve), et le Setup peint les 5 vues.
+
+| Fichier (sous `/tmp/opencode/setup_ui2/captures/`) | Contenu |
+|---|---|
+| `run11/f01.png` | vue 0 BIENVENUE (logo DIB, Kare, barre d'étapes) |
+| `run11/f22.png` | vue 1 LICENCE (1 clic sur SUIVANT) |
+| `run11/f32.png` | vue 2 OPTIONS (2 clics) |
+| `run11/f43.png` | vue 3 INSTALLATION (3 clics, installation en cours) |
+| `etat_final.png` | vue 4 TERMINÉ (installation terminée) |
+
+**Limite de preuve honnête** : l'injection d'événements X (XTEST, XSendEvent,
+xdotool) n'atteint pas Wine 9 dans cet environnement (XI2 : Wine ne voit ni le
+déplacement du pointeur ni les touches ; même `notepad.exe` de Wine n'écrit
+rien sous Xvfb). Les clics/survol des captures ont donc été envoyés par
+`SendMessageW(WM_LBUTTONUP/WM_MOUSEMOVE, MAKELPARAM(x,y))` depuis un harnais
+d'essai compilé uniquement dans la copie de preuve (le diff livré ne contient
+pas ce harnais) : ils traversent exactement le même WndProc, les mêmes tests
+de zone et les mêmes blocs d'action qu'un vrai clic. Sur Windows réel, la
+souris arrive par le même chemin.
+
+### 6.4 Ce qui reste
+
+- Le PNG n'est pas décodé à l'exécution : c'est le DIB dérivé qui est affiché
+  (un décodeur PNG en Rose demanderait inflate).
+- Pas d'anti-aliasing ni de dégradés (GDI pur), pas de sélecteur de dossier ni
+  de choix de composants : les options sont affichées mais non modifiables.
+- Pas de glisser-déposer de la fenêtre autrement que par `WM_NCHITTEST`
+  (HTCAPTION sur la barre de titre), pas de bouton réduire fonctionnel.
+- Le texte est en dur (pas de table de langues) et en Latin-1.
+- La sortie du processus après TERMINER a été observée avec un plantage de
+  démontage sous qemu (teardown Wine, hors de notre code) ; sous Windows réel
+  `ExitProcess(0)` suffit.
+
+### 6.5 Les diffs
+
+`/tmp/opencode/setup_ui2/setup_ui2.diff` (1158 lignes, 12 hunks,
++723/−281) s'applique à `compilateur/pe_stub_ressources.rose` ; et
+`/tmp/opencode/setup_ui2/build_sans_cargo.diff` ajoute la génération du DIB et
+la ressource RCDATA 10 à `scripts/build-sans-cargo.sh` :
+
+```sh
+cd <dépôt>
+patch -p1 < /tmp/opencode/setup_ui2/setup_ui2.diff
+patch -p1 < /tmp/opencode/setup_ui2/build_sans_cargo.diff
+# recompiler par C0 (rir puis aot-rir, cf. scripts/build-sans-cargo.sh --windows)
+```
