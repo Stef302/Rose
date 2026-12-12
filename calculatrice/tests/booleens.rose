@@ -1,0 +1,9 @@
+>> vrai
+>> faux
+>> vrai et faux
+>> non vrai
+>> non faux
+si vrai { >> 7 }
+v = 3
+>> v
+>> vrai + 2
