@@ -1476,3 +1476,119 @@ patch -p1 < /tmp/opencode/setup_ui4/setup_ui4.diff
 ```
 
 Puis recompiler par C0 (`rir` puis `aot-rir`) et regénérer le PE du Setup.
+
+## 9. Quatrième passe (12/12/2026, session `setup_ui5`) : aucune version statique, Kare réellement rendue, icône arrondie
+
+Trois reproches de l'utilisateur sont traités ici. Comme aux passes
+précédentes, `compilateur/pe_stub_ressources.rose` n'est **pas** modifié par
+la session : tout vit dans `/tmp/opencode/setup_ui5/`, avec un diff prêt
+(`setup_ui5.diff`, 44 lignes, 3 hunks, +11/−7). Seul ce document est ajouté au
+dépôt.
+
+### 9.1 Aucune version statique dans le Setup
+
+- **Constat** : le badge de l'en-tête portait `v0.1.98 · x64` en dur
+  (`$ui_t_pastille`), seule mention de version de l'interface.
+- **Choix** : le RETIRER, puisque l'utilisateur ne veut aucune version
+  statique. Le badge dit maintenant `Windows x64`. Le titre de fenêtre
+  (`ROSE - Programme d'installation`) et le pied de page n'en portent aucune.
+- **Vérification** : `strings -el build/rose-setup-ui5.exe | grep -E
+  "0\.1\.[0-9]|v0\."` ne rend **aucune** occurrence (code 1).
+- Si une version doit un jour s'afficher, elle doit être lue À L'EXÉCUTION
+  (exécuter `rose.exe version`, ou lire un fichier de version) et jamais
+  recopiée en constante. Ce n'est pas implémenté ici : on a retiré.
+
+### 9.2 Kare réellement rendue, et lisibilité
+
+**Cause mesurée** : `CreateFontW` était appelé avec `fdwCharSet = 0`
+(ANSI_CHARSET). Dans le Wine de preuve, même quand Kare figure dans la liste
+des polices GDI, Wine choisit Liberation Sans (`+font` :
+`font_SelectFont L"Kare"` puis `Chosen: L"Liberation Sans"`).
+
+**Correction** dans `ppolice` :
+
+- `fdwCharSet = 1` (DEFAULT_CHARSET) : le journal `+font` montre alors
+  `Chosen: L"Kare"` pour les six polices de l'interface
+  (h = −22, −36, −30, −19, −15, −19) ;
+- `fdwQuality = 4` (ANTIALIASED_QUALITY).
+
+**Tailles** : Kare est une police d'AFFICHAGE (cap height 650/1000). À −13 px
+les capitales faisaient ~8 px : c'était le « pixelisé » reproché. Tailles
+relevées : corps 13→19, petit 11→15, gras 13→19, barre 20→22, tête 28→30.
+Mesuré sur la capture : la zone du corps passe de 2 couleurs (texte aliasé,
+Liberation Sans substituée) à 16 nuances (Kare anti-crénelée).
+Aucune mise à l'échelle n'est en cause : `xwininfo` donne la fenêtre
+1120 × 780 exactement, et le journal `+font` montre
+`DC transform 1.000000` avec `height -19 => ppem 19` (1 px logique = 1 px
+physique).
+
+**Preuves** (dans `/tmp/opencode/setup_ui5/`) :
+
+| Fichier | Contenu |
+|---|---|
+| `captures/final/00_vue0.png` | fenêtre complète, Kare partout |
+| `captures/final/planche_kare.png` | zooms 3× : en-tête, titre, corps, étape, bouton, barre d'état |
+| `preuve/font_log_final.txt` | journal `+font` : `Chosen: L"Kare"` pour les six polices |
+| `preuve/fontconfig.conf` | session de preuve : Kare seule police disponible |
+
+La session de preuve n'expose QUE Kare : c'est un contournement de
+l'ENVIRONNEMENT DE PREUVE, pas du comportement produit. Sur Windows,
+`AddFontMemResourceEx` (FONT 2 embarquée) rend Kare disponible à GDI, et
+`DEFAULT_CHARSET` la laisse sélectionner. Kare n'a pas de gras natif : le
+poids 700 est synthétisé ; ses minuscules dessinent des capitales, et les
+textes longs (licence) restent en Kare, comme demandé.
+
+### 9.3 Icône de l'App calculatrice : coins arrondis
+
+- **Source** : `/tmp/opencode/icon/logo_masque.png` (la vraie rose, RGBA
+  détourée), posée sur une tuile sombre `#120D0C` aux coins arrondis
+  (rayon 11 sur 55×56), dessinée à 8× puis réduite en Lanczos.
+- **Coins extérieurs blancs** : un NWI n'a pas d'alpha, et l'écran d'accueil
+  Epsilon en thème clair a `DefaultBackground = Palette::White`. Une
+  variante thème sombre serait un autre fichier.
+- Chaîne : `nwlink png-nwi` → `icon_arrondie_55x56.nwi` (3 078 o) ;
+  `llvm-objcopy --update-section .rodata.eadk_app_icon=…` sur une COPIE de
+  `docs/telechargements/Rose-Mini.nwa` → `Rose-Mini.arrondi.nwa` (3 916 o).
+- **Contrôles** : `nwlink nwa-name` → « Rose Mini » ; `nwlink nwa-bin` →
+  3 312 o au lieu de 3 056 (l'icône passe de 2 820 à 3 078 o, le reste est
+  de l'alignement) ; l'icône relue du NWA se décode identique au PNG après
+  quantification RGB565 (écart max 7) ; coin (0,0) = blanc, centre = rose.
+  Seule la section `.rodata.eadk_app_icon` change de taille parmi les
+  sections de contenu (les tables de symboles et de chaînes sont réécrites
+  par `llvm-objcopy`).
+- **Appliquer** (non fait ici : pas de modification du dépôt) :
+
+```sh
+cp /tmp/opencode/setup_ui5/icon/Rose-Mini.arrondi.nwa docs/telechargements/Rose-Mini.nwa
+# puis ligne 58 de docs/telechargements/SHA256SUMS :
+# a3167fdacab4a0050e14e5ef52b28bcf28dcc9c0ca33129a51ff7b8bced290d7  Rose-Mini.nwa
+```
+
+Outils autonomes (sans nwlink) : `icon/nwi_tools.py` (décodeur LZ4 bloc +
+RGB565 → PNG) et `icon/faire_icone.py`.
+
+### 9.4 Reproduire
+
+```sh
+cd /tmp/opencode/setup_ui5
+tools/build.sh prod                      # C0 fix25.elf sous systemd-run -p MemoryMax=4G
+FONTCONFIG_FILE=$PWD/preuve/fontconfig.conf \
+  python3 tools/xsession.py build/rose-setup-ui5.exe captures/final preuve/vue0.scenario
+cd icon && python3 faire_icone.py
+node /tmp/opencode/nwa/nwlink/bin/nwlink png-nwi icon_arrondie_55x56.png icon_arrondie_55x56.nwi
+llvm-objcopy --update-section .rodata.eadk_app_icon=icon_arrondie_55x56.nwi \
+  Rose-Mini.depot.nwa Rose-Mini.arrondi.nwa
+```
+
+Le PE de preuve livré : `build/rose-setup-ui5.exe` (189 952 o,
+sha256 `11626c5ec68f83d4cc238d37ae93ecf289745c4b0e170ababeee17b81f8c46a7`).
+
+### 9.5 Ce qui reste
+
+- Aucune calculatrice physique n'est connectée : le `.nwa` est validé par
+  `nwlink` (nom, lien, conversion en binaire) mais pas installé/testé.
+- Les coins blancs supposent le thème clair d'Epsilon ; pas de variante
+  thème sombre.
+- Pas d'affichage dynamique de version (choix : retrait).
+- Le repli « sans Kare » (Segoe UI) n'est pas distinguable sous ce Wine, qui
+  substitue aussi Segoe UI.

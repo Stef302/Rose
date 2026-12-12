@@ -892,9 +892,12 @@ $ui_f_petit = dzero(8)
 $ui_f_gras = dzero(8)
 
 # Textes affichés (Latin-1 uniquement : dstrw écrit le point de code bas).
+# AUCUNE version statique dans l'interface : la version affichée par le
+# moteur (`rose version`) est la seule source de vérité, et le Setup ne la
+# recopie pas. Le badge ne dit que la plateforme.
 $ui_t_marque = dstrw("ROSE")
 $ui_t_sous_titre = dstrw("- Programme d'installation")
-$ui_t_pastille = dstrw("v0.1.98 · x64")
+$ui_t_pastille = dstrw("Windows x64")
 $ui_t_marque_side = dstrw("Rose")
 $ui_t_accroche = dstrw("Le langage compilé en français qui se compile lui-même.")
 $ui_t_carte1 = dstrw("{ ROSE } · MIT")
@@ -1197,7 +1200,8 @@ fn ppinceau($slot: entier, $coul: entier) -> entier {
 fn ppolice($slot: entier, $haut: entier, $poids: entier) -> entier {
   cmovimm32(1, $haut); cmovimm32(2, 0); cmovimm32r(8, 0); cmovimm32r(9, 0)
   cmovstk32(32, $poids); cmovstk32(40, 0); cmovstk32(48, 0); cmovstk32(56, 0)
-  cmovstk32(64, 0); cmovstk32(72, 0); cmovstk32(80, 0); cmovstk32(88, 0)
+  cmovstk32(64, 1); cmovstk32(72, 0); cmovstk32(80, 0)  # DEFAULT_CHARSET
+  cmovstk32(88, 4)                    # ANTIALIASED_QUALITY : glyphes lissés
   cmovstk32(96, 0)
   cmovld(0, $ui_face_choisie); cmovstk(104, 0)
   ccall(40); cmovst($slot, 0)                          # CreateFontW
@@ -1378,12 +1382,12 @@ fn ui_init($hinst: entier) -> entier {
   cmovst($ui_hres, 0)                                  # FindResourceW
   cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
   cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ptr, 0)   # LockResource
-  ppolice($ui_f_barre, -20, 400)
+  ppolice($ui_f_barre, -22, 400)
   ppolice($ui_f_marque, -36, 400)
-  ppolice($ui_f_tete, -28, 700)
-  ppolice($ui_f_corps, -13, 400)
-  ppolice($ui_f_petit, -11, 400)
-  ppolice($ui_f_gras, -13, 700)
+  ppolice($ui_f_tete, -30, 700)
+  ppolice($ui_f_corps, -19, 400)
+  ppolice($ui_f_petit, -15, 400)
+  ppolice($ui_f_gras, -19, 700)
   retour 0
 }
 
