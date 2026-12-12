@@ -1,0 +1,5 @@
+importer "jardins/premiers.rose"
+>> est_premier(97)
+>> prochain_premier(100)
+>> facteurs_premiers(360)
+>> pgcd_jardin(84, 30)
