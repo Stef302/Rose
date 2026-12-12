@@ -1256,3 +1256,223 @@ patch -p1 < /tmp/opencode/setup_ui2/setup_ui2.diff
 patch -p1 < /tmp/opencode/setup_ui2/build_sans_cargo.diff
 # recompiler par C0 (rir puis aot-rir, cf. scripts/build-sans-cargo.sh --windows)
 ```
+
+## 7. Troisième passe (12/12/2026) : la fenêtre du setup commité et le secours d'enregistrement
+
+### 7.1 Constat mesuré
+
+L'exe commité (`docs/telechargements/Rose-win-Setup.exe`, 3 674 112 o,
+sha256 20ba09fa…) **ouvre bien sa fenêtre** sous Wine amd64/qemu + Xvfb :
+
+```
+$ xwininfo -root -tree
+     0x400003 "ROSE - Programme d'installation": ("setup_commite.exe" ...)  1120x780+40+40  +40+40
+$ xwininfo -id 0x400003 | grep 'Map State'
+  Map State: IsViewable
+```
+
+Reproduit deux fois : avec le préfixe existant et avec un **préfixe Wine
+neuf** (wineboot -u). L'interface complète est peinte (capture
+`/tmp/opencode/setup_ui3/captures/setup_commite_fenetre.png`). Donc « aucune
+fenêtre Rose » n'est pas reproductible ici : si `xwininfo` ne liste rien,
+c'est que le Setup n'est pas sur CE serveur X (DISPLAY absent ou autre
+écran) - Wine tourne alors sans fenêtre - ou qu'il est lancé trop tôt.
+
+Le point réellement mesurable est le **code de sortie 1 sur le runner
+Windows**, qui n'est atteignable que par le bloc `ExitProcess(1)` après
+`RegisterClassExW` en échec. Je n'ai pas de machine Windows ici : je ne peux
+que le corriger par un chemin de secours vérifiable et instrumenter
+l'échec.
+
+### 7.2 Correction (diff `setup_ui3.diff`, 5 hunks, +53/−3)
+
+- **Deuxième essai d'enregistrement** : si `RegisterClassExW` rend 0, la
+  classe est ré-enregistrée après remise à zéro de `cbSize`, `hIcon` et
+  `hbrBackground` (les champs plausibles d'un refus).
+- **Diagnostic visible et lisible par la CI** : si les deux essais
+  échouent (ou si `CreateWindowExW` rend NULL), le code `GetLastError()`
+  est écrit en 4 octets bruts dans `rose_setup_err.bin` (créé dans le
+  dossier courant, sans formatage ni dépendance), une `MessageBoxW`
+  l'annonce, puis `ExitProcess(1)`. Plus de sortie muette.
+- Nouveaux imports : `USER32.MessageBoxW` (53), `KERNEL32.GetLastError`
+  (54), ajoutés en fin de table pour ne décaler aucun indice existant.
+
+### 7.3 Preuves sous Wine
+
+| Essai | Résultat |
+|---|---|
+| Build normal (`build/ui3.exe`) | fenêtre 1120x780 listée par xwininfo, interface peinte |
+| 1er `RegisterClassExW` forcé en échec (`cbSize = 0`, `src/test_fallback.rose`) | le 2e essai réussit : fenêtre 1120x780 listée, interface peinte |
+| les 2 essais forcés en échec (nom de classe NULL, `src/test_fatal.rose`) | `rose_setup_err.bin` = 4 octets (1410), `MessageBoxW` « ROSE Setup » affichée |
+
+Reproduire :
+
+```sh
+cd /tmp/opencode/setup_ui3
+./build.sh src/pe_stub_ressources.rose ui3        # C0 fix25 : rir puis aot-rir
+# Wine amd64/qemu + Xvfb, préfixe existant :
+DISPLAY=:84 QEMU_LD_PREFIX=<wine> WINEPREFIX=<prefix> \
+  qemu-x86_64-static -L <wine> <wine>/usr/lib/wine/wine64 build/ui3.exe &
+xwininfo -root -tree | grep 'ROSE - Programme'
+```
+
+### 7.4 Ce qui reste
+
+- Le code d'erreur exact de `RegisterClassExW` sur le runner n'est pas
+  encore connu : la prochaine CI le laissera dans `rose_setup_err.bin`
+  (4 octets little-endian) et dans la capture de la boîte de message.
+- Si l'erreur est `87` (ERROR_INVALID_PARAMETER), le 2e essai doit suffire ;
+  si c'est `1407` (ERROR_CANNOT_FIND_WND_CLASS) ou une erreur de poste de
+  travail, la cause serait l'environnement du job (session/poste de
+  travail non interactif), pas le Setup.
+- Le test local du chemin fatal reste bloqué sur la boîte de message
+  (personne ne clique sous Xvfb) : c'est voulu, le runner la tue au bout de
+  18 s.
+
+## 8. Kare partout et boutons fonctionnels (session `setup_ui4`, 12/12/2026)
+
+Cette section documente la passe « Kare PARTOUT + boutons fonctionnels » sur le
+Setup écrit en Rose (`compilateur/pe_stub_ressources.rose`). Le fichier du dépôt
+n'est **pas** modifié : le travail vit dans `/tmp/opencode/setup_ui4/` avec un
+diff prêt à appliquer (`setup_ui4.diff`).
+
+### 8.1 Kare sur TOUT le texte, avec repli système
+
+Avant : les titres, la marque et les boutons demandaient `Kare`, mais le corps
+(`$ui_f_corps`) et le petit texte (`$ui_f_petit`) demandaient encore `Segoe UI`.
+
+Maintenant :
+
+- `$ui_face_choisie` (pointeur `.data`) est choisi à l'exécution **juste après**
+  `AddFontMemResourceEx` par `choisir_face()` : `Kare` par défaut, `Segoe UI`
+  si aucune police n'a été ajoutée (TTF absente ou illisible).
+- Tous les `CreateFontW` passent par `ppolice($slot, $haut, $poids)` qui lit
+  `$ui_face_choisie` : plus aucun appel direct avec une famille en dur. Les six
+  polices de l'interface (barre, marque, titre, corps, petit, gras) utilisent
+  donc Kare, y compris options, badge et barre d'état.
+
+Vérification sous Wine (`WINEDEBUG=+font`) :
+
+| Build | Créations `NtGdiHfontCreate` pour les 6 polices UI |
+|---|---|
+| avec `FONT 2` (kare.ttf embarquée) | `L"Kare"` ×6 (hauteurs -20 -36 -28 -13 -11 -13) |
+| sans `FONT 2` | `L"Segoe UI"` ×6 → le repli fonctionne |
+
+**Limite Wine mesurée** : ce Wine substitue `Liberation Sans` à *toutes* les
+familles demandées, même `Courier New` (`+font` : `Chosen: L"Liberation Sans"`
+pour Kare, Segoe UI et Courier New). Sans la TTF, les deux builds ont donc un
+rendu *identique* : c'est le journal `+font` ci-dessus qui tranche, pas la
+capture. Pour que la capture **montre** Kare, la session de preuve utilise un
+`FONTCONFIG_FILE` (`/tmp/opencode/setup_ui4/preuve/fontconfig.conf`) qui aliase
+`Liberation Sans` vers Kare : c'est un contournement de l'environnement de
+preuve, pas du comportement produit. Sur Windows, `CreateFontW("Kare")` trouve
+la police chargée en mémoire.
+
+**Lisibilité** : Kare est une police d'AFFICHAGE très stylisée (ses minuscules
+dessinent des capitales). À -11/-13 px le texte long (licence) est peu lisible ;
+augmenter les tailles du corps est la seule marge si besoin, la demande
+explicite étant « Kare partout ».
+
+### 8.2 Boutons : zones, actions
+
+| Zone de clic (client) | Vue | Action |
+|---|---|---|
+| `(348,690)-(538,734)` | 0 | ANNULER → fermer la fenêtre |
+| | 1, 2 | RETOUR → vue − 1 |
+| | 3 | RETOUR → vue 2 (la copie est finie) |
+| | 4 | FERMER → fermer la fenêtre |
+| `(902,690)-(1092,734)` | 0, 1 | SUIVANT → vue + 1 |
+| | 2 | INSTALLER → vue 3, lance la copie |
+| | 3 | INSTALLER (la copie tourne déjà) |
+| | 4 | TERMINER → `lancer_rose()` puis fermer |
+| croix `(1078,10)-(1116,46)` | toutes | fermer la fenêtre |
+
+`lancer_rose()` fait `ShellExecuteW(NULL, "open", <dossier du setup>\rose.exe,
+"", <dossier du setup>, SW_SHOWNORMAL)`.
+
+### 8.3 Réduction du risque sur les boutons
+
+1. **Un seul déclenchement par clic** : `WM_LBUTTONDOWN` mémorise la zone
+   enfoncée dans `$st_pressed` ; `WM_LBUTTONUP` ne déclenche que si le
+   relâchement a lieu sur la MÊME zone. Un relâchement sans enfoncement est
+   ignoré.
+2. **État pressé visuel** : trois états peints (normal, survol, pressé) par
+   `pround_sel3` / `pfill_sel3`, avec des couleurs plus sombres. Les blocs
+   facultatifs sont MESURÉS (`mdebut`/`mfin`) : un premier jet avec des offsets
+   faux sautait au milieu d'une comparaison (attrapé par les captures).
+3. **Double clic** : style de classe `CS_DBLCLKS` ; le second clic arrive en
+   `WM_LBUTTONDBLCLK` (non traité) et son relâchement est ignoré faute de
+   `$st_pressed`.
+4. **Clics ignorés pendant la copie** : `$st_occupe = 1` pendant
+   l'installation ; après elle, `vider_souris()` vide la file des messages
+   souris accumulés (`PeekMessageW(&msg, NULL, 512, 522, PM_REMOVE)`) et remet
+   `$st_pressed` à zéro : un clic fait pendant la copie n'est pas rejoué.
+5. **Croix cliquable** : `WM_NCHITTEST` rendait `HTCAPTION` pour toute la barre
+   (y < 56) : Windows n'envoyait donc jamais `WM_LBUTTONUP` à la croix. La
+   plage x 1078..1116 de la croix rend désormais `HTCLIENT` (le reste de la
+   barre reste `HTCAPTION` pour le déplacement).
+6. `lpDirectory` de `ShellExecuteW` = dossier du setup (le lancement ne dépend
+   plus du répertoire courant).
+
+### 8.4 Preuves (Wine amd64 sous qemu, Xvfb, préfixe copié de `.preuve_exec_win`)
+
+Captures dans `/tmp/opencode/setup_ui4/captures/` (`final_nav`, `final_croix`,
+`kare_robustesse`, `kare_terminer2`, `kare_annuler`, `kare_alias3`,
+`planche_5_vues.png`, `planche_etats_bouton.png`).
+
+- **5 vues + aller-retour** (`final_nav`) : vue0 → 1 → 2 → RETOUR 1 → 2 →
+  INSTALLATION (copie simulée 4 s) → TERMINÉ → FERMER. Chaque capture après
+  clic change bien (`carte` = md5 de la zone carte : `71cb14cd`, `ab0cedca`,
+  `674cac63`, `a775eb4f`, `6dfb8bb1`).
+- **États du bouton SUIVANT** : normal `783e24c4`, survol `c239f330`,
+  pressé `7691f696` (trois rendus distincts).
+- **Croix** : survol `f21dce4f`, pressée `2e16b8de`, puis fenêtre fermée.
+- **ANNULER** (vue 0) : ferme la fenêtre.
+- **TERMINER** (vue 4) : ferme la fenêtre.
+- **Anti double déclenchement** (`kare_robustesse`, A/B avec l'exe d'origine
+  `ui3.exe`) : DOWN sur la carte puis UP sur SUIVANT → l'ancien code navigue
+  (clic fantôme), le nouveau ne fait rien ; UP seul sur SUIVANT → idem
+  (l'ancien navigue) ; DOWN sur SUIVANT puis UP ailleurs → aucun des deux ne
+  navigue ; clic normal → vue 1.
+- **Verrou de copie** : pendant les 4 s de copie simulée, trois clics (SUIVANT,
+  RETOUR, croix) sont tirés ; après la copie la fenêtre est toujours en vue
+  TERMINÉ, rien n'a été rejoué.
+- **Kare visible** : alias fontconfig ci-dessus ; le build sans `FONT 2` rend
+  la même chose que le build avec, sous Wine, faute de famille Kare
+  sélectionnable par ce Wine.
+
+### 8.5 Ce qui n'a pas pu être prouvé sous ce Wine (honnêtement)
+
+- **La vraie copie** (téléchargements `URLMON`) plante sous ce Wine ; la
+  variante de preuve (`src_preuve.rose`, seule différence) simule sa durée par
+  `Sleep(4000)`. Le diff de la variante est `preuve.diff`.
+- **`cstat()` pendant la copie** (UpdateWindow imbriqué) fait tomber ce Wine :
+  reproduit à l'identique avec l'exe d'origine `ui3.exe`, donc **préexistant**,
+  pas causé par ce diff. La variante de preuve n'utilise que `invalider()`.
+- **Le lancement effectif de rose.exe par TERMINER** : `ShellExecuteW` ne crée
+  pas de processus sous ce Wine (aucun `CreateProcess` dans la trace
+  `+process`), et les processus lancés par Wine y meurent en SIGSEGV (y compris
+  `explorer.exe`). Le câblage (bouton → `lancer_rose` → `fermer`) est prouvé par
+  la fermeture de la fenêtre, pas par l'ouverture de rose.exe.
+
+### 8.6 Reproduire
+
+```sh
+cd /tmp/opencode/setup_ui4
+python3 tools/make_preuve.py          # src_preuve.rose = src + copie simulée
+tools/build.sh tous                  # C0 fix25.elf sous systemd-run -p MemoryMax=4G
+FONTCONFIG_FILE=$PWD/preuve/fontconfig.conf \
+  python3 tools/xsession.py build/rose-setup-preuve.exe captures/final_nav preuve/nav.scenario
+```
+
+### 8.7 Diff prêt à appliquer
+
+`/tmp/opencode/setup_ui4/setup_ui4.diff` (297 lignes, +124 / −24) s'applique à
+`compilateur/pe_stub_ressources.rose` :
+
+```sh
+cd <dépôt>
+patch -p1 < /tmp/opencode/setup_ui4/setup_ui4.diff
+```
+
+Puis recompiler par C0 (`rir` puis `aot-rir`) et regénérer le PE du Setup.
