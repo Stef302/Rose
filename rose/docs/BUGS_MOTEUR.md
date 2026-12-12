@@ -804,3 +804,374 @@ Colonnes : Oracle = rose 0.1.93 Rust ; Self = fix25.elf (mode par défaut) ;
 | `nb_arguments` | out=2⏎ | out=2⏎ | out=3⏎ |
 | `argument_0` | out=aa⏎ | out=aa⏎ | out=/tmp/opencode/audit_prim/cases/case.… |
 | `argument_1` | out=bb⏎ | out=bb⏎ | out=aa⏎ |
+
+---
+
+# Réparation des 7 bugs prioritaires de l'audit (moteur_complet.rose) — 12/12/2026
+
+**Périmètre.** Correctifs de `compilateur/moteur_complet.rose` uniquement, un par
+un, dans l'ordre de gravité du rapport d'audit. Aucun fichier du dépôt n'est
+modifié : les copies de travail et les diffs sont dans `/tmp/opencode/repare/`
+(`diffs/` = un diff par bug, appliqués ensemble ils reproduisent exactement
+`src/moteur_repare.rose`, vérifié par `patch`).
+
+**Moteurs.** C0 = `/home/clausake/.local/share/opencode/rose-release-0198-build/fix25.elf`
+(0.1.98, moteur auto-hébergé) ; oracle = `/home/clausake/Stefan/ROSE/rose/target/release/rose`
+(0.1.93 Rust, fiable sauf mention contraire). Toutes les mesures sous
+`systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`.
+
+**Preuve.** Le moteur réparé a été reconstruit depuis la copie corrigée avec
+`scripts/build_shards.sh` (4 shards, C0 = fix25). Pour chaque bug : programme de
+reproduction, sortie AVANT (fix25), cause, diff, sortie APRÈS (moteur réparé) et
+attendu. Les fonctions pures ont en plus été extraites du moteur et exécutées
+telles quelles (preuve locale avant le build, `precheck/math_test2.rose`).
+
+**Piège du cache de résultat.** Le moteur mémoïse la sortie dans
+`/tmp/opencode/trace_v3_<hash-source>-<args>.txt` : la clé est la SOURCE et les
+arguments, PAS le binaire du moteur. Deux moteurs différents relançant la même
+source relisent donc la sortie du premier (mesuré : après reconstruction, six
+des sept bugs semblaient « non corrigés »). Toutes les mesures d'ici utilisent
+des copies salées d'un commentaire unique par moteur et par test.
+
+---
+
+## 1. `rat_dec` : tout négatif non entier affiché faux (bug PARTAGÉ avec l'oracle)
+
+### Repro
+
+```rose
+>> -1/2
+>> -1/10
+>> -35/8
+>> 1/2
+>> 1/10
+>> 35/8
+```
+
+| Moteur | Sortie |
+|---|---|
+| fix25 | `-1.5  -1.1  -5.375  0.5  0.1  4.375` |
+| oracle 0.1.93 | **identique** (même bug) |
+| attendu (maths) | `-0.5  -0.1  -4.375  0.5  0.1  4.375` |
+| moteur réparé | `-0.5  -0.1  -4.375  0.5  0.1  4.375` |
+
+### Cause
+
+`rat_dec` retire le signe, calcule `ip = |num| / den`, puis ajoute 1 quand le
+signe est négatif et le reste non nul :
+
+```rose
+si ($sgn != "" et $fp_rem != 0) { $fp_ip = $fp_ip + 1 }   # voie rapide
+si ($sgn != "" et $rem != "0") { $ip = badd($ip, "1") }    # voie bigint
+```
+
+`-1/2` devient ainsi `-(0+1).5 = -1.5`. La partie entière de la valeur absolue
+est pourtant déjà le quotient tronqué : le signe se préfixe séparément.
+
+### Correctif (`diffs/01_rat_dec.diff`)
+
+Suppression des deux lignes `+1` (voie rapide entière et voie bigint).
+
+### Preuve
+
+L'oracle étant lui-même faux ici, la preuve est mathématique + locale sur le
+MÊME moteur (`precheck/preuve_rat_dec.rose`, anciennement vs corrigé) :
+
+```
+attendu -0.1   ancien -1.1   corrigé -0.1
+attendu -0.5   ancien -1.5   corrigé -0.5
+attendu -4.375 ancien -5.375 corrigé -4.375
+attendu 0.1    ancien 0.1    corrigé 0.1
+attendu 4.375  ancien 4.375  corrigé 4.375
+```
+
+---
+
+## 2. `supprimer(table, clé)` DÉTRUIT la variable (perte de données)
+
+### Repro
+
+```rose
+$t = table()
+inserer($t, "a", 1)
+inserer($t, "b", 2)
+supprimer($t, "a")
+>> type($t)
+>> longueur($t)
+>> cle_existe($t, "a")
+>> cle_existe($t, "b")
+supprimer($t, "z")
+>> type($t)
+>> longueur($t)
+>> supprimer($t, "b")
+```
+
+| Moteur | Sortie |
+|---|---|
+| fix25 | `vide 0 faux faux vide 0` (table et clé `b` PERDUES) |
+| oracle | `table 1 faux vrai table 1 vrai` |
+| moteur réparé | `table 1 faux vrai table 1 vrai` |
+
+### Cause
+
+`call_prim` n'a aucune branche `supprimer` : elle rend `v:` (vide). Or
+`exec_ops` traite `supprimer` comme une mutation : il ÉCRIT la valeur de retour
+dans la variable (`write_var(... $vv)`). La table est écrasée par le vide.
+
+### Correctif (`diffs/02_supprimer.diff`)
+
+- `tab_del(t, clé)` : même parcours que `tab_set`, mais la paire trouvée est
+  omise et le compte décrémenté ;
+- `call_prim` : branche `supprimer` rend le BOOLÉEN de l'oracle (`vrai` si la
+  clé existait, `faux` sinon) pour le contexte expression ;
+- `exec_ops` : pour une instruction `supprimer($var, clé)` seule, la variable
+  reçoit la table DIMINUÉE (`tab_del`), jamais le booléen. Sur une liste (que
+  l'oracle refuse) plus rien n'est détruit.
+
+### Preuve
+
+`tab_del`/`tab_set`/`tab_get`/`tab_has` extraits du moteur et exécutés sur
+fix25 (`precheck/tab_test2.rose`) : table de 40 clés, suppression d'une clé du
+milieu puis de la première et de la dernière, longueur et présence vérifiées,
+mêmes sorties que l'oracle.
+
+---
+
+## 3. Comparaison de listes et de tables : TOUJOURS égales
+
+### Repro
+
+```rose
+>> [1,2] == [1,3]
+>> [1,2] != [1,3]
+>> [1,2] == [1,2]
+>> [1,2] == [1,2,3]
+```
+
+| Moteur | Sortie |
+|---|---|
+| fix25 | `vrai faux vrai vrai` |
+| oracle | `faux vrai vrai faux` |
+| moteur réparé | `faux vrai vrai faux` |
+
+### Cause
+
+`val_cmp` ne traite que `i/s/b` et les numériques ; tout autre tag retombe sur
+`retour 0`, donc « égal ».
+
+### Correctif (`diffs/03_comparaison_listes_tables.diff`)
+
+- listes : longueurs, puis `val_cmp` récursif élément par élément ;
+- tables : longueurs, puis pour chaque clé (`tab_cle_at`) présence dans
+  l'autre table et `val_cmp` des valeurs ;
+- types différents : non égaux (au lieu de 0).
+
+---
+
+## 4. Littéral flottant négatif en argument émis `(f --0.5)`
+
+### Repro
+
+```rose
+>> abs(-0.5)
+>> partie_entiere(-0.5)
+>> chaine(-0.5)
+>> entier(-3.9)
+```
+
+| Moteur | Sortie |
+|---|---|
+| fix25 | `0  0  0/2  -4.9` |
+| oracle | `0.5  -1  -0.5  -3` |
+| moteur réparé | `0.5  -1  -0.5  -3` |
+
+### Cause
+
+`lsrc_em_ast_expr` préfixait par `-` même quand le texte replié portait déjà le
+signe : `-0.5` → `(f --0.5)`. Le second moins est un artefact d'émission (ce
+n'est pas `-(-0.5) = +0.5`). `chaine()` exposait en plus la représentation
+interne `0/2`/`7/2` au lieu du format décimal.
+
+### Correctif (`diffs/04_litteral_flottant_negatif.diff`)
+
+- n'ajouter `-` que si le texte replié n'en a pas déjà un ;
+- `chaine(flottant)` passe par `val_str` (format décimal).
+
+---
+
+## 5. `entier()` ne tronque pas
+
+### Repro
+
+```rose
+>> entier(3.9)
+>> entier(7/2)
+>> entier(-3.9)
+>> entier("3.9")
+>> partie_entiere(-3.9)
+```
+
+| Moteur | Sortie |
+|---|---|
+| fix25 | `3.9  3.5  -4.9  3.9  0` |
+| oracle | `3  3  -3  3  -4` |
+| moteur réparé | `3  3  -3  3  -4` |
+
+### Cause
+
+`call_prim` faisait `vi(bnorm(vpay(v)))` : `bnorm("39/10")` reste `39/10`,
+étiqueté entier et affiché comme un rationnel.
+
+### Correctif (`diffs/05_entier_troncature.diff`)
+
+`ent_tronc(v)` ramène la valeur à un rationnel `num/den` (tags `r/f`, `i` portant
+`p/q`, chaîne décimale via `vf`), puis `q = bdiv(num, den)` (PLANCHER) et
+`q + 1` si `num < 0` et reste non nul = TRONCATURE vers zéro. `partie_entiere`
+garde le plancher (oracle : `entier(-3.9) = -3`, `partie_entiere(-3.9) = -4`).
+
+---
+
+## 6. `puissance`/`^` faux et `fibonacci` décalé d'un cran
+
+### Repro
+
+```rose
+>> puissance(2,-1)
+>> 2^-1
+>> puissance(2.5,2)
+>> 2.5^2
+>> (1/2)^2
+>> 2^10
+>> 10^-3
+```
+
+| Moteur | Sortie |
+|---|---|
+| fix25 | `0  0  242064  242064  0.25  1024  0` |
+| oracle | `0.5  0.5  6.25  6.25  1  1024  0.001` |
+| attendu (maths) | `0.5  0.5  6.25  6.25  0.25  1024  0.001` |
+| moteur réparé | `0.5  0.5  6.25  6.25  0.25  1024  0.001` |
+
+```rose
+>> fibonacci(3)
+>> fibonacci(4)
+>> fibonacci(10)
+```
+
+| Moteur | Sortie |
+|---|---|
+| fix25 | `1  2  34` |
+| oracle | `2  3  55` |
+| moteur réparé | `2  3  55` |
+
+### Cause
+
+- `val_pow` : `bpow(vpay($a), entier(rat_dec($b)))`. `vpay(2.5) = "5/2"` est
+  lu par `bpow` comme des CHIFFRES décimaux (`242064`) ; `bpow` rend `0` dès
+  `n < 0`. De plus le dispatch de `^` court-circuitait `val_pow` pour un
+  exposant entier.
+- `fib_big` : `k = 2` alors que `(a,b) = (0,1)` à cet instant = `fib(1)` : la
+  boucle faisait `n-2` itérations = `fib(n-1)`.
+
+### Correctif (`diffs/06_puissance.diff`, `diffs/06b_fibonacci.diff`)
+
+- `val_pow` raisonne sur `n/d` : `(n/d)^k = n^k/d^k`, inverse si `k < 0`,
+  `0^négatif` = erreur explicite ; exposant fractionnaire `p/q` : racine
+  q-ième EXACTE si elle existe (`4^0.5 = 2`), sinon erreur explicite (aucune
+  approximation cachée) ;
+- le dispatch `^` appelle toujours `val_pow` ;
+- `fib_big` démarre à `k = 1`.
+
+---
+
+## 7. `afficher()` : no-op silencieux
+
+### Repro
+
+```rose
+afficher("a")
+afficher("b")
+afficher(1)
+```
+
+| Moteur | Sortie |
+|---|---|
+| fix25 | (rien) |
+| oracle | `a` `b` `1` |
+| moteur réparé | `a  b  1` |
+
+### Cause
+
+Aucune branche `afficher` dans `call_prim` : la primitive retombe sur
+`retour "v:"`.
+
+### Correctif (`diffs/07_afficher.diff`)
+
+`si ($name == "afficher") { si ($n >= 1) { show($a[1]) }; retour "v:" }`
+(`show` est l'op dédiée utilisée par `>>`).
+
+---
+
+## Parité `tests_selfhost` (144 sources)
+
+Moteur de référence = `base_engine.elf`, reconstruit depuis
+`compilateur/moteur_complet.rose` NON modifié de l'arbre courant (même C0,
+même `scripts/build_shards.sh`, même plafond mémoire), pour attribuer les
+écarts aux seuls correctifs et non aux différences déjà présentes entre
+fix25 et l'arbre courant.
+
+Mesure (sources salées, cache de résultat contourné) :
+
+```
+TOTAL 144 ok=138 diverge=6 bloque=0
+```
+
+Les 6 divergences sont TOUTES l'affichage des rationnels négatifs, c'est-à-dire
+le bug 1 corrigé (les 144 tests s'exécutent, rc identique) :
+
+| test | avant (base) | après (réparé) | attendu (maths) |
+|---|---|---|---|
+| t07_rationnel_neg | `-3.[3]` | `-2.[3]` | `-7/3 = -2.[3]` |
+| t23_div | `-4.5` | `-3.5` | `-7/2 = -3.5` |
+| t241_rat_neg_calcul | `-3.[3]`, `-1.[428571]` | `-2.[3]`, `-0.[428571]` | `-7/3`, `3/-7` |
+| g5b511_rat_calc_negatif | `…334.[3]`, `…910.[09]` | `…333.[3]`, `…909.[09]` | quotient tronqué |
+| g5b606_rat_litteraux | `-…715.[285714]` | `-…714.[285714]` | idem |
+| t242_rat_litteraux_grands | `-…715.[285714]` | `-…714.[285714]` | idem |
+
+Hors correctifs : `t35_factorielle` diverge entre fix25 et l'arbre courant
+(fix25 : `20! = 2432902008176640000` juste ; arbre courant ET moteur réparé :
+`127058998962946048` = `20! mod 2^60`). Vérifié sur les deux moteurs de
+l'arbre (base et réparé), c'est une régression PRÉEXISTANTE de l'arbre
+courant, sans lien avec ces correctifs ; hors périmètre.
+
+## Annexe : preuves complémentaires (cas étendus)
+
+`/tmp/opencode/repare/sale/etendu.rose` (mêmes correctifs, autres cas) :
+
+| expression | fix25 | réparé | attendu (maths) |
+|---|---|---|---|
+| `-1/3` | `-1.[3]` | `-0.[3]` | `-0.[3]` |
+| `-123456789012345678901/7` | `-…272.[571428]` | `-…271.[571428]` | quotient tronqué |
+| `[[1],[2,3]] == [[1],[2,4]]` | `vrai` | `faux` | `faux` |
+| `$ta == $tc` (tables, valeurs ≠) | `vrai` | `faux` | `faux` |
+| `$ta == $tb` (tables, ordre ≠) | `vrai` | `vrai` | `vrai` (ordre indifférent) |
+| `entier(123456789012345678901/7)` | `…271.[571428]` | `…271` | troncature |
+| `entier(-0.999)` | `-1.999` | `0` | `0` |
+| `entier("2.5e3")` | `2.5e3` | `2500` | `2500` |
+| `(-2)^-3` | `0` | `-0.125` | `-0.125` |
+| `(4/9)^0.5` | `1` | `0.[6]` | `2/3` |
+| `(8/27)^(1/3)` | `1` | `0.[6]` | `2/3` |
+| `fibonacci(20)` | `4181` | `6765` | `6765` |
+
+Artefacts (tous sous `/tmp/opencode/repare/`) :
+
+| Élément | Chemin |
+|---|---|
+| Un diff par bug (appliqués ensemble = source réparée) | `diffs/*.diff` |
+| Source réparée complète | `src/moteur_repare.rose` |
+| Moteur réparé (ELF) | `engine_repare.elf` |
+| Moteur de référence de l'arbre courant | `base_engine.elf` |
+| Programmes de reproduction | `repro/b*.rose` |
+| Sorties avant/après/oracle | `avant/`, `apres/`, `preuves/comparaison2.txt` |
+| Preuve locale des fonctions pures (extraites, exécutées sur fix25) | `precheck/math_test2.rose`, `preuves/precheck_math.txt` |
+| Parité 144 tests | `parite_base_vs_repare_final/` |

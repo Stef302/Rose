@@ -3161,8 +3161,10 @@ fn lsrc_em_ast_expr($i: entier,
   # deux moins (ex. `moitie(-2.5)` -> `(f --2.5)`).
   si ($vue != "0" et $kd == "uni" et $op0 == "-" et lsrc_vue_flag($vue) == "1") {
     $un = lsrc_vue_texte($vue)
-    si (longueur($un) > 0 et ordre($un[0]) == 45) { retour "(f -" + $un + ")" }
-    retour "(f " + $un + ")"
+    # FIX double moins : le texte replié porte DÉJÀ le signe pour un négatif
+    # (-0.5) ; ne pas le préfixer une seconde fois ((f --0.5) donnait 0/2).
+    si (longueur($un) > 0 et ordre($un[0]) == 45) { retour "(f " + $un + ")" }
+    retour "(f -" + $un + ")"
   }
   # `-1` source : le moteur Rust garde le drapeau neg ET le texte replié
   # (déjà signé) -> `(n --1)`. Double négation repliée -> `(n 1)`.
@@ -5473,7 +5475,9 @@ fn rat_dec($v: chaine) -> chaine {
     si ($fp_di > 0) {
       $fp_ip = $fp_ni ÷ $fp_di
       $fp_rem = $fp_ni % $fp_di
-      si ($sgn != "" et $fp_rem != 0) { $fp_ip = $fp_ip + 1 }
+      # FIX rat_dec : la partie entière est le quotient TRONQUÉ de la valeur
+      # absolue ; le signe est préfixé séparément. Ajouter 1 pour un négatif
+      # non entier donnait -1.5 au lieu de -0.5 (bug partagé avec l'oracle).
       si ($fp_rem == 0) { retour $sgn + chaine($fp_ip) }
       $fp_vu = [0]
       $fp_digs = ""
@@ -5508,7 +5512,7 @@ fn rat_dec($v: chaine) -> chaine {
   $ip = bdiv($nn, $d)
   $ip = babs($ip)
   $rem = bmod($nn, $d)
-  si ($sgn != "" et $rem != "0") { $ip = badd($ip, "1") }
+  # FIX rat_dec : pas de +1 pour un négatif non entier (voir voie rapide).
   si ($rem == "0") { retour $sgn + $ip }
   $seen = [""]
   $digs = ""
@@ -5771,6 +5775,29 @@ fn tab_has($t: chaine, $k: chaine) -> booleen {
   retour faux
 }
 
+fn tab_cle_at($t: chaine, $ix: entier) -> chaine {
+  # Clé de la ix-ième paire (0-based) ; « v: » hors bornes. La table est
+  # « t:<n>| » suivi de paires <len>:<clé>|<len>:<valeur>|.
+  $N = longueur($t)
+  $n = num_at($t, 2)
+  si ($n < 0 ou $ix < 0 ou $ix >= $n) { retour "v:" }
+  $p = 2 + longueur(chaine($n)) + 1
+  $k = 0
+  tant_que ($k < $ix) {
+    $lk = num_at($t, $p)
+    si ($lk < 0) { retour "v:" }
+    $p = $p + longueur(chaine($lk)) + 1 + $lk + 1
+    $lv = num_at($t, $p)
+    si ($lv < 0) { retour "v:" }
+    $p = $p + longueur(chaine($lv)) + 1 + $lv + 1
+    $k = $k + 1
+  }
+  $lk = num_at($t, $p)
+  si ($lk < 0) { retour "v:" }
+  $q = $p + longueur(chaine($lk)) + 1
+  retour sous_chaine($t, $q, $q + $lk)
+}
+
 fn tab_set($t: chaine, $k: chaine, $v: chaine) -> chaine {
   $N = longueur($t)
   $n = num_at($t, 2)
@@ -5843,6 +5870,80 @@ fn tab_set($t: chaine, $k: chaine, $v: chaine) -> chaine {
   joindre($mor, item_enc($k))
   joindre($mor, item_enc($v))
   retour "t:" + chaine($cnt + 1) + "|" + tv_join($mor)
+}
+
+fn tab_del($t: chaine, $k: chaine) -> chaine {
+  # Même parcours que tab_set, mais la paire trouvée est OMISE et le compte
+  # décrémenté (aucune paire ajoutée à la fin).
+  $N = longueur($t)
+  $n = num_at($t, 2)
+  si ($n < 0) { retour $t }
+  $q = 2 + longueur(chaine($n)) + 1
+  $mor = [""]
+  $cnt = $n
+  $lk = longueur($k)
+  $run = $q
+  tant_que ($q < $N) {
+    $fin = $q + 64
+    si ($fin > $N) { $fin = $N }
+    $x = sous_chaine($t, $q, $fin)
+    $m = longueur($x)
+    $d = 0
+    $avance = 0
+    $stop = 0
+    tant_que ($d < $m et $stop == 0) {
+      $d0 = $d
+      $e = $d
+      tant_que ($e < $m et ordre($x[$e]) >= 48 et ordre($x[$e]) <= 57) { $e = $e + 1 }
+      si ($e >= $m ou $e == $d) { $stop = 1 }
+      sinon {
+        $lkk = entier(sous_chaine($x, $d, $e))
+        $qk = $e + 1
+        si ($qk + $lkk >= $m) { $stop = 1 }
+        sinon {
+          $r = $qk + $lkk + 1
+          $e2 = $r
+          tant_que ($e2 < $m et ordre($x[$e2]) >= 48 et ordre($x[$e2]) <= 57) { $e2 = $e2 + 1 }
+          si ($e2 >= $m ou $e2 == $r) { $stop = 1 }
+          sinon {
+            $lv = entier(sous_chaine($x, $r, $e2))
+            $f = $e2 + 1 + $lv + 1
+            si ($f > $m) { $stop = 1 }
+            sinon {
+              $d = $f
+              $avance = $d
+              si ($lkk == $lk et sous_chaine($x, $qk, $qk + $lkk) == $k) {
+                $abs_deb = $q + $d0
+                $abs_fin = $q + $f
+                si ($abs_deb > $run) { joindre($mor, sous_chaine($t, $run, $abs_deb)) }
+                $run = $abs_fin
+                $cnt = $cnt - 1
+              }
+            }
+          }
+        }
+      }
+    }
+    si ($avance == 0) {
+      $lk2 = num_at($t, $q)
+      si ($lk2 < 0) { $q = $N } sinon {
+        $qk = $q + longueur(chaine($lk2)) + 1
+        $qv = $qk + $lk2 + 1
+        $lv = num_at($t, $qv)
+        $f = $qv + longueur(chaine($lv)) + 1 + $lv + 1
+        si ($lk2 == $lk et sous_chaine($t, $qk, $qk + $lk2) == $k) {
+          si ($q > $run) { joindre($mor, sous_chaine($t, $run, $q)) }
+          $run = $f
+          $cnt = $cnt - 1
+        }
+        $q = $f
+      }
+    } sinon {
+      $q = $q + $avance
+    }
+  }
+  si ($N > $run) { joindre($mor, sous_chaine($t, $run, $N)) }
+  retour "t:" + chaine($cnt) + "|" + tv_join($mor)
 }
 
 
@@ -5968,6 +6069,38 @@ fn val_cmp($a: chaine, $b: chaine) -> entier {
     si ($tb == "i") { $rb = rat_make(vpay($b), "1") }
     retour rat_cmp($ra, $rb)
   }
+  # FIX : listes et tables n'étaient comparées par AUCUNE branche -> retour 0
+  # (toujours égales : [1,2] == [1,3] rendait vrai).
+  si ($ta == "l" et $tb == "l") {
+    $na = lst_len($a)
+    $nb = lst_len($b)
+    si ($na < $nb) { retour -1 }
+    si ($na > $nb) { retour 1 }
+    $ix = 0
+    tant_que ($ix < $na) {
+      $c = val_cmp(lst_get($a, $ix), lst_get($b, $ix))
+      si ($c != 0) { retour $c }
+      $ix = $ix + 1
+    }
+    retour 0
+  }
+  si ($ta == "t" et $tb == "t") {
+    $na = tab_len($a)
+    $nb = tab_len($b)
+    si ($na < $nb) { retour -1 }
+    si ($na > $nb) { retour 1 }
+    $ix = 0
+    tant_que ($ix < $na) {
+      $k = tab_cle_at($a, $ix)
+      si (non tab_has($b, $k)) { retour 1 }
+      $c = val_cmp(tab_get($a, $k), tab_get($b, $k))
+      si ($c != 0) { retour $c }
+      $ix = $ix + 1
+    }
+    retour 0
+  }
+  # types différents : jamais égaux (au lieu du 0 « toujours égal »).
+  si ($ta != $tb) { retour 1 }
   retour 0
 }
 fn val_eq($a: chaine, $b: chaine) -> booleen { retour val_cmp($a, $b) == 0 }
@@ -6019,9 +6152,79 @@ fn val_mod($a: chaine, $b: chaine) -> chaine {
   si (vtag($a) == "i" et vtag($b) == "i") { retour vi(bmod(vpay($a), vpay($b))) }
   retour vi("0")
 }
+# FIX puissance/^ : racine q-ième ENTIÈRE exacte, ou -1. Bornée aux valeurs
+# natives sûres (pas de débordement du produit intermédiaire).
+fn racine_q_exacte($x: entier, $q: entier) -> entier {
+  si ($x < 0 ou $q < 1 ou $x > 1000000000000) { retour -1 }
+  si ($x < 2) { retour $x }
+  $lo = 0
+  $hi = $x
+  si ($hi > 1000000) { $hi = 1000000 }
+  $res = -1
+  tant_que ($lo <= $hi) {
+    $mid = ($lo + $hi) div 2
+    $pw = 1
+    $k = 0
+    tant_que ($k < $q et $pw <= $x) { $pw = $pw * $mid; $k = $k + 1 }
+    si ($pw == $x et $k == $q) { $res = $mid; $lo = $hi + 1 }
+    sinon si ($pw < $x) { $lo = $mid + 1 }
+    sinon { $hi = $mid - 1 }
+  }
+  retour $res
+}
 fn val_pow($a: chaine, $b: chaine) -> chaine {
-  $e = entier(rat_dec($b))
-  retour vi(bpow(vpay($a), $e))
+  # FIX : base ET exposant sont traités comme des rationnels exacts.
+  # Avant : bpow(vpay($a), entier(rat_dec($b))) traitait « 5/2 » comme des
+  # chiffres décimaux (puissance(2.5,2) = 242064) et rendait 0 pour un
+  # exposant négatif (2^-1 = 0).
+  $ta = vtag($a)
+  $tb = vtag($b)
+  $ra = $a
+  $rb = $b
+  si ($ta == "i" ou $ta == "g") { $ra = rat_make(vpay($a), "1") }
+  sinon si ($ta != "r" et $ta != "f") { retour vi("0") }
+  si ($tb == "i" ou $tb == "g") { $rb = rat_make(vpay($b), "1") }
+  sinon si ($tb != "r" et $tb != "f") { retour vi("0") }
+  $en = rat_num($rb)
+  $ed = rat_den($rb)
+  si ($ed == "1") {
+    # exposant entier k : (n/d)^k = n^k / d^k, inverse si k < 0.
+    $neg = faux
+    si (longueur($en) > 0 et sous_chaine($en, 0, 1) == "-") { $neg = vrai; $en = babs($en) }
+    $ane = entier($en)
+    $pn = bpow(rat_num($ra), $ane)
+    $pd = bpow(rat_den($ra), $ane)
+    si ($neg) {
+      si ($pn == "0") {
+        ecrire_bytes("/dev/stderr", "Rose : erreur — 0^exposant négatif\n")
+        quitter(1)
+        retour vi("0")
+      }
+      retour rat_make($pd, $pn)
+    }
+    retour rat_make($pn, $pd)
+  }
+  # exposant fractionnaire p/q : racine q-ième EXACTE si elle existe, sinon
+  # erreur EXPLICITE (aucune approximation déguisée en résultat).
+  $q = entier($ed)
+  $p = entier($en)
+  $negp = faux
+  si ($p < 0) { $negp = vrai; $p = 0 - $p }
+  $sn = rat_num($ra)
+  $sd = rat_den($ra)
+  si (longueur($sn) <= 12 et longueur($sd) <= 12) {
+    $rn = racine_q_exacte(entier($sn), $q)
+    $rd = racine_q_exacte(entier($sd), $q)
+    si ($rn >= 0 et $rd > 0) {
+      $pn = bpow(chaine($rn), $p)
+      $pd = bpow(chaine($rd), $p)
+      si ($negp) { retour rat_make($pd, $pn) }
+      retour rat_make($pn, $pd)
+    }
+  }
+  ecrire_bytes("/dev/stderr", "Rose : erreur — puissance : exposant fractionnaire non exact " + rat_pay($ra) + "^" + rat_pay($rb) + "\n")
+  quitter(1)
+  retour vi("0")
 }
 fn val_neg($a: chaine) -> chaine {
   $t = vtag($a)
@@ -6098,9 +6301,47 @@ fn vf($s: chaine) -> chaine {
 fn fib_big($n: entier) -> chaine {
   si ($n <= 0) { retour "0" }
   si ($n <= 2) { retour "1" }
-  $a = "0"; $b = "1"; $k = 2
+  $a = "0"; $b = "1"; $k = 1
   tant_que ($k < $n) { $c = badd($a, $b); $a = $b; $b = $c; $k = $k + 1 }
   retour $b
+}
+# FIX entier() : conversion vers entier = TRONCATURE vers zéro, pas un simple
+# bnorm (qui laissait « 39/10 » étiqueté entier et affiché 3.9). partie_entiere
+# reste le PLANCHER (oracle : entier(-3.9) = -3, partie_entiere(-3.9) = -4).
+fn est_nombre_decimal($s: chaine) -> booleen {
+  $i = 0
+  tant_que ($i < longueur($s)) {
+    $c = sous_chaine($s, $i, $i + 1)
+    si ($c == "." ou $c == "e" ou $c == "E") { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+fn ent_tronc($v: chaine) -> chaine {
+  $t = vtag($v)
+  $p = vpay($v)
+  $nn = ""
+  $dd = "1"
+  $num = faux
+  si ($t == "r" ou $t == "f") {
+    $nn = rat_num($v); $dd = rat_den($v); $num = vrai
+  } sinon {
+    # un rationnel peut être étiqueté « i » et porter « p/q » (piège CORR2)
+    $i = 0
+    tant_que ($i < longueur($p) et sous_chaine($p, $i, $i + 1) != "/") { $i = $i + 1 }
+    si ($i < longueur($p)) {
+      $nn = sous_chaine($p, 0, $i); $dd = sous_chaine($p, $i + 1, longueur($p)); $num = vrai
+    } sinon si ($t == "s" et est_nombre_decimal($p)) {
+      $w = vf($p)
+      $nn = rat_num($w); $dd = rat_den($w); $num = vrai
+    }
+  }
+  si (non $num) { retour bnorm($p) }
+  $q = bdiv($nn, $dd)
+  $rm = bmod($nn, $dd)
+  # bdiv est le PLANCHER : pour un négatif non entier, troncature = plancher + 1.
+  si ($rm != "0" et longueur($nn) > 0 et sous_chaine($nn, 0, 1) == "-") { $q = badd($q, "1") }
+  retour $q
 }
 # fact_big : brique d'ADAPTATION (chaine décimale <-> entier natif).
 # L'algorithme vit dans jardins/math.rose : factorielle_jardin.
@@ -6459,19 +6700,14 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
     $t = vtag($a[1])
     # PARITÉ t999 — `chaine(flottant("2"))` rend « 2 » dans le moteur Rust,
     # pas « 2/1 » : on retire le dénominateur trivial des flottants entiers.
-    si ($t == "f") {
-      $payf = rat_pay($a[1])
-      $sl = longueur($payf)
-      si ($sl >= 2 et sous_chaine($payf, $sl - 2, $sl) == "/1") {
-        retour vs(sous_chaine($payf, 0, $sl - 2))
-      }
-      retour vs($payf)
-    }
+    # FIX : un flottant garde son formatage décimal (val_str), pas sa
+    # représentation interne « 7/2 » (bug N : chaine(3.5) = 7/2).
+    si ($t == "f") { retour vs(val_str($a[1])) }
     si ($t == "r") { retour vs(rat_pay($a[1])) }
     si ($t == "n") { retour vs(vpay($a[1])) }
     retour vs(val_str($a[1]))
   }
-  si ($name == "entier") { si ($n < 1) { retour vi("0") }; retour vi(bnorm(vpay($a[1]))) }
+  si ($name == "entier") { si ($n < 1) { retour vi("0") }; retour vi(ent_tronc($a[1])) }
   si ($name == "flottant") { si ($n < 1) { retour "f:0/1" }; retour vf(vpay($a[1])) }
   si ($name == "partie_entiere") {
     si ($n < 1) { retour vi("0") }
@@ -6524,6 +6760,15 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
     si ($n < 3) { retour "v:" }
     si (vtag($a[1]) != "t") { retour $a[1] }
     retour tab_set($a[1], val_str($a[2]), $a[3])
+  }
+  # FIX supprimer : aucune branche -> « v: », que la mutation d'exec_ops
+  # écrivait dans la variable (la table était DÉTRUITE). Le retour est le
+  # booléen de l'oracle ; la suppression elle-même est faite par exec_ops
+  # (tab_del), car une table est une valeur immuable ici.
+  si ($name == "supprimer") {
+    si ($n < 2) { retour vb(faux) }
+    si (vtag($a[1]) != "t") { retour vb(faux) }
+    retour vb(tab_has($a[1], val_str($a[2])))
   }
   si ($name == "cle_existe" ou $name == "cle_presente") {
     si ($n < 2) { retour vb(faux) }
@@ -6635,6 +6880,9 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
   si ($name == "hasard" ou $name == "prng" ou $name == "hasard_systeme") { si ($n < 1) { retour vi("0") }; retour vi(chaine(hasard(entier(val_str($a[1]))))) }
   si ($name == "quitter") { si ($n >= 1) { quitter(entier(val_str($a[1]))) }; retour "v:" }
   si ($name == "afficher_erreur") { si ($n >= 1) { afficher_erreur(vpay($a[1])) }; retour "v:" }
+  # FIX afficher() : la primitive déclarée n'avait AUCUNE branche : no-op
+  # silencieux. show() est l'op dédiée (>> val_str($v)).
+  si ($name == "afficher") { si ($n >= 1) { show($a[1]) }; retour "v:" }
   retour "v:"
 }
 fn show($v: chaine) -> entier {
@@ -6728,10 +6976,7 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> entier {
     si ($op == "/") { $v = val_div($x, $y) }
     si ($op == "div" ou $op == "//") { $v = val_div_ent($x, $y) }
     si ($op == "%" ou $op == "mod") { $v = val_mod($x, $y) }
-    si ($op == "^") {
-      si (vtag($y) == "i") { $v = vi(bpow(vpay($x), entier(bnorm(vpay($y))))) }
-      sinon { $v = val_pow($x, $y) }
-    }
+    si ($op == "^") { $v = val_pow($x, $y) }
     si ($op == "<") { $v = vb(val_cmp($x, $y) < 0) }
     si ($op == "<=") { $v = vb(val_cmp($x, $y) <= 0) }
     si ($op == ">") { $v = vb(val_cmp($x, $y) > 0) }
@@ -8011,27 +8256,42 @@ fn exec_fn($m0: table, $base: entier, $fi: entier) -> liste<chaine> {
       }
       retour pack_ret("v:", $m)
     } sinon si ($kw == "expr") {
-      # mutation éventuelle : (app joindre/inserer (v nom) args)
+      # mutation éventuelle : (app joindre/inserer/supprimer (v nom) args)
       $mut = faux
       $mvar = ""
+      $mprim = ""
       $app = $st + 1
       si ($tok[$app] == "(" et ($tok[$app + 1] == "app") et
           ($tok[$app + 2] == "joindre" ou $tok[$app + 2] == "inserer" ou $tok[$app + 2] == "supprimer") et
           $tok[$app + 4] == "v") {
         $mut = vrai
+        $mprim = $tok[$app + 2]
         $mvar = $tok[$app + 5]
       }
       $old = ""
       si ($mut) { $old = read_var($m, $base, $fi, $mvar) }
-      eval_expr($app, $m, $base, $fi)
-      $vv = rc_val()
-      si ($mut) {
-        $m = write_var($m, $base, $fi, $mvar, $vv)
-        si (vtag($old) == "l") {
-          $z = 1
-          tant_que ($z < mem_sp($m)) {
-            si ($m[$z] == $old) { $m = mem_set($m, $z, $vv) }
-            $z = $z + 1
+      si ($mut et $mprim == "supprimer") {
+        # FIX : supprimer rend un BOOLÉEN ; l'écrire dans la variable la
+        # détruisait (table -> vide/vrai). On mute la variable avec la table
+        # diminuée. Liste : l'oracle refuse supprimer sur une liste, on ne
+        # détruit plus rien (avant : variable écrasée).
+        eval_expr($app + 7, $m, $base, $fi)
+        $cle_s = val_str(rc_val())
+        $cur = read_var($m, $base, $fi, $mvar)
+        si (vtag($cur) == "t") {
+          $m = write_var($m, $base, $fi, $mvar, tab_del($cur, $cle_s))
+        }
+      } sinon {
+        eval_expr($app, $m, $base, $fi)
+        $vv = rc_val()
+        si ($mut) {
+          $m = write_var($m, $base, $fi, $mvar, $vv)
+          si (vtag($old) == "l") {
+            $z = 1
+            tant_que ($z < mem_sp($m)) {
+              si ($m[$z] == $old) { $m = mem_set($m, $z, $vv) }
+              $z = $z + 1
+            }
           }
         }
       }
