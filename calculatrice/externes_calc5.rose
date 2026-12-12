@@ -1,0 +1,100 @@
+# externes_calc.rose -- fonctions fournies par le runtime C de la calculatrice.
+# Déclarations sans corps : l'abaissement RIR les traite comme EXTERNES
+# (ldr r3, [pc, #pool] ; blx r3 ; mot de pool relogé R_ARM_ABS32).
+@dll("", "") @sym("rc_pos")
+fn rc_pos() -> entier
+@dll("", "") @sym("rc_set")
+fn rc_set(p: entier) -> entier
+@dll("", "") @sym("rc_var_get")
+fn rc_var_get(c: entier) -> entier
+@dll("", "") @sym("rc_var_set")
+fn rc_var_set(c: entier, v: entier) -> entier
+@dll("", "") @sym("rc_emit")
+fn rc_emit(v: entier) -> entier
+@dll("", "") @sym("rc_err")
+fn rc_err(e: entier) -> entier
+@dll("", "") @sym("rc_erreur")
+fn rc_erreur() -> entier
+@dll("", "") @sym("rc_tick")
+fn rc_tick() -> entier
+@dll("", "") @sym("rc_dbg")
+fn rc_dbg(v: entier) -> entier
+# Runtime de valeurs (etape 1 : entiers etiquetes, chaines courtes, tables fixes).
+@dll("", "") @sym("rv_int")
+fn rv_int(n: entier) -> entier
+@dll("", "") @sym("rv_add")
+fn rv_add(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_sub")
+fn rv_sub(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_mul")
+fn rv_mul(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_div")
+fn rv_div(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_mod")
+fn rv_mod(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_est_zero")
+fn rv_est_zero(v: entier) -> entier
+@dll("", "") @sym("rv_lt")
+fn rv_lt(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_le")
+fn rv_le(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_gt")
+fn rv_gt(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_ge")
+fn rv_ge(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_eq")
+fn rv_eq(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_ne")
+fn rv_ne(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_truth")
+fn rv_truth(v: entier) -> entier
+@dll("", "") @sym("rv_str_debut")
+fn rv_str_debut() -> entier
+@dll("", "") @sym("rv_str_ajoute")
+fn rv_str_ajoute(c: entier) -> entier
+@dll("", "") @sym("rv_str_cree")
+fn rv_str_cree(debut: entier, len: entier) -> entier
+@dll("", "") @sym("rv_longueur")
+fn rv_longueur(v: entier) -> entier
+@dll("", "") @sym("rv_tab_debut")
+fn rv_tab_debut() -> entier
+@dll("", "") @sym("rv_tab_ajoute")
+fn rv_tab_ajoute(v: entier) -> entier
+@dll("", "") @sym("rv_tab_cree")
+fn rv_tab_cree(debut: entier, len: entier) -> entier
+@dll("", "") @sym("rv_index")
+fn rv_index(t: entier, ix: entier) -> entier
+# Etape 2 : recuperation d'arene (compactage aux frontieres d'instruction).
+@dll("", "") @sym("rv_recupere")
+fn rv_recupere() -> entier
+@dll("", "") @sym("rv_reclams")
+fn rv_reclams() -> entier
+# Etape 3 : fonctions utilisateur (cadres, retour).
+@dll("", "") @sym("rc_profondeur")
+fn rc_profondeur() -> entier
+@dll("", "") @sym("rc_fn_def")
+fn rc_fn_def(code: entier, debut: entier, paquet: entier) -> entier
+@dll("", "") @sym("rc_fn_existe")
+fn rc_fn_existe(nom: entier) -> entier
+@dll("", "") @sym("rc_fn_np")
+fn rc_fn_np(nom: entier) -> entier
+@dll("", "") @sym("rc_fn_debut")
+fn rc_fn_debut(nom: entier) -> entier
+@dll("", "") @sym("rc_arg_pose")
+fn rc_arg_pose(k: entier, v: entier) -> entier
+@dll("", "") @sym("rc_arg_lire")
+fn rc_arg_lire(k: entier) -> entier
+@dll("", "") @sym("rc_appel_entree")
+fn rc_appel_entree(nom: entier) -> entier
+@dll("", "") @sym("rc_appel_param")
+fn rc_appel_param(k: entier, v: entier) -> entier
+@dll("", "") @sym("rc_appel_sortie")
+fn rc_appel_sortie() -> entier
+@dll("", "") @sym("rc_retour")
+fn rc_retour(v: entier) -> entier
+@dll("", "") @sym("rc_retour_actif")
+fn rc_retour_actif() -> entier
+@dll("", "") @sym("rc_retour_valeur")
+fn rc_retour_valeur() -> entier
+@dll("", "") @sym("rc_retour_efface")
+fn rc_retour_efface() -> entier

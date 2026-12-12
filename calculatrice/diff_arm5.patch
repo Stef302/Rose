@@ -1,0 +1,289 @@
+diff -ruN diff_a/calculatrice/app4.rose diff_b/calculatrice/app4.rose
+--- diff_a/calculatrice/app4.rose	2026-12-12 11:50:04.721361896 +0100
++++ diff_b/calculatrice/app4.rose	2026-12-12 11:50:04.723126295 +0100
+@@ -169,6 +169,44 @@
+         }
+       }
+     }
++    # appel d'une fonction utilisateur : f(arg1, arg2) (etape 3)
++    si (rc_fn_existe($c) == 1) {
++      $qf = saute_depuis(script, n, $p + 1)
++      si (ch(script, $qf, n) == 40) {
++        avance($qf + 1)
++        $npf = rc_fn_np($c)
++        $kf = 0
++        saute_esp(script, n)
++        si (ch(script, pos(), n) != 41) {
++          tant_que ($kf < $npf) {
++            si ($kf > 0) {
++              $qq = pos()
++              si (ch(script, $qq, n) == 44) { avance($qq + 1) }
++            }
++            rc_arg_pose($kf, expr(script, n))
++            $kf = $kf + 1
++          }
++        }
++        saute_esp(script, n)
++        $qq = pos()
++        si (ch(script, $qq, n) == 41) { avance($qq + 1) }
++        $apres = pos()
++        rc_appel_entree($c)
++        $kf = 0
++        tant_que ($kf < $npf) {
++          rc_appel_param($kf, rc_arg_lire($kf))
++          $kf = $kf + 1
++        }
++        rc_retour_efface()
++        avance(rc_fn_debut($c))
++        bloc(script, n)
++        $rf = rc_retour_valeur()
++        rc_retour_efface()
++        rc_appel_sortie()
++        avance($apres)
++        retour postfixe(script, n, $rf)
++      }
++    }
+     avance($p + 1)
+     retour postfixe(script, n, rc_var_get($c))
+   }
+@@ -265,7 +303,10 @@
+         $fin = 1
+       }
+     }
+-    si ($fin == 0) { instruction(script, n) }
++    si ($fin == 0) {
++      instruction(script, n)
++      si (rc_retour_actif() == 1) { $fin = 1 }
++    }
+   }
+   retour 0
+ }
+@@ -281,6 +322,10 @@
+ }
+ 
+ fn instruction(script: liste<entier>, n: entier) -> entier {
++  # Etape 2 : entre deux instructions de premier niveau, aucune valeur n'est
++  # en vol : on peut compacter l'arène sur les seules racines (variables +
++  # sorties). Les boucles de premier niveau récupèrent à chaque itération.
++  si (rc_profondeur() == 0) { rv_recupere() }
+   si (rc_tick() == 1) {
+     avance(n)
+     retour 0
+@@ -289,6 +334,40 @@
+   $p = pos()
+   si ($p > n) { retour 0 }
+   $c = ch(script, $p, n)
++  # fn nom(p1, p2) { ... } : definition, le corps n'est pas execute
++  si ($c == 102 et ch(script, $p + 1, n) == 110) {
++    avance($p + 2)
++    saute_blanc(script, n)
++    $nom = ch(script, pos(), n)
++    avance(pos() + 1)
++    $q = pos()
++    $np = 0
++    $paq = 0
++    $mult = 1
++    tant_que ($q <= n et ch(script, $q, n) != 41) {
++      $cc = ch(script, $q, n)
++      si ($cc >= 97 et $cc <= 122 et $np < 3) {
++        $paq = $paq + $cc * $mult
++        $mult = $mult * 256
++        $np = $np + 1
++      }
++      $q = $q + 1
++    }
++    avance($q + 1)
++    saute_blanc(script, n)
++    $q2 = pos()
++    si (ch(script, $q2, n) == 123) {
++      rc_fn_def($nom * 16 + $np, $q2 + 1, $paq)
++      avance(sauter_bloc(script, n, $q2 + 1))
++    }
++    retour 0
++  }
++  # retour expr (dans un corps de fonction)
++  si ($c == 114 et ch(script, $p + 1, n) == 101 et ch(script, $p + 2, n) == 116) {
++    avance($p + 6)
++    rc_retour(expr(script, n))
++    retour 0
++  }
+   # >> expr
+   si ($c == 62) {
+     si (ch(script, $p + 1, n) == 62) {
+@@ -308,6 +387,7 @@
+       si (ch(script, $q, n) == 123) { avance($q + 1) }
+       si (rv_truth($cond) != 0) {
+         bloc(script, n)
++        si (rc_retour_actif() == 1) { retour 0 }
+         # un « sinon » qui suit le bloc exécuté est sauté
+         saute_blanc(script, n)
+         $r = pos()
+@@ -327,6 +407,7 @@
+           $q2 = pos()
+           si (ch(script, $q2, n) == 123) { avance($q2 + 1) }
+           bloc(script, n)
++          si (rc_retour_actif() == 1) { retour 0 }
+         }
+       }
+       retour 0
+@@ -342,6 +423,7 @@
+       si (ch(script, $q, n) == 123) { avance($q + 1) }
+       si (rv_truth($cond) != 0) {
+         bloc(script, n)
++        si (rc_retour_actif() == 1) { retour 0 }
+         avance($p)
+       } sinon {
+         avance(sauter_bloc(script, n, $q + 1))
+@@ -369,6 +451,7 @@
+   $p = 1
+   tant_que ($p <= n) {
+     instruction(script, n)
++    si (rc_retour_actif() == 1) { retour 0 }
+     $p = pos()
+   }
+   retour 0
+diff -ruN diff_a/calculatrice/runtime_valeurs.c diff_b/calculatrice/runtime_valeurs.c
+--- diff_a/calculatrice/runtime_valeurs.c	2026-12-12 11:50:04.722269032 +0100
++++ diff_b/calculatrice/runtime_valeurs.c	2026-12-12 11:50:04.724319478 +0100
+@@ -33,8 +33,13 @@
+ static int g_err;
+ static int g_pic_mots;
+ static int g_pic_obj;
++static int g_reclams;
++static int g_stage[RV_MOTS];   /* transit des elements de table */
++static int g_nstage;
+ 
+ extern int rc_err(int e);
++extern int rc_racines(int *buf, int max);
++extern void rc_racines_pose(int *buf, int n);
+ 
+ /* --- interrogation (mesure) --- */
+ int rv_mots_utilises(void) { return g_fin; }
+@@ -42,7 +47,7 @@
+ int rv_pic_mots(void) { return g_pic_mots; }
+ int rv_pic_objets(void) { return g_pic_obj; }
+ int rv_erreur(void) { return g_err; }
+-void rv_reset(void) { g_nobj = 0; g_fin = 0; g_err = 0; g_pic_mots = 0; g_pic_obj = 0; }
++void rv_reset(void) { g_nobj = 0; g_fin = 0; g_err = 0; g_pic_mots = 0; g_pic_obj = 0; g_reclams = 0; g_nstage = 0; }
+ 
+ /* --- encodage --- */
+ static int est_int(int v) { return (v & 1) == 0; }
+@@ -149,16 +154,25 @@
+   return encode(g_len[indice(v)]);
+ }
+ 
+-/* --- tables a capacite fixe --- */
+-int rv_tab_debut(void) { return g_fin; }
++/* --- tables a capacite fixe ---
++ * Les elements sont d'abord EMPILES dans une zone de transit : un element
++ * qui alloue (chaîne, table imbriquee) ne peut donc plus ecraser les mots
++ * deja ecrits pour la table en cours. rv_tab_cree recopie ensuite le bloc
++ * dans l'arene. La zone de transit est une pile : une table imbriquee
++ * depile ses propres elements avant que la table exterieure n'empile les siens.
++ */
++int rv_tab_debut(void) { return g_nstage; }
+ int rv_tab_ajoute(int v) {
+-  if (g_fin >= RV_MOTS) return faute(4);
+-  g_arene[g_fin++] = v;
+-  if (g_fin > g_pic_mots) g_pic_mots = g_fin;
++  if (g_nstage >= RV_MOTS) return faute(4);
++  g_stage[g_nstage++] = v;
+   return v;
+ }
+ int rv_tab_cree(int debut, int len) {
+-  int ix = nouvel_objet(2, debut, len);
++  int ix, k, off = g_fin;
++  if (g_fin + len > RV_MOTS) return faute(4);
++  for (k = 0; k < len; k++) g_arene[g_fin++] = g_stage[debut + k];
++  g_nstage = debut;              /* depile les elements de cette table */
++  ix = nouvel_objet(2, off, len);
+   if (g_fin > g_pic_mots) g_pic_mots = g_fin;
+   return poignee(ix);
+ }
+@@ -173,7 +187,6 @@
+   return g_arene[g_off[it] + i];
+ }
+ 
+-/* --- rendu texte d'une valeur (pour l'ecran / les captures) --- */
+ int rv_texte(int v, char *buf, int max) {
+   int n = 0, k;
+   if (est_int(v)) {
+@@ -196,3 +209,78 @@
+   if (n < max) buf[n++] = ']';
+   return n;
+ }
++
++/* --- etape 2 : recuperation d'arene -------------------------------------
++ *
++ * Appelee entre deux instructions de PREMIER niveau (profondeur d'appel 0),
++ * quand aucune valeur n'est en vol dans l'interpreteur : les seules valeurs
++ * vivantes sont les RACINES (variables a..z du cadre courant + sorties).
++ * Marquage des objets atteignables, compactage des descripteurs et des mots
++ * dans l'ordre des anciens indices (destination <= source, donc copie sure),
++ * traduction des poignees contenues dans les tables et dans les racines.
++ */
++#define RV_RACINES 58
++
++static int g_vivant[RV_OBJMAX];
++static int g_file[RV_OBJMAX];
++static int g_nouvel[RV_OBJMAX];
++static int g_noff[RV_OBJMAX];
++static int g_rac[RV_RACINES];
++
++static void marquer(int v) {
++  int t = 0;
++  if (est_int(v)) return;
++  { int ix = indice(v);
++    if (ix < 0 || ix >= g_nobj || g_vivant[ix]) return;
++    g_vivant[ix] = 1; g_file[t++] = ix; }
++  while (t) {
++    int ix = g_file[--t], k, o = g_off[ix], l = g_len[ix];
++    if (g_tag[ix] != 2) continue;
++    for (k = 0; k < l; k++) {
++      int e = g_arene[o + k];
++      if (!est_int(e)) {
++        int j = indice(e);
++        if (j >= 0 && j < g_nobj && !g_vivant[j]) {
++          g_vivant[j] = 1;
++          if (t < RV_OBJMAX) g_file[t++] = j;
++        }
++      }
++    }
++  }
++}
++
++int rv_recupere(void) {
++  int nrac, k, i, n = 0, fin = 0;
++  if (g_err) return 0;
++  nrac = rc_racines(g_rac, RV_RACINES);
++  for (k = 0; k < RV_OBJMAX; k++) { g_vivant[k] = 0; g_nouvel[k] = -1; }
++  for (k = 0; k < nrac; k++) marquer(g_rac[k]);
++  for (i = 0; i < g_nobj; i++) if (g_vivant[i]) {
++    g_nouvel[i] = n++;
++    g_noff[i] = fin;
++    fin += g_len[i];
++  }
++  for (i = 0; i < g_nobj; i++) if (g_vivant[i]) {
++    int o = g_off[i], l = g_len[i], d = g_noff[i], j;
++    if (g_tag[i] == 1) {
++      for (j = 0; j < l; j++) g_arene[d + j] = g_arene[o + j];
++    } else {
++      for (j = 0; j < l; j++) {
++        int e = g_arene[o + j];
++        g_arene[d + j] = est_int(e) ? e : poignee(g_nouvel[indice(e)]);
++      }
++    }
++  }
++  { int m = 0;
++    for (i = 0; i < g_nobj; i++) if (g_vivant[i]) {
++      g_tag[m] = g_tag[i]; g_off[m] = g_noff[i]; g_len[m] = g_len[i]; m++;
++    } }
++  g_fin = fin;
++  g_nobj = n;
++  g_reclams++;
++  for (k = 0; k < nrac; k++)
++    if (!est_int(g_rac[k])) g_rac[k] = poignee(g_nouvel[indice(g_rac[k])]);
++  rc_racines_pose(g_rac, nrac);
++  return g_fin;
++}
++int rv_reclams(void) { return g_reclams; }
