@@ -42,6 +42,8 @@ fn rv_sub(a: entier, b: entier) -> entier
 fn rv_mul(a: entier, b: entier) -> entier
 @dll("", "") @sym("rv_div")
 fn rv_div(a: entier, b: entier) -> entier
+@dll("", "") @sym("rv_div_ent")
+fn rv_div_ent(a: entier, b: entier) -> entier
 @dll("", "") @sym("rv_mod")
 fn rv_mod(a: entier, b: entier) -> entier
 @dll("", "") @sym("rv_est_zero")
