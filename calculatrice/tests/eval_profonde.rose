@@ -1,0 +1,3 @@
+fn f(x) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { si (x > 0) { retour f(x) } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
+>> f(1)
+>> 5
