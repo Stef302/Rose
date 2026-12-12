@@ -1,0 +1,5 @@
+# Mini Rose / Rose : les gros calculs viennent des jardins, pas du moteur.
+importer "jardins/math.rose"
+>> factorielle_jardin(10)
+>> factorielle_jardin(20)
+>> fibonacci_jardin(15)

@@ -1,0 +1,4 @@
+importer "jardins/formel.rose"
+>> fm_pgcd(84, 30)
+>> fm_isqrt(144)
+>> fm_rad_simplifier(72)
