@@ -1,0 +1,27 @@
+# jardins/tests/hachage_sha256.rose — vecteurs de référence SHA-256.
+# Le jardin hachage.rose contient désormais sh256 (délocalisé du moteur).
+# ⚠ sh256([]) (liste vide) BOUCLE SANS FIN dans le moteur 0.1.98 : bug
+#   préexistant constaté le 12/12/2026, non corrigé ici, donc non testé.
+importer "jardins/hachage.rose"
+
+fn octets(s: chaine) -> liste<entier> {
+  $l = [0 : entier]
+  $i = 0
+  tant_que ($i < longueur(s)) { joindre($l, ordre(s[$i])); $i = $i + 1 }
+  retour $l
+}
+
+fn verifier(nom: chaine, obtenu: chaine, attendu: chaine) {
+  si (obtenu == attendu) { >> "✓ " + nom }
+  sinon { >> "✗ " + nom + " : obtenu " + obtenu + ", attendu " + attendu }
+}
+
+verifier("sha256 abc",
+  sh256(octets("abc")),
+  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+verifier("sha256 hello",
+  sh256(octets("hello")),
+  "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+verifier("sha256 56 octets (2 blocs)",
+  sh256(octets("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")),
+  "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")

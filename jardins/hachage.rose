@@ -62,3 +62,248 @@ fn hachage_djb2_mod(s: chaine, m: entier) -> entier {
   si (m <= 0) { retour 0 }
   retour hachage_djb2(s) % m
 }
+
+# ══════════════════ SHA-256 pur Rose (délocalisé du moteur) ══════════════
+# Délocalisé depuis compilateur/moteur_complet.rose le 12/12/2026 : le
+# moteur garde l'appel, l'algorithme vit ici. Même code, mêmes noms sh_*.
+# Entrée : liste d'octets 0..255. Sortie : 64 caractères hexa minuscules.
+# ══════════════════ SHA-256 pur Rose (verification des paquets) ════════════
+# sha256_rose.rose — SHA-256 implemente en Rose PUR (aucune primitive crypto,
+# aucun appel a un binaire externe). Entrees : liste d'octets 0..255.
+# Sortie : chaine hexadecimale minuscule de 64 caracteres.
+#
+# Rose n'a pas d'operateurs bit a bit : ils sont calcules par divisions
+# successives sur des mots 32 bits non signes (arithmetique exacte).
+
+fn sh_p2($n: entier) -> entier {
+  $r = 1
+  $i = 0
+  tant_que ($i < $n) { $r = $r * 2; $i = $i + 1 }
+  retour $r
+}
+
+fn sh_and($a: entier, $b: entier) -> entier {
+  $x = $a
+  $y = $b
+  $p = 1
+  $r = 0
+  $i = 0
+  tant_que ($i < 32) {
+    si (($x - ($x div 2) * 2) == 1 et ($y - ($y div 2) * 2) == 1) { $r = $r + $p }
+    $x = $x div 2
+    $y = $y div 2
+    $p = $p * 2
+    $i = $i + 1
+  }
+  retour $r
+}
+
+fn sh_xor($a: entier, $b: entier) -> entier {
+  $x = $a
+  $y = $b
+  $p = 1
+  $r = 0
+  $i = 0
+  tant_que ($i < 32) {
+    $bx = $x - ($x div 2) * 2
+    $by = $y - ($y div 2) * 2
+    si ($bx != $by) { $r = $r + $p }
+    $x = $x div 2
+    $y = $y div 2
+    $p = $p * 2
+    $i = $i + 1
+  }
+  retour $r
+}
+
+fn sh_or($a: entier, $b: entier) -> entier {
+  $x = $a
+  $y = $b
+  $p = 1
+  $r = 0
+  $i = 0
+  tant_que ($i < 32) {
+    $bx = $x - ($x div 2) * 2
+    $by = $y - ($y div 2) * 2
+    si ($bx == 1 ou $by == 1) { $r = $r + $p }
+    $x = $x div 2
+    $y = $y div 2
+    $p = $p * 2
+    $i = $i + 1
+  }
+  retour $r
+}
+
+fn sh_not32($a: entier) -> entier { retour 4294967295 - $a }
+
+fn sh_rotr($a: entier, $n: entier) -> entier {
+  $p = sh_p2($n)
+  retour (($a div $p) + (($a - ($a div $p) * p) * sh_p2(32 - $n))) - ((($a div $p) + (($a - ($a div $p) * p) * sh_p2(32 - $n))) div 4294967296) * 4294967296
+}
+
+fn sh_shr($a: entier, $n: entier) -> entier { retour $a div sh_p2($n) }
+
+fn sh_add32($a: entier, $b: entier) -> entier {
+  $s = $a + $b
+  retour $s - ($s div 4294967296) * 4294967296
+}
+
+fn sh_s0($x: entier) -> entier { retour sh_xor(sh_xor(sh_rotr($x, 7), sh_rotr($x, 18)), sh_shr($x, 3)) }
+fn sh_s1($x: entier) -> entier { retour sh_xor(sh_xor(sh_rotr($x, 17), sh_rotr($x, 19)), sh_shr($x, 10)) }
+fn sh_cap0($x: entier) -> entier { retour sh_xor(sh_xor(sh_rotr($x, 2), sh_rotr($x, 13)), sh_rotr($x, 22)) }
+fn sh_cap1($x: entier) -> entier { retour sh_xor(sh_xor(sh_rotr($x, 6), sh_rotr($x, 11)), sh_rotr($x, 25)) }
+fn sh_ch($e: entier, $f: entier, $g: entier) -> entier {
+  retour sh_xor(sh_and($e, $f), sh_and(sh_not32($e), $g))
+}
+fn sh_maj($a: entier, $b: entier, $c: entier) -> entier {
+  retour sh_xor(sh_xor(sh_and($a, $b), sh_and($a, $c)), sh_and($b, $c))
+}
+
+fn sh_k() -> liste<entier> {
+  $k = [0,1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298]
+  retour $k
+}
+
+fn sh_h0() -> liste<entier> {
+  $h = [0,1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225]
+  retour $h
+}
+
+fn sh_hex8($x: entier) -> chaine {
+  $chiffres = "0123456789abcdef"
+  $v = $x
+  $s = ""
+  $i = 0
+  tant_que ($i < 8) {
+    $r = $v - ($v div 16) * 16
+    $s = sous_chaine($chiffres, $r, $r + 1) + $s
+    $v = $v div 16
+    $i = $i + 1
+  }
+  retour $s
+}
+
+# Une tournee : $h = 8 mots, $w = 64 mots (index 0 = sentinelle).
+fn sh_bloc($h: liste<entier>, $w: liste<entier>) -> liste<entier> {
+  $k = sh_k()
+  $a = $h[1]
+  $b = $h[2]
+  $c = $h[3]
+  $d = $h[4]
+  $e = $h[5]
+  $f = $h[6]
+  $g = $h[7]
+  $hh = $h[8]
+  $i = 1
+  tant_que ($i <= 64) {
+    $somme1 = sh_add32($hh, sh_add32(sh_cap1($e), sh_add32(sh_ch($e, $f, $g), sh_add32($k[$i], $w[$i]))))
+    $somme2 = sh_add32(sh_cap0($a), sh_maj($a, $b, $c))
+    $hh = $g
+    $g = $f
+    $f = $e
+    $e = sh_add32($d, $somme1)
+    $d = $c
+    $c = $b
+    $b = $a
+    $a = sh_add32($somme1, $somme2)
+    $i = $i + 1
+  }
+  $r = [0]
+  joindre($r, sh_add32($h[1], $a))
+  joindre($r, sh_add32($h[2], $b))
+  joindre($r, sh_add32($h[3], $c))
+  joindre($r, sh_add32($h[4], $d))
+  joindre($r, sh_add32($h[5], $e))
+  joindre($r, sh_add32($h[6], $f))
+  joindre($r, sh_add32($h[7], $g))
+  joindre($r, sh_add32($h[8], $hh))
+  retour $r
+}
+
+fn sh256($octets: liste<entier>) -> chaine {
+  $m = [0]
+  $i = 0
+  tant_que ($i < longueur($octets)) {
+    joindre($m, $octets[$i])
+    $i = $i + 1
+  }
+  $nbits = longueur($octets) * 8
+  joindre($m, 128)
+  tant_que ((longueur($m) - 1) % 64 != 56) { joindre($m, 0) }
+  $p = sh_p2(32)
+  $b7 = ($nbits div sh_p2(56)) - (($nbits div sh_p2(56)) div 256) * 256
+  $b6 = ($nbits div sh_p2(48)) - (($nbits div sh_p2(48)) div 256) * 256
+  $b5 = ($nbits div sh_p2(40)) - (($nbits div sh_p2(40)) div 256) * 256
+  $b4 = ($nbits div p) - (($nbits div p) div 256) * 256
+  $b3 = ($nbits div sh_p2(24)) - (($nbits div sh_p2(24)) div 256) * 256
+  $b2 = ($nbits div sh_p2(16)) - (($nbits div sh_p2(16)) div 256) * 256
+  $b1 = ($nbits div 256) - (($nbits div 256) div 256) * 256
+  $b0 = $nbits - ($nbits div 256) * 256
+  joindre($m, $b7)
+  joindre($m, $b6)
+  joindre($m, $b5)
+  joindre($m, $b4)
+  joindre($m, $b3)
+  joindre($m, $b2)
+  joindre($m, $b1)
+  joindre($m, $b0)
+  $h = sh_h0()
+  $debut = 1
+  tant_que ($debut < longueur($m)) {
+    $w = [0]
+    $j = 0
+    tant_que ($j < 16) {
+      $x = 0
+      $q = 0
+      tant_que ($q < 4) {
+        $x = $x * 256 + $m[$debut + $j * 4 + $q]
+        $q = $q + 1
+      }
+      joindre($w, $x)
+      $j = $j + 1
+    }
+    $j = 17
+    tant_que ($j <= 64) {
+      $i2 = $j - 2
+      $i7 = $j - 7
+      $i15 = $j - 15
+      $i16 = $j - 16
+      $p2 = $w[$i2]
+      $p7 = $w[$i7]
+      $p15 = $w[$i15]
+      $p16 = $w[$i16]
+      $v = sh_add32(sh_add32(sh_s1($p2), $p7), sh_add32(sh_s0($p15), $p16))
+      joindre($w, $v)
+      $j = $j + 1
+    }
+    $h = sh_bloc($h, $w)
+    $debut = $debut + 64
+  }
+  $out = ""
+  $i = 1
+  tant_que ($i <= 8) {
+    $out = $out + sh_hex8($h[$i])
+    $i = $i + 1
+  }
+  retour $out
+}
+
+# ══════════════════ TRANSPILE : emetteurs de texte JS / Python / C99 ══════
+# Noyau canonique : compilateur/emetteur_source.rose. Rose pur, aucun
+# etat global mutable, acces aux lignes BORNE (tx_ligne) : le backend G5
+# ne verifie pas les index hors bornes (segfault mesure).
+# emetteur_source.rose — noyau CANONIQUE des emetteurs de texte JS / Python / C99.
+#
+# Rose pur, sans dependance : lit un RIR (sortie de `rose rir prog.rose`) et
+# ecrit du code source lisible. Trois derives sont generes par substitution de
+# "js" : compilateur/emetteur_js.rose, emetteur_py.rose, emetteur_c99.rose.
+# Le meme noyau est incorpore au moteur C0 (prefixe tx_) pour `rose transpile`.
+#
+# Principe : chaque fonction Rose devient une machine a etats (`pc`) dans une
+# boucle `while (true)` / `while True`. Les sauts du RIR deviennent des
+# affectations de `pc` suivies d'un `continue` : cela couvre saut, saut_si_faux,
+# les boucles et les branches sans avoir a reconstruire des structures de
+# haut niveau. Le code est plus verbeux que celui de rose/src/transpile.rs,
+# mais il est SEMANTIQUEMENT EQUIVALENT et entierement produit en Rose.
+
+# ── utilitaires chaines ───────────────────────────────────────────────────
