@@ -1,0 +1,322 @@
+# mini_rose_texte.rose - affichage de TEXTE sur NumWorks SANS le trampoline EADK.
+#
+# Constat prouvé (bissection B/B2/B3 sur firmware 26.3.0) : c'est l'ACCÈS à
+# 0x90010030 (_userland_trampoline_address, où nwlink 1.0.0 fait pointer la
+# table de draw_string) qui remet la calculatrice à zéro. En revanche
+# `svc #20` (SVC_DISPLAY_PUSH_RECT_UNIFORM) fonctionne : l'app « B2 svc »
+# peint un rectangle rouge et rend la main proprement.
+# Donc ici chaque glyphe est peint en RECTANGLES PLEINS par svc #20, avec une
+# police bitmap 5x7 : une barre horizontale par plage de pixels allumés.
+#
+# Se concatène après les deux émetteurs, depuis la RACINE du dépôt :
+#   cat compilateur/emetteur_thumb_arm.rose compilateur/emetteur_nwa.rose \
+#       calculatrice/mini_rose_texte.rose > /tmp/opencode/mini_rose/prog.rose
+#   fix25.elf aot /tmp/opencode/mini_rose/prog.rose -o /tmp/opencode/mini_rose/prog
+#   /tmp/opencode/mini_rose/prog
+#
+# Entrées : calculatrice/mini_rose_texte.nwi (icône NWI, faite par
+#           `nwlink png-nwi` sur la rose officielle, fond noir, coins blancs).
+# Sorties : /tmp/opencode/mini_rose/{mini_rose,mini_svc,mini_hote}.nwa
+#
+# Trois variantes émises à partir du MÊME générateur :
+#   1. mini_rose.nwa : l'app livrée, dessine par svc #20 puis rend la main ;
+#   2. mini_svc.nwa  : même dessin svc, puis sortie (preuve qemu sans crash) ;
+#   3. mini_hote.nwa : dessine en ENREGISTRANT les rectangles en mémoire et
+#                      les écrit sur stdout (preuve qemu exacte des rectangles).
+
+$racine = ""
+$sortie = "/tmp/opencode/mini_rose/"
+
+# ── Police bitmap 5x7 ─────────────────────────────────────────────────────
+# Une ligne = un masque de 5 bits, bit 4 = pixel le plus à gauche.
+fn mr_glyphe($c: entier) -> liste<entier> {
+  si ($c == 32)  { retour [0, 0, 0, 0, 0, 0, 0] }        # espace
+  si ($c == 77)  { retour [17, 27, 21, 17, 17, 17, 17] } # M
+  si ($c == 82)  { retour [30, 17, 17, 30, 20, 18, 17] } # R
+  si ($c == 97)  { retour [0, 0, 14, 1, 15, 17, 15] }    # a
+  si ($c == 101) { retour [0, 0, 14, 17, 31, 16, 14] }   # e
+  si ($c == 105) { retour [4, 0, 12, 4, 4, 4, 14] }      # i
+  si ($c == 108) { retour [12, 4, 4, 4, 4, 4, 14] }      # l
+  si ($c == 109) { retour [0, 0, 26, 21, 21, 21, 21] }   # m
+  si ($c == 110) { retour [0, 0, 26, 21, 17, 17, 17] }   # n
+  si ($c == 111) { retour [0, 0, 14, 17, 17, 17, 14] }   # o
+  si ($c == 112) { retour [0, 26, 21, 21, 26, 16, 16] }  # p
+  si ($c == 114) { retour [0, 0, 22, 25, 16, 16, 16] }   # r
+  si ($c == 115) { retour [0, 0, 15, 16, 14, 1, 30] }    # s
+  si ($c == 116) { retour [4, 4, 31, 4, 4, 4, 3] }       # t
+  retour [31, 17, 17, 17, 17, 17, 31]                    # inconnu : cadre
+}
+
+# ── Générateurs de code Thumb ─────────────────────────────────────────────
+# Convention des registres pour mr_barre / mr_texte :
+#   r2 = couleur (movw posé une fois par texte)
+#   r5 = y << 16       (posé à chaque ligne)
+#   r6 = échelle << 16 (hauteur d'une barre, posée une fois par texte)
+#   r4 = curseur d'enregistrement (mode hôte seulement)
+
+# Une barre horizontale de largeur w à l'abscisse x.
+# mode 0 = EADK : svc #20 ; mode 1 = hôte : enregistre (r0, r1, r2).
+fn mr_barre($r: liste<entier>, $x: entier, $w: entier, $mode: entier) -> liste<entier> {
+  $c = $r
+  $t = at_cat($c, at_movs_imm(0, $x)); $c = $t
+  $t = at_cat($c, at_orrs(0, 5)); $c = $t
+  $t = at_cat($c, at_movs_imm(1, $w)); $c = $t
+  $t = at_cat($c, at_orrs(1, 6)); $c = $t
+  si ($mode == 0) {
+    $t = at_cat($c, at_svc(20)); $c = $t
+  } sinon {
+    $t = at_cat($c, at_str_imm(0, 4, 0)); $c = $t
+    $t = at_cat($c, at_str_imm(1, 4, 4)); $c = $t
+    $t = at_cat($c, at_str_imm(2, 4, 8)); $c = $t
+    $t = at_cat($c, at_adds_imm(4, 4, 12)); $c = $t
+  }
+  retour $c
+}
+
+# Rectangle plein : r0 = x|y<<16, r1 = w|h<<16, r2 = couleur.
+fn mr_rect($r: liste<entier>, $x: entier, $y: entier, $w: entier, $h: entier, $coul: entier, $mode: entier) -> liste<entier> {
+  $c = $r
+  $t = at_cat($c, at_movs_imm(0, $x)); $c = $t
+  $t = at_cat($c, at_movs_imm(3, $y)); $c = $t
+  $t = at_cat($c, at_lsl_imm(3, 3, 16)); $c = $t
+  $t = at_cat($c, at_orrs(0, 3)); $c = $t
+  $t = at_cat($c, at_movw(1, $w)); $c = $t
+  $t = at_cat($c, at_movw(3, $h)); $c = $t
+  $t = at_cat($c, at_lsl_imm(3, 3, 16)); $c = $t
+  $t = at_cat($c, at_orrs(1, 3)); $c = $t
+  $t = at_cat($c, at_movw(2, $coul)); $c = $t
+  si ($mode == 0) {
+    $t = at_cat($c, at_svc(20)); $c = $t
+  } sinon {
+    $t = at_cat($c, at_str_imm(0, 4, 0)); $c = $t
+    $t = at_cat($c, at_str_imm(1, 4, 4)); $c = $t
+    $t = at_cat($c, at_str_imm(2, 4, 8)); $c = $t
+    $t = at_cat($c, at_adds_imm(4, 4, 12)); $c = $t
+  }
+  retour $c
+}
+
+# Texte complet : chaque ligne de glyphe est découpée en plages allumées.
+fn mr_texte($r: liste<entier>, $texte: liste<entier>, $x0: entier, $y0: entier, $ech: entier, $coul: entier, $mode: entier) -> liste<entier> {
+  $c = $r
+  $t = at_cat($c, at_movw(2, $coul)); $c = $t
+  $t = at_cat($c, at_movs_imm(6, $ech)); $c = $t
+  $t = at_cat($c, at_lsl_imm(6, 6, 16)); $c = $t
+  $d = [16, 8, 4, 2, 1]
+  $ci = 0
+  tant_que ($ci < longueur($texte)) {
+    $g = mr_glyphe($texte[$ci])
+    $ligne = 0
+    tant_que ($ligne < 7) {
+      $bits = $g[$ligne]
+      $t = at_cat($c, at_movs_imm(5, $y0 + $ligne * $ech)); $c = $t
+      $t = at_cat($c, at_lsl_imm(5, 5, 16)); $c = $t
+      $col = 0
+      tant_que ($col < 5) {
+        si (partie_entiere($bits / $d[$col]) % 2 == 1) {
+          $deb = $col
+          $encore = 1
+          tant_que ($encore == 1) {
+            si ($col < 5) {
+              si (partie_entiere($bits / $d[$col]) % 2 == 1) {
+                $col = $col + 1
+              } sinon {
+                $encore = 0
+              }
+            } sinon {
+              $encore = 0
+            }
+          }
+          $c = mr_barre($c, $x0 + ($ci * 6 + $deb) * $ech, ($col - $deb) * $ech, $mode)
+        } sinon {
+          $col = $col + 1
+        }
+      }
+      $ligne = $ligne + 1
+    }
+    $ci = $ci + 1
+  }
+  retour $c
+}
+
+# ── Le dessin complet, paramétré par le mode (0 = EADK, 1 = hôte) ─────────
+fn mr_dessin($mode: entier) -> liste<entier> {
+  $c = [0]
+  $c = mr_rect($c, 0, 0, 320, 240, 0, $mode)              # fond noir
+  $c = mr_texte($c, [77, 105, 110, 105, 32, 82, 111, 115, 101], 8, 8, 2, 65535, $mode)          # « Mini Rose », échelle 2, blanc
+  $c = mr_rect($c, 8, 26, 108, 2, 63488, $mode)           # filet rouge sous le titre
+  $c = mr_texte($c, [115, 97, 110, 115, 32, 116, 114, 97, 109, 112, 111, 108, 105, 110, 101], 8, 34, 1, 2016, $mode)  # « sans trampoline », lime
+  retour $c
+}
+
+# ── Icône NWI lue sur disque (liste Rose à porteuse, convention at_cat) ───
+fn mr_icon_brut($chemin: chaine) -> liste<entier> {
+  $o = lire_octets($chemin)
+  $r = [0]
+  $k = 0
+  tant_que ($k < longueur($o)) {
+    joindre($r, $o[$k] % 256)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# ── Conteneur ELF .nwa (ET_REL ARM) avec icône paramétrée ────────────────
+# Même disposition que at_elf_nwa d'emetteur_nwa.rose (8 sections, sans
+# relocation), mais l'icône est un argument : elle vient de mr_icon_brut.
+fn mr_elf_nwa($chemin: chaine, $code: liste<entier>, $nom: liste<entier>, $api: entier, $icone: liste<entier>) -> entier {
+  $corps = [0]
+
+  # .text (section 1)
+  $off_text = longueur($corps) - 1
+  $t = at_cat($corps, $code); $corps = $t
+  $taille_text = longueur($corps) - 1 - $off_text
+  $t = en_pad($corps, 4); $corps = $t
+
+  # .rodata.eadk_app_name (2), NUL final
+  $off_name = longueur($corps) - 1
+  $t = en_txtz($corps, $nom); $corps = $t
+  $taille_name = longueur($corps) - 1 - $off_name
+
+  # .rodata.eadk_api_level (3)
+  $t = en_pad($corps, 4); $corps = $t
+  $off_api = longueur($corps) - 1
+  $t = at_cat($corps, at_mot32($api)); $corps = $t
+  $taille_api = 4
+
+  # .rodata.eadk_app_icon (4)
+  $off_icon = longueur($corps) - 1
+  $t = at_cat($corps, $icone); $corps = $t
+  $taille_icon = longueur($corps) - 1 - $off_icon
+
+  # .strtab (6) : noms des symboles
+  $str = [0, 0]
+  $n_main = longueur($str) - 1
+  $t = en_txtz($str, [109, 97, 105, 110]); $str = $t
+  $n_name = longueur($str) - 1
+  $t = en_txtz($str, [101, 97, 100, 107, 95, 97, 112, 112, 95, 110, 97, 109, 101]); $str = $t
+  $n_api = longueur($str) - 1
+  $t = en_txtz($str, [101, 97, 100, 107, 95, 97, 112, 105, 95, 108, 101, 118, 101, 108]); $str = $t
+  $n_icon = longueur($str) - 1
+  $t = en_txtz($str, [101, 97, 100, 107, 95, 97, 112, 112, 95, 105, 99, 111, 110]); $str = $t
+
+  # .symtab (5) : null, main, nom, api, icône
+  $t = en_pad($corps, 4); $corps = $t
+  $off_sym = longueur($corps) - 1
+  $t = en_sym($corps, 0, 0, 0, 0, 0); $corps = $t
+  $corps = en_sym($corps, $n_main, 1, $taille_text, 18, 1)   # GLOBAL FUNC
+  $corps = en_sym($corps, $n_name, 0, $taille_name, 17, 2)   # GLOBAL OBJECT
+  $corps = en_sym($corps, $n_api, 0, $taille_api, 17, 3)
+  $corps = en_sym($corps, $n_icon, 0, $taille_icon, 17, 4)
+  $taille_sym = longueur($corps) - 1 - $off_sym
+
+  # .strtab
+  $off_str = longueur($corps) - 1
+  $t = at_cat($corps, $str); $corps = $t
+  $taille_str = longueur($corps) - 1 - $off_str
+
+  # .shstrtab (7)
+  $shs = [0, 0]
+  $s_text = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 116, 101, 120, 116]); $shs = $t
+  $s_name = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 114, 111, 100, 97, 116, 97, 46, 101, 97, 100, 107, 95, 97, 112, 112, 95, 110, 97, 109, 101]); $shs = $t
+  $s_api = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 114, 111, 100, 97, 116, 97, 46, 101, 97, 100, 107, 95, 97, 112, 105, 95, 108, 101, 118, 101, 108]); $shs = $t
+  $s_icon = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 114, 111, 100, 97, 116, 97, 46, 101, 97, 100, 107, 95, 97, 112, 112, 95, 105, 99, 111, 110]); $shs = $t
+  $s_sym = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 115, 121, 109, 116, 97, 98]); $shs = $t
+  $s_str = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 115, 116, 114, 116, 97, 98]); $shs = $t
+  $s_shstr = longueur($shs) - 1
+  $t = en_txtz($shs, [46, 115, 104, 115, 116, 114, 116, 97, 98]); $shs = $t
+  $off_shstr = longueur($corps) - 1
+  $t = at_cat($corps, $shs); $corps = $t
+  $taille_shstr = longueur($corps) - 1 - $off_shstr
+
+  # Table des en-têtes de sections (8 entrées de 40 octets), à la fin.
+  $t = en_pad($corps, 4); $corps = $t
+  $off_sh = longueur($corps) - 1
+  $corps = en_sh($corps, 0, 0, 0, 0, 0, 0, 0, 0, 0)                                   # 0 NULL
+  $corps = en_sh($corps, $s_text, 1, 6, 52 + $off_text, $taille_text, 0, 0, 2, 0)     # 1 .text
+  $corps = en_sh($corps, $s_name, 1, 2, 52 + $off_name, $taille_name, 0, 0, 1, 0)     # 2 nom
+  $corps = en_sh($corps, $s_api, 1, 2, 52 + $off_api, $taille_api, 0, 0, 4, 0)        # 3 api
+  $corps = en_sh($corps, $s_icon, 1, 2, 52 + $off_icon, $taille_icon, 0, 0, 1, 0)     # 4 icône
+  $corps = en_sh($corps, $s_sym, 2, 0, 52 + $off_sym, $taille_sym, 6, 1, 4, 16)       # 5 symtab
+  $corps = en_sh($corps, $s_str, 3, 0, 52 + $off_str, $taille_str, 0, 0, 1, 0)        # 6 strtab
+  $corps = en_sh($corps, $s_shstr, 3, 0, 52 + $off_shstr, $taille_shstr, 0, 0, 1, 0)  # 7 shstrtab
+
+  # En-tête ELF (52 octets), e_shoff connu maintenant.
+  $h = [0]
+  joindre($h, 127); joindre($h, 69); joindre($h, 76); joindre($h, 70)
+  joindre($h, 1); joindre($h, 1); joindre($h, 1); joindre($h, 0)
+  $z = 0
+  tant_que ($z < 8) { joindre($h, 0); $z = $z + 1 }
+  joindre($h, 1); joindre($h, 0)        # e_type = ET_REL
+  joindre($h, 40); joindre($h, 0)       # e_machine = EM_ARM
+  $h = at_cat($h, at_mot32(1))            # e_version
+  $h = at_cat($h, at_mot32(0))            # e_entry
+  $h = at_cat($h, at_mot32(0))            # e_phoff
+  $h = at_cat($h, at_mot32(52 + $off_sh)) # e_shoff
+  $t = at_cat($h, at_mot32(83887104))     # e_flags = 0x05000400 (EABI5, hard-float)
+  $h = $t
+  joindre($h, 52 % 256); joindre($h, 0)          # e_ehsize
+  joindre($h, 0); joindre($h, 0)                 # e_phentsize
+  joindre($h, 0); joindre($h, 0)                 # e_phnum
+  joindre($h, 40); joindre($h, 0)                # e_shentsize
+  joindre($h, 8); joindre($h, 0)                 # e_shnum
+  joindre($h, 7); joindre($h, 0)                 # e_shstrndx
+
+  $final = at_cat($h, $corps)
+  $s = ""
+  $k = 1
+  tant_que ($k < longueur($final)) {
+    $s = $s + octet_brut($final[$k] % 256)
+    $k = $k + 1
+  }
+  ecrire_bytes($chemin, $s)
+  retour longueur($final) - 1
+}
+
+# ── 1. App livrée : dessine puis rend la main au menu ─────────────────────
+$icone = mr_icon_brut($racine + "calculatrice/mini_rose_texte.nwi")
+$cf = at_push(112, 1)                     # push {r4, r5, r6, lr}
+$t = at_cat($cf, mr_dessin(0)); $cf = $t
+$t = at_cat($cf, at_pop(112, 1)); $cf = $t # pop {r4, r5, r6, pc}
+$n = mr_elf_nwa($sortie + "mini_rose.nwa", $cf, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone)
+>> "nwa (app)  : " + chaine($n) + " octets, code " + chaine(longueur($cf) - 1) + " octets, icone " + chaine(longueur($icone) - 1)
+
+# ── 2. qemu : même dessin par svc #20, puis sortie propre ─────────────────
+$cq = at_push(112, 1)
+$t = at_cat($cq, mr_dessin(0)); $cq = $t
+$t = at_cat($cq, at_movs_imm(7, 1)); $cq = $t
+$t = at_cat($cq, at_movs_imm(0, 0)); $cq = $t
+$t = at_cat($cq, at_svc(0)); $cq = $t
+$n = mr_elf_nwa($sortie + "mini_svc.nwa", $cq, [77, 105, 110, 105], 0, $icone)
+>> "nwa (svc)  : " + chaine($n) + " octets"
+
+# ── 3. qemu : enregistre les rectangles et les écrit sur stdout ───────────
+$ch = at_push(240, 1)                     # push {r4-r7, lr}
+$k = 0
+tant_que ($k < 16) { $t = at_cat($ch, at_sub_sp(508)); $ch = $t; $k = $k + 1 }
+$t = at_cat($ch, at_sub_sp(64)); $ch = $t # 16*508 + 64 = 8192 octets de tampon
+$t = at_cat($ch, at_add_sp_imm(7, 0)); $ch = $t  # r7 = base = sp
+$t = at_cat($ch, at_mov_rr(4, 7)); $ch = $t      # r4 = curseur
+$t = at_cat($ch, mr_dessin(1)); $ch = $t
+$t = at_cat($ch, at_movw(0, 65535)); $ch = $t    # sentinelle 0xFFFFFFFF
+$t = at_cat($ch, at_movt(0, 65535)); $ch = $t
+$t = at_cat($ch, at_str_imm(0, 4, 0)); $ch = $t
+$t = at_cat($ch, at_str_imm(0, 4, 4)); $ch = $t
+$t = at_cat($ch, at_str_imm(0, 4, 8)); $ch = $t
+$t = at_cat($ch, at_adds_imm(4, 4, 12)); $ch = $t
+$t = at_cat($ch, at_mov_rr(1, 7)); $ch = $t      # write(1, base, r4 - base)
+$t = at_cat($ch, at_subs_rrr(2, 4, 7)); $ch = $t
+$t = at_cat($ch, at_movs_imm(0, 1)); $ch = $t
+$t = at_cat($ch, at_movs_imm(7, 4)); $ch = $t
+$t = at_cat($ch, at_svc(0)); $ch = $t
+$t = at_cat($ch, at_movs_imm(0, 0)); $ch = $t
+$t = at_cat($ch, at_movs_imm(7, 1)); $ch = $t
+$t = at_cat($ch, at_svc(0)); $ch = $t
+$n = mr_elf_nwa($sortie + "mini_hote.nwa", $ch, [77, 105, 110, 105], 0, $icone)
+>> "nwa (hote) : " + chaine($n) + " octets"

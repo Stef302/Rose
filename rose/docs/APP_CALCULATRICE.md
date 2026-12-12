@@ -859,3 +859,104 @@ et les trois exemples complets. Non-régression des valeurs : chaînes, tables,
   invalide devient 0 au lieu de lire hors bornes).
 - Validation matérielle toujours impossible ici (pas de calculatrice
   branchée) : `nwlink` + qemu/EADK simulée seulement.
+
+## 16. Texte à l'écran sans trampoline EADK : police 5x7 en rectangles `svc #20` (12/12/2026)
+
+_État daté, worktree `fork-rose-0198-release`. Livrables au dépôt :
+`calculatrice/mini_rose_texte.rose` (source), `calculatrice/mini_rose_texte.nwi`
+(icône NWI) et `calculatrice/mini_rose_texte.nwa` (app validée). Sorties
+intermédiaires : `/tmp/opencode/mini_rose/`._
+
+### 16.1 Pourquoi cette voie
+
+La bissection du reset (maillons A/B/B2/B3) a montré sur le firmware 26.3.0 que :
+
+- une app vide (`bx lr`) rend la main proprement ;
+- `svc #20` (`SVC_DISPLAY_PUSH_RECT_UNIFORM`) seul fonctionne (rectangle rouge) ;
+- l'app « Mini Rose » par le trampoline `_userland_trampoline_address` et la
+  lecture de `[0x90010030]` réinitialisent la calculatrice.
+
+C'est donc l'ACCÈS à `0x90010030` qui est fatal, pas l'affichage. `nwlink` 1.0.0
+code en dur `trampolineStart = 0x90010030` ; le source Epsilon public ne connaît
+que la trampoline ITCM `0x0020E000`.
+
+### 16.2 Le programme
+
+`mini_rose_texte.rose` se concatène après `emetteur_thumb_arm.rose` et
+`emetteur_nwa.rose` et n'utilise que leurs encodeurs Thumb et leurs utilitaires
+ELF (`en_pad`, `en_sym`, `en_sh`, …) ; il assemble le conteneur `.nwa` lui-même
+(`mr_elf_nwa`, 8 sections, icône lue par `lire_octets`). Aucune référence au
+trampoline, aucun appel `draw_string`.
+
+- police bitmap 5x7 : un masque de 5 bits par ligne de glyphe ;
+- chaque plage de pixels allumés devient une barre horizontale :
+  `r0 = x | y<<16`, `r1 = w | h<<16`, `r2 = couleur`, puis `svc #20` ;
+- écran 320x240 : fond noir plein écran, « Mini Rose » en blanc échelle 2
+  (y=8), filet rouge (8, 26, 108, 2), « sans trampoline » en lime échelle 1
+  (y=34) ;
+- l'app se termine par `pop {r4, r5, r6, pc}` (retour au menu).
+
+Trois variantes sont émises par le même générateur :
+
+1. `mini_rose.nwa` : l'app livrée (`svc #20` puis retour) ;
+2. `mini_svc.nwa` : `svc #20` puis `exit(0)` (qemu) ;
+3. `mini_hote.nwa` : le même dessin ENREGISTRE `(r0, r1, r2)` en mémoire et
+   l'écrit sur stdout (qemu) - preuve exacte des rectangles.
+
+### 16.3 Icône
+
+Source : `docs/assets/img/logorose.svg` (nouveau logo officiel fourni le 12/12,
+rose seule avec tige et feuilles, sans wordmark ; les PNG dérivés ont été
+ré-rérendus depuis). Rendu `rsvg-convert` 2048x2048, recadrage sur l'alpha,
+réduction Lanczos dans 55x56, fond noir, coins arrondis (rayon 10) peints en
+blanc uni - le RGB565 n'a pas de transparence. `nwlink png-nwi` donne
+`mini_rose_texte.nwi` (2 861 o) ; l'icône embarquée se vérifie par md5 contre
+ce fichier.
+
+### 16.4 Mesures et preuves
+
+| Élément | Mesure |
+|---|---|
+| `mini_rose.nwa` | 6 028 o, sha256 `8bab410c7411a4d8f4c1d939504e938dfc6b5ab900e33ab94a131441ca91cf1b` |
+| `mini_rose.bin` (`nwlink nwa-bin`) | 5 516 o, sha256 `d05efc7b035eea3c9eda570c1f064314d319e06d1f2c098314a89a40b932f28b` |
+| code Thumb de l'app | 2 544 o |
+| icône NWI | 2 861 o, md5 `b13a85a5476de894ecc29ef75889d249` (identique à `mini_rose_texte.nwi` et à la section `.rodata.eadk_app_icon` de l'ELF) |
+| rectangles peints | 182 (1 fond + 69 blancs + 111 lime + 1 rouge) |
+| `svc #20` dans `.text` | 182, exactement (désassemblé par `llvm-mc --triple=thumbv7`) |
+
+Chaîne reproductible, depuis la racine du dépôt :
+
+```
+cat compilateur/emetteur_thumb_arm.rose compilateur/emetteur_nwa.rose \
+    calculatrice/mini_rose_texte.rose > /tmp/opencode/mini_rose/prog.rose
+fix25.elf aot /tmp/opencode/mini_rose/prog.rose -o /tmp/opencode/mini_rose/prog
+/tmp/opencode/mini_rose/prog
+```
+
+(`fix25.elf` = C0 0.1.98 de `rose-release-0198-build`, sous
+`systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`).
+
+Validations :
+
+```
+$ nwlink nwa-name mini_rose.nwa
+Mini Rose
+$ nwlink nwa-bin mini_rose.nwa mini_rose.bin      # OK, 5 516 o
+$ nwlink nwa-elf mini_rose.nwa mini_rose.elf      # OK
+$ qemu-arm-static ./mini_hote.elf > rects.bin     # 182 rectangles, code de sortie 0
+$ qemu-arm-static ./mini_svc.elf                  # svc #20 exécuté, code de sortie 0
+```
+
+Les 182 rectangles enregistrés par qemu sont IDENTIQUES à la référence
+(calcul indépendant sur la même table de glyphes) : mêmes coordonnées, tailles
+et couleurs, 0 écart. L'écran reconstitué est
+`/tmp/opencode/mini_rose/ecran_mini_rose.png`.
+
+### 16.5 Ce qui reste
+
+- **Matériel** : aucune calculatrice branchée ici ; le `.nwa` est validé par
+  `nwlink` et le code tourne sous qemu. Il reste `nwlink install-nwa` puis une
+  vérification visuelle sur l'appareil (firmware 26.3.0).
+- **Police** : 14 glyphes utiles (M R a e i l m n o p r s t + espace) ; les
+  autres caractères retombent sur un cadre. Étendre la table pour du texte libre.
+- **Performance sur l'appareil** : 182 `svc #20` par écran, à mesurer.
