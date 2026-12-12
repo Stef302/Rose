@@ -2002,3 +2002,474 @@ la version courante du dépôt (post-`231ce8c`) avec des décalages
    } sinon si ($tag == 8) {
      $r = rvm_bool($q); $b = rvm_ival($r); $q = rvm_ip($r)
 ```
+
+# 14. Septième passe (12/12/2026) : boucle canonique native et cadre par fonction
+
+Constat daté du 12/12/2026. Aucun commit. Base = source du dépôt au commit
+`0c66de7` (md5 `3415727f576ab560345ba6cf24635a65`) ; le dépôt a reçu un
+nouveau commit (`c96863b`) pendant la passe, et le diff ci-dessous a été
+REBASÉ et vérifié par `patch --dry-run` sur la version courante
+(`moteur_complet.rose` md5 `1c7e99374bb7cf0ee822ac03eff7447d`). C0 =
+`fix25.elf` ; moteur B8 = `moteur3.elf` (4 074 941 o), reconstruit par le
+pipeline `rir` puis `aot-rir` (rir ~1 020 s, aot-rir ~60 s). Copies, harnais,
+diff et ELF : `/tmp/opencode/vitesse8/` (dossier volatile). Mesures sur ELF
+natifs, CPU épinglé (15), un seul processus à la fois ; jamais sous
+l'interpréteur ni sous l'oracle pour un chiffre de performance.
+
+## 14.0 Le tableau natif n'a rien à voir avec le tableau interprété
+
+Les ratios des §12.4/§13.3 (recursif ×5,0, fibiter ×49…) mesurent le moteur
+`run` (RVM, valeurs sérialisées en chaînes décimales). Le même source compilé
+en ELF natif par C0 donne, avec un équivalent Rust compilé `rustc -O` (pas
+l'oracle) : `recursif` ×2,1, `fibrec` ×2,4, `fibiter` ×2,7, `liste` ×3,9,
+`appel` ×6,3, `boucle` ×268, `table` ×42,8, `chaine` ×71. Les deux tableaux
+ne se comparent pas : la RVM n'est pas le code natif.
+
+## 14.1 Correctif 1 : chemin rapide de la boucle canonique (`g5_essai_boucle`)
+
+Le RIR abaisse `pour k de A vers B` en `saut_si_faux T (bin < slot K X)` /
+corps / `affect slot K = (bin + slot K entier 1)` / `saut i`. La voie
+générique re-évalue la condition à chaque tour : chargement des deux slots
+(adresse matérialisée par `mov`+`movk`+`ldr`), tests d'étiquettes, comparaison,
+saut ; puis ré-écriture du compteur par le chemin `+` générique : ~55
+instructions par tour mesuré sur une boucle VIDE.
+
+`g5_essai_boucle` reconnaît la forme EXACTE et émet EN PLUS un chemin
+rapide : compteur et borne relus depuis leurs slots (le corps clobbe x0),
+`cmp` entière directe, `add #8` (entier étiqueté = n<<3, tag 0), `str`, saut.
+Les deux valeurs sont vérifiées étiquetées entières à l'entrée, sinon on
+retombe sur la copie générique : sémantique identique dans tous les cas
+(l'arithmétique du chemin rapide est exactement celle du chemin générique
+pour deux tag 0). Gardes : le corps ne doit ni écrire le compteur hors
+incrément canonique (qui doit être le DERNIER op), ni toucher la borne, ni
+contenir saut/retour/affichage ; aucun saut extérieur ne doit viser le corps ;
+dans la fonction principale aucun appel n'est admis (une fonction appelée
+pourrait viser les mêmes globales par nom).
+
+Validation de logique hors mesure : 10 scénarios autonomes (canonique
+acceptée, `<=`, écriture du compteur, écriture de la borne, appel dans le
+principal refusé, appel en fonction accepté, saut extérieur, `si` dans le
+corps, incrément déplacé) : **10/10 justes**.
+
+Effet mesuré (A/B, ELF natifs, A/A entrelacé, médiane de 7) :
+
+| domaine | N | A s | A/A s | B8 s | B8/A |
+|---|---:|---:|---:|---:|---:|
+| boucle | 100 M | 0,3322 | 0,3323 | 0,3035 | **1,095** |
+| liste | 2 M | 0,0235 | 0,0235 | 0,0225 | 1,045 |
+| fibiter | 100 M | 0,7556 | 0,7557 | 0,7537 | 1,003 |
+| appel | 2 M | 0,0128 | 0,0127 | 0,0128 | 1,005 |
+
+`fibiter` est le contre-exemple instructif : la micro-mesure (10 M de tours)
+donne boucle vide 3,2 ns, `+` +0,6 ns, `%` **+4,4 ns** par tour. Le `%` natif
+est déjà en ligne (`sdiv`+`msub`+ ajustement plancher) mais la division
+matérielle domine : retirer le surcoût de boucle ne change presque rien au
+tour complet. Rust gagne là par réduction de force sur diviseur CONSTANT
+(multiplie-haut), pas par son compteur de boucle.
+
+## 14.2 Correctif 2 : cadre par fonction (`g5_layout`)
+
+Le cadre était FIXE à 9 232 o pour toute fonction (128 slots + 16 blocs de 64
+mots), donc chaque appel de récursion touchait 2,25 pages de pile NEUVES et
+payait leurs défauts de page (mesuré : à profondeur 400, un deuxième appel de
+la même récursion ne coûte que 0,04 ms contre 0,58 ms au premier).
+
+`g5_layout` mesure le besoin RÉEL avant l'émission : nombre de slots
+déclarés, nombre maximal d'arguments d'un appel (borné par erreur de +4), et
+profondeur d'expression maximale (borne exacte : chaque niveau d'imbrication
+RIR = une parenthèse, et `g5_eval` n'incrémente `$d` qu'en entrant dans une
+sous-expression ; +1 bloc de marge). Le bloc par profondeur garde les
+décalages RELATIFS d'origine (temps 8, args larg, marge 12, listes 8, marge
+4).
+
+Piège rencontré et mesuré : en G5 natif `inserer` sur une clé existante
+**AJOUTE** une paire au lieu de remplacer (`$t["x"]` rend 1 après deux
+`inserer($t,"x",1)` puis `2`, là où l'oracle rend 2). Une table ne peut donc
+pas porter un gabarit qui change : `g5_lay` est une liste APPEND-ONLY de 4
+entiers par fonction, lue sur ses derniers éléments. (La première version à
+table gardait silencieusement les valeurs par défaut : cadre resté à 9 744 o,
+mesuré.)
+
+Cadres mesurés sur l'ELF émis : `recursif` 9 232 → **1 616 o** (principal) et
+**1 632 o** (`somme`), 5,7× plus petit ; une récursion de profondeur 1 200
+passe désormais sans dépasser la pile. Défauts de page mineurs mesurés
+(`/usr/bin/time -v`, même programme, N=500) : A **832** → B8 **275**.
+
+Effet mesuré (médiane de 15, A/A entrelacé) :
+
+| domaine | N | A s | A/A s | B8 s | Rust -O s | ×A/Rust | ×B8/Rust | B8/A |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| recursif | 500 | 0,0016 | 0,0015 | 0,0008 | 0,0008 | 1,9 | **1,0** | **2,02** |
+| fibrec | 27 | 0,0030 | 0,0030 | 0,0025 | 0,0011 | 2,7 | 2,3 | 1,173 |
+| liste | 2 M | 0,0235 | 0,0235 | 0,0225 | 0,0060 | 3,9 | 3,7 | 1,045 |
+| boucle | 100 M | 0,3322 | 0,3323 | 0,3035 | 0,0012 | 267 | 244 | 1,095 |
+| fibiter | 100 M | 0,7556 | 0,7557 | 0,7537 | 0,2839 | 2,7 | 2,7 | 1,003 |
+| appel | 2 M | 0,0128 | 0,0127 | 0,0128 | 0,0021 | 6,3 | 6,2 | 1,005 |
+| chaine | 20 000 | 0,1024 | 0,1021 | 0,1012 | 0,0014 | 71,2 | 70,3 | 1,012 |
+| table | 20 000 | 0,0841 | 0,0840 | 0,0838 | 0,0020 | 42,8 | 42,7 | 1,003 |
+
+Lecture honnête : `recursif` atteint la PARITÉ en temps mural (×1,0), mais les
+deux programmes sont alors au plancher de démarrage du processus (~0,7 ms) :
+le calcul Rose reste plus lourd que le calcul Rust, dont la boucle interne
+constante est repliée par `rustc` (1225 au lieu de 50 tours réels). La parité
+murale ne prouve pas la parité du calcul. `boucle` est le même cas extrême :
+`rustc` replie la somme en forme close (1,2 ms pour 100 M de tours) ; ce
+n'est pas une comparaison à travail égal.
+
+## 14.3 Non-régression native (144 tests `tests_selfhost`)
+
+Chaque test compilé en ELF natif par A et par B8, exécuté, rc et stdout
+comparés (les 7 tests que `aot-rir` ne compile pas des deux côtés sont
+comptés à part) :
+
+| paire | identiques | divergents | non compilables des deux côtés |
+|---|---:|---:|---:|
+| A (fix25) vs B8 (moteur3) | **137** | 0 | 7 |
+
+Deux domaines sont CASSÉS nativement, avant comme après cette passe, et ne
+sont pas attribuables aux correctifs :
+`exact` (1 500!) rend `RESULT:1` au lieu de 4 112 chiffres, et `crible`
+rend 0 premier. Ils ne figurent donc pas dans le tableau comme victoires ou
+défaites.
+
+## 14.4 Où Rust reste devant, et pourquoi c'est structurel
+
+Après cette passe : `recursif` ×1,0 mural mais hors démarrage le calcul Rose
+reste plus lourd (la boucle interne y est réelle, repliée chez Rust), `fibrec` ×2,3,
+`fibiter` ×2,7, `liste` ×3,7, `appel` ×6,2, `table` ×42,7, `chaine` ×70.
+Les murs mesurés, pas supposés :
+
+- **`%` natif** : 4,4 ns des 7,5 ns du tour `fibiter` (sdiv matérielle).
+  Rust réduit la division par un diviseur constant ; il faudrait implémenter
+  la multiplication magique dans l'émetteur.
+- **Appel** : ~6 ns par appel Rose contre ~1 ns Rust (marshalling des
+  arguments en zone d'arguments + prologue qui recopie les paramètres en
+  slots + épilogue).
+- **`chaine`/`table`** : quadratiques par construction - chaîne immuable
+  recopiée à chaque `+` (Rust amortit en place), table native à paires
+  balayées linéairement (Rust hache).
+- **`boucle`** : `rustc` replie la somme en forme close ; aucune boucle
+  native ne peut battre un calcul supprimé.
+
+## 14.5 Diff prêt à appliquer
+
+Fichier `compilateur/moteur_complet.rose`. Diff complet :
+`/tmp/opencode/vitesse8/engine/mes_hunks.diff` (volatile), vérifié par
+`patch --dry-run` sur la version courante du dépôt. Aucun nom de fonction
+existant ne change.
+
+```diff
+--- compilateur/moteur_complet.rose	2026-12-12 14:05:13.314719590 +0100
++++ /tmp/opencode/vitesse8/engine/B/moteur_complet.rose	2026-12-12 14:15:58.984398713 +0100
+@@ -15529,6 +15269,25 @@
+ # affiche parfois 1/0 — bug de l'interpréteur, hors de ce fichier).
+ $g5_fret = [0 : chaine]
+ $g5_ops = [0 : chaine]
++# Gabarit de cadre PAR FONCTION (voir g5_layout) : liste APPEND-ONLY de 4
++# entiers par fonction émise (base, larg, blk, maxd), lue par les quatre
++# accesseurs ci-dessous sur ses DERNIERS éléments. Une liste et non des
++# scalaires : une affectation scalaire dans une fonction crée une LOCALE en
++# Rose. Et pas une table : en G5 natif `inserer` AJOUTE une paire sans
++# remplacer (mesuré : x=1 au lieu de x=2), donc une table ne peut pas servir
++# à écraser. Valeurs initiales = l'ancien cadre fixe 9232 o.
++#   slot s   : 16 + 8*s
++#   bloc d   : 16 + 8*(base + blk*d), bloc = [temps 8][args larg][marge 12]
++#              [listes 8][marge 4]
++$g5_lay = [0 : entier]
++joindre($g5_lay, 128)
++joindre($g5_lay, 32)
++joindre($g5_lay, 64)
++joindre($g5_lay, 16)
++fn g5_lay_v($k: entier) -> entier {
++  $n = longueur($g5_lay)
++  retour $g5_lay[$n - 4 + $k]
++}
+ $g5_RL = [0, 15, 16, 17, 24, 28, 39, 47, 50, 58, 64, 72, 77, 86, 90, 91, 92, 93, 102, 107, 114, 127, 140, 149, 150, 151, 154, 157, 158, 159, 164, 165, 166, 168, 170, 172, 177, 180, 183, 184, 191, 227, 231, 244, 252, 254, 255, 256, 257]
+ $g5_oplbl = [0 : entier]
+ $g5_endlbl = [0 : entier]
+@@ -15825,7 +15584,9 @@
+   retour 0
+ }
+ 
+-fn g5_argoff($i: entier, $d: entier) -> entier { retour 16 + 8 * (128 + 64 * $d + 8 + $i) }
++fn g5_argoff($i: entier, $d: entier) -> entier {
++  retour 16 + 8 * (g5_lay_v(0) + g5_lay_v(2) * $d + 8 + $i)
++}
+ 
+ fn g5_asr3($rd: entier, $rn: entier) -> entier { retour 2470706176 + $rn * 32 + $rd }
+ 
+@@ -15876,7 +15637,219 @@
+   retour $g5_oplbl[$g5_fop[$f] + $c]
+ }
+ 
++# ── Boucle canonique à compteur entier : chemin natif serré ─────────────────
++# Le RIR abaisse `pour k de A vers B` en
++#   i   : saut_si_faux T (bin < slot K X)
++#   i+1 : corps ...
++#   ... : affect slot K = (bin + slot K entier 1)
++#   T-1 : saut i
++# La voie générique re-évalue la condition à chaque tour (chargement des deux
++# slots, tests d'étiquettes, comparaison, saut) et ré-écrit le compteur. Quand
++# la forme est EXACTEMENT canonique, un chemin rapide est émis EN PLUS :
++# compteur et borne relus depuis leurs slots (le corps clobbe x0), comparaison
++# entière directe, incrément par `add #8` (entier étiqueté = n<<3, tag 0).
++# Les DEUX valeurs sont vérifiées étiquetées entières à l'entrée, sinon on
++# tombe sur la copie générique : sémantique identique dans tous les cas.
++# Le corps ne doit ni écrire le compteur (hors incrément canonique), ni
++# toucher la borne, ni contenir de saut/retour/affichage, et aucun saut
++# EXTÉRIEUR ne doit viser le corps. Dans la fonction principale, un appel
++# quelconque est refusé (une fonction appelée pourrait viser les mêmes
++# globales par nom).
++
++fn g5_op_slot($op: chaine, $f: entier, $sl: entier) -> entier {
++  $t = g5_tokens($op)
++  $j = 0
++  tant_que ($j < longueur($t)) {
++    si ($t[$j] == "slot" et $j + 1 < longueur($t)) {
++      si (g4_entier_ou_zero($t[$j + 1]) == $sl) { retour 1 }
++    }
++    si ($t[$j] == "v" et $j + 1 < longueur($t)) {
++      si (g5_slot_of($f, $t[$j + 1]) == $sl) { retour 1 }
++    }
++    $j = $j + 1
++  }
++  retour 0
++}
++
++fn g5_op_ecrit($op: chaine, $f: entier, $sl: entier) -> entier {
++  $t = g5_tokens($op)
++  si (longueur($t) > 2 et g5_sub($t[0], 0, 6) == "affect") {
++    si ($t[1] == "slot" et g4_entier_ou_zero($t[2]) == $sl) { retour 1 }
++  }
++  $vj = 0
++  $j = 0
++  tant_que ($j < longueur($t)) {
++    si ($t[$j] == "joindre") { $vj = 1 }
++    $j = $j + 1
++  }
++  si ($vj == 1 et g5_op_slot($op, $f, $sl) == 1) { retour 1 }
++  retour 0
++}
++
++fn g5_op_app($op: chaine) -> entier {
++  $t = g5_tokens($op)
++  $j = 0
++  tant_que ($j < longueur($t)) {
++    si ($t[$j] == "app" ou $t[$j] == "appel_rir" ou $t[$j] == "appel") { retour 1 }
++    $j = $j + 1
++  }
++  retour 0
++}
++
++fn g5_est_incr($op: chaine, $sl: entier) -> entier {
++  $t = g5_tokens($op)
++  si (longueur($t) != 12) { retour 0 }
++  si ($t[0] != "affect" ou $t[1] != "slot") { retour 0 }
++  si (g4_entier_ou_zero($t[2]) != $sl) { retour 0 }
++  si ($t[3] != "=" ou $t[4] != "(" ou $t[5] != "bin" ou $t[6] != "+") { retour 0 }
++  si ($t[7] != "slot" ou g4_entier_ou_zero($t[8]) != $sl) { retour 0 }
++  si ($t[9] != "entier" ou $t[10] != "1" ou $t[11] != ")") { retour 0 }
++  retour 1
++}
++
++fn g5_essai_boucle($f: entier, $i: entier, $principal: entier, $printl: entier, $exitl: entier) -> entier {
++  $op = $g5_ops[$g5_fop[$f] + $i]
++  si (g5_sub($op, 0, 12) != "saut_si_faux") { retour -1 }
++  $t = g5_tokens($op)
++  si (longueur($t) < 10) { retour -1 }
++  $T = g4_entier_ou_zero($t[1])
++  si ($T <= $i + 2 ou $T > $g5_fnop[$f]) { retour -1 }
++  $jt = g5_tokens($g5_ops[$g5_fop[$f] + $T - 1])
++  si (longueur($jt) < 2) { retour -1 }
++  si ($jt[0] != "saut" ou g4_entier_ou_zero($jt[1]) != $i) { retour -1 }
++  si ($t[2] != "(" ou $t[3] != "bin") { retour -1 }
++  $opc = $t[4]
++  si ($opc != "<" et $opc != "<=") { retour -1 }
++  si ($t[5] != "slot" ou $t[7] != "slot") { retour -1 }
++  $K = g4_entier_ou_zero($t[6])
++  $X = g4_entier_ou_zero($t[8])
++  si ($K == $X) { retour -1 }
++  # ── gardes du corps ──
++  $ninc = 0
++  $incpos = -1
++  $j = $i + 1
++  tant_que ($j < $T - 1) {
++    $bo = $g5_ops[$g5_fop[$f] + $j]
++    $bt = g5_tokens($bo)
++    si (longueur($bt) == 0) { retour -1 }
++    si ($bt[0] == "retour" ou $bt[0] == "retour_abstrait") { retour -1 }
++    si ($bt[0] == "saut" ou g5_sub($bt[0], 0, 12) == "saut_si_faux") { retour -1 }
++    si ($bt[0] == "afficher" ou $bt[0] == "afficher_abstrait") { retour -1 }
++    si (g5_est_incr($bo, $K) == 1) { $ninc = $ninc + 1; $incpos = $j }
++    sinon {
++      si (g5_op_ecrit($bo, $f, $K) == 1) { retour -1 }
++      si (g5_op_slot($bo, $f, $X) == 1) { retour -1 }
++      si ($f == $principal et g5_op_app($bo) == 1) { retour -1 }
++    }
++    $j = $j + 1
++  }
++  # l'incrément doit être le DERNIER op du corps : sinon le corps qui suit
++  # lirait le compteur déjà incrémenté dans la voie générique, pas dans la nôtre.
++  si ($ninc != 1 ou $incpos != $T - 2) { retour -1 }
++  # aucun saut EXTÉRIEUR ne vise le corps (i+1 .. T-1)
++  $j = 0
++  tant_que ($j < $g5_fnop[$f]) {
++    $so = $g5_ops[$g5_fop[$f] + $j]
++    si (g5_sub($so, 0, 4) == "saut") {
++      $st = g5_tokens($so)
++      $c = g4_entier_ou_zero($st[1])
++      si ($c > $i et $c <= $T - 1) { retour -1 }
++    }
++    $j = $j + 1
++  }
++  # ── émission : chemin rapide, puis copie générique ──
++  g5_mark($g5_oplbl[$g5_fop[$f] + $i])
++  g5_read_slot($f, $X)
++  g5_emit(orrr(1, 31, 0))
++  g5_read_slot($f, $K)
++  $lfast = g5_next(1)
++  $lexit = g5_next(2)
++  $lgen = g5_next(3)
++  g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 0)); g5_branch(101, $lgen)
++  g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 0)); g5_branch(101, $lgen)
++  g5_mark($lfast)
++  g5_read_slot($f, $X)
++  g5_emit(orrr(1, 31, 0))
++  g5_read_slot($f, $K)
++  g5_emit(cmpr(0, 1))
++  si ($opc == "<") { g5_branch(110, $lexit) } sinon { g5_branch(112, $lexit) }
++  $j = $i + 1
++  tant_que ($j < $T - 1) {
++    $bo = $g5_ops[$g5_fop[$f] + $j]
++    g5_mark($g5_oplbl[$g5_fop[$f] + $j])
++    si (g5_est_incr($bo, $K) == 0) {
++      g5_op($bo, $f, $principal, $printl, $exitl)
++      si (longueur($g5_err) > 0) { retour -1 }
++    }
++    $j = $j + 1
++  }
++  g5_read_slot($f, $K)
++  g5_emit(addi(0, 0, 8))
++  g5_write_slot($f, $K)
++  g5_branch(0, $lfast)
++  g5_mark($lexit)
++  g5_branch(0, g5_cible($f, $t[1]))
++  g5_mark($lgen)
++  $j = $i
++  tant_que ($j < $T) {
++    si ($j > $i) { g5_mark($g5_oplbl[$g5_fop[$f] + $j]) }
++    g5_op($g5_ops[$g5_fop[$f] + $j], $f, $principal, $printl, $exitl)
++    si (longueur($g5_err) > 0) { retour -1 }
++    $j = $j + 1
++  }
++  retour $T
++}
++
++# ── Gabarit de cadre par fonction ────────────────────────────────────────────
++# L'ancien cadre était FIXE à 9232 o pour toute fonction (128 slots + 16 blocs
++# de 64 mots) : chaque appel touchait plus de deux pages de pile neuves, donc
++# payait des défauts de page à chaque niveau de récursion. g5_layout mesure le
++# besoin RÉEL de la fonction avant son émission : nombre de slots déclarés,
++# nombre maximal d'arguments d'un appel, et profondeur d'expression maximale
++# (borne exacte : chaque niveau d'imbrication RIR = une parenthèse, et g5_eval
++# n'incrémente $d qu'en entrant dans une sous-expression). Le bloc par
++# profondeur garde les décalages relatifs d'origine (temps 8, args larg,
++# marge 12, listes 8, marge 4).
++
++fn g5_layout($f: entier) -> entier {
++  $nsl = $g5_fnslot[$f]
++  si ($nsl < 1) { $nsl = 1 }
++  # les paramètres occupent les slots 0..nparam-1 (le prologue les y range).
++  si ($g5_fparam[$f] > $nsl) { $nsl = $g5_fparam[$f] }
++  $larg = 0
++  $mdep = 0
++  $k = 0
++  tant_que ($k < $g5_fnop[$f]) {
++    $t = g5_tokens($g5_ops[$g5_fop[$f] + $k])
++    $dep = 0
++    $j = 0
++    tant_que ($j < longueur($t)) {
++      si ($t[$j] == "(") {
++        $dep = $dep + 1
++        si ($dep > $mdep) { $mdep = $dep }
++      } sinon si ($t[$j] == ")") { $dep = $dep - 1 }
++      si ($t[$j] == "app" ou $t[$j] == "appel_rir" ou $t[$j] == "appel") {
++        $p = $j + 2
++        $na = 0
++        tant_que ($p < longueur($t) et $t[$p] != ")") {
++          $na = $na + 1
++          $p = $p + g5_atom_len($t, $p)
++        }
++        si ($na > $larg) { $larg = $na }
++      }
++      $j = $j + 1
++    }
++    $k = $k + 1
++  }
++  joindre($g5_lay, $nsl)
++  joindre($g5_lay, $larg + 4)
++  joindre($g5_lay, 8 + $larg + 12 + 8 + 4)
++  joindre($g5_lay, $mdep + 1)
++  retour 0
++}
++
+ fn g5_compile_fonction($f: entier, $principal: entier, $printl: entier, $exitl: entier) -> entier {
++  g5_layout($f)
+   g5_mark($g5_flbl[$f])
+   # G5-IO : AVANT de déplacer sp, mémoriser argc et l'adresse de argv[0]
+   # tels que le noyau les a posés sur la pile initiale. Ces cases sont sous
+@@ -15909,10 +15882,13 @@
+   }
+   $i = 0
+   tant_que ($i < $g5_fnop[$f]) {
+-    g5_mark($g5_oplbl[$g5_fop[$f] + $i])
+-    g5_op($g5_ops[$g5_fop[$f] + $i], $f, $principal, $printl, $exitl)
+-    si (longueur($g5_err) > 0) { retour -1 }
+-    $i = $i + 1
++    $suiv = g5_essai_boucle($f, $i, $principal, $printl, $exitl)
++    si ($suiv < 0) {
++      g5_mark($g5_oplbl[$g5_fop[$f] + $i])
++      g5_op($g5_ops[$g5_fop[$f] + $i], $f, $principal, $printl, $exitl)
++      si (longueur($g5_err) > 0) { retour -1 }
++      $i = $i + 1
++    } sinon { $i = $suiv }
+   }
+   g5_mark($g5_endlbl[$f])
+   si ($f == $principal) { g5_branch(1, $exitl)
+@@ -18882,8 +18858,11 @@
+ }
+ 
+ fn g5_framesize($f: entier) -> entier {
+-  # 16 + 8*(128 + 64*16) = 9232 octets, multiple de 16 (alignement AArch64).
+-  retour 9232
++  # Taille du cadre de CETTE fonction, calculée par g5_layout : 16 + 8*n, n
++  # arrondi pair pour que sp reste aligné sur 16 (AArch64).
++  $n = g5_lay_v(0) + g5_lay_v(2) * (g5_lay_v(3) + 1)
++  si ($n % 2 == 1) { $n = $n + 1 }
++  retour 16 + 8 * $n
+ }
+ 
+ fn g5_gaddr($ix: entier, $rd: entier) -> entier {
+@@ -18969,7 +18948,9 @@
+   retour 0
+ }
+ 
+-fn g5_listoff($i: entier, $d: entier) -> entier { retour 16 + 8 * (128 + 64 * $d + 52 + $i) }
++fn g5_listoff($i: entier, $d: entier) -> entier {
++  retour 16 + 8 * (g5_lay_v(0) + g5_lay_v(2) * $d + 8 + g5_lay_v(1) + 12 + $i)
++}
+ 
+ fn g5_load($rd: entier, $v: entier) -> entier {
+   # SH10 : les anciennes bornes ±2^63/2^64 ne sont PAS représentables dans
+@@ -19623,7 +19604,9 @@
+ 
+ fn g5_tagbits($rd: entier, $rn: entier) -> entier { retour 2453669888 + $rn * 32 + $rd }
+ 
+-fn g5_tmpoff($d: entier) -> entier { retour 16 + 8 * (128 + 64 * $d) }
++fn g5_tmpoff($d: entier) -> entier {
++  retour 16 + 8 * (g5_lay_v(0) + g5_lay_v(2) * $d)
++}
+ 
+ fn g5_tokens($s: chaine) -> liste<chaine> {
+   # RAM : un SEUL sous-chaîne par caractère (l'ancien balayage en faisait 5 :
+```
