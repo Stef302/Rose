@@ -221,6 +221,23 @@ fn facteur(script: liste<entier>, n: entier) -> entier {
     retour 0
   }
   si ($c >= 97 et $c <= 122) {
+    # vrai / faux : constantes booleennes Rose (1 / 0), plus longue prise
+    # respectee (une variable v, ou un nom commencant par vrai/faux, reste un
+    # identifiant).
+    si ($c == 118 et ch(script, $p + 1, n) == 114 et ch(script, $p + 2, n) == 97 et ch(script, $p + 3, n) == 105) {
+      $sv = ch(script, $p + 4, n)
+      si (($sv < 97 ou $sv > 122) et $sv != 95) {
+        avance($p + 4)
+        retour postfixe(script, n, rv_int(1))
+      }
+    }
+    si ($c == 102 et ch(script, $p + 1, n) == 97 et ch(script, $p + 2, n) == 117 et ch(script, $p + 3, n) == 120) {
+      $sf = ch(script, $p + 4, n)
+      si (($sf < 97 ou $sf > 122) et $sf != 95) {
+        avance($p + 4)
+        retour postfixe(script, n, rv_int(0))
+      }
+    }
     si ($c == 108 et ch(script, $p+1, n) == 111) {
       si (ch(script, $p+2, n) == 110 et ch(script, $p+3, n) == 103) {
         si (ch(script, $p+4, n) == 117 et ch(script, $p+5, n) == 101) {
