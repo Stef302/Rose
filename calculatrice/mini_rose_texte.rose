@@ -7,6 +7,8 @@
 # peint un rectangle rouge et rend la main proprement.
 # Donc ici chaque glyphe est peint en RECTANGLES PLEINS par svc #20, avec une
 # police bitmap 5x7 : une barre horizontale par plage de pixels allumés.
+# La couleur est reposée dans r2 avant CHAQUE svc (r0-r3 sont volatils, AAPCS) :
+# la garder d'un appel au suivant ne marchait pas sur l'appareil.
 #
 # Se concatène après les deux émetteurs, depuis la RACINE du dépôt :
 #   cat compilateur/emetteur_thumb_arm.rose compilateur/emetteur_nwa.rose \
@@ -16,9 +18,9 @@
 #
 # Entrées : calculatrice/mini_rose_texte.nwi (icône NWI, faite par
 #           `nwlink png-nwi` sur la rose officielle, fond noir, coins blancs).
-# Sorties : /tmp/opencode/mini_rose/{mini_rose,mini_svc,mini_hote,mini_test}.nwa
+# Sorties : /tmp/opencode/mini_rose/{mini_rose,mini_svc,mini_hote,mini_test,mini_police}.nwa
 #
-# Quatre variantes émises à partir du MÊME générateur :
+# Cinq variantes émises à partir du MÊME générateur :
 #   1. mini_rose.nwa : l'app livrée, dessine par svc #20, puis BOUCLE sur
 #                      eadk_event_get (svc #23) jusqu'à eadk_event_back (= 5)
 #                      et rend la main au menu ;
@@ -27,7 +29,9 @@
 #                      les écrit sur stdout (preuve qemu exacte des rectangles) ;
 #   4. mini_test.nwa : la boucle d'événements seule, mais eadk_event_get est un
 #                      SYMBOLE EXTERNE (stub EADK du harnais qemu, qui rejoue
-#                      une séquence de touches) : preuve de la sortie sur BACK.
+#                      une séquence de touches) : preuve de la sortie sur BACK ;
+#   5. mini_police.nwa : les 95 caractères imprimables (ASCII 32..126) en mode
+#                      hôte, pour vérifier la police glyphe par glyphe.
 
 $racine = ""
 $sortie = "/tmp/opencode/mini_rose/"
@@ -35,38 +39,124 @@ $sortie = "/tmp/opencode/mini_rose/"
 # ── Police bitmap 5x7 ─────────────────────────────────────────────────────
 # Une ligne = un masque de 5 bits, bit 4 = pixel le plus à gauche.
 fn mr_glyphe($c: entier) -> liste<entier> {
-  si ($c == 32)  { retour [0, 0, 0, 0, 0, 0, 0] }        # espace
-  si ($c == 77)  { retour [17, 27, 21, 17, 17, 17, 17] } # M
-  si ($c == 82)  { retour [30, 17, 17, 30, 20, 18, 17] } # R
-  si ($c == 97)  { retour [0, 0, 14, 1, 15, 17, 15] }    # a
-  si ($c == 101) { retour [0, 0, 14, 17, 31, 16, 14] }   # e
-  si ($c == 105) { retour [4, 0, 12, 4, 4, 4, 14] }      # i
-  si ($c == 108) { retour [12, 4, 4, 4, 4, 4, 14] }      # l
-  si ($c == 109) { retour [0, 0, 26, 21, 21, 21, 21] }   # m
-  si ($c == 110) { retour [0, 0, 26, 21, 17, 17, 17] }   # n
-  si ($c == 111) { retour [0, 0, 14, 17, 17, 17, 14] }   # o
-  si ($c == 112) { retour [0, 26, 21, 21, 26, 16, 16] }  # p
-  si ($c == 114) { retour [0, 0, 22, 25, 16, 16, 16] }   # r
-  si ($c == 115) { retour [0, 0, 15, 16, 14, 1, 30] }    # s
-  si ($c == 116) { retour [4, 4, 31, 4, 4, 4, 3] }       # t
-  retour [31, 17, 17, 17, 17, 17, 31]                    # inconnu : cadre
+  # 7 lignes de 5 bits, bit 4 = pixel le plus à gauche. Table ASCII 32..126
+  # (police 5x7 classique des bibliothèques graphiques).
+  si ($c == 32) { retour [0, 0, 0, 0, 0, 0, 0] }  # ' '
+  si ($c == 33) { retour [4, 4, 4, 4, 4, 0, 4] }  # '!'
+  si ($c == 34) { retour [10, 10, 10, 0, 0, 0, 0] }  # '"'
+  si ($c == 35) { retour [10, 10, 31, 10, 31, 10, 10] }  # '#'
+  si ($c == 36) { retour [4, 15, 20, 14, 5, 30, 4] }  # '$'
+  si ($c == 37) { retour [24, 25, 2, 4, 8, 19, 3] }  # '%'
+  si ($c == 38) { retour [8, 20, 20, 8, 21, 18, 13] }  # '&'
+  si ($c == 39) { retour [6, 6, 4, 8, 0, 0, 0] }  # "'"
+  si ($c == 40) { retour [2, 4, 8, 8, 8, 4, 2] }  # '('
+  si ($c == 41) { retour [8, 4, 2, 2, 2, 4, 8] }  # ')'
+  si ($c == 42) { retour [4, 21, 14, 31, 14, 21, 4] }  # '*'
+  si ($c == 43) { retour [0, 4, 4, 31, 4, 4, 0] }  # '+'
+  si ($c == 44) { retour [0, 0, 0, 0, 6, 6, 4] }  # ','
+  si ($c == 45) { retour [0, 0, 0, 31, 0, 0, 0] }  # '-'
+  si ($c == 46) { retour [0, 0, 0, 0, 0, 6, 6] }  # '.'
+  si ($c == 47) { retour [0, 1, 2, 4, 8, 16, 0] }  # '/'
+  si ($c == 48) { retour [14, 17, 19, 21, 25, 17, 14] }  # '0'
+  si ($c == 49) { retour [4, 12, 4, 4, 4, 4, 14] }  # '1'
+  si ($c == 50) { retour [14, 17, 1, 14, 16, 16, 31] }  # '2'
+  si ($c == 51) { retour [31, 1, 2, 6, 1, 17, 14] }  # '3'
+  si ($c == 52) { retour [2, 6, 10, 18, 31, 2, 2] }  # '4'
+  si ($c == 53) { retour [31, 16, 30, 1, 1, 17, 14] }  # '5'
+  si ($c == 54) { retour [7, 8, 16, 30, 17, 17, 14] }  # '6'
+  si ($c == 55) { retour [31, 1, 1, 2, 4, 8, 16] }  # '7'
+  si ($c == 56) { retour [14, 17, 17, 14, 17, 17, 14] }  # '8'
+  si ($c == 57) { retour [14, 17, 17, 15, 1, 2, 28] }  # '9'
+  si ($c == 58) { retour [0, 0, 4, 0, 4, 0, 0] }  # ':'
+  si ($c == 59) { retour [0, 0, 4, 0, 4, 4, 8] }  # ';'
+  si ($c == 60) { retour [1, 2, 4, 8, 4, 2, 1] }  # '<'
+  si ($c == 61) { retour [0, 0, 31, 0, 31, 0, 0] }  # '='
+  si ($c == 62) { retour [8, 4, 2, 1, 2, 4, 8] }  # '>'
+  si ($c == 63) { retour [14, 17, 1, 6, 4, 0, 4] }  # '?'
+  si ($c == 64) { retour [14, 17, 21, 23, 22, 16, 15] }  # '@'
+  si ($c == 65) { retour [4, 10, 17, 17, 31, 17, 17] }  # 'A'
+  si ($c == 66) { retour [30, 17, 17, 30, 17, 17, 30] }  # 'B'
+  si ($c == 67) { retour [14, 17, 16, 16, 16, 17, 14] }  # 'C'
+  si ($c == 68) { retour [30, 17, 17, 17, 17, 17, 30] }  # 'D'
+  si ($c == 69) { retour [31, 16, 16, 30, 16, 16, 31] }  # 'E'
+  si ($c == 70) { retour [31, 16, 16, 30, 16, 16, 16] }  # 'F'
+  si ($c == 71) { retour [15, 17, 16, 16, 19, 17, 15] }  # 'G'
+  si ($c == 72) { retour [17, 17, 17, 31, 17, 17, 17] }  # 'H'
+  si ($c == 73) { retour [14, 4, 4, 4, 4, 4, 14] }  # 'I'
+  si ($c == 74) { retour [7, 2, 2, 2, 2, 18, 12] }  # 'J'
+  si ($c == 75) { retour [17, 18, 20, 24, 20, 18, 17] }  # 'K'
+  si ($c == 76) { retour [16, 16, 16, 16, 16, 16, 31] }  # 'L'
+  si ($c == 77) { retour [17, 27, 21, 17, 17, 17, 17] }  # 'M'
+  si ($c == 78) { retour [17, 17, 25, 21, 19, 17, 17] }  # 'N'
+  si ($c == 79) { retour [14, 17, 17, 17, 17, 17, 14] }  # 'O'
+  si ($c == 80) { retour [30, 17, 17, 30, 16, 16, 16] }  # 'P'
+  si ($c == 81) { retour [14, 17, 17, 17, 21, 18, 13] }  # 'Q'
+  si ($c == 82) { retour [30, 17, 17, 30, 20, 18, 17] }  # 'R'
+  si ($c == 83) { retour [14, 17, 16, 14, 1, 17, 14] }  # 'S'
+  si ($c == 84) { retour [31, 21, 4, 4, 4, 4, 4] }  # 'T'
+  si ($c == 85) { retour [17, 17, 17, 17, 17, 17, 14] }  # 'U'
+  si ($c == 86) { retour [17, 17, 17, 17, 17, 10, 4] }  # 'V'
+  si ($c == 87) { retour [17, 17, 17, 21, 21, 21, 10] }  # 'W'
+  si ($c == 88) { retour [17, 17, 10, 4, 10, 17, 17] }  # 'X'
+  si ($c == 89) { retour [17, 17, 10, 4, 4, 4, 4] }  # 'Y'
+  si ($c == 90) { retour [31, 1, 2, 14, 8, 16, 31] }  # 'Z'
+  si ($c == 91) { retour [15, 8, 8, 8, 8, 8, 15] }  # '['
+  si ($c == 92) { retour [0, 16, 8, 4, 2, 1, 0] }  # '\\'
+  si ($c == 93) { retour [15, 1, 1, 1, 1, 1, 15] }  # ']'
+  si ($c == 94) { retour [4, 10, 17, 0, 0, 0, 0] }  # '^'
+  si ($c == 95) { retour [0, 0, 0, 0, 0, 0, 31] }  # '_'
+  si ($c == 96) { retour [12, 12, 4, 2, 0, 0, 0] }  # '`'
+  si ($c == 97) { retour [0, 0, 14, 1, 15, 17, 15] }  # 'a'
+  si ($c == 98) { retour [16, 16, 22, 25, 17, 25, 22] }  # 'b'
+  si ($c == 99) { retour [0, 0, 14, 17, 16, 17, 14] }  # 'c'
+  si ($c == 100) { retour [1, 1, 13, 19, 17, 19, 13] }  # 'd'
+  si ($c == 101) { retour [0, 0, 14, 17, 31, 16, 14] }  # 'e'
+  si ($c == 102) { retour [2, 5, 4, 14, 4, 4, 4] }  # 'f'
+  si ($c == 103) { retour [0, 0, 14, 19, 19, 13, 1] }  # 'g'
+  si ($c == 104) { retour [16, 16, 22, 25, 17, 17, 17] }  # 'h'
+  si ($c == 105) { retour [4, 0, 12, 4, 4, 4, 14] }  # 'i'
+  si ($c == 106) { retour [2, 0, 2, 2, 2, 18, 12] }  # 'j'
+  si ($c == 107) { retour [16, 16, 18, 20, 24, 20, 18] }  # 'k'
+  si ($c == 108) { retour [12, 4, 4, 4, 4, 4, 14] }  # 'l'
+  si ($c == 109) { retour [0, 0, 26, 21, 21, 21, 21] }  # 'm'
+  si ($c == 110) { retour [0, 0, 26, 21, 17, 17, 17] }  # 'n'
+  si ($c == 111) { retour [0, 0, 14, 17, 17, 17, 14] }  # 'o'
+  si ($c == 112) { retour [0, 26, 21, 21, 26, 16, 16] }  # 'p'
+  si ($c == 113) { retour [0, 0, 13, 19, 19, 13, 1] }  # 'q'
+  si ($c == 114) { retour [0, 0, 22, 25, 16, 16, 16] }  # 'r'
+  si ($c == 115) { retour [0, 0, 15, 16, 14, 1, 30] }  # 's'
+  si ($c == 116) { retour [4, 4, 31, 4, 4, 4, 3] }  # 't'
+  si ($c == 117) { retour [0, 0, 17, 17, 17, 19, 13] }  # 'u'
+  si ($c == 118) { retour [0, 0, 17, 17, 17, 10, 4] }  # 'v'
+  si ($c == 119) { retour [0, 0, 17, 17, 21, 21, 10] }  # 'w'
+  si ($c == 120) { retour [0, 0, 17, 10, 4, 10, 17] }  # 'x'
+  si ($c == 121) { retour [0, 0, 17, 17, 15, 1, 17] }  # 'y'
+  si ($c == 122) { retour [0, 0, 31, 2, 4, 8, 31] }  # 'z'
+  si ($c == 123) { retour [2, 4, 4, 8, 4, 4, 2] }  # '{'
+  si ($c == 124) { retour [4, 4, 4, 0, 4, 4, 4] }  # '|'
+  si ($c == 125) { retour [8, 4, 4, 2, 4, 4, 8] }  # '}'
+  si ($c == 126) { retour [8, 21, 2, 0, 0, 0, 0] }  # '~'
+  retour [14, 17, 1, 6, 4, 0, 4]                    # hors 32..126 : ?
 }
 
 # ── Générateurs de code Thumb ─────────────────────────────────────────────
 # Convention des registres pour mr_barre / mr_texte :
-#   r2 = couleur (movw posé une fois par texte)
+#   r2 = couleur (reposée par mr_barre avant CHAQUE svc, jamais conservée)
 #   r5 = y << 16       (posé à chaque ligne)
 #   r6 = échelle << 16 (hauteur d'une barre, posée une fois par texte)
 #   r4 = curseur d'enregistrement (mode hôte seulement)
 
 # Une barre horizontale de largeur w à l'abscisse x.
 # mode 0 = EADK : svc #20 ; mode 1 = hôte : enregistre (r0, r1, r2).
-fn mr_barre($r: liste<entier>, $x: entier, $w: entier, $mode: entier) -> liste<entier> {
+# r0-r3 sont volatiles à travers un svc (AAPCS) : r2 est REPOSÉ ici, avant
+# chaque appel, et n'est jamais gardé d'un appel au suivant.
+fn mr_barre($r: liste<entier>, $x: entier, $w: entier, $coul: entier, $mode: entier) -> liste<entier> {
   $c = $r
   $t = at_cat($c, at_movs_imm(0, $x)); $c = $t
   $t = at_cat($c, at_orrs(0, 5)); $c = $t
   $t = at_cat($c, at_movs_imm(1, $w)); $c = $t
   $t = at_cat($c, at_orrs(1, 6)); $c = $t
+  $t = at_cat($c, at_movw(2, $coul)); $c = $t
   si ($mode == 0) {
     $t = at_cat($c, at_svc(20)); $c = $t
   } sinon {
@@ -104,7 +194,6 @@ fn mr_rect($r: liste<entier>, $x: entier, $y: entier, $w: entier, $h: entier, $c
 # Texte complet : chaque ligne de glyphe est découpée en plages allumées.
 fn mr_texte($r: liste<entier>, $texte: liste<entier>, $x0: entier, $y0: entier, $ech: entier, $coul: entier, $mode: entier) -> liste<entier> {
   $c = $r
-  $t = at_cat($c, at_movw(2, $coul)); $c = $t
   $t = at_cat($c, at_movs_imm(6, $ech)); $c = $t
   $t = at_cat($c, at_lsl_imm(6, 6, 16)); $c = $t
   $d = [16, 8, 4, 2, 1]
@@ -132,7 +221,7 @@ fn mr_texte($r: liste<entier>, $texte: liste<entier>, $x0: entier, $y0: entier, 
               $encore = 0
             }
           }
-          $c = mr_barre($c, $x0 + ($ci * 6 + $deb) * $ech, ($col - $deb) * $ech, $mode)
+          $c = mr_barre($c, $x0 + ($ci * 6 + $deb) * $ech, ($col - $deb) * $ech, $coul, $mode)
         } sinon {
           $col = $col + 1
         }
@@ -151,6 +240,19 @@ fn mr_dessin($mode: entier) -> liste<entier> {
   $c = mr_texte($c, [77, 105, 110, 105, 32, 82, 111, 115, 101], 8, 8, 2, 65535, $mode)          # « Mini Rose », échelle 2, blanc
   $c = mr_rect($c, 8, 26, 108, 2, 63488, $mode)           # filet rouge sous le titre
   $c = mr_texte($c, [115, 97, 110, 115, 32, 116, 114, 97, 109, 112, 111, 108, 105, 110, 101], 8, 34, 1, 2016, $mode)  # « sans trampoline », lime
+  retour $c
+}
+
+# ── Écran de vérification de la police : tous les caractères imprimables ──
+# 3 lignes de 32 caractères à l'échelle 1 (cellule 6x8) + le titre à
+# l'échelle 2. Sert à contrôler glyphe par glyphe ce qui est RÉELLEMENT peint.
+fn mr_ecran_police($mode: entier) -> liste<entier> {
+  $c = [0]
+  $c = mr_rect($c, 0, 0, 320, 240, 0, $mode)
+  $c = mr_texte($c, [32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63], 8, 8, 1, 65535, $mode)
+  $c = mr_texte($c, [64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95], 8, 24, 1, 65535, $mode)
+  $c = mr_texte($c, [96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126], 8, 40, 1, 65535, $mode)
+  $c = mr_texte($c, [77, 105, 110, 105, 32, 82, 111, 115, 101], 8, 60, 2, 65535, $mode)
   retour $c
 }
 
@@ -386,30 +488,40 @@ $t = at_cat($cq, at_svc(0)); $cq = $t
 $n = mr_elf_nwa($sortie + "mini_svc.nwa", $cq, [77, 105, 110, 105], 0, $icone, -1, [0])
 >> "nwa (svc)  : " + chaine($n) + " octets"
 
-# ── 3. qemu : enregistre les rectangles et les écrit sur stdout ───────────
-$ch = at_push(240, 1)                     # push {r4-r7, lr}
-$k = 0
-tant_que ($k < 16) { $t = at_cat($ch, at_sub_sp(508)); $ch = $t; $k = $k + 1 }
-$t = at_cat($ch, at_sub_sp(64)); $ch = $t # 16*508 + 64 = 8192 octets de tampon
-$t = at_cat($ch, at_add_sp_imm(7, 0)); $ch = $t  # r7 = base = sp
-$t = at_cat($ch, at_mov_rr(4, 7)); $ch = $t      # r4 = curseur
-$t = at_cat($ch, mr_dessin(1)); $ch = $t
-$t = at_cat($ch, at_movw(0, 65535)); $ch = $t    # sentinelle 0xFFFFFFFF
-$t = at_cat($ch, at_movt(0, 65535)); $ch = $t
-$t = at_cat($ch, at_str_imm(0, 4, 0)); $ch = $t
-$t = at_cat($ch, at_str_imm(0, 4, 4)); $ch = $t
-$t = at_cat($ch, at_str_imm(0, 4, 8)); $ch = $t
-$t = at_cat($ch, at_adds_imm(4, 4, 12)); $ch = $t
-$t = at_cat($ch, at_mov_rr(1, 7)); $ch = $t      # write(1, base, r4 - base)
-$t = at_cat($ch, at_subs_rrr(2, 4, 7)); $ch = $t
-$t = at_cat($ch, at_movs_imm(0, 1)); $ch = $t
-$t = at_cat($ch, at_movs_imm(7, 4)); $ch = $t
-$t = at_cat($ch, at_svc(0)); $ch = $t
-$t = at_cat($ch, at_movs_imm(0, 0)); $ch = $t
-$t = at_cat($ch, at_movs_imm(7, 1)); $ch = $t
-$t = at_cat($ch, at_svc(0)); $ch = $t
-$n = mr_elf_nwa($sortie + "mini_hote.nwa", $ch, [77, 105, 110, 105], 0, $icone, -1, [0])
+# ── 3/5. qemu : enregistre les rectangles et les écrit sur stdout ─────────
+# Tampon 32*508 + 64 = 16 320 octets : assez pour les 95 glyphes de l'écran
+# de police (~750 rectangles de 12 octets + sentinelle).
+fn mr_elf_hote($chemin: chaine, $dessin: liste<entier>, $icone: liste<entier>) -> entier {
+  $ch = at_push(240, 1)                     # push {r4-r7, lr}
+  $k = 0
+  tant_que ($k < 32) { $t = at_cat($ch, at_sub_sp(508)); $ch = $t; $k = $k + 1 }
+  $t = at_cat($ch, at_sub_sp(64)); $ch = $t
+  $t = at_cat($ch, at_add_sp_imm(7, 0)); $ch = $t  # r7 = base = sp
+  $t = at_cat($ch, at_mov_rr(4, 7)); $ch = $t      # r4 = curseur
+  $t = at_cat($ch, $dessin); $ch = $t
+  $t = at_cat($ch, at_movw(0, 65535)); $ch = $t    # sentinelle 0xFFFFFFFF
+  $t = at_cat($ch, at_movt(0, 65535)); $ch = $t
+  $t = at_cat($ch, at_str_imm(0, 4, 0)); $ch = $t
+  $t = at_cat($ch, at_str_imm(0, 4, 4)); $ch = $t
+  $t = at_cat($ch, at_str_imm(0, 4, 8)); $ch = $t
+  $t = at_cat($ch, at_adds_imm(4, 4, 12)); $ch = $t
+  $t = at_cat($ch, at_mov_rr(1, 7)); $ch = $t      # write(1, base, r4 - base)
+  $t = at_cat($ch, at_subs_rrr(2, 4, 7)); $ch = $t
+  $t = at_cat($ch, at_movs_imm(0, 1)); $ch = $t
+  $t = at_cat($ch, at_movs_imm(7, 4)); $ch = $t
+  $t = at_cat($ch, at_svc(0)); $ch = $t
+  $t = at_cat($ch, at_movs_imm(0, 0)); $ch = $t
+  $t = at_cat($ch, at_movs_imm(7, 1)); $ch = $t
+  $t = at_cat($ch, at_svc(0)); $ch = $t
+  retour mr_elf_nwa($chemin, $ch, [77, 105, 110, 105], 0, $icone, -1, [0])
+}
+
+$n = mr_elf_hote($sortie + "mini_hote.nwa", mr_dessin(1), $icone)
 >> "nwa (hote) : " + chaine($n) + " octets"
+
+# ── 5. qemu : écran de police complet, tous les caractères imprimables ────
+$n = mr_elf_hote($sortie + "mini_police.nwa", mr_ecran_police(1), $icone)
+>> "nwa (police) : " + chaine($n) + " octets"
 
 # ── 4. qemu : boucle d'événements, eadk_event_get fourni par le stub EADK ──
 $n = mr_test_qemu($sortie + "mini_test.nwa", [77, 105, 110, 105], $icone)
