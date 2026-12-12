@@ -1559,6 +1559,21 @@ $ui_path_tray = dzero(520)
 $ui_path_ico1 = dzero(520)
 $ui_path_ico2 = dzero(520)
 $ui_path_ico3 = dzero(520)
+# Jardins embarqués : <dossier du setup>\jardins\<nom>.rose
+$ui_path_jardins = dzero(520)
+$ui_path_jardin = dzero(520)
+$ui_jardins_rel = dstrw("\\jardins")
+# ⚠ Cette liste DOIT être dans le même ordre que $jardin_ids et que les
+# ressources RCDATA ajoutées par scripts/build-sans-cargo.sh (ordre
+# alphabétique de jardins/*.rose, IDs 20..).
+$jardin_noms = ["ascii.rose", "ascii_exact.rose", "ascii_legacy.rose", "ascii_ui.rose", "asciiverse.rose", "asciiverse_briques.rose", "asciiverse_donnees.rose", "base.rose", "bigint.rose", "casse.rose", "chaines.rose", "conversion.rose", "formel.rose", "gui.rose", "gui_native.rose", "hachage.rose", "listes.rose", "math.rose", "os_natif.rose", "os_syscalls.rose", "premiers.rose", "texte.rose"]
+$jardin_ids = [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41]
+$ui_jardin_rel = [ dstrw("\\" + $jardin_noms[0]) ]
+$ji = 1
+tant_que ($ji < longueur($jardin_noms)) {
+  joindre($ui_jardin_rel, dstrw("\\" + $jardin_noms[$ji]))
+  $ji = $ji + 1
+}
 $ui_url_rose_site = dstrw("https://stef302.github.io/Rose/telechargements/rose.exe")
 $ui_url_shell_site = dstrw("https://stef302.github.io/Rose/telechargements/rose-shell.exe")
 $ui_url_tray_site = dstrw("https://stef302.github.io/Rose/telechargements/rose-tray.exe")
@@ -1575,6 +1590,7 @@ $ui_txt_rose = dstrw("Téléchargement de rose.exe depuis le site Rose...")
 $ui_txt_shell = dstrw("Téléchargement de rose-shell.exe...")
 $ui_txt_tray = dstrw("Téléchargement de rose-tray.exe...")
 $ui_txt_icons = dstrw("Installation des icônes et du raccourci...")
+$ui_txt_jardins = dstrw("Installation des jardins Rose (bibliothèques)...")
 $ui_txt_fini = dstrw("Terminé - préparation du lancement de Rose...")
 $ui_txt_pret = dstrw("Prêt : cliquez sur SUIVANT pour commencer.")
 $ui_rose_rel = dstrw("\\rose.exe")
@@ -1603,6 +1619,19 @@ fn installer() -> entier {
                  $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
   cdl_or_extract($ui_url_ico3_site, $ui_url_ico3_gh, $ui_path_ico3, 8,
                  $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+  # Jardins : <dossier du setup>\jardins\*.rose, extraits des RCDATA 20..
+  cstat($ui_txt, $ui_hwnd, $ui_txt_jardins)
+  clea(1, $ui_path_jardins); clea(2, $ui_dir); ccall(29)       # lstrcpyW
+  clea(1, $ui_path_jardins); clea(2, $ui_jardins_rel); ccall(18)  # lstrcatW
+  clea(1, $ui_path_jardins); cxor(2); ccall(56)                # CreateDirectoryW
+  $ji = 0
+  tant_que ($ji < longueur($jardin_ids)) {
+    clea(1, $ui_path_jardin); clea(2, $ui_path_jardins); ccall(29)
+    clea(1, $ui_path_jardin); clea(2, $ui_jardin_rel[$ji]); ccall(18)
+    cextract($jardin_ids[$ji], $ui_path_jardin, $ui_hinst, $ui_hres,
+             $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+    $ji = $ji + 1
+  }
   cstat($ui_txt, $ui_hwnd, $ui_txt_fini)
   retour 0
 }
@@ -1916,6 +1945,7 @@ fn setup_gui() -> entier {
   joindre($impnoms, "MessageBoxW"); joindre($impdll, 1)          # 53
   joindre($impnoms, "GetLastError"); joindre($impdll, 2)         # 54
   joindre($impnoms, "PeekMessageW"); joindre($impdll, 1)         # 55
+  joindre($impnoms, "CreateDirectoryW"); joindre($impdll, 2)    # 56
   gimports()
 
   $wc = dzero(80)               # WNDCLASSEXW

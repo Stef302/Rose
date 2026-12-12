@@ -1,0 +1,258 @@
+# jardins/bigint.rose -- grands nombres en ROSE PUR, limbs sur entiers machine.
+#
+# ⚠ BIBLIOTHÈQUE (jardin), pas un programme : importer "jardins/bigint.rose".
+#
+# Représentation : liste<entier>  [signe, limb1, limb2, ...]
+#   index 0 : signe (-1 ou 1)  -- 1 pour zéro
+#   index 1.. : limbs en base 10000, POIDS FAIBLE d'abord, sans limb de tête
+#               nul (zéro = [1, 0])
+#
+# Indexation 0-based (la convention de Rose) : aucun élément porteuse n'est
+# nécessaire, donc la MÊME liste se lit sur le moteur complet et sur un
+# runtime de calculatrice.
+#
+# Pourquoi la base 10000 : chaque limb tient dans 16 bits et TOUT produit
+# intermédiaire (limb * limb + retenue) reste < 2^31, donc le jardin fonctionne
+# aussi sur un entier machine 32 bits (calculatrice NumWorks / Mini Rose), pas
+# seulement sur le BigInt natif du moteur complet. Aucune opération ne dépend
+# de la taille des entiers natifs.
+#
+# Les quotients sont calculés avec `div` (division entière de Rose) et jamais
+# avec `/`, qui rend un rationnel pour 7/2 sur le moteur complet.
+
+fn big_depuis_entier(n: entier) -> liste<entier> {
+  $r = [1]
+  $s = 1
+  $x = $n
+  si ($x < 0) { $s = 0 - 1; $x = 0 - $x }
+  $r = [ $s ]
+  si ($x == 0) {
+    joindre($r, 0)
+  } sinon {
+    tant_que ($x > 0) {
+      $d = $x % 10000
+      joindre($r, $d)
+      $x = $x div 10000
+    }
+  }
+  retour $r
+}
+
+# bloc de 4 chiffres, zéros de tête compris
+fn big_quatre(g: chaine) -> chaine {
+  $r = $g
+  tant_que (longueur($r) < 4) { $r = "0" + $r }
+  retour $r
+}
+
+fn big_vers_chaine(b: liste<entier>) -> chaine {
+  $n = longueur($b) - 1
+  si ($n < 1) { retour "0" }
+  $s = ""
+  $i = $n
+  tant_que ($i >= 1) {
+    $g = chaine($b[$i])
+    si ($i < $n) { $g = big_quatre($g) }
+    $s = $s + $g
+    $i = $i - 1
+  }
+  si ($b[0] < 0 et $s != "0") { $s = "-" + $s }
+  retour $s
+}
+
+# remplace l'élément d'indice ix par v, sans affectation par index
+fn big_pose(l: liste<entier>, ix: entier, v: entier) -> liste<entier> {
+  $r = [ 0 ]
+  $k = 0
+  tant_que ($k < longueur($l)) {
+    $w = $l[$k]
+    si ($k == $ix) { $w = $v }
+    si ($k == 0) { $r = [ $w ] } sinon { joindre($r, $w) }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# supprime les limbs de tête nuls, force le signe de zéro à 1
+fn big_norme(b: liste<entier>) -> liste<entier> {
+  $n = longueur($b) - 1
+  tant_que ($n > 1 et $b[$n] == 0) { $n = $n - 1 }
+  $r = [ $b[0] ]
+  $i = 1
+  tant_que ($i <= $n) { joindre($r, $b[$i]); $i = $i + 1 }
+  si ($n == 1 et $r[1] == 0) { $r = big_pose($r, 0, 1) }
+  retour $r
+}
+
+fn big_signe(b: liste<entier>) -> entier {
+  si ($b[0] < 0) { retour 0 - 1 }
+  retour 1
+}
+
+# compare les VALEURS ABSOLUES : 1 si |a|>|b|, -1 si |a|<|b|, 0 si égales
+fn big_cmp_abs(a: liste<entier>, b: liste<entier>) -> entier {
+  $la = longueur($a) - 1
+  $lb = longueur($b) - 1
+  si ($la > $lb) { retour 1 }
+  si ($la < $lb) { retour 0 - 1 }
+  $i = $la
+  tant_que ($i >= 1) {
+    si ($a[$i] > $b[$i]) { retour 1 }
+    si ($a[$i] < $b[$i]) { retour 0 - 1 }
+    $i = $i - 1
+  }
+  retour 0
+}
+
+fn big_add_abs(a: liste<entier>, b: liste<entier>) -> liste<entier> {
+  $la = longueur($a) - 1
+  $lb = longueur($b) - 1
+  $n = $la
+  si ($lb > $n) { $n = $lb }
+  $r = [1]
+  $i = 1
+  $c = 0
+  tant_que ($i <= $n) {
+    $x = 0
+    si ($i <= $la) { $x = $a[$i] }
+    $y = 0
+    si ($i <= $lb) { $y = $b[$i] }
+    $s = $x + $y + $c
+    $m = $s % 10000
+    $c = $s div 10000
+    joindre($r, $m)
+    $i = $i + 1
+  }
+  tant_que ($c > 0) {
+    $m = $c % 10000
+    joindre($r, $m)
+    $c = $c div 10000
+  }
+  retour big_norme($r)
+}
+
+# |a| - |b|, exige |a| >= |b|
+fn big_sub_abs(a: liste<entier>, b: liste<entier>) -> liste<entier> {
+  $la = longueur($a) - 1
+  $lb = longueur($b) - 1
+  $r = [1]
+  $i = 1
+  $e = 0
+  tant_que ($i <= $la) {
+    $x = $a[$i]
+    $y = 0
+    si ($i <= $lb) { $y = $b[$i] }
+    $d = $x - $y - $e
+    si ($d < 0) { $d = $d + 10000; $e = 1 } sinon { $e = 0 }
+    joindre($r, $d)
+    $i = $i + 1
+  }
+  retour big_norme($r)
+}
+
+fn big_add(a: liste<entier>, b: liste<entier>) -> liste<entier> {
+  $sa = big_signe($a)
+  $sb = big_signe($b)
+  si ($sa == $sb) {
+    $r = big_add_abs($a, $b)
+    si ($sa < 0) { $r = big_pose($r, 0, 0 - 1) }
+    retour big_norme($r)
+  }
+  $c = big_cmp_abs($a, $b)
+  si ($c >= 0) {
+    $r = big_sub_abs($a, $b)
+    si ($sa < 0) { $r = big_pose($r, 0, 0 - 1) }
+    retour big_norme($r)
+  }
+  $r = big_sub_abs($b, $a)
+  si ($sb < 0) { $r = big_pose($r, 0, 0 - 1) }
+  retour big_norme($r)
+}
+
+fn big_mul_abs(a: liste<entier>, b: liste<entier>) -> liste<entier> {
+  $na = longueur($a) - 1
+  $nb = longueur($b) - 1
+  $r = [1]
+  $k = 1
+  tant_que ($k <= $na + $nb) { joindre($r, 0); $k = $k + 1 }
+  $i = 1
+  tant_que ($i <= $na) {
+    $j = 1
+    $c = 0
+    tant_que ($j <= $nb) {
+      $p = $i + $j - 1
+      $s = $r[$p] + $a[$i] * $b[$j] + $c
+      $m = $s % 10000
+      $r = big_pose($r, $p, $m)
+      $c = $s div 10000
+      $j = $j + 1
+    }
+    $p = $i + $nb
+    tant_que ($c > 0) {
+      $s = $r[$p] + $c
+      $m = $s % 10000
+      $r = big_pose($r, $p, $m)
+      $c = $s div 10000
+      $p = $p + 1
+    }
+    $i = $i + 1
+  }
+  retour big_norme($r)
+}
+
+fn big_mul(a: liste<entier>, b: liste<entier>) -> liste<entier> {
+  $r = big_mul_abs($a, $b)
+  si ((big_signe($a) < 0) != (big_signe($b) < 0)) { $r = big_pose($r, 0, 0 - 1) }
+  retour big_norme($r)
+}
+
+# b * k pour 0 <= k < 10000 : retenue sûre même sur un entier 32 bits
+fn big_mul_petit(b: liste<entier>, k: entier) -> liste<entier> {
+  si ($k == 0) { retour big_depuis_entier(0) }
+  $n = longueur($b) - 1
+  $r = [ $b[0] ]
+  $i = 1
+  $c = 0
+  tant_que ($i <= $n) {
+    $p = $b[$i] * $k + $c
+    $m = $p % 10000
+    $c = $p div 10000
+    joindre($r, $m)
+    $i = $i + 1
+  }
+  tant_que ($c > 0) {
+    $m = $c % 10000
+    joindre($r, $m)
+    $c = $c div 10000
+  }
+  retour big_norme($r)
+}
+
+# n!  (n >= 0 ; 0! = 1). O(n) multiplications par un petit entier.
+fn big_factorielle(n: entier) -> liste<entier> {
+  $r = big_depuis_entier(1)
+  $k = 2
+  tant_que ($k <= $n) {
+    si ($k < 10000) {
+      $r = big_mul_petit($r, $k)
+    } sinon {
+      $r = big_mul($r, big_depuis_entier($k))
+    }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+# a^e par exponentiation binaire (e >= 0)
+fn big_puissance(a: liste<entier>, e: entier) -> liste<entier> {
+  si ($e < 0) { retour big_depuis_entier(0) }
+  $r = big_depuis_entier(1)
+  $b = $a
+  $x = $e
+  tant_que ($x > 0) {
+    si ($x % 2 == 1) { $r = big_mul($r, $b) }
+    $x = $x div 2
+    si ($x > 0) { $b = big_mul($b, $b) }
+  }
+  retour $r
+}

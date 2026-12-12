@@ -1,0 +1,11 @@
+--- a/calculatrice/externes_calc5.rose
++++ b/calculatrice/externes_calc5.rose
+@@ -98,3 +98,8 @@
+ fn rc_retour_valeur() -> entier
+ @dll("", "") @sym("rc_retour_efface")
+ fn rc_retour_efface() -> entier
++# Jardins Rose embarqués dans le .nwa (jardins_embarques5.c).
++@dll("", "") @sym("rc_jardin_charge")
++fn rc_jardin_charge(nom: entier) -> entier
++@dll("", "") @sym("rc_jardin_taille")
++fn rc_jardin_taille(k: entier) -> entier

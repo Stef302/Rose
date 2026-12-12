@@ -1,0 +1,20 @@
+--- a/calculatrice/runtime_valeurs5.c
++++ b/calculatrice/runtime_valeurs5.c
+@@ -187,6 +187,17 @@
+   return g_arene[g_off[it] + i];
+ }
+ 
++/* Caractère i d'une CHAÎNE (code brut, 0 hors bornes) : lecture seule pour
++ * les jardins embarqués (jardins_embarques5.c compare le nom importé). */
++int rv_car(int v, int i) {
++  int ix;
++  if (est_int(v)) return 0;
++  ix = indice(v);
++  if (g_tag[ix] != 1) return 0;
++  if (i < 0 || i >= g_len[ix]) return 0;
++  return g_arene[g_off[ix] + i];
++}
++
+ int rv_texte(int v, char *buf, int max) {
+   int n = 0, k;
+   if (est_int(v)) {
