@@ -16,13 +16,18 @@
 #
 # Entrées : calculatrice/mini_rose_texte.nwi (icône NWI, faite par
 #           `nwlink png-nwi` sur la rose officielle, fond noir, coins blancs).
-# Sorties : /tmp/opencode/mini_rose/{mini_rose,mini_svc,mini_hote}.nwa
+# Sorties : /tmp/opencode/mini_rose/{mini_rose,mini_svc,mini_hote,mini_test}.nwa
 #
-# Trois variantes émises à partir du MÊME générateur :
-#   1. mini_rose.nwa : l'app livrée, dessine par svc #20 puis rend la main ;
+# Quatre variantes émises à partir du MÊME générateur :
+#   1. mini_rose.nwa : l'app livrée, dessine par svc #20, puis BOUCLE sur
+#                      eadk_event_get (svc #23) jusqu'à eadk_event_back (= 5)
+#                      et rend la main au menu ;
 #   2. mini_svc.nwa  : même dessin svc, puis sortie (preuve qemu sans crash) ;
 #   3. mini_hote.nwa : dessine en ENREGISTRANT les rectangles en mémoire et
-#                      les écrit sur stdout (preuve qemu exacte des rectangles).
+#                      les écrit sur stdout (preuve qemu exacte des rectangles) ;
+#   4. mini_test.nwa : la boucle d'événements seule, mais eadk_event_get est un
+#                      SYMBOLE EXTERNE (stub EADK du harnais qemu, qui rejoue
+#                      une séquence de touches) : preuve de la sortie sur BACK.
 
 $racine = ""
 $sortie = "/tmp/opencode/mini_rose/"
@@ -149,6 +154,27 @@ fn mr_dessin($mode: entier) -> liste<entier> {
   retour $c
 }
 
+# ── Boucle d'événements : attendre la touche BACK ─────────────────────────
+# eadk_event_get(int32_t* timeout) = svc #23 (SVC_EVENTS_GET_EVENT, svcall.h).
+# r0 = pointeur vers le délai restant en ms : Epsilon le DÉRÉFÉRENCE (jamais
+# nul), il est donc sur la pile, ré-armé à chaque tour (il est décrémenté par
+# l'appel). Retour : r0 = eadk_event_t ; eadk.h : eadk_event_back = 5.
+# sub sp, #8 : garde la pile alignée sur 8 (AAPCS) ; l'appel se fait par svc,
+# sans trampoline.
+fn mr_attendre_back() -> liste<entier> {
+  $c = at_sub_sp(8)
+  $debut = longueur($c) - 1
+  $t = at_cat($c, at_movw(0, 1000)); $c = $t    # timeout = 1000 ms
+  $t = at_cat($c, at_str_sp(0, 0)); $c = $t
+  $t = at_cat($c, at_add_sp_imm(0, 0)); $c = $t # r0 = sp = &timeout
+  $t = at_cat($c, at_svc(23)); $c = $t          # eadk_event_get
+  $t = at_cat($c, at_cmp_imm(0, 5)); $c = $t    # eadk_event_back ?
+  $ici = longueur($c) - 1
+  $t = at_cat($c, at_bne($debut - ($ici + 4))); $c = $t
+  $t = at_cat($c, at_add_sp(8)); $c = $t
+  retour $c
+}
+
 # ── Icône NWI lue sur disque (liste Rose à porteuse, convention at_cat) ───
 fn mr_icon_brut($chemin: chaine) -> liste<entier> {
   $o = lire_octets($chemin)
@@ -162,9 +188,11 @@ fn mr_icon_brut($chemin: chaine) -> liste<entier> {
 }
 
 # ── Conteneur ELF .nwa (ET_REL ARM) avec icône paramétrée ────────────────
-# Même disposition que at_elf_nwa d'emetteur_nwa.rose (8 sections, sans
-# relocation), mais l'icône est un argument : elle vient de mr_icon_brut.
-fn mr_elf_nwa($chemin: chaine, $code: liste<entier>, $nom: liste<entier>, $api: entier, $icone: liste<entier>) -> entier {
+# Même disposition que at_elf_nwa_rel d'emetteur_nwa.rose, mais l'icône est
+# un argument (elle vient de mr_icon_brut) et la relocation R_ARM_ABS32 est
+# optionnelle : $rel_off = octet de .text à reloger (-1 = aucune),
+# $rel_nom = nom du symbole visé (octets), GLOBAL NOTYPE indéfini.
+fn mr_elf_nwa($chemin: chaine, $code: liste<entier>, $nom: liste<entier>, $api: entier, $icone: liste<entier>, $rel_off: entier, $rel_nom: liste<entier>) -> entier {
   $corps = [0]
 
   # .text (section 1)
@@ -199,6 +227,11 @@ fn mr_elf_nwa($chemin: chaine, $code: liste<entier>, $nom: liste<entier>, $api: 
   $t = en_txtz($str, [101, 97, 100, 107, 95, 97, 112, 105, 95, 108, 101, 118, 101, 108]); $str = $t
   $n_icon = longueur($str) - 1
   $t = en_txtz($str, [101, 97, 100, 107, 95, 97, 112, 112, 95, 105, 99, 111, 110]); $str = $t
+  $n_rel = 0
+  si ($rel_off >= 0) {
+    $n_rel = longueur($str) - 1
+    $t = en_txtz($str, $rel_nom); $str = $t
+  }
 
   # .symtab (5) : null, main, nom, api, icône
   $t = en_pad($corps, 4); $corps = $t
@@ -208,6 +241,9 @@ fn mr_elf_nwa($chemin: chaine, $code: liste<entier>, $nom: liste<entier>, $api: 
   $corps = en_sym($corps, $n_name, 0, $taille_name, 17, 2)   # GLOBAL OBJECT
   $corps = en_sym($corps, $n_api, 0, $taille_api, 17, 3)
   $corps = en_sym($corps, $n_icon, 0, $taille_icon, 17, 4)
+  si ($rel_off >= 0) {
+    $corps = en_sym($corps, $n_rel, 0, 0, 16, 0)             # GLOBAL NOTYPE, UND
+  }
   $taille_sym = longueur($corps) - 1 - $off_sym
 
   # .strtab
@@ -231,11 +267,26 @@ fn mr_elf_nwa($chemin: chaine, $code: liste<entier>, $nom: liste<entier>, $api: 
   $t = en_txtz($shs, [46, 115, 116, 114, 116, 97, 98]); $shs = $t
   $s_shstr = longueur($shs) - 1
   $t = en_txtz($shs, [46, 115, 104, 115, 116, 114, 116, 97, 98]); $shs = $t
+  $s_rel = 0
+  si ($rel_off >= 0) {
+    $s_rel = longueur($shs) - 1
+    $t = en_txtz($shs, [46, 114, 101, 108, 46, 116, 101, 120, 116]); $shs = $t
+  }
   $off_shstr = longueur($corps) - 1
   $t = at_cat($corps, $shs); $corps = $t
   $taille_shstr = longueur($corps) - 1 - $off_shstr
 
-  # Table des en-têtes de sections (8 entrées de 40 octets), à la fin.
+  # .rel.text (8) : une entrée REL de 8 octets (r_offset, r_info).
+  # r_info = index_symbole * 256 + type ; R_ARM_ABS32 = 2 ; symbole 5.
+  $off_rel = 0
+  si ($rel_off >= 0) {
+    $t = en_pad($corps, 4); $corps = $t
+    $off_rel = longueur($corps) - 1
+    $t = en_off($corps, $rel_off); $corps = $t
+    $t = en_off($corps, 5 * 256 + 2); $corps = $t
+  }
+
+  # Table des en-têtes de sections (8 ou 9 entrées de 40 octets), à la fin.
   $t = en_pad($corps, 4); $corps = $t
   $off_sh = longueur($corps) - 1
   $corps = en_sh($corps, 0, 0, 0, 0, 0, 0, 0, 0, 0)                                   # 0 NULL
@@ -246,6 +297,9 @@ fn mr_elf_nwa($chemin: chaine, $code: liste<entier>, $nom: liste<entier>, $api: 
   $corps = en_sh($corps, $s_sym, 2, 0, 52 + $off_sym, $taille_sym, 6, 1, 4, 16)       # 5 symtab
   $corps = en_sh($corps, $s_str, 3, 0, 52 + $off_str, $taille_str, 0, 0, 1, 0)        # 6 strtab
   $corps = en_sh($corps, $s_shstr, 3, 0, 52 + $off_shstr, $taille_shstr, 0, 0, 1, 0)  # 7 shstrtab
+  si ($rel_off >= 0) {
+    $corps = en_sh($corps, $s_rel, 9, 0, 52 + $off_rel, 8, 5, 1, 4, 8)                 # 8 .rel.text
+  }
 
   # En-tête ELF (52 octets), e_shoff connu maintenant.
   $h = [0]
@@ -265,7 +319,9 @@ fn mr_elf_nwa($chemin: chaine, $code: liste<entier>, $nom: liste<entier>, $api: 
   joindre($h, 0); joindre($h, 0)                 # e_phentsize
   joindre($h, 0); joindre($h, 0)                 # e_phnum
   joindre($h, 40); joindre($h, 0)                # e_shentsize
-  joindre($h, 8); joindre($h, 0)                 # e_shnum
+  $nsec = 8
+  si ($rel_off >= 0) { $nsec = 9 }
+  joindre($h, $nsec); joindre($h, 0)             # e_shnum
   joindre($h, 7); joindre($h, 0)                 # e_shstrndx
 
   $final = at_cat($h, $corps)
@@ -279,12 +335,46 @@ fn mr_elf_nwa($chemin: chaine, $code: liste<entier>, $nom: liste<entier>, $api: 
   retour longueur($final) - 1
 }
 
-# ── 1. App livrée : dessine puis rend la main au menu ─────────────────────
+# ── Harnais qemu : la même boucle, eadk_event_get EXTERNE (stub EADK) ──────
+# Le pool contient l'adresse de eadk_event_get, relogée par ld.lld
+# (R_ARM_ABS32) contre stub_eadk.o. Après BACK : sortie Linux (svc #0).
+fn mr_test_qemu($chemin: chaine, $nom: liste<entier>, $icone: liste<entier>) -> entier {
+  $c = at_sub_sp(8)
+  $debut = longueur($c) - 1
+  $t = at_cat($c, at_movw(0, 1000)); $c = $t
+  $t = at_cat($c, at_str_sp(0, 0)); $c = $t
+  $t = at_cat($c, at_add_sp_imm(0, 0)); $c = $t # r0 = &timeout
+  $pos_ldr = longueur($c) - 1
+  $apres = [0]
+  $t = at_cat($apres, at_blx(3)); $apres = $t
+  $t = at_cat($apres, at_cmp_imm(0, 5)); $apres = $t
+  $t = at_cat($apres, at_bne($debut - ($pos_ldr + 6 + 4))); $apres = $t
+  $t = at_cat($apres, at_add_sp(8)); $apres = $t
+  $t = at_cat($apres, at_movs_imm(0, 0)); $apres = $t
+  $t = at_cat($apres, at_movs_imm(7, 1)); $apres = $t
+  $t = at_cat($apres, at_svc(0)); $apres = $t
+  # pool aligné sur 4, après le code
+  $fin = $pos_ldr + 2 + longueur($apres) - 1
+  $pad = (4 - ($fin % 4)) % 4
+  $pool = $fin + $pad
+  $base = partie_entiere(($pos_ldr + 4) / 4) * 4
+  $t = at_cat($c, at_ldr_pc(3, $pool - $base)); $c = $t
+  $t = at_cat($c, $apres); $c = $t
+  $k = 0
+  tant_que ($k < $pad) { joindre($c, 0); $k = $k + 1 }
+  $k = 0
+  tant_que ($k < 4) { joindre($c, 0); $k = $k + 1 }   # mot de pool (relogé)
+  $n = mr_elf_nwa($chemin, $c, $nom, 0, $icone, $pool, [101, 97, 100, 107, 95, 101, 118, 101, 110, 116, 95, 103, 101, 116])
+  retour $n
+}
+
+# ── 1. App livrée : dessine, attend BACK, puis rend la main au menu ───────
 $icone = mr_icon_brut($racine + "calculatrice/mini_rose_texte.nwi")
 $cf = at_push(112, 1)                     # push {r4, r5, r6, lr}
 $t = at_cat($cf, mr_dessin(0)); $cf = $t
+$t = at_cat($cf, mr_attendre_back()); $cf = $t
 $t = at_cat($cf, at_pop(112, 1)); $cf = $t # pop {r4, r5, r6, pc}
-$n = mr_elf_nwa($sortie + "mini_rose.nwa", $cf, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone)
+$n = mr_elf_nwa($sortie + "mini_rose.nwa", $cf, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone, -1, [0])
 >> "nwa (app)  : " + chaine($n) + " octets, code " + chaine(longueur($cf) - 1) + " octets, icone " + chaine(longueur($icone) - 1)
 
 # ── 2. qemu : même dessin par svc #20, puis sortie propre ─────────────────
@@ -293,7 +383,7 @@ $t = at_cat($cq, mr_dessin(0)); $cq = $t
 $t = at_cat($cq, at_movs_imm(7, 1)); $cq = $t
 $t = at_cat($cq, at_movs_imm(0, 0)); $cq = $t
 $t = at_cat($cq, at_svc(0)); $cq = $t
-$n = mr_elf_nwa($sortie + "mini_svc.nwa", $cq, [77, 105, 110, 105], 0, $icone)
+$n = mr_elf_nwa($sortie + "mini_svc.nwa", $cq, [77, 105, 110, 105], 0, $icone, -1, [0])
 >> "nwa (svc)  : " + chaine($n) + " octets"
 
 # ── 3. qemu : enregistre les rectangles et les écrit sur stdout ───────────
@@ -318,5 +408,9 @@ $t = at_cat($ch, at_svc(0)); $ch = $t
 $t = at_cat($ch, at_movs_imm(0, 0)); $ch = $t
 $t = at_cat($ch, at_movs_imm(7, 1)); $ch = $t
 $t = at_cat($ch, at_svc(0)); $ch = $t
-$n = mr_elf_nwa($sortie + "mini_hote.nwa", $ch, [77, 105, 110, 105], 0, $icone)
+$n = mr_elf_nwa($sortie + "mini_hote.nwa", $ch, [77, 105, 110, 105], 0, $icone, -1, [0])
 >> "nwa (hote) : " + chaine($n) + " octets"
+
+# ── 4. qemu : boucle d'événements, eadk_event_get fourni par le stub EADK ──
+$n = mr_test_qemu($sortie + "mini_test.nwa", [77, 105, 110, 105], $icone)
+>> "nwa (test) : " + chaine($n) + " octets"
