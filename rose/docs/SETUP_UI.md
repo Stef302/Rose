@@ -1592,3 +1592,128 @@ sha256 `11626c5ec68f83d4cc238d37ae93ecf289745c4b0e170ababeee17b81f8c46a7`).
 - Pas d'affichage dynamique de version (choix : retrait).
 - Le repli « sans Kare » (Segoe UI) n'est pas distinguable sous ce Wine, qui
   substitue aussi Segoe UI.
+
+## 10. Cinquième passe (12/12/2026, session `setup_ui6`) : aucun texte coupé, logo et icônes hors Kare, aucune version
+
+Trois remarques de l'utilisateur sont traitées : textes coupés, logo/icônes qui
+ne doivent pas être des glyphes de police, aucune version statique affichée.
+Comme aux passes précédentes, `compilateur/pe_stub_ressources.rose` n'est
+**pas** modifié par la session : le travail vit dans `/tmp/opencode/setup_ui6/`
+avec un diff prêt (`setup_ui6.diff`, 6 hunks, +32/−32). Seul ce document est
+ajouté au dépôt.
+
+### 10.1 Mesure réelle des textes, pas d'estimation
+
+Chaque `ptext()` de la copie de preuve a été instrumenté : il rejoue son
+`DrawTextW` avec **`DT_CALCRECT`** sur un RECT brouillon et journalise dans
+`mesure.bin` l'offset du texte, l'offset du RECT, les flags, le RECT visé et la
+largeur/hauteur réellement requises. `DT_CALCRECT` utilise le MÊME HDC, la MÊME
+police et les MÊMES flags que le rendu : c'est la mesure GDI exacte de la boîte
+occupée (l'équivalent layout de `GetTextExtentPoint32W`, qui ne gère pas les
+textes enroulés ni les flags). Le journal est lu hors Wine par
+`tools/lire_mesures.py`, qui résout les offsets dans `.data` du PE.
+
+Deux variantes de preuve sont générées depuis la source par
+`tools/variantes.py` (elles ne sont jamais livrées) :
+`preuve` désactive la copie pour que la vue 3 reste affichée et montre un
+statut long ; `mesure` ajoute l'instrumentation ci-dessus.
+
+### 10.2 Ce qui était coupé (mesuré) et ce qui est corrigé
+
+| Texte | Zone | Mesure avant | Correction |
+|---|---|---|---|
+| badge `Windows x64` | 128 px de large | **155 px** (dépassement 27 px, coupé des deux côtés car centré) | RECT élargi 128 → 182 px (438..620) |
+| accroche du panneau `Le langage compilé…` | 272 × 40 px | **45 px de haut** (3 lignes de 15) | RECT 40 → 60 px de haut (291..351) |
+| libellés d'étapes | 226 × 22 px | 24 px de haut (aucun dépassement, mais marge nulle sous les jambages) | RECT 22 → 28 px |
+| note du bas | 688 × 32 px | 15 px (1 ligne) ; une 2e ligne aurait été coupée | RECT 32 → 42 px |
+
+En plus du dimensionnement, **tous les textes sur une seule ligne** passent en
+`DT_END_ELLIPSIS` (`0x8000` ajouté aux flags 0x24/0x25/0x26) : si une police ou
+un Windows un peu plus large déborde encore, GDI coupe proprement avec « … »
+au lieu d'amputer le dernier mot. Les textes enroulés (`DT_WORDBREAK`) ne sont
+pas concernés : ils passent à la ligne.
+
+Après correction, les 46 placements de texte des 5 vues se mesurent à
+**0 dépassement** (`preuve/mesures_apres.txt`) ; avant, `mesures_avant.txt` en
+montre 2. Les plus serrés restants : badge 155/182, accroche 45/60, note
+681/688 (elle s'enroulerait sur 2 lignes, la zone en tient 2), pied de page
+456/486.
+
+### 10.3 Logo et icônes : GDI, jamais des glyphes
+
+Audit de tous les éléments graphiques de l'interface :
+
+- **Logo rose** : `plogo()` = `StretchDIBits` de la ressource **RCDATA 10**
+  (DIB 32 bits `BITMAPINFOHEADER` + BGRA, dérivé du PNG de la rose). Aucun
+  `ptext` : ce n'est pas un glyphe de Kare. Vérifié sur la capture : les
+  pixels du logo (100,76)-(220,196) portent exactement les couleurs du DIB
+  (rouge `0xFA0401`, vert `0x92EA2F`).
+- **Icônes de la barre de titre** : réduire = `pline`, agrandir = `pframe`
+  (cadre), fermer = deux `pline` en croix ; la zone cliquable de la croix est
+  un rectangle.
+- **Autres formes** : puces d'étapes et pastille d'état = `pellipse` ; carte,
+  boutons et fenêtre = `pround` (`RoundRect`) ; coins de la fenêtre =
+  `CreateRoundRectRgn`/`SetWindowRgn`.
+- **Kare est réservé au TEXTE** : les seuls appels à `ptext` passent des
+  chaînes (`$ui_t_*`, `$ui_v_*`, statut `$ui_txt`) ; les chiffres 1..5 des
+  puces sont du texte. Aucune icône n'est dessinée par une police.
+
+### 10.4 Aucune version statique
+
+Le badge ne dit que la plateforme (`Windows x64`), le titre de fenêtre est
+`ROSE - Programme d'installation`, le pied de page ne porte qu'un copyright.
+Vérifié sur le PE livré :
+
+```sh
+strings -el build/fix.exe | grep -E "0\.1\.[0-9]|v0\.[0-9]"    # aucune sortie (rc 1)
+```
+
+### 10.5 Preuves (Wine amd64 sous qemu, Xvfb, préfixe `.preuve_exec_win`)
+
+| Fichier | Contenu |
+|---|---|
+| `captures/final/00_vue0.png` … `04_vue4.png` | les 5 vues, aucun texte coupé |
+| `captures/final/0*_survol_*.png`, `00_presse_suivant.png` | survols et état pressé des boutons et de la croix |
+| `captures/final/planche_5_vues.png` | planche des 5 vues à demi-échelle |
+| `captures/final/planche_zooms.png` | zooms 2× : badge, accroche, boutons, licence, statut, pied |
+| `preuve/mesures_avant.txt` / `mesures_apres.txt` | 2 dépassements avant, 0 après (46 textes) |
+| `build/fix.exe` | PE de preuve (198 144 o, sha256 `1f282f35…`) |
+
+Limites de preuve honnêtes :
+
+- La capture de la vue 3 vient de la variante `preuve` (copie désactivée) :
+  dans l'exe livré, l'installation s'enchaîne dès le clic sur INSTALLER et la
+  vue 3 n'est visible que pendant la copie. Le diff livré ne contient pas
+  cette variante.
+- Ce Wine substitue les familles ; les captures forcent Kare par un
+  `FONTCONFIG_FILE` de preuve (aucune police système). Sur Windows, Kare
+  vient de la FONT 2 embarquée (`AddFontMemResourceEx`). Les largeurs GDI de
+  ce Wine sont celles de la vraie Kare ; un arrondi différent sur Windows est
+  couvert par les marges et par `DT_END_ELLIPSIS`.
+- Pas de test DPI : la fenêtre et la grille sont en pixels, à 100 %.
+
+### 10.6 Reproduire
+
+```sh
+cd /tmp/opencode/setup_ui6
+tools/build.sh src/fix.rose fix build/fix.exe             # C0 fix25.elf, systemd-run 4G
+python3 tools/variantes.py preuve src/fix.rose src/fix_preuve.rose
+tools/build.sh src/fix_preuve.rose fix_preuve build/fix_preuve.exe
+FONTCONFIG_FILE=$PWD/preuve/fontconfig.conf \
+  python3 tools/xsession.py build/fix_preuve.exe captures/final preuve/captures.scenario
+python3 tools/variantes.py mesure src/fix.rose src/mesure2.rose
+tools/build.sh src/mesure2.rose mesure2 build/mesure2.exe
+rm -f mesure.bin
+FONTCONFIG_FILE=$PWD/preuve/fontconfig.conf \
+  python3 tools/xsession.py build/mesure2.exe captures/mesure2 preuve/nav5.scenario
+python3 tools/lire_mesures.py build/mesure2.exe mesure.bin | sort -u   # 0 dépassement
+python3 tools/planche.py captures/final captures/final/planche
+```
+
+Appliquer le diff (depuis la racine du dépôt) :
+
+```sh
+patch -p1 < /tmp/opencode/setup_ui6/setup_ui6.diff
+```
+
+Puis recompiler par C0 (`rir` puis `aot-rir`) et regénérer le PE du Setup.

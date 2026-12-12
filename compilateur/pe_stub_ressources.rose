@@ -927,18 +927,18 @@ $ui_r_carte = drect(376, 200, 1064, 620)
 $ui_r_filet = drect(376, 210, 379, 610)
 $ui_r_corps = drect(396, 216, 1044, 380)
 $ui_r_statut = drect(396, 400, 1044, 600)
-$ui_r_note = drect(376, 628, 1064, 660)
+$ui_r_note = drect(376, 628, 1064, 670)
 $ui_r_btn1 = drect(348, 690, 538, 734)
 $ui_r_btn2 = drect(902, 690, 1092, 734)
 $ui_r_btn1_txt = drect(348, 690, 538, 734)
 $ui_r_btn2_txt = drect(902, 690, 1092, 734)
 $ui_r_marque = drect(52, 8, 150, 48)
 $ui_r_sous = drect(150, 12, 430, 44)
-$ui_r_pastille = drect(438, 16, 566, 40)
-$ui_r_pastille_txt = drect(438, 16, 566, 40)
+$ui_r_pastille = drect(438, 16, 620, 40)
+$ui_r_pastille_txt = drect(438, 16, 620, 40)
 $ui_r_max = drect(1046, 23, 1056, 33)
 $ui_r_rose_titre = drect(20, 243, 300, 283)
-$ui_r_accroche = drect(24, 291, 296, 331)
+$ui_r_accroche = drect(24, 291, 296, 351)
 $ui_r_etat_txt = drect(28, 753, 620, 777)
 $ui_r_droite_txt = drect(620, 753, 1106, 777)
 $ui_r_carte1_txt = drect(20, 648, 300, 686)
@@ -952,7 +952,7 @@ tant_que ($i < 5) {
   joindre($ui_t_nums, dstrw($nums[$i]))
   joindre($ui_t_etapes, dstrw($etapes[$i]))
   joindre($ui_r_num, drect(34, 379 + 44 * $i - 14, 62, 379 + 44 * $i + 14))
-  joindre($ui_r_lab, drect(74, 379 + 44 * $i - 11, 300, 379 + 44 * $i + 11))
+  joindre($ui_r_lab, drect(74, 379 + 44 * $i - 14, 300, 379 + 44 * $i + 14))
   $i = $i + 1
 }
 
@@ -1448,9 +1448,9 @@ fn paint_fond() -> entier {
   retour 0
 }
 fn paint_entete() -> entier {
-  ptext($ui_t_marque, $ui_r_marque, 36, $ui_C_TEXTE, $ui_f_barre)
-  ptext($ui_t_sous_titre, $ui_r_sous, 36, $ui_C_TEXTE_DOUX, $ui_f_petit)
-  ptext($ui_t_pastille, $ui_r_pastille_txt, 37, $ui_C_VERT, $ui_f_gras)
+  ptext($ui_t_marque, $ui_r_marque, 32804, $ui_C_TEXTE, $ui_f_barre)
+  ptext($ui_t_sous_titre, $ui_r_sous, 32804, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  ptext($ui_t_pastille, $ui_r_pastille_txt, 32805, $ui_C_VERT, $ui_f_gras)
   pline(1000, 28, 1010, 28, $ui_C_TEXTE_DOUX)          # réduire
   pframe($ui_r_max, $ui_b_texte_doux)                  # agrandir
   pline(1092, 23, 1102, 33, $ui_C_TEXTE_DOUX)          # fermer
@@ -1459,14 +1459,14 @@ fn paint_entete() -> entier {
 }
 fn etape_active($i: entier) -> entier {
   pellipse(34, 379 + 44 * $i - 14, 62, 379 + 44 * $i + 14, $ui_b_rouge_clair)
-  ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 37, $ui_C_TEXTE, $ui_f_petit)
-  ptext($ui_t_etapes[$i + 1], $ui_r_lab[$i + 1], 36, $ui_C_TEXTE, $ui_f_corps)
+  ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 32805, $ui_C_TEXTE, $ui_f_petit)
+  ptext($ui_t_etapes[$i + 1], $ui_r_lab[$i + 1], 32804, $ui_C_TEXTE, $ui_f_corps)
   retour 0
 }
 fn etape_inactive($i: entier) -> entier {
   pellipse(34, 379 + 44 * $i - 14, 62, 379 + 44 * $i + 14, $ui_b_puce)
-  ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 37, $ui_C_TEXTE_FAIBLE, $ui_f_petit)
-  ptext($ui_t_etapes[$i + 1], $ui_r_lab[$i + 1], 36, $ui_C_TEXTE_FAIBLE, $ui_f_corps)
+  ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 32805, $ui_C_TEXTE_FAIBLE, $ui_f_petit)
+  ptext($ui_t_etapes[$i + 1], $ui_r_lab[$i + 1], 32804, $ui_C_TEXTE_FAIBLE, $ui_f_corps)
   retour 0
 }
 fn paint_etapes() -> entier {
@@ -1483,49 +1483,49 @@ fn paint_etapes() -> entier {
   retour 0
 }
 fn vue0() -> entier {
-  ptext($ui_v_titre[1], $ui_r_tete, 36, $ui_C_TEXTE, $ui_f_tete)
+  ptext($ui_v_titre[1], $ui_r_tete, 32804, $ui_C_TEXTE, $ui_f_tete)
   ptext($ui_v_sous[1], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
   ptext($ui_v_corps[1], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
   ptext($ui_v_note[1], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
-  ptext($ui_v_lb1[1], $ui_r_btn1_txt, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
-  ptext($ui_v_lb2[1], $ui_r_btn2_txt, 37, $ui_C_BLANC, $ui_f_gras)
+  ptext($ui_v_lb1[1], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_v_lb2[1], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
   retour 0
 }
 fn vue1() -> entier {
-  ptext($ui_v_titre[2], $ui_r_tete, 36, $ui_C_TEXTE, $ui_f_tete)
+  ptext($ui_v_titre[2], $ui_r_tete, 32804, $ui_C_TEXTE, $ui_f_tete)
   ptext($ui_v_sous[2], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
   ptext($ui_v_corps[2], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
   ptext($ui_v_note[2], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
-  ptext($ui_v_lb1[2], $ui_r_btn1_txt, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
-  ptext($ui_v_lb2[2], $ui_r_btn2_txt, 37, $ui_C_BLANC, $ui_f_gras)
+  ptext($ui_v_lb1[2], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_v_lb2[2], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
   retour 0
 }
 fn vue2() -> entier {
-  ptext($ui_v_titre[3], $ui_r_tete, 36, $ui_C_TEXTE, $ui_f_tete)
+  ptext($ui_v_titre[3], $ui_r_tete, 32804, $ui_C_TEXTE, $ui_f_tete)
   ptext($ui_v_sous[3], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
   ptext($ui_v_corps[3], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
   ptext($ui_v_note[3], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
-  ptext($ui_v_lb1[3], $ui_r_btn1_txt, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
-  ptext($ui_v_lb2[3], $ui_r_btn2_txt, 37, $ui_C_BLANC, $ui_f_gras)
+  ptext($ui_v_lb1[3], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_v_lb2[3], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
   retour 0
 }
 fn vue3() -> entier {
-  ptext($ui_v_titre[4], $ui_r_tete, 36, $ui_C_TEXTE, $ui_f_tete)
+  ptext($ui_v_titre[4], $ui_r_tete, 32804, $ui_C_TEXTE, $ui_f_tete)
   ptext($ui_v_sous[4], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
   ptext($ui_v_corps[4], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
   ptext($ui_txt, $ui_r_statut, 2064, $ui_C_VERT, $ui_f_corps)
   ptext($ui_v_note[4], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
-  ptext($ui_v_lb1[4], $ui_r_btn1_txt, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
-  ptext($ui_v_lb2[4], $ui_r_btn2_txt, 37, $ui_C_BLANC, $ui_f_gras)
+  ptext($ui_v_lb1[4], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_v_lb2[4], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
   retour 0
 }
 fn vue4() -> entier {
-  ptext($ui_v_titre[5], $ui_r_tete, 36, $ui_C_TEXTE, $ui_f_tete)
+  ptext($ui_v_titre[5], $ui_r_tete, 32804, $ui_C_TEXTE, $ui_f_tete)
   ptext($ui_v_sous[5], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
   ptext($ui_v_corps[5], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
   ptext($ui_v_note[5], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
-  ptext($ui_v_lb1[5], $ui_r_btn1_txt, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
-  ptext($ui_v_lb2[5], $ui_r_btn2_txt, 37, $ui_C_BLANC, $ui_f_gras)
+  ptext($ui_v_lb1[5], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_v_lb2[5], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
   retour 0
 }
 # Aiguillage runtime des 5 vues : chaque bloc est mesuré, le test compare
@@ -1720,14 +1720,14 @@ fn wp_paint($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   paint_entete()
   paint_etapes()
   plogo(100, 76, 120, 120)
-  ptext($ui_t_marque_side, $ui_r_rose_titre, 37, $ui_C_TEXTE, $ui_f_marque)
+  ptext($ui_t_marque_side, $ui_r_rose_titre, 32805, $ui_C_TEXTE, $ui_f_marque)
   ptext($ui_t_accroche, $ui_r_accroche, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
-  ptext($ui_t_carte1, $ui_r_carte1, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
-  ptext($ui_t_carte2, $ui_r_carte2, 37, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_t_carte1, $ui_r_carte1, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
+  ptext($ui_t_carte2, $ui_r_carte2, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
   paint_vues()
   pellipse(11, 759, 21, 769, $ui_b_vert)
-  ptext($ui_t_etat, $ui_r_etat_txt, 36, $ui_C_TEXTE_DOUX, $ui_f_petit)
-  ptext($ui_t_droite, $ui_r_droite_txt, 38, $ui_C_TEXTE_FAIBLE, $ui_f_petit)
+  ptext($ui_t_etat, $ui_r_etat_txt, 32804, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  ptext($ui_t_droite, $ui_r_droite_txt, 32806, $ui_C_TEXTE_FAIBLE, $ui_f_petit)
   # ── blit + libération ──
   cmovld(1, $ui_hdc_ecran); cxor(2); cmovimm32r(8, 0); cmovimm32r(9, 1120)
   cmovstk32(32, 780)
