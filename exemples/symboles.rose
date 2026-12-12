@@ -8,7 +8,7 @@
 # encore incomplètes dans le moteur auto-hébergé.
 
 >> "Symboles acceptés par Rose :"
->> "  x   multiplication     2x3     = " + chaine(2x3)
+>> "  ×   multiplication     2×3     = " + chaine(2×3)
 >> "  /   division           6/2     = " + chaine(6/2)
 >> "  !=  different          2!=3    = " + chaine(2!=3)
 >> "  <=  inferieur ou egal  2<=3    = " + chaine(2<=3)
