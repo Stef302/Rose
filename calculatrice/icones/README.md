@@ -17,7 +17,7 @@ pouvoir les comparer sur la machine.
 | **Rose Ancienne** | icône historique `642d6907…` (tuile rouge, rose verte) | `rose_ancienne.png/_x8.png`, `historique_642d6907.nwi`, `.nwa` | 92 288 o, sha256 `a9e70603…7f2f23a` |
 | **Rose Mini** | icône historique `b13a85a5…` (tuile noire, rose rouge) | `rose_mini.png/_x8.png`, `historique_b13a85a5.nwi`, `.nwa` | 92 464 o, sha256 `36077e80…ccf717d` |
 | **V3+ Rouge** | tuile rouge vif + rose officielle | `v3plus_rouge.nwa` | 83 460 o, sha256 `db7535ae…6f172c1` |
-| **V3+ Noire** | tuile noire + rose officielle | `v3plus_noire.nwa` | 83 364 o, sha256 `b07caae2…570e0f6` |
+| **Rose Studio** (nom choisi par l'utilisateur ; base V3+, fichier `v3plus_noire.nwa`) | tuile noire + rose officielle | `v3plus_noire.nwa` | 83 364 o, sha256 `a6032764…68585ce` |
 
 `rose_studio7.nwa` (branche) : **92 224 o**, sha256
 `9cf5d349b9038322a6eec3892b676e22a85913b95051433568edeee02de20910`.
@@ -52,6 +52,12 @@ l'icône de chaque variante ; le nom d'application est écrit dans
 de `calculatrice/echelle/rose_v3plus.nwa` dont seules les sections
 `.rodata.eadk_app_icon` et `.rodata.eadk_app_name` sont remplacées : aucun octet
 de code ne change (V3+ reste la référence qui ne réinitialise pas).
+
+`v3plus_noire.nwa` garde son nom de fichier (référence de la variante) mais
+s'affiche **« Rose Studio »** : c'est la variante choisie par l'utilisateur
+(tuile noire + rose officielle, base V3+ donc AUCUN correctif de
+redessin/repaint/ON_OFF). Vérifié : `.text` identique à `rose_v3plus.nwa`
+(md5 `61b6d6c9…`, 40 748 o), icône = `rose_noire.nwi` (md5 `d672d7cd…`).
 
 ```sh
 cd calculatrice/icones
