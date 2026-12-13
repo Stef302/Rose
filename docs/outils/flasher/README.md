@@ -11,7 +11,7 @@ le navigateur.
 - App proposée en un clic : `apps/rose-studio.nwa` (Rose Studio définitive,
   base V3+ reconstruite depuis `calculatrice/ui6_v3plus.c` avec la lecture des
   scripts embarqués et le redessin différentiel (méthode A), icône tuile noire,
-  SHA-256 `c32a405c…`)
+  SHA-256 `97ac871b…`)
 
 ## Ce que fait la page
 

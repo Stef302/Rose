@@ -145,10 +145,14 @@ fn facteur(script: liste<entier>, n: entier) -> entier {
   saute_esp(script, n)
   $p = pos()
   $c = ch(script, $p, n)
-  # moins unaire : -x  =  0 - x
+  # moins unaire : -x  =  0 - x. Compte dans la profondeur d'evaluation :
+  # une chaine « ----... » ne doit pas empiler des cadres sans borne.
   si ($c == 45) {
     avance($p + 1)
-    retour rv_sub(rv_int(0), facteur(script, n))
+    si (rc_entre_eval() == 0) { retour 0 }
+    $v = rv_sub(rv_int(0), facteur(script, n))
+    rc_sortie_eval()
+    retour $v
   }
   # « $x » : variable prefixee, syntaxe Rose (le jardin est partage avec Rose)
   si ($c == 36) {

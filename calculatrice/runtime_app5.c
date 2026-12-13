@@ -215,7 +215,12 @@ int rc_arret(void) { return g_arret; }
 /* Profondeur d'evaluation : chaque bloc et chaque expr_p empile un niveau.
  * 64 niveaux bornent la pile bien sous les 32 Kio de l'appareil (mesure :
  * ~200 o par bloc, ~330 o par expr_p, 16 cadres d'appel au plus). */
-#define RC_MAX_EVAL 64
+/* Profondeur d'evaluation maximale. Mesuree sous qemu (pile userland de
+ * 32 Kio) : ~474 octets de pile par niveau d'expr_p, plus ~1,1 Kio par cadre
+ * de fonction. A 64, une expression tres imbriquee atteignait 30 368 octets
+ * de pile (reset de la calculatrice) ; 16 laisse ~8 Kio au pire cas et garde
+ * 16 cadres possibles. Au-dela : erreur 7 propre, jamais un debordement. */
+#define RC_MAX_EVAL 16
 int rc_entre_eval(void) {
   if (g_eval >= RC_MAX_EVAL) { g_err = 7; g_arret = 1; return 0; }
   g_eval++;
