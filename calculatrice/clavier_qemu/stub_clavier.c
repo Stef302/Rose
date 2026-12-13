@@ -16,6 +16,11 @@
 
 static uint64_t g_millis;
 
+/* Stockage en lecture de la HAL : aucune donnee externe dans ce banc
+ * (l'UI garde donc son menu d'origine, sans entree « Scripts »). */
+const char *eadk_external_data = 0;
+size_t eadk_external_data_size = 0;
+
 static int lire_octet(void) {
   register int r0 __asm__("r0") = 0;
   register unsigned char *r1 __asm__("r1");

@@ -186,7 +186,8 @@ static int touche_eadk(eadk_event_t e) {
 }
 
 int hal_evenement(int attendre) {
-  int32_t timeout = attendre ? -1 : 0;
+  /* 0 = non bloquant, 1 (ou negatif) = bloquant, > 1 = delai en ms */
+  int32_t timeout = attendre > 1 ? attendre : (attendre == 0 ? 0 : -1);
   return touche_eadk(eadk_event_get(&timeout));
 }
 
@@ -200,6 +201,8 @@ int hal_veille(int ms) {
 }
 
 int hal_donnee_taille(void) { return (int)eadk_external_data_size; }
+
+const char *hal_donnee_adresse(void) { return eadk_external_data; }
 
 int hal_donnee_lit(int index) {
   if (index < 0 || index >= (int)eadk_external_data_size) return -1;

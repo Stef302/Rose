@@ -25,7 +25,8 @@ fn hal_rect3(xy: entier, lh: entier, couleur: entier) -> entier
 # xy comme ci-dessus ; couleurs = fg + bg * 65536 ; code = code du caractere.
 @dll("", "") @sym("hal_glyphe3")
 fn hal_glyphe3(xy: entier, code: entier, couleurs: entier) -> entier
-# attendre = 1 : bloque jusqu'a un evenement ; 0 : rend 0 tout de suite.
+# attendre = 1 : bloque jusqu'a un evenement ; 0 : rend 0 tout de suite ;
+# > 1 : attend au plus ce nombre de millisecondes (rend 0 au dela).
 # Retour : un code de touche NEUTRE (voir hal_touche_* ci-dessous).
 @dll("", "") @sym("hal_evenement")
 fn hal_evenement(attendre: entier) -> entier
@@ -115,6 +116,8 @@ fn hal_est_texte(c: entier) -> entier {
 fn hal_touche() -> entier { retour hal_evenement(0) }
 # Prochain evenement, en bloquant.
 fn hal_attend_touche() -> entier { retour hal_evenement(1) }
+# Prochain evenement, au plus `ms` millisecondes (0 au dela).
+fn hal_touche_delai(ms: entier) -> entier { retour hal_evenement(ms) }
 
 # ── stockage en lecture ──────────────────────────────────────────────────
 # Les externes hal_donnee_taille / hal_donnee_lit (declares en tete) rendent

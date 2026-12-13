@@ -5,9 +5,9 @@
  * lecture u16/u32 directe supposerait un alignement que la flash d'une app
  * externe ne garantit pas.
  */
-#include <eadk.h>
 #include <stddef.h>
 
+#include "hal.h"
 #include "externes_embarques.h"
 
 #define LOT_MAGIE 8
@@ -30,8 +30,8 @@ static int magie(const char *p) {
 }
 
 int emb_charger(emb_script *out, int max, int *nb) {
-  const char *p = eadk_external_data;
-  size_t n = eadk_external_data_size;
+  const char *p = hal_donnee_adresse();
+  size_t n = (size_t)hal_donnee_taille();
   size_t fin;   /* debut de la magie de fin : tout le contenu est avant */
   unsigned q;
   int i, cnt;

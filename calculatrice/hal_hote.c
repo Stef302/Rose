@@ -176,6 +176,7 @@ int hal_temps(void) { return h_ms; }
 int hal_veille(int ms) { if (ms > 0) h_ms += ms; return ms; }
 
 int hal_donnee_taille(void) { return h_donnees_n; }
+const char *hal_donnee_adresse(void) { return (const char *)h_donnees; }
 int hal_donnee_lit(int index) {
   if (index < 0 || index >= h_donnees_n) return -1;
   return h_donnees[index];

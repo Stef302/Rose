@@ -27,6 +27,9 @@
 #define HAL_LARGEUR 320
 #define HAL_HAUTEUR 240
 
+/* couleur RGB565 (meme representation que l'EADK : 0xFFFF = blanc) */
+typedef unsigned short hal_couleur_t;
+
 /* ---- codes de touches NEUTRES (miroir exact de hal.rose) ----
  * 0            : aucun evenement (delai expire)
  * 1..22        : touches nommees
@@ -88,11 +91,16 @@ int hal_init(void);
 int hal_efface(int couleur);
 int hal_rect3(int xy, int lh, int couleur);
 int hal_glyphe3(int xy, int code, int couleurs); /* couleurs = fg | bg << 16 */
-int hal_evenement(int attendre);                 /* 1 = bloquant */
+/* attendre : 1 (ou negatif) = bloquant ; 0 = non bloquant ; > 1 = delai
+ * maximal en millisecondes. Retour : code de touche NEUTRE (0 = delai). */
+int hal_evenement(int attendre);
 int hal_temps(void);
 int hal_veille(int ms);
 int hal_donnee_taille(void);
 int hal_donnee_lit(int index);                   /* octet, -1 hors bornes */
+/* Zone contigue en lecture seule des donnees externes (0 si le backend n'en
+ * expose pas) : evite une copie pour les formats binaires (externes_embarques). */
+const char *hal_donnee_adresse(void);
 int hal_sortie(int valeur);
 int hal_erreur(int code);
 

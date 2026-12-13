@@ -1,6 +1,7 @@
 /* ui.c -- Rose Studio v2 : editeur de scripts Rose pour NumWorks.
  *
- * Ecran 320x240 RGB565, clavier EADK.
+ * Ecran 320x240 RGB565, clavier par la HAL (calculatrice/hal.h : backend
+ * EADK sur NumWorks, backend hote terminal sur PC).
  * - menu principal : Editeur / Exemples / Aide / A propos
  * - editeur : defilement, curseur clignotant, selection (MAJ+fleches),
  *   coloration syntaxique SANS BLEU (rouge vif + lime)
@@ -9,15 +10,11 @@
  * - panneau de sortie (resultats / erreur)
  * - memoire douce du dernier script (menu <-> editeur dans la session)
  */
-#include <eadk.h>
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "hal.h"
 #include "externes_embarques.h"
-
-/* Metadonnees exigees par le format .nwa. */
-const char eadk_app_name[] __attribute__((section(".rodata.eadk_app_name"))) = "Rose Studio";
-const uint32_t eadk_api_level __attribute__((section(".rodata.eadk_api_level"))) = 0;
 
 /* ---- interpreteur Rose compile en Thumb ---- */
 extern int rose_executer(int *script, int n);
@@ -36,10 +33,10 @@ int rg_appels(void);
 void rg_reset(void);
 
 /* Appelee par l'interpreteur (runtime_app5.c) tous les 8192 tours d'un
- * script : un appel EADK rend la main au noyau (interruptions, chien de
+ * script : une veille HAL rend la main au noyau (interruptions, chien de
  * garde). Sans cela, un script purement calculatoire ne rend jamais la main
  * et la calculatrice finit par se reinitialiser. */
-void rc_yield_app(void) { eadk_timing_msleep(1); }
+void rc_yield_app(void) { hal_veille(1); }
 
 /* ---- utilitaires sans libc ---- */
 static int slen(const char *s) { int n = 0; while (s[n]) n++; return n; }
@@ -231,7 +228,7 @@ static int mot_cle(const char *s, int d, int f) {
 }
 
 /* couleur de chaque caractere de la ligne l (aucun bleu) */
-static void colorer(int l, eadk_color_t *c) {
+static void colorer(int l, hal_couleur_t *c) {
   const char *s = lignes[l];
   int n = llen[l], i = 0;
   while (i < n) {
@@ -251,7 +248,7 @@ static void colorer(int l, eadk_color_t *c) {
     } else if (est_lettre((unsigned char)ch)) {
       int j = i;
       while (j < n && est_lettre((unsigned char)s[j])) j++;
-      eadk_color_t q = mot_cle(s, i, j) ? ROUGE : BLANC;
+      hal_couleur_t q = mot_cle(s, i, j) ? ROUGE : BLANC;
       while (i < j) c[i++] = q;
     } else if (ch == '+' || ch == '-' || ch == '*' || ch == '/' || ch == '%' ||
                ch == '=' || ch == '<' || ch == '>' || ch == '!' || ch == '&' || ch == '|') {
@@ -263,13 +260,13 @@ static void colorer(int l, eadk_color_t *c) {
 }
 
 /* ---- dessin ---- */
-static void texte(const char *s, int x, int y, eadk_color_t fg, eadk_color_t bg) {
+static void texte(const char *s, int x, int y, hal_couleur_t fg, hal_couleur_t bg) {
   if (x < 0 || y < 0 || x >= ECRAN_L || y >= ECRAN_H) return;
-  eadk_display_draw_string(s, (eadk_point_t){(uint16_t)x, (uint16_t)y}, false, fg, bg);
+  hal_texte(x, y, s, fg, bg);
 }
 /* Rectangle TOUJOURS rogne a l'ecran : svc #20 ne recoit jamais de
  * coordonnee negative ni de dimension qui depasse (uint16_t cote noyau). */
-static void plein(int x, int y, int w, int h, eadk_color_t c) {
+static void plein(int x, int y, int w, int h, hal_couleur_t c) {
   if (w <= 0 || h <= 0) return;
   if (x < 0) { w += x; x = 0; }
   if (y < 0) { h += y; y = 0; }
@@ -277,7 +274,7 @@ static void plein(int x, int y, int w, int h, eadk_color_t c) {
   if (w > ECRAN_L - x) w = ECRAN_L - x;
   if (h > ECRAN_H - y) h = ECRAN_H - y;
   if (w <= 0 || h <= 0) return;
-  eadk_display_push_rect_uniform((eadk_rect_t){(uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h}, c);
+  hal_rect(x, y, w, h, c);
 }
 static void bandeau(const char *titre, const char *droite) {
   plein(0, 0, ECRAN_L, 16, ROUGE);
@@ -428,7 +425,7 @@ static int charger_source(const char *s, int n) {
 }
 
 static void dessiner_editeur(void) {
-  eadk_color_t coul[MAXC];
+  hal_couleur_t coul[MAXC];
   char g[4];
   char titre[16];
   int l;
@@ -449,7 +446,7 @@ static void dessiner_editeur(void) {
       int h0 = 0, h1 = 0, sel = sel_intervalle(src, &h0, &h1);
       for (k = 0; k < llen[src]; ) {
         int n = glyphe(src, k, g);
-        eadk_color_t fg = coul[k], bg = NOIR;
+        hal_couleur_t fg = coul[k], bg = NOIR;
         if (sel && k < h1 && k + n > h0) { fg = NOIR; bg = LIME; }
         texte(g, x, y, fg, bg);
         x += CH;
@@ -499,7 +496,7 @@ static void dessiner_resultats(void) {
 /* Repeint SEULEMENT la cellule du curseur : le clignotement ne doit pas
  * redessiner tout l'ecran (le reste ne change pas). */
 static void dessiner_curseur(void) {
-  eadk_color_t coul[MAXC];
+  hal_couleur_t coul[MAXC];
   char g[4];
   int ly = lig - haut, y, x;
   if (ly < 0 || ly >= NLI || lig >= nlig) return;
@@ -862,132 +859,41 @@ static int script[8192];
 
 #include "jardin_inc.h"   /* JARDIN_SOURCE : jardins/graphique.rose embarque */
 
-static int event_vers_caractere(eadk_event_t e) {
-  switch (e) {
-    case eadk_event_zero: return '0';
-    case eadk_event_one: return '1';
-    case eadk_event_two: return '2';
-    case eadk_event_three: return '3';
-    case eadk_event_four: return '4';
-    case eadk_event_five: return '5';
-    case eadk_event_six: return '6';
-    case eadk_event_seven: return '7';
-    case eadk_event_eight: return '8';
-    case eadk_event_nine: return '9';
-    case eadk_event_plus: return '+';
-    case eadk_event_minus: return '-';
-    case eadk_event_multiplication: return '*';
-    case eadk_event_division: return '/';
-    case eadk_event_power: return '^';
-    case eadk_event_left_parenthesis: return '(';
-    case eadk_event_right_parenthesis: return ')';
-    case eadk_event_equal: return '=';
-    case eadk_event_sto: return '=';      /* touche STO : affectation Rose */
-    case eadk_event_greater: return '>';
-    case eadk_event_lower: return '<';
-    case eadk_event_left_brace: return '{';
-    case eadk_event_right_brace: return '}';
-    case eadk_event_space: return ' ';
-    case eadk_event_left_bracket: return '[';
-    case eadk_event_right_bracket: return ']';
-    case eadk_event_comma: return ',';
-    case eadk_event_dot: return '.';
-    case eadk_event_exclamation: return '!';
-    case eadk_event_percent: return '%';
-    case eadk_event_underscore: return '_';
-    case eadk_event_colon: return ':';
-    case eadk_event_semicolon: return ';';
-    case eadk_event_double_quotes: return '"';
-    case eadk_event_question: return '?';
-    case eadk_event_ee: return 0;         /* x10^x : chaine "×10^" (event_vers_chaine) */
-    case eadk_event_imaginary: return 'i';
-    case eadk_event_xnt: return 'x';      /* touche x,n,t */
-    case eadk_event_var: return '$';     /* variable locale Rose : $x */
-    default: break;
-  }
-  /* les codes d'evenements des lettres ne sont pas contigus (eadk.h) */
-  switch (e) {
-    case eadk_event_lower_a: return 'a';
-    case eadk_event_upper_a: return 'A';
-    case eadk_event_lower_b: return 'b';
-    case eadk_event_upper_b: return 'B';
-    case eadk_event_lower_c: return 'c';
-    case eadk_event_upper_c: return 'C';
-    case eadk_event_lower_d: return 'd';
-    case eadk_event_upper_d: return 'D';
-    case eadk_event_lower_e: return 'e';
-    case eadk_event_upper_e: return 'E';
-    case eadk_event_lower_f: return 'f';
-    case eadk_event_upper_f: return 'F';
-    case eadk_event_lower_g: return 'g';
-    case eadk_event_upper_g: return 'G';
-    case eadk_event_lower_h: return 'h';
-    case eadk_event_upper_h: return 'H';
-    case eadk_event_lower_i: return 'i';
-    case eadk_event_upper_i: return 'I';
-    case eadk_event_lower_j: return 'j';
-    case eadk_event_upper_j: return 'J';
-    case eadk_event_lower_k: return 'k';
-    case eadk_event_upper_k: return 'K';
-    case eadk_event_lower_l: return 'l';
-    case eadk_event_upper_l: return 'L';
-    case eadk_event_lower_m: return 'm';
-    case eadk_event_upper_m: return 'M';
-    case eadk_event_lower_n: return 'n';
-    case eadk_event_upper_n: return 'N';
-    case eadk_event_lower_o: return 'o';
-    case eadk_event_upper_o: return 'O';
-    case eadk_event_lower_p: return 'p';
-    case eadk_event_upper_p: return 'P';
-    case eadk_event_lower_q: return 'q';
-    case eadk_event_upper_q: return 'Q';
-    case eadk_event_lower_r: return 'r';
-    case eadk_event_upper_r: return 'R';
-    case eadk_event_lower_s: return 's';
-    case eadk_event_upper_s: return 'S';
-    case eadk_event_lower_t: return 't';
-    case eadk_event_upper_t: return 'T';
-    case eadk_event_lower_u: return 'u';
-    case eadk_event_upper_u: return 'U';
-    case eadk_event_lower_v: return 'v';
-    case eadk_event_upper_v: return 'V';
-    case eadk_event_lower_w: return 'w';
-    case eadk_event_upper_w: return 'W';
-    case eadk_event_lower_x: return 'x';
-    case eadk_event_upper_x: return 'X';
-    case eadk_event_lower_y: return 'y';
-    case eadk_event_upper_y: return 'Y';
-    case eadk_event_lower_z: return 'z';
-    case eadk_event_upper_z: return 'Z';
-    default: break;
-  }
+/* Les touches de texte sont l'ASCII imprimable (codes NEUTRES de hal.h) :
+ * seules trois touches de fonction inserent un caractere simple, les autres
+ * (symboles multioctets, noms de fonction) passent par event_vers_chaine. */
+static int event_vers_caractere(int e) {
+  if (e >= 32 && e <= 126) return e;
+  if (e == HAL_TOUCHE_IMAGINAIRE) return 'i';
+  if (e == HAL_TOUCHE_XNT) return 'x';   /* touche x,n,t */
+  if (e == HAL_TOUCHE_VAR) return '$';   /* variable locale Rose : $x */
   return 0;
 }
 
 /* Touches qui inserent plusieurs octets (symboles UTF-8, noms de fonction,
  * identifiants) : rend NULL si la touche n'insere pas de texte. */
-static const char *event_vers_chaine(eadk_event_t e) {
+static const char *event_vers_chaine(int e) {
   switch (e) {
-    case eadk_event_sqrt: return "√";
-    case eadk_event_pi: return "π";
-    case eadk_event_square: return "²";        /* touche x² */
-    case eadk_event_ee: return "×10^";         /* touche x10^x : notation du lexeur Rose */
-    case eadk_event_exp: return "e^";          /* touche e^x */
-    case eadk_event_ln: return "ln(";
-    case eadk_event_log: return "log(";
-    case eadk_event_sine: return "sin(";
-    case eadk_event_cosine: return "cos(";
-    case eadk_event_tangent: return "tan(";
-    case eadk_event_arcsine: return "asin(";
-    case eadk_event_arccosine: return "acos(";
-    case eadk_event_arctangent: return "atan(";
-    case eadk_event_ans: return "ans";
+    case HAL_TOUCHE_RACINE: return "√";
+    case HAL_TOUCHE_PI: return "π";
+    case HAL_TOUCHE_CARRE: return "²";        /* touche x² */
+    case HAL_TOUCHE_EE: return "×10^";        /* touche x10^x : notation du lexeur Rose */
+    case HAL_TOUCHE_EXP: return "e^";         /* touche e^x */
+    case HAL_TOUCHE_LN: return "ln(";
+    case HAL_TOUCHE_LOG: return "log(";
+    case HAL_TOUCHE_SIN: return "sin(";
+    case HAL_TOUCHE_COS: return "cos(";
+    case HAL_TOUCHE_TAN: return "tan(";
+    case HAL_TOUCHE_ASIN: return "asin(";
+    case HAL_TOUCHE_ACOS: return "acos(";
+    case HAL_TOUCHE_ATAN: return "atan(";
+    case HAL_TOUCHE_ANS: return "ans";
     default: return 0;
   }
 }
 
 /* vrai si l'evenement est une touche qui change le tampon d'edition */
-static int est_touche_texte(eadk_event_t e) {
+static int est_touche_texte(int e) {
   return event_vers_caractere(e) != 0 || event_vers_chaine(e) != 0;
 }
 
@@ -1022,7 +928,7 @@ static void executer_script(void) {
  * c'est lui, et lui seul, qui cadence le clignotement du curseur. Les autres
  * ne changent rien a l'ecran : les ignorer evite de tout repeindre au repos
  * (l'ecran « tremblait » a chaque evenement). */
-#define EV_IDLE 223
+#define EV_IDLE HAL_TOUCHE_AUCUNE  /* la HAL rend 0 quand le delai expire */
 
 void main(void) {
   int k;
@@ -1031,32 +937,31 @@ void main(void) {
   emb_genre = emb_charger(emb_liste, EMB_MAX, &emb_nb);
   restaurer_script();
   dessiner_ecran();
-  dernier_millis = eadk_timing_millis();
+  dernier_millis = (uint64_t)hal_temps();
   for (;;) {
-    int32_t timeout = 400; /* clignotement du curseur */
-    eadk_event_t e = eadk_event_get(&timeout);
+    int e = hal_evenement(400); /* 400 ms : clignotement du curseur */
     int change = 0;        /* l'ecran doit-il etre redessine ? */
-    if (e == 0xFFFC) break; /* QUIT : fin de scenario (rejeu qemu) */
+    if (e == HAL_TOUCHE_QUITTER) break; /* QUIT : fin de scenario (rejeu qemu) */
     /* ON_OFF : apres une veille l'ecran peut etre perdu. Un trou de temps
      * entre deux evenements (> 2 s) le trahit : on repeint tout une fois. */
     {
-      uint64_t t = eadk_timing_millis();
+      uint64_t t = (uint64_t)hal_temps();
       if (t - dernier_millis > 2000) { dessin_actif = 0; dessiner_ecran(); }
       dernier_millis = t;
     }
     /* ON_OFF (touche 8) : livree au reveil ; l'horloge peut etre arretee
      * pendant la veille -> repeindre tout sur cet evenement, sans horloge. */
-    if (e == 8) { dessin_actif = 0; dessiner_ecran(); continue; }
+    if (e == HAL_TOUCHE_MARCHE) { dessin_actif = 0; dessiner_ecran(); continue; }
     if (ecran == ECRAN_MENU) {
-      if (e == eadk_event_back) break;
-      if (e == eadk_event_up || e == eadk_event_down) {
+      if (e == HAL_TOUCHE_RETOUR) break;
+      if (e == HAL_TOUCHE_HAUT || e == HAL_TOUCHE_BAS) {
         /* ne repeindre que les deux lignes qui changent */
         int ancien = menu_sel;
-        menu_sel = (menu_sel + (e == eadk_event_up ? nmenu() - 1 : 1)) % nmenu();
+        menu_sel = (menu_sel + (e == HAL_TOUCHE_HAUT ? nmenu() - 1 : 1)) % nmenu();
         dessiner_menu_ligne(ancien);
         dessiner_menu_ligne(menu_sel);
       }
-      else if (e == eadk_event_ok || e == eadk_event_exe) {
+      else if (e == HAL_TOUCHE_OK || e == HAL_TOUCHE_EXE) {
         if (menu_sel == 0) { restaurer_script(); ecran = ECRAN_EDIT; }
         else if (menu_sel == 1) ecran = ECRAN_EXEMPLES;
         else if (menu_sel == 2) ecran = ECRAN_AIDE;
@@ -1068,14 +973,14 @@ void main(void) {
       continue;
     }
     if (ecran == ECRAN_EXEMPLES) {
-      if (e == eadk_event_back) { ecran = ECRAN_MENU; change = 1; }
-      else if (e == eadk_event_up || e == eadk_event_down) {
+      if (e == HAL_TOUCHE_RETOUR) { ecran = ECRAN_MENU; change = 1; }
+      else if (e == HAL_TOUCHE_HAUT || e == HAL_TOUCHE_BAS) {
         int ancien = ex_sel;
-        ex_sel = (ex_sel + (e == eadk_event_up ? NEX - 1 : 1)) % NEX;
+        ex_sel = (ex_sel + (e == HAL_TOUCHE_HAUT ? NEX - 1 : 1)) % NEX;
         dessiner_exemple_ligne(ancien);
         dessiner_exemple_ligne(ex_sel);
       }
-      else if (e == eadk_event_ok || e == eadk_event_exe) {
+      else if (e == HAL_TOUCHE_OK || e == HAL_TOUCHE_EXE) {
         charger_exemple(ex_sel);
         sauvegarder_script();
         ecran = ECRAN_EDIT;
@@ -1085,12 +990,12 @@ void main(void) {
       continue;
     }
     if (ecran == ECRAN_SCRIPTS) {
-      if (e == eadk_event_back) { ecran = ECRAN_MENU; change = 1; }
-      else if ((e == eadk_event_up || e == eadk_event_down) && emb_nb > 0) {
-        emb_sel = (emb_sel + (e == eadk_event_up ? emb_nb - 1 : 1)) % emb_nb;
+      if (e == HAL_TOUCHE_RETOUR) { ecran = ECRAN_MENU; change = 1; }
+      else if ((e == HAL_TOUCHE_HAUT || e == HAL_TOUCHE_BAS) && emb_nb > 0) {
+        emb_sel = (emb_sel + (e == HAL_TOUCHE_HAUT ? emb_nb - 1 : 1)) % emb_nb;
         change = 1;
       }
-      else if ((e == eadk_event_ok || e == eadk_event_exe) && emb_nb > 0) {
+      else if ((e == HAL_TOUCHE_OK || e == HAL_TOUCHE_EXE) && emb_nb > 0) {
         charger_source(emb_liste[emb_sel].src, emb_liste[emb_sel].src_len);
         ecran = ECRAN_EDIT;
         change = 1;
@@ -1099,16 +1004,16 @@ void main(void) {
       continue;
     }
     if (ecran == ECRAN_AIDE || ecran == ECRAN_APROPOS) {
-      if (e == eadk_event_back) { ecran = ECRAN_MENU; dessiner_ecran(); }
+      if (e == HAL_TOUCHE_RETOUR) { ecran = ECRAN_MENU; dessiner_ecran(); }
       continue;
     }
     if (ecran == ECRAN_SYMBOLES) {
-      if (e == eadk_event_back) { ecran = ECRAN_EDIT; change = 1; }
-      else if (e == eadk_event_left) { sym_sel = (sym_sel + NSYM - 1) % NSYM; change = 1; }
-      else if (e == eadk_event_right) { sym_sel = (sym_sel + 1) % NSYM; change = 1; }
-      else if (e == eadk_event_up) { if (sym_sel >= 7) { sym_sel -= 7; change = 1; } }
-      else if (e == eadk_event_down) { if (sym_sel + 7 < NSYM) { sym_sel += 7; change = 1; } }
-      else if (e == eadk_event_ok || e == eadk_event_exe) {
+      if (e == HAL_TOUCHE_RETOUR) { ecran = ECRAN_EDIT; change = 1; }
+      else if (e == HAL_TOUCHE_GAUCHE) { sym_sel = (sym_sel + NSYM - 1) % NSYM; change = 1; }
+      else if (e == HAL_TOUCHE_DROITE) { sym_sel = (sym_sel + 1) % NSYM; change = 1; }
+      else if (e == HAL_TOUCHE_HAUT) { if (sym_sel >= 7) { sym_sel -= 7; change = 1; } }
+      else if (e == HAL_TOUCHE_BAS) { if (sym_sel + 7 < NSYM) { sym_sel += 7; change = 1; } }
+      else if (e == HAL_TOUCHE_OK || e == HAL_TOUCHE_EXE) {
         inserer_chaine(sym_code[sym_sel]);
         ecran = ECRAN_EDIT;
         change = 1;
@@ -1119,45 +1024,45 @@ void main(void) {
     /* ECRAN_EDIT */
     /* un dessin reste a l'ecran tant qu'aucune touche reelle n'est pressee
      * (l'evenement d'attente du clignotement n'est pas une touche) */
-    if (dessin_actif && (e == eadk_event_back || e == eadk_event_exe ||
-                         e == eadk_event_ok || e == eadk_event_backspace ||
-                         e == eadk_event_left || e == eadk_event_right ||
-                         e == eadk_event_up || e == eadk_event_down ||
+    if (dessin_actif && (e == HAL_TOUCHE_RETOUR || e == HAL_TOUCHE_EXE ||
+                         e == HAL_TOUCHE_OK || e == HAL_TOUCHE_EFFACER ||
+                         e == HAL_TOUCHE_GAUCHE || e == HAL_TOUCHE_DROITE ||
+                         e == HAL_TOUCHE_HAUT || e == HAL_TOUCHE_BAS ||
                          est_touche_texte(e))) { dessin_actif = 0; change = 1; }
-    if (e == eadk_event_back) { sauvegarder_script(); ecran = ECRAN_MENU; change = 1; }
-    else if (e == eadk_event_exe) { executer_script(); sauvegarder_script(); change = !dessin_actif; }
-    else if (e == eadk_event_ok) { nouvelle_ligne(); change = 1; }
-    else if (e == eadk_event_backspace) { effacer_arriere(); change = 1; }
-    else if (e == eadk_event_toolbox) { ecran = ECRAN_SYMBOLES; change = 1; }
-    else if (e == eadk_event_left) { if (col > 0) col = debut_precedent(lig, col); sel_efface(); change = 1; }
-    else if (e == eadk_event_right) { if (col < llen[lig]) col = fin_suivante(lig, col); sel_efface(); change = 1; }
-    else if (e == eadk_event_up) { if (lig > 0) { lig--; col = borne(lig, col); } sel_efface(); change = 1; }
-    else if (e == eadk_event_down) { if (lig + 1 < nlig) { lig++; col = borne(lig, col); } sel_efface(); change = 1; }
-    else if (e == eadk_event_shift_left) {
+    if (e == HAL_TOUCHE_RETOUR) { sauvegarder_script(); ecran = ECRAN_MENU; change = 1; }
+    else if (e == HAL_TOUCHE_EXE) { executer_script(); sauvegarder_script(); change = !dessin_actif; }
+    else if (e == HAL_TOUCHE_OK) { nouvelle_ligne(); change = 1; }
+    else if (e == HAL_TOUCHE_EFFACER) { effacer_arriere(); change = 1; }
+    else if (e == HAL_TOUCHE_TOOLBOX) { ecran = ECRAN_SYMBOLES; change = 1; }
+    else if (e == HAL_TOUCHE_GAUCHE) { if (col > 0) col = debut_precedent(lig, col); sel_efface(); change = 1; }
+    else if (e == HAL_TOUCHE_DROITE) { if (col < llen[lig]) col = fin_suivante(lig, col); sel_efface(); change = 1; }
+    else if (e == HAL_TOUCHE_HAUT) { if (lig > 0) { lig--; col = borne(lig, col); } sel_efface(); change = 1; }
+    else if (e == HAL_TOUCHE_BAS) { if (lig + 1 < nlig) { lig++; col = borne(lig, col); } sel_efface(); change = 1; }
+    else if (e == HAL_TOUCHE_MAJ_GAUCHE) {
       sel_ancre();
       if (col > 0) col = debut_precedent(lig, col);
       else if (lig > 0) { lig--; col = llen[lig]; }
       change = 1;
-    } else if (e == eadk_event_shift_right) {
+    } else if (e == HAL_TOUCHE_MAJ_DROITE) {
       sel_ancre();
       if (col < llen[lig]) col = fin_suivante(lig, col);
       else if (lig + 1 < nlig) { lig++; col = 0; }
       change = 1;
-    } else if (e == eadk_event_shift_up) {
+    } else if (e == HAL_TOUCHE_MAJ_HAUT) {
       sel_ancre();
       if (lig > 0) { lig--; col = borne(lig, col); }
       change = 1;
-    } else if (e == eadk_event_shift_down) {
+    } else if (e == HAL_TOUCHE_MAJ_BAS) {
       sel_ancre();
       if (lig + 1 < nlig) { lig++; col = borne(lig, col); }
       change = 1;
-    } else if (e == eadk_event_cut) {
+    } else if (e == HAL_TOUCHE_COUPER) {
       couper(); change = 1;
-    } else if (e == eadk_event_copy) {
+    } else if (e == HAL_TOUCHE_COPIER) {
       copier();              /* rien a redessiner */
-    } else if (e == eadk_event_paste) {
+    } else if (e == HAL_TOUCHE_COLLER) {
       coller(); change = 1;
-    } else if (e == eadk_event_clear) {
+    } else if (e == HAL_TOUCHE_VIDER) {
       vider_ligne(); change = 1;
     } else {
       const char *t = event_vers_chaine(e);

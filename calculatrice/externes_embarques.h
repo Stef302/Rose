@@ -1,8 +1,8 @@
 /* externes_embarques.h -- scripts .rose embarques dans le .nwa par le flasheur.
  *
  * Le flasheur Rose (docs/outils/flasher/) passe un fichier comme
- * « external data » de l'app : les octets sont en FLASH, exposes par l'EADK
- * en `eadk_external_data` / `eadk_external_data_size` (eadk.h).
+ * « external data » de l'app : les octets sont en FLASH, exposes par la HAL
+ * (`hal_donnee_adresse` / `hal_donnee_taille`, backend EADK ou hote).
  *
  * Deux formats (README du flasheur) :
  *  - un seul script : les octets bruts, sans en-tete ni terminateur ;
@@ -31,7 +31,7 @@ typedef struct {
   int src_len;
 } emb_script;
 
-/* Lit eadk_external_data / eadk_external_data_size et remplit `out`.
+/* Lit les donnees externes de la HAL et remplit `out`.
  * Rend :
  *   0  aucune donnee externe (pointeur nul ou taille nulle) ;
  *   1  un seul script brut (out[0] = toutes les donnees, nom "script.rose") ;
