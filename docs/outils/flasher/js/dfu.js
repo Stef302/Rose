@@ -509,6 +509,7 @@
       // Priorité à l'interface qui couvre réellement la zone des apps
       // externes, puis au plus grand recouvrement avec la flash.
       essais.sort((a, b) => ((b.appsCouverte ? 1 : 0) - (a.appsCouverte ? 1 : 0)) || (b.score - a.score));
+      this.essais = essais;
       const meilleur = essais[0];
       if (!meilleur || (meilleur.score <= 0 && meilleur.appsCouverte !== true)) {
         throw new Error('Aucune interface DFU ne donne accès à la flash de la calculatrice.' + (erreurs.length ? '\n' + erreurs.join('\n') : ''));
@@ -528,6 +529,38 @@
 
     async close() {
       if (this.device.opened) await this.device.close();
+    }
+
+    /* Cherche une interface/alternate dont la carte mémoire couvre TOUS les
+     * éléments d'un .dfu, et bascule dessus si nécessaire. */
+    async planifierFirmware(elements) {
+      const planifier = root.RoseFlasher && root.RoseFlasher.planifierFlash;
+      if (!planifier) throw new Error('planifierFlash indisponible.');
+      const essais = (this.essais || []).slice();
+      if (!essais.some((e) => e.layout === this.memoryLayout)) {
+        essais.push({
+          c: { interfaceNumber: this.interfaceNumber, alternateSetting: this.alternateSetting },
+          layout: this.memoryLayout,
+        });
+      }
+      let meilleur = null;
+      for (const essai of essais) {
+        const plan = planifier(essai.layout, elements);
+        if (!meilleur) meilleur = { essai, plan };
+        if (plan.ok) { meilleur = { essai, plan }; break; }
+      }
+      if (meilleur && meilleur.plan.ok) {
+        const e = meilleur.essai;
+        if (e.c.interfaceNumber !== this.interfaceNumber || e.c.alternateSetting !== this.alternateSetting) {
+          this.note('Firmware : bascule sur interface ' + e.c.interfaceNumber + ' alt ' + e.c.alternateSetting + ' (couvre tous les éléments).');
+          this.interfaceNumber = e.c.interfaceNumber;
+          this.alternateSetting = e.c.alternateSetting;
+          await this.device.selectAlternateInterface(this.interfaceNumber, this.alternateSetting);
+        }
+        this.memoryLayout = e.layout;
+        return { ok: true, plan: meilleur.plan, layout: e.layout };
+      }
+      return { ok: false, plan: meilleur ? meilleur.plan : { ok: false, elements: [] }, layout: this.memoryLayout };
     }
 
     async requestIn(request, length, value) {
