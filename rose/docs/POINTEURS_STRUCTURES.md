@@ -86,8 +86,9 @@ elles sont opaques (voir § 7).
 ## 4. Types et exactitude
 
 - `pointeur<T>` et les structures sont des **types nominaux** : jamais
-  convertis implicitement en nombres, jamais acceptés par `+ - * / % ^`
-  ordinaires (sauf `+`/`-` de pointeur explicitement définis).
+  acceptés par les opérations numériques ordinaires (`+ - * / % ^`), sauf
+  `+`/`-` de pointeur explicitement définis ; seule la conversion
+  entier ↔ pointeur est tolérée (adresse brute, zone unsafe).
 - `Point` (nom de structure) et `pointeur<Point>` sont compatibles à
   l'affectation, au passage d'argument et au retour ; `pointeur<entier>` et
   `entier` sont compatibles aussi (une adresse EST un entier) mais c'est la
