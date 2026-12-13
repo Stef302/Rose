@@ -280,37 +280,6 @@ externe, c'est une app **interne** du firmware qui a un accès privilégié au
 stockage de l'OS. Une app externe n'a que l'API EADK (ci-dessus), on ne peut
 donc pas l'imiter.
 
-## Mise à jour du firmware
-
-Après connexion, la page lit la version installée (en-tête noyau, par ex.
-« 26.4.2 ») et la compare à :
-
-- la version stable publiée : `https://my.numworks.com/firmwares/<modèle>/stable.json`
-  (essai au clic sur VÉRIFIER EN LIGNE) ;
-- la version d'un `.dfu` chargé localement (lien officiel
-  `https://my.numworks.com/firmwares/<modèle>/stable.dfu`, ou sélecteur de
-  fichier).
-
-Le `.dfu` est parsé en DfuSe (`js/firmware.js`) : éléments adresse/taille/
-données, suffixe produit/fabricant. La version est lue dans l'en-tête noyau de
-l'image, et chaque élément est confronté à la carte mémoire DFU. L'écriture
-n'est proposée que si **tous** les éléments sont adressables, après
-confirmation explicite (case à cocher + boîte de dialogue) ; elle efface puis
-écrit chaque élément, et redémarre la calculatrice.
-
-Avertissements :
-
-- `my.numworks.com` peut refuser l'accès direct (mesuré ici : HTTP 401, donc
-  CORS incertain) : le lien de téléchargement reste disponible et le `.dfu`
-  peut être chargé depuis le disque.
-- en mode « CALCULATOR IS CONNECTED » (DFU applicatif), la carte mémoire ne
-  contient pas la flash interne (`0x08000000`) : le flashage complet est
-  refusé, car il écrirait un firmware partiellement. Il faut le mode DFU
-  bootloader (reset + 6) avec une interface couvrant tous les éléments.
-- risque : une coupure pendant l'écriture peut rendre la calculatrice
-  inutilisable ; récupération possible par le bootloader ROM (reset+6) s'il
-  est intact. Les apps externes peuvent devoir être réinstallées après.
-
 ## Tests sans appareil
 
 ```sh
@@ -348,11 +317,6 @@ Les tests vérifient :
   d'en-tête, adresses), région vide et taille aberrante ignorée ;
 - le catalogue : au moins deux entrées, fichiers présents, nom lu dans le
   `.nwa` = nom du catalogue, SHA-256 et version Rose conformes au site ;
-- le firmware : DfuSe aller-retour, suffixe, refus d'un fichier tronqué,
-  extraction de version, comparaison de versions, plan de flashage (accepté
-  avec une carte complète, refusé si la flash interne manque), exécution
-  simulée d'un plan (pages effacées, adresses écrites, progression) et, si
-  `stable.dfu` est présent localement, ses 5 éléments et sa version ;
 - la planification des pages à effacer ;
 - la détection du modèle.
 
