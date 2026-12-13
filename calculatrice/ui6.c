@@ -391,6 +391,29 @@ static void dessiner_resultats(void) {
   if (!nsorties && !err) texte("(aucune sortie)", X0, y, GRIS, NOIR);
 }
 
+/* Repeint SEULEMENT la cellule du curseur : le clignotement ne doit pas
+ * redessiner tout l'ecran (le reste ne change pas). */
+static void dessiner_curseur(void) {
+  eadk_color_t coul[MAXC];
+  char un[2] = {0, 0};
+  int ly = lig - haut, y, x;
+  if (ly < 0 || ly >= NLI || lig >= nlig) return;
+  y = Y_ED + ly * LH;
+  x = X0 + col * CH;
+  if (curseur_on && !a_selection()) {
+    /* allume : la cellule est deja correcte, seuls les 2 px du curseur changent */
+    plein(x, y, 2, 13, LIME);
+    return;
+  }
+  /* eteint : restaurer la cellule sous le curseur */
+  plein(x, y, CH, 13, NOIR);
+  if (col < llen[lig]) {
+    colorer(lig, coul);
+    un[0] = lignes[lig][col];
+    texte(un, x, y, coul[col], NOIR);
+  }
+}
+
 /* ---- menu principal ---- */
 static const char *const menu_items[] = {"Editeur", "Exemples", "Aide", "A propos"};
 
@@ -675,6 +698,13 @@ static void executer_script(void) {
 }
 
 /* ---- boucle principale ---- */
+/* Evenements du noyau SANS touche (firmware 26.4.2 : None 216, Idle 223,
+ * Timeout 225). Idle est emis UNE fois apres chaque attente sans evenement :
+ * c'est lui, et lui seul, qui cadence le clignotement du curseur. Les autres
+ * ne changent rien a l'ecran : les ignorer evite de tout repeindre au repos
+ * (l'ecran « tremblait » a chaque evenement). */
+#define EV_IDLE 223
+
 void main(void) {
   int k;
   for (k = 0; k < MAXL; k++) { lignes[k][0] = 0; llen[k] = 0; }
@@ -684,35 +714,37 @@ void main(void) {
   for (;;) {
     int32_t timeout = 400; /* clignotement du curseur */
     eadk_event_t e = eadk_event_get(&timeout);
+    int change = 0;        /* l'ecran doit-il etre redessine ? */
     if (e == 0xFFFC) break; /* QUIT : fin de scenario (rejeu qemu) */
     if (ecran == ECRAN_MENU) {
       if (e == eadk_event_back) break;
-      if (e == eadk_event_up) { menu_sel = (menu_sel + 3) % 4; }
-      else if (e == eadk_event_down) { menu_sel = (menu_sel + 1) % 4; }
+      if (e == eadk_event_up) { menu_sel = (menu_sel + 3) % 4; change = 1; }
+      else if (e == eadk_event_down) { menu_sel = (menu_sel + 1) % 4; change = 1; }
       else if (e == eadk_event_ok || e == eadk_event_exe) {
         if (menu_sel == 0) { restaurer_script(); ecran = ECRAN_EDIT; }
         else if (menu_sel == 1) ecran = ECRAN_EXEMPLES;
         else if (menu_sel == 2) ecran = ECRAN_AIDE;
         else ecran = ECRAN_APROPOS;
+        change = 1;
       }
-      dessiner_ecran();
+      if (change) dessiner_ecran();
       continue;
     }
     if (ecran == ECRAN_EXEMPLES) {
-      if (e == eadk_event_back) ecran = ECRAN_MENU;
-      else if (e == eadk_event_up) ex_sel = (ex_sel + NEX - 1) % NEX;
-      else if (e == eadk_event_down) ex_sel = (ex_sel + 1) % NEX;
+      if (e == eadk_event_back) { ecran = ECRAN_MENU; change = 1; }
+      else if (e == eadk_event_up) { ex_sel = (ex_sel + NEX - 1) % NEX; change = 1; }
+      else if (e == eadk_event_down) { ex_sel = (ex_sel + 1) % NEX; change = 1; }
       else if (e == eadk_event_ok || e == eadk_event_exe) {
         charger_exemple(ex_sel);
         sauvegarder_script();
         ecran = ECRAN_EDIT;
+        change = 1;
       }
-      dessiner_ecran();
+      if (change) dessiner_ecran();
       continue;
     }
     if (ecran == ECRAN_AIDE || ecran == ECRAN_APROPOS) {
-      if (e == eadk_event_back) ecran = ECRAN_MENU;
-      dessiner_ecran();
+      if (e == eadk_event_back) { ecran = ECRAN_MENU; dessiner_ecran(); }
       continue;
     }
     /* ECRAN_EDIT */
@@ -722,26 +754,31 @@ void main(void) {
                          e == eadk_event_ok || e == eadk_event_backspace ||
                          e == eadk_event_left || e == eadk_event_right ||
                          e == eadk_event_up || e == eadk_event_down ||
-                         event_vers_caractere(e))) dessin_actif = 0;
-    if (e == eadk_event_back) { sauvegarder_script(); ecran = ECRAN_MENU; }
-    else if (e == eadk_event_exe) { executer_script(); sauvegarder_script(); }
-    else if (e == eadk_event_ok) { nouvelle_ligne(); }
-    else if (e == eadk_event_backspace) { effacer_arriere(); }
-    else if (e == eadk_event_left) { if (col > 0) col--; sel_ancre = -1; }
-    else if (e == eadk_event_right) { if (col < llen[lig]) col++; sel_ancre = -1; }
-    else if (e == eadk_event_up) { if (lig > 0) { lig--; if (col > llen[lig]) col = llen[lig]; } sel_ancre = -1; }
-    else if (e == eadk_event_down) { if (lig + 1 < nlig) { lig++; if (col > llen[lig]) col = llen[lig]; } sel_ancre = -1; }
+                         event_vers_caractere(e))) { dessin_actif = 0; change = 1; }
+    if (e == eadk_event_back) { sauvegarder_script(); ecran = ECRAN_MENU; change = 1; }
+    else if (e == eadk_event_exe) { executer_script(); sauvegarder_script(); change = !dessin_actif; }
+    else if (e == eadk_event_ok) { nouvelle_ligne(); change = 1; }
+    else if (e == eadk_event_backspace) { effacer_arriere(); change = 1; }
+    else if (e == eadk_event_left) { if (col > 0) col--; sel_ancre = -1; change = 1; }
+    else if (e == eadk_event_right) { if (col < llen[lig]) col++; sel_ancre = -1; change = 1; }
+    else if (e == eadk_event_up) { if (lig > 0) { lig--; if (col > llen[lig]) col = llen[lig]; } sel_ancre = -1; change = 1; }
+    else if (e == eadk_event_down) { if (lig + 1 < nlig) { lig++; if (col > llen[lig]) col = llen[lig]; } sel_ancre = -1; change = 1; }
     else if (e == eadk_event_shift_left) {
       if (sel_ancre < 0) sel_ancre = col;
       if (col > 0) col--;
+      change = 1;
     } else if (e == eadk_event_shift_right) {
       if (sel_ancre < 0) sel_ancre = col;
       if (col < llen[lig]) col++;
+      change = 1;
     } else {
       int c = event_vers_caractere(e);
-      if (c) inserer((char)c);
-      else curseur_on = !curseur_on; /* delai d'attente : clignotement */
+      if (c) { inserer((char)c); change = 1; }
+      else if (e == EV_IDLE && !dessin_actif && !a_selection()) {
+        curseur_on = !curseur_on; /* delai d'attente : clignotement */
+        dessiner_curseur();       /* uniquement la cellule du curseur */
+      }
     }
-    if (!dessin_actif) dessiner_ecran();
+    if (change) dessiner_ecran();
   }
 }
