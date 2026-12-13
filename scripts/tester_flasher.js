@@ -92,6 +92,29 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
   const icone = F.appIcon(MINI);
   egal('icône 55x56 RGBA', [icone.width, icone.height, icone.rgba.length], [55, 56, 55 * 56 * 4]);
 
+  console.log('── données externes (.rose embarqué) ──');
+  ok('Mini Rose ne lit pas eadk_external_data', F.appUsesExternalData(MINI) === false);
+  // Mini Rose modifiée en mémoire : le symbole _userland_trampoline_address de
+  // sa table des chaînes devient eadk_external_data (même longueur de champ,
+  // complété par des NUL) -> l'app se comporte comme une app qui lit les
+  // données externes, sans toucher au fichier du dépôt.
+  const patchee = Uint8Array.from(MINI);
+  {
+    const motif = Buffer.from('_userland_trampoline_address');
+    const pos = Buffer.from(patchee).indexOf(motif);
+    patchee.fill(0, pos, pos + motif.length);
+    patchee.set(Buffer.from('eadk_external_data'), pos);
+  }
+  ok('détection après renommage du symbole', F.appUsesExternalData(patchee) === true);
+  let echecSansDonnees = '';
+  try { await F.linkApp(ctx, patchee, LAYOUT_DEFAUT); }
+  catch (e) { echecSansDonnees = String(e.message); }
+  ok('lien sans données refusé (comme nwlink)', echecSansDonnees.includes('_eadk_external_data'));
+  const marque = new TextEncoder().encode('MON-SCRIPT-ROSE-42');
+  const avecScript = await F.linkApp(ctx, patchee, LAYOUT_DEFAUT, { externalData: marque });
+  ok('script présent dans le binaire lié', F.contientDonnees(avecScript, marque));
+  ok('détection négative d\'une autre charge', F.contientDonnees(avecScript, new TextEncoder().encode('AUTRE-CHOSE')) === false);
+
   console.log('── parité du lieur avec nwlink nwa-bin ──');
   const refDefaut = await F.linkApp(ctx, MINI, LAYOUT_DEFAUT);
   const refN0120 = await F.linkApp(ctx, MINI, LAYOUT_N0120);

@@ -122,16 +122,31 @@ h1 .point{color:var(--vert)}
 }
 .puce:hover{border-color:var(--rouge);color:var(--txt)}
 .puce.active{border-color:var(--vert);color:var(--vert)}
+.puce:disabled{opacity:.4;cursor:not-allowed}
 .apercu{display:flex;gap:18px;align-items:center;margin-top:20px;border:1px solid var(--ligne);padding:16px;background:var(--noir2)}
 .apercu[hidden]{display:none}
 .apercu canvas{width:88px;height:90px;image-rendering:pixelated;background:#000;border:1px solid #222}
 .apercu .nom{font-family:'Kare';font-size:1.4rem;letter-spacing:1px}
 .apercu .meta{color:var(--gris);font-size:.75rem;letter-spacing:1px}
 .apercu .meta b{color:var(--vert);font-weight:400}
-.champ-donnees{margin-top:16px;display:flex;flex-direction:column;gap:8px}
-.champ-donnees[hidden]{display:none}
-.champ-donnees label{font-size:.78rem;letter-spacing:1px;color:var(--sub)}
-.champ-donnees input[type=file]{color:var(--gris);font-family:inherit;font-size:.78rem}
+.donnees-app{margin-top:20px;border:1px solid var(--ligne);background:var(--noir2);padding:16px}
+.donnees-tete{display:flex;align-items:baseline;gap:12px;margin-bottom:8px;flex-wrap:wrap}
+.donnees-titre{font-size:.75rem;letter-spacing:2px;color:var(--txt)}
+.donnees-titre .dim{color:var(--gris)}
+.donnees-etat{margin-left:auto;font-size:.68rem;letter-spacing:1px;color:var(--gris)}
+.donnees-etat.ok{color:var(--vert)}
+.donnees-etat.ko{color:var(--rouge-vif)}
+.donnees-aide{font-size:.72rem;color:var(--gris);line-height:1.85;margin-bottom:12px}
+.donnees-aide code{color:var(--vert)}
+.donnees-ligne{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.donnees-ligne input[type=file]{flex:1 1 220px;min-width:0;color:var(--gris);font-family:inherit;font-size:.72rem}
+#editeur-donnees{
+  width:100%;min-height:130px;resize:vertical;background:var(--noir);
+  border:1px solid var(--ligne);color:#d9d9d9;padding:10px 12px;
+  font:400 .78rem/1.6 'JetBrains Mono',monospace;
+}
+#editeur-donnees:focus{outline:none;border-color:var(--vert)}
+#editeur-donnees:disabled{opacity:.5}
 
 /* ── calculatrice ── */
 .connexion{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
