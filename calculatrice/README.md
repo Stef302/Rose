@@ -17,8 +17,8 @@ sont dans `rose/docs/APP_CALCULATRICE.md` §11.
 | `hal_extras.rose` | Aides HAL en Rose pour l'hôte (`hal_affiche_texte`, `hal_charge_script`) : primitives non couvertes par l'abaissement ARM. |
 | `tests_hal/` | Banc de parité des deux backends, non-régression des 27 scripts de `tests/` et `.nwa` minimal du backend EADK : voir `tests_hal/README.md`. |
 | `runtime_valeurs.c` | Runtime de valeurs côté hôte (arène statique 16 Kio). |
-| `ui6.c` | Interface Rose Studio (éditeur, menu, exemples, aide, clavier complet, sélection multi-lignes, presse-papier). |
-| `externes_embarques.c` / `.h` | Lecture des scripts `.rose` embarqués dans le `.nwa` par le flasheur (`eadk_external_data`, lot `ROSEPK01` ou script brut) : pointeurs en flash, aucune copie. |
+| `ui6.c` | Interface Rose Studio (éditeur, menu, exemples, aide, clavier complet, sélection multi-lignes, presse-papier), portée sur la HAL (`hal.h`). |
+| `externes_embarques.c` / `.h` | Lecture des scripts `.rose` embarqués dans le `.nwa` par le flasheur (données externes de la HAL, lot `ROSEPK01` ou script brut) : pointeurs en flash, aucune copie. |
 | `exemples_dessin.rose` | Les 3 exemples visuels, source unique embarquée par `ui6.c`. |
 | `tests/*.rose` | Suite du langage Mini Rose rejouée par le banc qemu (19 tests historiques + `nid_arg2`). |
 | `rose_studio4.nwa` | Application `.nwa` produite (33 752 o, validée `nwlink`). |
