@@ -46,6 +46,10 @@ python3 captures_ui.py
 
 Les captures de l'UI portée sont conservées dans `captures_ui/*.txt`.
 
+`build_clavier.sh` produit enfin le **`.nwa` complet** de l'app portée dans
+le dossier de travail (`/tmp/opencode/clavier_hal`) : « Rose Studio »,
+`.nwa` 95172 o / `.bin` 60240 o, validé par `nwlink`.
+
 ## Choix de correspondance (documentés)
 
 | Touche | Effet | Pourquoi |
