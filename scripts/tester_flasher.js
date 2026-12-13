@@ -440,7 +440,7 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
     const studio = cat.find((e) => e.id === 'rose-studio');
     ok('Rose Studio = app complète', studio && /APP/i.test(studio.surtitre));
     ok('Rose Studio sert la version définitive', studio && studio.fichier === 'apps/rose-studio.nwa');
-    egal('Rose Studio : SHA-256 définitif', studio && studio.sha256, '97ac871b8dbabfaafd6f1cbb569061c8abb8f234b30567b69d69d6fff332946f');
+    egal('Rose Studio : SHA-256 définitif', studio && studio.sha256, '8ed82d04e34eb46f39e4cd1495099f96fab684fcb3ebde4303876e9439a0d1a7');
     ok('plus aucune variante exposée', F.VARIANTES === undefined);
   }
 

@@ -13,7 +13,7 @@
       surtitre: 'TOUTE L\'APP AUTOUR',
       fichier: 'apps/rose-studio.nwa',
       versionRose: '0.1.98',
-      sha256: '97ac871b8dbabfaafd6f1cbb569061c8abb8f234b30567b69d69d6fff332946f',
+      sha256: '8ed82d04e34eb46f39e4cd1495099f96fab684fcb3ebde4303876e9439a0d1a7',
       description: 'Le moteur Rose avec l\'application complète autour : éditeur de code, menus, palette de symboles, écrans de réglages et interface de la calculatrice. Version définitive, icône tuile noire + rose.',
       points: ['éditeur + menus + UI', 'palette de symboles', 'version définitive (tuile noire)'],
     },
