@@ -129,9 +129,23 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
     return objcopy.fs.readFile('output.dat');
   }
 
+  /* Charge externe minimale et valide (lot ROSEPK01 v1, 0 script) : fournie
+   * automatiquement quand l'app référence eadk_external_data mais que
+   * l'utilisateur n'a joint aucun script, pour que la liaison réussisse
+   * (sinon « Missing external data »). */
+  let _donneesMinimales = null;
+  function donneesExternesMinimales() {
+    if (!_donneesMinimales) _donneesMinimales = packRoseScripts([]);
+    return _donneesMinimales;
+  }
+
   /* Lie UNE app .nwa pour un layout mémoire donné et renvoie le binaire plat. */
   async function linkApp(ctx, nwaBytes, layout, options) {
     options = options || {};
+    let externalData = options.externalData;
+    if ((!externalData || !externalData.length) && appUsesExternalData(nwaBytes)) {
+      externalData = donneesExternesMinimales();
+    }
     const { createWasmToolchain } = root.RoseFlasher;
     const ld = await createWasmToolchain({
       wasmBinary: ctx.ldWasm, exports: LD_EXPORTS, importNames: LD_IMPORTS,
@@ -141,11 +155,11 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
     ld.fs.writeFile('eadk.o', ctx.eadkObject);
     const args = ['ld', '--script', 'linker.ld', '--gc-sections',
       '--allow-multiple-definition', 'eadk.o', 'app.nwa'];
-    if (options.externalData) {
+    if (externalData) {
       const objcopy = await createWasmToolchain({
         wasmBinary: ctx.objcopyWasm, exports: OBJCOPY_EXPORTS, importNames: OBJCOPY_IMPORTS,
       });
-      const extra = await externalDataObject(objcopy, options.externalData);
+      const extra = await externalDataObject(objcopy, externalData);
       ld.fs.writeFile('extra-data.o', extra);
       args.push('extra-data.o');
     }
@@ -449,6 +463,7 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
   root.RoseFlasher.appUsesExternalData = appUsesExternalData;
   root.RoseFlasher.ROSE_PACK_MAGIC = ROSE_PACK_MAGIC;
   root.RoseFlasher.packRoseScripts = packRoseScripts;
+  root.RoseFlasher.donneesExternesMinimales = donneesExternesMinimales;
   root.RoseFlasher.unpackRoseScripts = unpackRoseScripts;
   root.RoseFlasher.contientDonnees = contientDonnees;
   root.RoseFlasher.lz4Decompress = lz4Decompress;

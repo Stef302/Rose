@@ -779,7 +779,23 @@
     $('fichier-donnees').disabled = !app || etat.occupe;
     let litDonnees = false;
     if (app) { try { litDonnees = F.appUsesExternalData(app.data); } catch (e) { litDonnees = false; } }
-    $('donnees-limite').hidden = !app || litDonnees;
+    const limite = $('donnees-limite');
+    if (!app) {
+      limite.hidden = true;
+    } else {
+      limite.hidden = false;
+      const aScript = !!app.externalData;
+      if (!litDonnees && aScript) {
+        limite.className = 'donnees-limite alerte';
+        limite.textContent = 'Attention : cette app ne lit pas eadk_external_data. Le script ne serait pas embarqué dans le .nwa.';
+      } else if (aScript) {
+        limite.className = 'donnees-limite';
+        limite.textContent = 'Scripts embarqués en lecture seule : l\'app peut les lister et les ouvrir, mais pas les réenregistrer.';
+      } else {
+        limite.className = 'donnees-limite';
+        limite.textContent = 'Optionnel : sans script, l\'app n\'affiche aucune entrée Scripts. Ajoute-en un seulement si tu veux installer des scripts avec l\'app.';
+      }
+    }
     $('btn-embarquer').disabled = !(app && !etat.occupe && (ta.value.length || app.scripts.length || app.externalData));
     $('btn-exporter').disabled = !(app && !etat.occupe && (app.externalData || ta.value.length));
     $('btn-retirer').disabled = !(app && !etat.occupe && (app.externalData || app.scripts.length));
