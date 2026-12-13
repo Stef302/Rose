@@ -25,7 +25,6 @@
     infos: null,
     occupe: false,
     installees: null,
-    firmware: { stableVersion: null, stableUrl: null, dfu: null },
     catalogue: new Map(), // id -> { entree, bytes, nom, icone }
   };
 
@@ -617,133 +616,6 @@
     });
   }
 
-  /* ───────────────────────── firmware ───────────────────────── */
-
-  function progressionFw(p, libelle) {
-    p = Math.max(0, Math.min(1, p));
-    $('fw-barre').style.width = (p * 100).toFixed(1) + '%';
-    $('fw-pct').textContent = Math.round(p * 100) + ' %';
-    if (libelle) $('fw-etape').textContent = libelle;
-  }
-
-  function afficherFirmware() {
-    const fw = etat.firmware, infos = etat.infos;
-    if (!infos) { $('bloc-firmware').hidden = true; return; }
-    $('bloc-firmware').hidden = false;
-    const installee = infos.firmware.version;
-    $('fw-installee').textContent = installee && installee !== '0.0.0' ? installee : 'inconnue';
-    $('fw-stable').textContent = fw.stableVersion || 'à vérifier';
-    $('fw-fichier').textContent = fw.dfu ? (fw.dfu.nom + ' · ' + (fw.dfu.version || 'version inconnue')) : 'aucun';
-    $('lien-fw-stable').href = fw.stableUrl || ('https://my.numworks.com/firmwares/' + infos.model.name + '/stable.dfu');
-
-    const etatEl = $('etat-firmware');
-    const candidate = fw.dfu ? fw.dfu.version : fw.stableVersion;
-    if (!candidate) { etatEl.textContent = 'à vérifier'; etatEl.className = 'donnees-etat'; }
-    else if (!installee || installee === '0.0.0') { etatEl.textContent = 'version installée inconnue'; etatEl.className = 'donnees-etat ko'; }
-    else {
-      const c = F.comparerVersions(candidate, installee);
-      if (c > 0) { etatEl.textContent = 'MISE À JOUR DISPONIBLE : ' + installee + ' → ' + candidate; etatEl.className = 'donnees-etat ko'; }
-      else if (c < 0) { etatEl.textContent = 'fichier plus ancien : ' + candidate + ' < ' + installee; etatEl.className = 'donnees-etat ko'; }
-      else { etatEl.textContent = 'à jour (' + installee + ')'; etatEl.className = 'donnees-etat ok'; }
-    }
-
-    const details = $('fw-elements');
-    details.textContent = '';
-    if (fw.dfu) {
-      details.hidden = false;
-      for (const pe of fw.dfu.plan.elements) {
-        const li = document.createElement('li');
-        const nom = document.createElement('span');
-        nom.className = 'nom';
-        nom.textContent = hex(pe.element.address) + ' · ' + octets(pe.element.size);
-        const det = document.createElement('span');
-        det.className = 'taille';
-        det.textContent = pe.ok ? pe.pages.length + ' page(s) à effacer' : 'INACCESSIBLE';
-        if (!pe.ok) li.className = 'ko';
-        li.appendChild(nom); li.appendChild(det);
-        details.appendChild(li);
-      }
-    } else {
-      details.hidden = true;
-    }
-    const dfuOk = !!(fw.dfu && fw.dfu.plan.ok && etat.dfu);
-    $('fw-avertissement').hidden = !fw.dfu;
-    $('chk-fw').disabled = !dfuOk || etat.occupe;
-    $('btn-installer-fw').disabled = !(dfuOk && $('chk-fw').checked && !etat.occupe);
-  }
-
-  async function verifierFirmware() {
-    await occupe(async () => {
-      const infos = etat.infos;
-      if (!infos) return;
-      const url = 'https://my.numworks.com/firmwares/' + infos.model.name + '/stable.json';
-      journal('Lecture de ' + url + '…');
-      try {
-        const r = await fetch(url, { cache: 'no-store' });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const j = await r.json();
-        const version = j.version || j.name || j.tag_name || j.firmware_version || null;
-        const dfu = j.url || j.dfu || j.download_url || j.firmware_url || null;
-        etat.firmware.stableVersion = version;
-        etat.firmware.stableUrl = dfu;
-        if (version) journal('Version stable publiée : ' + version + '.', 'ok');
-        else journal('stable.json lu mais aucune version reconnue : ' + JSON.stringify(j).slice(0, 200), 'ko');
-      } catch (e) {
-        journal('Récupération en ligne impossible (' + (e && e.message ? e.message : e) + ') : utilise le lien de téléchargement ou charge un .dfu local.', 'ko');
-      }
-    });
-  }
-
-  async function chargerDfuFichier(file) {
-    await occupe(async () => {
-      const bytes = await lireFichier(file);
-      const parsed = F.parseDfuSe(bytes);
-      const version = F.extraireVersion(parsed.elements);
-      const planif = await etat.dfu.planifierFirmware(parsed.elements);
-      etat.firmware.dfu = { nom: file.name, bytes, parsed, version, plan: planif.plan };
-      journal('Firmware chargé : ' + file.name + ', version ' + (version || 'inconnue') + ', ' + parsed.elements.length + ' élément(s).', 'ok');
-      if (!planif.ok) {
-        journal('Ce .dfu n\'est pas entièrement accessible par l\'interface DFU actuelle : connecte-toi en mode DFU bootloader (reset+6) pour flasher le firmware.', 'ko');
-      }
-    });
-  }
-
-  async function installerFirmware() {
-    const fw = etat.firmware, dfu = etat.dfu, plan = fw.dfu && fw.dfu.plan;
-    if (!plan || !plan.ok || !dfu) return;
-    const version = fw.dfu.version || 'inconnue';
-    if (!window.confirm('Installer le firmware ' + version + ' ?\n\n' +
-      'La calculatrice va être réécrite (flash interne + slots).\n' +
-      'Ne débranche pas et ne laisse pas la batterie s\'épuiser.\n\n' +
-      'Les apps externes pourront devoir être réinstallées ensuite.')) return;
-    await occupe(async () => {
-      try {
-        for (const pe of plan.elements) journal('Élément ' + hex(pe.element.address) + ' : ' + pe.pages.length + ' page(s), ' + octets(pe.element.size) + '.');
-        await F.executerPlanFirmware(dfu, plan, (ev) => {
-          progressionFw(ev.p, ev.phase === 'erase' ? 'Effacement firmware' : ev.phase === 'write' ? 'Écriture firmware' : 'Redémarrage');
-        });
-        progressionFw(1, 'Redémarrage');
-        journal('Redémarrage de la calculatrice…');
-        try { await dfu.leave(0x08000000); }
-        catch (e) { journal('Redémarrage incertain (' + e.message + ') : débranche puis rebranche.', 'dim'); }
-        journal('Firmware installé. Rebranche la calculatrice et vérifie la version.', 'ok');
-      } catch (e) {
-        journal('ÉCHEC FIRMWARE : ' + (e && e.message ? e.message : e), 'ko');
-        journal('Ne débranche pas tout de suite : réessaie, ou utilise le mode DFU reset+6.', 'dim');
-      } finally {
-        try { if (etat.dfu) await etat.dfu.close(); } catch (e) { /* déjà reparti */ }
-        etat.dfu = null;
-        etat.infos = null;
-        etat.installees = null;
-        $('infos-calc').hidden = true;
-        $('bloc-installees').hidden = true;
-        $('bloc-firmware').hidden = true;
-        $('etat-connect').textContent = 'Non connectée';
-        $('etat-connect').className = 'etat-connect';
-      }
-    });
-  }
-
   /* ───────────────────────── installation ───────────────────────── */
 
   function afficherResultats(items) {
@@ -836,7 +708,6 @@
         etat.installees = null;
         $('infos-calc').hidden = true;
         $('bloc-installees').hidden = true;
-        $('bloc-firmware').hidden = true;
         $('etat-connect').textContent = 'Non connectée';
         $('etat-connect').className = 'etat-connect';
       }
@@ -974,7 +845,6 @@
       $('recap-total').textContent = '≈ ' + octets(total) + (etat.installees && etat.installees.length ? ' · remplace ' + etat.installees.length + ' app(s)' : '');
     }
     majEspaceLibre();
-    afficherFirmware();
   }
 
   /* ───────────────────────── branchements ───────────────────────── */
@@ -1044,20 +914,6 @@
     });
 
     $('btn-connecter').addEventListener('click', connecter);
-    $('btn-verifier-fw').addEventListener('click', () => {
-      verifierFirmware().catch((e) => journal('Vérification impossible : ' + e.message, 'ko'));
-    });
-    $('fichier-dfu').addEventListener('change', async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      try { await chargerDfuFichier(file); }
-      catch (err) { journal('Firmware refusé : ' + err.message, 'ko'); }
-      e.target.value = '';
-    });
-    $('chk-fw').addEventListener('change', rafraichir);
-    $('btn-installer-fw').addEventListener('click', () => {
-      installerFirmware().catch((e) => journal('Erreur firmware : ' + e.message, 'ko'));
-    });
     $('btn-relire-apps').addEventListener('click', () => {
       occupe(() => lireInstallees()).catch((e) => journal('Lecture impossible : ' + e.message, 'ko'));
     });
