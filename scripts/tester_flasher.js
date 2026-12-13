@@ -435,6 +435,7 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
       const bytes = fs.readFileSync(fichier);
       egal(entree.id + ' : nom du .nwa = catalogue', F.appName(bytes), entree.nom);
       egal(entree.id + ' : SHA-256', crypto.createHash('sha256').update(bytes).digest('hex'), entree.sha256);
+      egal(entree.id + ' : taille', entree.taille, bytes.length);
       egal(entree.id + ' : version = VERSION du site', entree.versionRose, versionSite);
     }
     const studio = cat.find((e) => e.id === 'rose-studio');
@@ -442,6 +443,12 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
     ok('Rose Studio sert la version définitive', studio && studio.fichier === 'apps/rose-studio.nwa');
     egal('Rose Studio : SHA-256 définitif', studio && studio.sha256, '8ed82d04e34eb46f39e4cd1495099f96fab684fcb3ebde4303876e9439a0d1a7');
     ok('plus aucune variante exposée', F.VARIANTES === undefined);
+
+    const sourceCatalogue = fs.readFileSync(path.join(DOSSIER, 'js', 'catalogue.js'), 'utf8');
+    ok('bloc catalogue balisé pour le script', sourceCatalogue.includes('// CATALOGUE:DEBUT') && sourceCatalogue.includes('// CATALOGUE:FIN'));
+    const scriptSync = path.join(RACINE, 'scripts', 'sync_catalogue_flasher.sh');
+    ok('script de synchronisation présent', fs.existsSync(scriptSync));
+    ok('script de synchronisation exécutable', fs.existsSync(scriptSync) && (fs.statSync(scriptSync).mode & 0o111) !== 0);
   }
 
   console.log('── fiche produit : captures et carrousel ──');

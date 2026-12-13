@@ -59,9 +59,20 @@ scripts embarqués). Chaque entrée porte nom, surtitre, description, fichier
 `.nwa`, version Rose et SHA-256. La page charge chaque `.nwa` pour
 afficher son icône réelle et sa taille. Les versions affichées sont la version
 Rose du site (`docs/telechargements/VERSION`) et les 8 premiers caractères du
-SHA-256 ; les tests Node vérifient que fichiers, noms et empreintes
-correspondent. Pour publier une nouvelle app : déposer le `.nwa`, mettre à
-jour l'entrée et son SHA-256.
+SHA-256 et taille ; les tests Node vérifient que fichiers, noms et empreintes
+correspondent.
+
+Pour publier un nouveau build, une seule commande suffit :
+
+```sh
+scripts/sync_catalogue_flasher.sh            # apps/rose-studio.nwa par défaut
+scripts/sync_catalogue_flasher.sh autre/app.nwa
+```
+
+Le script lit le nom d'application dans l'ELF du `.nwa`, la version dans
+`docs/telechargements/VERSION`, calcule le SHA-256 et la taille, puis réécrit
+le bloc balisé `CATALOGUE:DEBUT` / `CATALOGUE:FIN` de `js/catalogue.js`. Il est
+idempotent : sans nouveau build, il ne change rien.
 
 ## Embarquer un script `.rose`
 
