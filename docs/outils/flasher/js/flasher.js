@@ -405,25 +405,31 @@
     carte.appendChild(entete); carte.appendChild(p); carte.appendChild(ul); carte.appendChild(actions);
 
     btnAjouter.addEventListener('click', () => {
-      const data = etat.catalogue.get(entree.id);
-      if (!data) return;
-      if (etat.apps.some((a) => a.catalogueFichier === entree.fichier)) {
-        journal(entree.nom + ' est déjà dans la file.', 'dim');
-        return;
-      }
-      occupe(async () => {
-        const app = nouvelleApp(data.bytes, data.nom, data.icone, 'catalogue');
-        app.catalogueId = entree.id;
-        app.catalogueFichier = entree.fichier;
-        ajouterApp(app);
-        journal('App ajoutée depuis le catalogue : ' + app.nom + ' (' + octets(data.bytes.length) + ').');
-        dessinerIconeSur($('icone-app'), app.icone);
-        afficherScriptActif();
-        await lierApercu();
-      });
+      ajouterCatalogue(entree).catch((e) => journal('Erreur : ' + e.message, 'ko'));
     });
 
     return { carte, canvas, version, btnAjouter };
+  }
+
+  /* Ajoute une app du catalogue à la file d'installation. */
+  async function ajouterCatalogue(entree) {
+    if (!entree) return;
+    const data = etat.catalogue.get(entree.id);
+    if (!data) { journal('Catalogue en cours de chargement…', 'dim'); return; }
+    if (etat.apps.some((a) => a.catalogueFichier === entree.fichier)) {
+      journal(entree.nom + ' est déjà dans la file.', 'dim');
+      return;
+    }
+    await occupe(async () => {
+      const app = nouvelleApp(data.bytes, data.nom, data.icone, 'catalogue');
+      app.catalogueId = entree.id;
+      app.catalogueFichier = entree.fichier;
+      ajouterApp(app);
+      journal('App ajoutée depuis le catalogue : ' + app.nom + ' (' + octets(data.bytes.length) + ').');
+      dessinerIconeSur($('icone-app'), app.icone);
+      afficherScriptActif();
+      await lierApercu();
+    });
   }
 
   async function remplirGalerie(grille, entrees, classe) {
@@ -452,6 +458,66 @@
 
   async function initCatalogue() {
     await remplirGalerie($('catalogue-grille'), F.CATALOGUE || []);
+    const entree = (F.CATALOGUE || [])[0];
+    const data = entree && etat.catalogue.get(entree.id);
+    if (entree && data) {
+      dessinerIconeSur($('fiche-icone'), data.icone);
+      $('fiche-version').textContent = 'v' + entree.versionRose + ' · ' + entree.sha256.slice(0, 8) +
+        ' · ' + octets(data.bytes.length) + ' · éditeur, console, scripts';
+      $('btn-fiche-installer').disabled = false;
+      $('fiche-telecharger').href = entree.fichier;
+    }
+    initCarrousel();
+  }
+
+  /* ───────────────────────── fiche produit / carrousel ───────────────────────── */
+
+  function initCarrousel() {
+    const captures = F.CAPTURES || [];
+    if (!captures.length || !$('carrousel')) return;
+    let index = 0;
+    const image = $('carrousel-image');
+    const legende = $('carrousel-legende');
+    const indicateurs = $('carrousel-indicateurs');
+    const visionneuse = $('visionneuse');
+
+    const afficher = (i) => {
+      index = (i + captures.length) % captures.length;
+      const c = captures[index];
+      image.src = c.fichier;
+      image.alt = c.alt;
+      legende.textContent = (index + 1) + '/' + captures.length + ' · ' + c.titre;
+      [...indicateurs.children].forEach((b, j) => {
+        b.classList.toggle('actif', j === index);
+        if (j === index) b.setAttribute('aria-current', 'true');
+        else b.removeAttribute('aria-current');
+      });
+      $('visionneuse-image').src = c.fichier;
+      $('visionneuse-image').alt = c.alt;
+      $('visionneuse-legende').textContent = c.titre + ' · ' + (index + 1) + '/' + captures.length;
+    };
+    const ouvrir = () => { visionneuse.hidden = false; $('visionneuse-fermer').focus(); };
+    const fermer = () => { visionneuse.hidden = true; $('carrousel-ecran').focus(); };
+
+    captures.forEach((c, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'indicateur';
+      b.setAttribute('aria-label', 'Capture ' + (i + 1) + ' : ' + c.titre);
+      b.addEventListener('click', () => afficher(i));
+      indicateurs.appendChild(b);
+    });
+    $('carrousel-prec').addEventListener('click', () => afficher(index - 1));
+    $('carrousel-suiv').addEventListener('click', () => afficher(index + 1));
+    $('carrousel').addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') { afficher(index - 1); e.preventDefault(); }
+      if (e.key === 'ArrowRight') { afficher(index + 1); e.preventDefault(); }
+    });
+    $('carrousel-ecran').addEventListener('click', ouvrir);
+    $('visionneuse-fermer').addEventListener('click', fermer);
+    visionneuse.addEventListener('click', (e) => { if (e.target === visionneuse) fermer(); });
+    document.addEventListener('keydown', (e) => { if (!visionneuse.hidden && e.key === 'Escape') fermer(); });
+    afficher(0);
   }
 
   /* ───────────────────────── calculatrice ───────────────────────── */
@@ -938,6 +1004,9 @@
       retirerDonnees().catch((e) => journal('Erreur : ' + e.message, 'ko'));
     });
 
+    $('btn-fiche-installer').addEventListener('click', () => {
+      ajouterCatalogue((F.CATALOGUE || [])[0]).catch((e) => journal('Erreur : ' + e.message, 'ko'));
+    });
     $('btn-connecter').addEventListener('click', connecter);
     $('btn-relire-apps').addEventListener('click', () => {
       occupe(() => lireInstallees()).catch((e) => journal('Lecture impossible : ' + e.message, 'ko'));
