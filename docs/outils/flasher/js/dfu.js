@@ -26,7 +26,7 @@
 
   const FLASH_MAGIC = 'F00DC0DE';
   const USERLAND_MAGIC = 'FEEDC0DE';
-  const SLOT_MAGIC = 'BADD0BEE';
+  const SLOT_MAGIC = 'BADBEEEF'; // 0xEFEEDBBA, cf. SlotInfo d'Epsilon
 
   const MODELS = {
     N0100: { name: 'N0100', RAMAddressStart: 0x20000000, RAMAddressEnd: 0x20010000, InternalFlashStart: 0x08000000, InternalFlashEnd: 0x08100000, ExternalFlashStart: -1, ExternalFlashEnd: -1, ElectronicSignatureAddress: 536836624 },
@@ -130,6 +130,18 @@
 
   function decrireLayout(layout) {
     return (layout || []).map((s) => hex32(s.address) + ' + ' + hex32(s.size) + ' (' + s.nbPage + '×' + s.pageSize + ' o)').join(', ') || '(vide)';
+  }
+
+  /* Dump hexadécimal 16 octets par ligne, avec ASCII imprimable. */
+  function hexdump(base, bytes) {
+    const lignes = [];
+    for (let o = 0; o < bytes.length; o += 16) {
+      const bloc = bytes.subarray(o, o + 16);
+      const hexa = Array.from(bloc).map((b) => b.toString(16).padStart(2, '0')).join(' ');
+      const ascii = Array.from(bloc).map((b) => (b >= 32 && b < 127 ? String.fromCharCode(b) : '.')).join('');
+      lignes.push(hex32(base + o) + '  ' + hexa.padEnd(47) + '  ' + ascii);
+    }
+    return lignes;
   }
 
   /* Vrai si toute la zone des apps externes est couverte par la carte
@@ -597,46 +609,54 @@
     async upload(address, length, progress, alt) {
       const altSetting = alt || 0;
       await this.device.selectAlternateInterface(this.interfaceNumber, altSetting);
-      let state = await this.getState();
-      if (state !== STATE.DFU_IDLE) await this.abortToIdle();
-      await this.setAddress(address);
-      await this.abortToIdle();
-      const out = new Uint8Array(length);
-      let done = 0;
-      let block = 2;
-      if (progress) progress(0);
-      while (done < length) {
-        const want = Math.min(this.transferSize, length - done);
-        const dv = await this.requestIn(DFU.UPLOAD, want, block++);
-        const chunk = bytesOf(dv);
-        if (chunk.byteLength > 0) {
+      try {
+        const state = await this.getState();
+        if (state !== STATE.DFU_IDLE) await this.abortToIdle();
+        await this.setAddress(address);
+        await this.abortToIdle();
+        const out = new Uint8Array(length);
+        let done = 0;
+        let block = 2;
+        if (progress) progress(0);
+        while (done < length) {
+          const want = Math.min(this.transferSize, length - done);
+          const dv = await this.requestIn(DFU.UPLOAD, want, block++);
+          const chunk = bytesOf(dv);
+          if (chunk.byteLength === 0) break;
           out.set(chunk, done);
           done += chunk.byteLength;
+          if (progress) progress(done / length);
         }
-        if (chunk.byteLength === 0) break;
-        if (progress) progress(done / length);
+        await this.abortToIdle();
+        return out;
+      } finally {
+        if (altSetting !== 0) {
+          try { await this.device.selectAlternateInterface(this.interfaceNumber, 0); } catch (e) { /* débranché */ }
+        }
       }
-      await this.abortToIdle();
-      if (altSetting !== 0) await this.device.selectAlternateInterface(this.interfaceNumber, 0);
-      return out;
     }
 
     async download(address, data, progress, alt) {
       const altSetting = alt || 0;
       await this.device.selectAlternateInterface(this.interfaceNumber, altSetting);
-      let pos = 0;
-      let addr = address;
-      if (progress) progress(0);
-      while (pos < data.length) {
-        const chunkLen = Math.min(data.length - pos, this.transferSize);
-        await this.setAddress(addr);
-        const written = await this.requestOut(DFU.DNLOAD, data.slice(pos, pos + chunkLen), 2);
-        await this.pollUntil((s) => s === STATE.DOWNLOAD_IDLE);
-        addr += chunkLen;
-        pos += written;
-        if (progress) progress(pos / data.length);
+      try {
+        let pos = 0;
+        let addr = address;
+        if (progress) progress(0);
+        while (pos < data.length) {
+          const chunkLen = Math.min(data.length - pos, this.transferSize);
+          await this.setAddress(addr);
+          const written = await this.requestOut(DFU.DNLOAD, data.slice(pos, pos + chunkLen), 2);
+          await this.pollUntil((s) => s === STATE.DOWNLOAD_IDLE);
+          addr += chunkLen;
+          pos += written;
+          if (progress) progress(pos / data.length);
+        }
+      } finally {
+        if (altSetting !== 0) {
+          try { await this.device.selectAlternateInterface(this.interfaceNumber, 0); } catch (e) { /* débranché */ }
+        }
       }
-      if (altSetting !== 0) await this.device.selectAlternateInterface(this.interfaceNumber, 0);
     }
 
     /* Quitte le DFU : adresse de saut puis DNLOAD vide -> MANIFEST. */
@@ -751,32 +771,80 @@
         deviceNameFlashStart: 'unknown', deviceNameFlashEnd: 'unknown',
         storageAddress: 'unknown', storageSize: 4096,
       };
-      const readHeader = async (offset, size) => {
-        const addr = memoryLayout[0].address + offset;
-        isAddressValidFlash(model, addr, size);
-        const data = await this.upload(addr, size);
-        if (startsWith(data, magic(FLASH_MAGIC)) && endsWith(data, magic(FLASH_MAGIC))) {
+      const lire = async (adresse, taille, alt) => {
+        try {
+          if (alt) isAddressValidRAM(model, adresse, taille);
+          else isAddressValidFlash(model, adresse, taille);
+          return await this.upload(adresse, taille, undefined, alt || 0);
+        } catch (e) {
+          this.note('lecture ' + hex32(adresse) + ' (' + taille + ' o) impossible : ' +
+            ((e && e.name) || 'Error') + ' ' + (e && e.message ? e.message : e));
+          return null;
+        }
+      };
+      const lireHeaderFirmware = async (offset, size) => {
+        const data = await lire(memoryLayout[0].address + offset, size, 0);
+        if (data && startsWith(data, magic(FLASH_MAGIC)) && endsWith(data, magic(FLASH_MAGIC))) {
           parseFirmwareHeader(data, info);
           return true;
         }
         return false;
       };
-      if (await readHeader(HEADER0.offset, HEADER0.size)) return info;
-      if (await readHeader(HEADER1.offset, HEADER1.size)) return info;
+      if (await lireHeaderFirmware(HEADER0.offset, HEADER0.size)) return info;
+      if (await lireHeaderFirmware(HEADER1.offset, HEADER1.size)) return info;
 
-      const slotRaw = await this.upload(model.RAMAddressStart, HEADER2.slotInfoSize, undefined, 1);
-      const slot = parseSlotInfo(slotRaw);
-      if (!slot) throw new Error('Slot info corrompue.');
-      isAddressValidFlash(model, slot.kernelHeaderAddress, HEADER2.kernelHeaderSize);
-      const kernel = await this.upload(slot.kernelHeaderAddress, HEADER2.kernelHeaderSize);
-      parseFirmwareHeader(kernel, info);
-      isAddressValidFlash(model, slot.userlandHeaderAddress, HEADER2.userlandMaxHeaderSize);
-      const userland = await this.upload(slot.userlandHeaderAddress, HEADER2.userlandMaxHeaderSize);
-      if (!startsWith(userland, magic(USERLAND_MAGIC))) throw new Error('En-tête userland corrompu.');
-      const p = parseUserlandHeader(userland, info);
-      if (p < 0 || !startsWith(userland.subarray(p), magic(USERLAND_MAGIC))) throw new Error('En-tête userland corrompu.');
-      info.trampolineAddress = slot.userlandHeaderAddress + p + magic(USERLAND_MAGIC).length + HEADER2.userlandISRSize;
-      return info;
+      // Slot info en RAM (alternate 1) : pointeurs vers les en-têtes.
+      let slot = null;
+      const slotRaw = await lire(model.RAMAddressStart, HEADER2.slotInfoSize, 1);
+      if (slotRaw) {
+        slot = parseSlotInfo(slotRaw);
+        if (slot) {
+          this.note('Slot info : noyau ' + hex32(slot.kernelHeaderAddress) + ', userland ' + hex32(slot.userlandHeaderAddress) + '.');
+        } else {
+          this.note('Slot info absente/corrompue à ' + hex32(model.RAMAddressStart) +
+            ' (début : ' + toHex(slotRaw.subarray(0, 4)) + ', attendu ' + SLOT_MAGIC + ').');
+        }
+      }
+
+      if (slot) {
+        const kernel = await lire(slot.kernelHeaderAddress, HEADER2.kernelHeaderSize, 0);
+        if (kernel) parseFirmwareHeader(kernel, info);
+        const userland = await lire(slot.userlandHeaderAddress, HEADER2.userlandMaxHeaderSize, 0);
+        if (userland && startsWith(userland, magic(USERLAND_MAGIC))) {
+          const p = parseUserlandHeader(userland, info);
+          if (p >= 0 && startsWith(userland.subarray(p), magic(USERLAND_MAGIC))) {
+            info.trampolineAddress = slot.userlandHeaderAddress + p + magic(USERLAND_MAGIC).length + HEADER2.userlandISRSize;
+            return info;
+          }
+        }
+        this.note('En-tête userland illisible ou invalide à ' + hex32(slot.userlandHeaderAddress) + '.');
+      }
+
+      // Repli : l'en-tête userland est au début de la zone userland, c'est à
+      // dire à la base d'un slot + 64 Kio (kernel) ou + 128 Kio (kernel +
+      // données supplémentaires). On tente aussi le début des segments DFU.
+      const bases = new Set();
+      for (const seg of memoryLayout) bases.add(seg.address);
+      if (model.ExternalFlashStart >= 0) {
+        bases.add(model.ExternalFlashStart);
+        bases.add(model.ExternalFlashStart + (model.ExternalFlashEnd - model.ExternalFlashStart) / 2);
+      }
+      for (const base of bases) {
+        for (const offset of [0x10000, 0x20000]) {
+          const adresse = base + offset;
+          const data = await lire(adresse, HEADER2.userlandMaxHeaderSize, 0);
+          if (data && startsWith(data, magic(USERLAND_MAGIC))) {
+            const p = parseUserlandHeader(data, info);
+            if (p >= 0 && startsWith(data.subarray(p), magic(USERLAND_MAGIC))) {
+              info.trampolineAddress = adresse + p + magic(USERLAND_MAGIC).length + HEADER2.userlandISRSize;
+              this.note('En-tête userland trouvé par adresse de repli : ' + hex32(adresse) + '.');
+              return info;
+            }
+          }
+        }
+      }
+      throw new Error('En-tête userland introuvable (slot info puis adresses de repli). ' +
+        'Fais un DUMP MÉMOIRE et envoie le journal.');
     }
 
     async extractInfos() {
@@ -799,5 +867,6 @@
     contientFlashInterne, usbErrorInfo, formaterErreurUsb,
     listerCandidatsDfu, parseDfuFunctionalDescriptor,
     fenetresFlash, scoreLayoutFlash, decrireLayout, zoneAppsCouverte, modeleDepuisProduit,
+    hexdump,
   });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -187,6 +187,36 @@ recouvrement flash … octet(s).`), ainsi que chaque échec
 (`· interface … : ÉCHEC NetworkError …`). L'écriture utilise ensuite la zone
 lue dans l'en-tête (`externalAppsFlashStart`), pas une adresse en dur.
 
+**Mesures du firmware 26.4.2 (N0120, `.dfu` officiel `stable.dfu`)** :
+
+| Élément | Adresse / valeur |
+|---|---|
+| Slot A (firmware) | `0x90000000` (en-tête noyau à `+0x8`) |
+| En-tête userland slot A | `0x90020000` (magie `FEEDC0DE`) |
+| En-tête userland slot B | `0x90420000` |
+| Zone apps externes A | `0x90180000 → 0x903f0000` |
+| Zone apps externes B | `0x90580000 → 0x907f0000` |
+| Zone apps RAM A | `0x240118a4 → 0x24037000` |
+| Nom de l'appareil | `0x903f0000` (secteurs de persistance `0x903f0000`/`0x907f0000`) |
+| Trampoline A | `0x90020038` (en-tête + 56) |
+| Carte mémoire DFU (alt 0) | `0x90030000 + 0x3d0000` (slot A) puis `0x90400000 + 0x400000` (slot B) |
+| Carte mémoire DFU (alt 1) | `0x24000000 + 0x37000` (RAM) |
+| Slot info en RAM | magie `BADBEEEF` (`0xEFEEDBBA`, cf. `shared/ion/src/device/shared/drivers/usb.h`) + adresses noyau/userland |
+
+L'en-tête userland (`0x90020000`) est **hors** de la fenêtre DFU exposée
+(`0x90030000…`) : le flasheur le lit d'abord par le slot info en RAM, puis, si
+le firmware refuse cette lecture, tente les adresses canoniques
+(base de slot + 64 Kio ou + 128 Kio). Si tout échoue, un message demande un
+DUMP.
+
+**DUMP MÉMOIRE** : bouton sur la page une fois la calculatrice connectée. Il
+lit 128 octets au début de chaque segment DFU, 64 octets en RAM (slot info) et
+64 octets aux adresses canoniques `0x90000000`, `0x90020000`, `0x90420000`
+(hors carte : cela dit si le firmware accepte ces lectures). Le résultat
+hexadécimal est affiché et copiable : c'est ce texte qu'il faut renvoyer en
+cas d'échec.
+
+
 ## Peut-on enregistrer un `.rose` depuis l'app ? Non.
 
 Ce qui suit est vérifié dans les sources officielles présentes localement
@@ -237,8 +267,15 @@ Les tests vérifient :
   tête, rejet d'un script brut, d'un lot tronqué ou d'une magie abîmée ;
 - le diagnostic WebUSB : conservation du nom et du message d'erreur, conseils
   par type d'erreur, énumération des interfaces (DFU d'abord, protocole 2
-  avant 1), détection de la flash interne, descripteur fonctionnel DFU
-  (`wTransferSize`, `bcdDFUVersion`) ;
+  avant 1), descripteur fonctionnel DFU (`wTransferSize`, `bcdDFUVersion`) ;
+- un **appareil WebUSB simulé** avec la carte mémoire réelle de la N0120
+  (QSPI sur alt 0, RAM sur alt 1, aucune flash interne) : l'interface QSPI est
+  choisie, y compris quand elle est sur alt 1 ; échec explicite sans flash ;
+- les **en-têtes réels 26.4.2** extraits du `.dfu` (slot info `BADBEEEF`,
+  userland `0x90020000`) : version `26.4.2`, zone apps `0x90180000→0x903f0000`,
+  RAM `0x240118a4→0x24037000`, trampoline `0x90020038`, zone couverte par le
+  segment QSPI ;
+- le dump hexadécimal (adresses, ASCII, découpage en lignes) ;
 - la **parité du lieur** avec `nwlink nwa-bin` : les empreintes SHA-256 de
   sorties de référence sont figées pour deux layouts mémoire différents ;
 - la construction de l'image de la zone apps externes (concaténation,
