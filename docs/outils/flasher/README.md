@@ -165,10 +165,27 @@ sont conservés, avec un conseil) :
 **Démarche de connexion** : ouverture, `selectConfiguration` seulement si
 l'appareil n'est pas déjà configuré (sinon `InvalidStateError`), puis essai de
 **toutes** les interfaces/alternates exposées (classe DFU d'abord, protocole 2
-avant 1) avec `claimInterface` et `selectAlternateInterface` pour chacune. Une
-interface n'est retenue que si sa chaîne de descripteur donne une carte
-mémoire DfuSe contenant la flash interne (`0x08000000`). Chaque tentative est
-journalisée dans la page (`· interface … : ÉCHEC NetworkError …`).
+avant 1) avec `claimInterface` et `selectAlternateInterface` pour chacune.
+
+Le critère de sélection n'est plus « contient la flash interne » :
+
+- chaque carte mémoire DfuSe est comparée aux fenêtres de flash du modèle
+  (interne `0x08000000…` **et** externe QSPI/OctoSPI `0x90000000…`) ;
+- sur les interfaces qui recouvrent une flash, les en-têtes de la calculatrice
+  sont lus et la **zone réelle des apps externes** (champs
+  `externalAppsFlashStart/End` de l'en-tête userland) est vérifiée : elle doit
+  être entièrement couverte par les segments DFU. L'interface qui la couvre
+  est prioritaire, sinon la plus grande surface de flash ;
+- sur N0120, les apps externes vivent dans la flash **externe** (OctoSPI autour
+  de `0x90000000`, secteurs de persistance vers `0x903f0000`/`0x907f0000`) :
+  la flash interne `0x08000000` peut être absente de la carte mémoire DFU, ce
+  qui faisait échouer l'ancien filtre.
+
+Toutes les adresses/tailles de segments sont journalisées dans la page
+(`· interface 0 alt 0 … : segments 0x90000000 + 0x003f0000 (…), … ;
+recouvrement flash … octet(s).`), ainsi que chaque échec
+(`· interface … : ÉCHEC NetworkError …`). L'écriture utilise ensuite la zone
+lue dans l'en-tête (`externalAppsFlashStart`), pas une adresse en dur.
 
 ## Peut-on enregistrer un `.rose` depuis l'app ? Non.
 
@@ -190,11 +207,16 @@ Ce qui suit est vérifié dans les sources officielles présentes localement
    etc.) ne font pas partie de l'ABI EADK. Le seul stockage inscriptible
    de l'app est la RAM (`.data`/`.bss`/tas), perdue à la sortie de l'app.
 
-**Alternatives retenues** : le script s'embarque **à l'installation** depuis
-cette page (ci-dessus) et peut être **exporté** à tout moment depuis l'éditeur
-(bouton EXPORTER). Une édition dans l'app ne peut être conservée qu'en RAM,
-donc perdue à la sortie : il faut la recopier / la réinstaller depuis le
-navigateur.
+**Alternatives retenues** (identiques pour toutes les apps externes) : le
+script s'embarque **à l'installation** depuis cette page (ci-dessus) et peut
+être **exporté** à tout moment depuis l'éditeur (bouton EXPORTER). Une édition
+dans l'app ne peut être conservée qu'en RAM, donc perdue à la sortie : il faut
+la recopier / la réinstaller depuis le navigateur.
+
+À noter : l'application Python officielle de NumWorks n'est pas une app
+externe, c'est une app **interne** du firmware qui a un accès privilégié au
+stockage de l'OS. Une app externe n'a que l'API EADK (ci-dessus), on ne peut
+donc pas l'imiter.
 
 ## Tests sans appareil
 
