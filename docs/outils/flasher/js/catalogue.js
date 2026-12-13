@@ -19,6 +19,16 @@
     },
   ];
 
+  /* Captures réelles de l'UI Rose Studio (rejouées depuis les traces qemu
+   * calculatrice/clavier_qemu/captures_ui par scripts/rendre_captures_flasher.py). */
+  const CAPTURES = [
+    { fichier: 'captures/menu.png', titre: 'Menu', alt: 'Menu principal de Rose Studio : Editeur, Exemples, Aide, A propos.' },
+    { fichier: 'captures/edition.png', titre: 'Éditeur et console', alt: 'Éditeur de code Rose, script saisi et résultat = 24 affiché par la console.' },
+    { fichier: 'captures/symboles.png', titre: 'Palette de symboles', alt: 'Palette de symboles de l\'éditeur : opérateurs, parenthèses, comparaisons.' },
+    { fichier: 'captures/exemples.png', titre: 'Exemples', alt: 'Liste des exemples de scripts Rose fournis avec l\'application.' },
+  ];
+
   root.RoseFlasher = root.RoseFlasher || {};
   root.RoseFlasher.CATALOGUE = CATALOGUE;
+  root.RoseFlasher.CAPTURES = CAPTURES;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

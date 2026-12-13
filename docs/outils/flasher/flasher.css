@@ -283,3 +283,90 @@ pre.dump{
   .nav-tag{display:none}
   .apercu{flex-direction:column;align-items:flex-start}
 }
+
+/* ── fiche produit Rose Studio ── */
+.fiche-app{
+  margin-top:26px;border:1px solid var(--ligne);background:var(--noir);padding:22px;
+  clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,20px 100%,0 calc(100% - 20px));
+}
+.fiche-entete{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.fiche-entete canvas{width:55px;height:56px;image-rendering:pixelated;background:#000;border:1px solid #222;flex:none}
+.fiche-identite{min-width:0}
+.fiche-identite .surtitre{font-size:.62rem;letter-spacing:2px;color:var(--rouge-vif)}
+.fiche-identite h3{font-family:'Kare';font-weight:400;font-size:1.7rem;letter-spacing:1px;line-height:1.2}
+.fiche-identite .version{font-size:.7rem;color:var(--gris);letter-spacing:1px}
+.fiche-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.fiche-actions .btn{font-size:.7rem;padding:10px 15px}
+
+.carrousel{
+  position:relative;display:grid;grid-template-columns:42px minmax(0,1fr) 42px;
+  align-items:center;gap:10px;margin:22px 0 8px;outline:none;
+}
+.carrousel:focus-visible{box-shadow:0 0 0 2px var(--vert)}
+.carrousel-vue{display:flex;justify-content:center;min-width:0}
+.carrousel-fleche{
+  width:42px;height:42px;border:1px solid var(--ligne);background:var(--noir2);
+  color:var(--txt);font-size:1.6rem;line-height:1;cursor:pointer;transition:.2s;
+  display:flex;align-items:center;justify-content:center;padding:0;
+}
+.carrousel-fleche:hover{border-color:var(--vert);color:var(--vert)}
+.carrousel-pied{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;align-items:center;margin-top:6px}
+.carrousel-legende{font-size:.72rem;letter-spacing:1px;color:var(--sub);text-align:center}
+.carrousel-indicateurs{display:flex;gap:6px}
+.carrousel-indicateurs .indicateur{
+  width:22px;height:5px;border:none;background:#2a2a2a;cursor:pointer;padding:0;transition:.2s;
+}
+.carrousel-indicateurs .indicateur.actif{background:var(--vert);box-shadow:0 0 8px rgba(140,224,38,.5)}
+
+/* cadre calculatrice autour de la capture */
+.cadre-calc{
+  width:min(100%,360px);background:linear-gradient(180deg,#1a1a1a,#101010);
+  border:1px solid #2c2c2c;border-radius:16px;padding:14px 16px 18px;
+  box-shadow:0 18px 40px -18px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.04);
+}
+.cadre-haut{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;padding:0 4px}
+.cadre-marque{font-family:'Kare';font-size:.9rem;letter-spacing:2px;color:#bbb}
+.cadre-modele{font-size:.55rem;letter-spacing:2px;color:var(--rouge-vif)}
+.ecran{
+  display:block;width:100%;aspect-ratio:4/3;background:#000;border:7px solid #050505;
+  border-radius:4px;padding:0;cursor:zoom-in;overflow:hidden;
+  box-shadow:inset 0 0 18px rgba(0,0,0,.9);
+}
+.ecran img{display:block;width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
+.ecran:hover img{opacity:.9}
+.cadre-clavier{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin-top:14px;padding:0 10px}
+.cadre-clavier span{
+  aspect-ratio:1.35;border-radius:5px;background:linear-gradient(180deg,#262626,#191919);
+  border:1px solid #333;box-shadow:0 2px 0 #0a0a0a;
+}
+
+.fiche-description{font-size:.8rem;line-height:1.9;color:var(--sub);margin-top:18px;max-width:80ch}
+.fiche-description code{color:var(--vert)}
+.fiche-points{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px 18px;margin-top:14px}
+.fiche-points li{font-size:.76rem;color:var(--sub);line-height:1.7;padding-left:16px;position:relative}
+.fiche-points li::before{content:"▸";position:absolute;left:0;color:var(--vert)}
+.fiche-points b{color:var(--txt);font-weight:500}
+
+/* visionneuse plein écran */
+.visionneuse{
+  position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.92);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:30px;
+}
+.visionneuse[hidden]{display:none}
+.visionneuse img{
+  width:min(92vw,960px);height:auto;image-rendering:pixelated;
+  border:10px solid #0a0a0a;border-radius:4px;background:#000;
+}
+.visionneuse-legende{font-size:.8rem;letter-spacing:2px;color:var(--sub)}
+.visionneuse-fermer{
+  position:absolute;top:18px;right:22px;width:44px;height:44px;border:1px solid #333;
+  background:var(--noir2);color:var(--txt);font-size:1.5rem;cursor:pointer;
+}
+.visionneuse-fermer:hover{border-color:var(--rouge);color:var(--rouge-vif)}
+
+@media (max-width:760px){
+  .fiche-app{padding:16px 14px}
+  .fiche-actions{margin-left:0;width:100%}
+  .carrousel{grid-template-columns:34px minmax(0,1fr) 34px;gap:6px}
+  .carrousel-fleche{width:34px;height:34px;font-size:1.2rem}
+}

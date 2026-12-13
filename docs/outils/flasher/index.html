@@ -42,11 +42,72 @@
       <span class="sous-titre">catalogue · installation directe</span>
     </div>
     <p class="catalogue-intro">
-      Deux façons d'emporter Rose sur la calculatrice : le moteur seul, ou toute
-      l'application autour. Ajoute-les à la file d'installation en un clic.
+      Rose Studio, l'application complète pour ta calculatrice : éditeur,
+      console, palette de symboles et scripts. Ajoute-la à la file
+      d'installation en un clic.
     </p>
     <div class="catalogue-grille" id="catalogue-grille">
       <div class="carte-app chargement">Chargement du catalogue…</div>
+    </div>
+
+    <article class="fiche-app" id="fiche-app" aria-labelledby="fiche-titre">
+      <div class="fiche-entete">
+        <canvas id="fiche-icone" width="55" height="56"></canvas>
+        <div class="fiche-identite">
+          <div class="surtitre">L'APPLICATION COMPLÈTE POUR TA NUMWORKS</div>
+          <h3 id="fiche-titre">Rose Studio</h3>
+          <div class="version" id="fiche-version">chargement…</div>
+        </div>
+        <div class="fiche-actions">
+          <button class="btn btn-vert" id="btn-fiche-installer" type="button" disabled>INSTALLER</button>
+          <a class="btn btn-fantome" id="fiche-telecharger" href="apps/rose-studio.nwa" download>TÉLÉCHARGER</a>
+        </div>
+      </div>
+
+      <div class="carrousel" id="carrousel" tabindex="0" aria-roledescription="carrousel" aria-label="Captures de Rose Studio">
+        <button class="carrousel-fleche gauche" id="carrousel-prec" type="button" aria-label="Capture précédente">‹</button>
+        <div class="carrousel-vue">
+          <div class="cadre-calc">
+            <div class="cadre-haut"><span class="cadre-marque">NumWorks</span><span class="cadre-modele">Rose Studio</span></div>
+            <button class="ecran" id="carrousel-ecran" type="button" aria-label="Agrandir la capture">
+              <img id="carrousel-image" src="captures/menu.png" alt="" width="320" height="240">
+            </button>
+            <div class="cadre-clavier" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+        </div>
+        <button class="carrousel-fleche droite" id="carrousel-suiv" type="button" aria-label="Capture suivante">›</button>
+        <div class="carrousel-pied">
+          <div class="carrousel-legende" id="carrousel-legende">…</div>
+          <div class="carrousel-indicateurs" id="carrousel-indicateurs"></div>
+        </div>
+      </div>
+
+      <p class="fiche-description">
+        Rose Studio est l'environnement Rose complet sur la calculatrice
+        NumWorks : on écrit un script dans l'éditeur avec le clavier de la
+        machine, on l'exécute et la console affiche le résultat, et les exemples
+        fournis servent de point de départ. Les scripts ajoutés depuis le
+        flasheur sont installés avec l'app (lot <code>ROSEPK01</code>) et
+        s'ouvrent en lecture seule.
+      </p>
+      <ul class="fiche-points">
+        <li><b>Éditeur</b> : code Rose coloré, curseur, ligne courante</li>
+        <li><b>Console</b> : exécution du script et résultat affiché</li>
+        <li><b>Palette de symboles</b> : opérateurs, parenthèses, comparaisons</li>
+        <li><b>Scripts</b> : exemples fournis + scripts embarqués par le flasheur</li>
+        <li><b>Clavier complet</b> : toutes les touches de la calculatrice</li>
+      </ul>
+    </article>
+
+    <div class="visionneuse" id="visionneuse" role="dialog" aria-modal="true" aria-label="Capture agrandie" hidden>
+      <button class="visionneuse-fermer" id="visionneuse-fermer" type="button" aria-label="Fermer">×</button>
+      <img id="visionneuse-image" src="" alt="">
+      <div class="visionneuse-legende" id="visionneuse-legende"></div>
     </div>
 
   </section>

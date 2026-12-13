@@ -300,6 +300,25 @@ externe, c'est une app **interne** du firmware qui a un accès privilégié au
 stockage de l'OS. Une app externe n'a que l'API EADK (ci-dessus), on ne peut
 donc pas l'imiter.
 
+### Fiche produit et captures
+
+La fiche Rose Studio affiche un carrousel de captures réelles (menu, éditeur +
+console, palette de symboles, exemples) rendues dans un cadre de calculatrice
+NumWorks : flèches, indicateurs de position, clavier (←/→) et visionneuse
+plein écran (clic sur l'écran, Échap pour fermer).
+
+Les images `captures/*.png` (320×240) sont rejouées depuis les traces qemu
+`calculatrice/clavier_qemu/captures_ui/*.txt` (lignes R/S/E = rectangles,
+chaînes, événements) avec :
+
+```sh
+python3 scripts/rendre_captures_flasher.py
+```
+
+La police de la calculatrice est approchée par DejaVu Sans Mono ; les traces
+étant la suite exacte des appels d'affichage, l'agencement et les couleurs sont
+fidèles.
+
 ## Tests sans appareil
 
 ```sh
