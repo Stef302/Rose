@@ -19,7 +19,6 @@ const DOSSIER = path.join(RACINE, 'docs', 'outils', 'flasher');
 require(path.join(DOSSIER, 'js', 'wasm-toolchain.js'));
 require(path.join(DOSSIER, 'js', 'nwa-linker.js'));
 require(path.join(DOSSIER, 'js', 'dfu.js'));
-require(path.join(DOSSIER, 'js', 'firmware.js'));
 require(path.join(DOSSIER, 'js', 'catalogue.js'));
 const F = globalThis.RoseFlasher;
 
@@ -401,106 +400,6 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
     ok('Rose Studio sert la version définitive v3plus_noire', studio && studio.fichier === 'apps/rose-studio.nwa');
     egal('Rose Studio : SHA-256 définitif', studio && studio.sha256, 'a60327641606f472d93eb8c16c5b4e6b8017534080454a2431e4e31b668585ce');
     ok('plus aucune variante exposée', F.VARIANTES === undefined);
-  }
-
-  console.log('── firmware : DfuSe, version, plan de flash ──');
-  {
-    function construireDfuSe(elements) {
-      const morceaux = [];
-      let cible = [];
-      for (const el of elements) {
-        const tete = new Uint8Array(8);
-        const dv = new DataView(tete.buffer);
-        dv.setUint32(0, el.address, true); dv.setUint32(4, el.data.length, true);
-        cible = cible.concat(Array.from(tete), Array.from(el.data));
-      }
-      const tailleCible = cible.length;
-      const prefixe = [0x44, 0x66, 0x75, 0x53, 0x65, 1]; // "DfuSe", version 1
-      const total = 11 + 11 + 255 + 8 + tailleCible + 16;
-      const taille = new Uint8Array(4); new DataView(taille.buffer).setUint32(0, total - 16, true);
-      const tete = new Uint8Array(11 + 11 + 255 + 8);
-      tete.set(prefixe, 0);
-      tete.set(taille, 6);
-      tete[10] = 1; // une cible
-      tete.set([0x54, 0x61, 0x72, 0x67, 0x65, 0x74], 11); // "Target"
-      tete[17] = 0; // alt
-      const dv2 = new DataView(tete.buffer);
-      dv2.setUint32(18, 0, true); // pas de nom
-      dv2.setUint32(11 + 11 + 255, tailleCible, true);
-      dv2.setUint32(11 + 11 + 255 + 4, elements.length, true);
-      const suffixe = new Uint8Array(16);
-      suffixe.set([0x11, 0xDF, 0x91, 0xA2, 0x83, 0x04, 0x1A, 0x01, 0x55, 0x46, 0x44, 16]);
-      return Uint8Array.from([...tete, ...cible, ...suffixe]);
-    }
-
-    const miniDfu = construireDfuSe([
-      { address: 0x08000000, data: new Uint8Array([1, 2, 3, 4]) },
-      { address: 0x90000000, data: new Uint8Array(16).fill(0xAA) },
-    ]);
-    const lu = F.parseDfuSe(miniDfu);
-    egal('2 éléments relus', lu.elements.map((e) => e.address), [0x08000000, 0x90000000]);
-    egal('tailles relues', lu.elements.map((e) => e.size), [4, 16]);
-    egal('suffixe produit/fabricant', [lu.suffixe.product, lu.suffixe.vendor], [0xA291, 0x0483]);
-    ok('crc de fichier tronqué refusé', (() => { try { F.parseDfuSe(miniDfu.subarray(0, 40)); return false; } catch (e) { return true; } })());
-
-    // Version depuis un en-tête noyau synthétique.
-    const noyau = new Uint8Array(32);
-    noyau.set([0xF0, 0x0D, 0xC0, 0xDE], 8);
-    noyau.set(new TextEncoder().encode('26.4.2\0'), 12);
-    noyau.set([0xF0, 0x0D, 0xC0, 0xDE], 24);
-    egal('version extraite', F.extraireVersion([{ address: 0x90000000, size: 32, data: noyau }]), '26.4.2');
-    egal('version absente', F.extraireVersion([{ address: 0, size: 8, data: new Uint8Array(8) }]), null);
-
-    egal('26.4.2 = 26.4.2', F.comparerVersions('26.4.2', '26.4.2'), 0);
-    egal('26.5.0 > 26.4.2', F.comparerVersions('26.5.0', '26.4.2'), 1);
-    egal('26.4 < 26.4.2', F.comparerVersions('26.4', '26.4.2'), -1);
-
-    // Exécution d'un plan sur un DFU simulé : chaque page est effacée, chaque
-    // élément écrit à sa bonne adresse, la progression finit à 1.
-    {
-      const layoutComplet = [
-        ...F.parseMemoryLayout('Internal Flash/0x08000000/8*64Kg'),
-        ...F.parseMemoryLayout('External Flash/0x90000000/64*64Kg,64*64Kg'),
-      ];
-      const elements = [
-        { address: 0x08000000, size: 4, data: new Uint8Array([1, 2, 3, 4]) },
-        { address: 0x90000000, size: 16, data: new Uint8Array(16).fill(0xAA) },
-      ];
-      const plan = F.planifierFlash(layoutComplet, elements);
-      const effaces = [], ecrits = [];
-      let derniere = 0;
-      await F.executerPlanFirmware({
-        async eraseSegment(a) { effaces.push(a); },
-        async download(a, data, cb) { ecrits.push({ a, taille: data.length }); if (cb) { cb(0.5); cb(1); } },
-      }, plan, (ev) => { derniere = ev.p; });
-      egal('toutes les pages effacées', effaces.length, plan.elements.reduce((n, e) => n + e.pages.length, 0));
-      egal('éléments écrits aux bonnes adresses', ecrits, [{ a: 0x08000000, taille: 4 }, { a: 0x90000000, taille: 16 }]);
-      egal('progression finale', derniere, 1);
-      let refuse = false;
-      try { await F.executerPlanFirmware({ async eraseSegment() {}, async download() {} }, { elements: [{ ok: false, element: elements[0], pages: [], erreur: 'hors carte' }] }); }
-      catch (e) { refuse = true; }
-      ok('plan invalide refusé à l\'exécution', refuse);
-    }
-
-    // .dfu réel de l'utilisateur, s'il est présent (jamais livré dans le dépôt).
-    const cheminDfu = '/tmp/opencode/uploads/a3d8d3cd-298e-402a-9125-4d180cd286de/stable.dfu';
-    if (fs.existsSync(cheminDfu)) {
-      const reel = F.parseDfuSe(fs.readFileSync(cheminDfu));
-      egal('stable.dfu : 5 éléments', reel.elements.map((e) => e.address), [0x08000000, 0x90000000, 0x90400000, 0x903F0000, 0x907F0000]);
-      egal('stable.dfu : version', F.extraireVersion(reel.elements), '26.4.2');
-      egal('stable.dfu : produit/fabricant', [reel.suffixe.product, reel.suffixe.vendor], [0xA291, 0x0483]);
-      const layoutComplet = [
-        ...F.parseMemoryLayout('Internal Flash/0x08000000/8*64Kg'),
-        ...F.parseMemoryLayout('External Flash/0x90000000/64*64Kg,64*64Kg'),
-      ];
-      ok('plan complet avec une carte DFU complète', F.planifierFlash(layoutComplet, reel.elements).ok);
-      const layoutRuntime = F.parseMemoryLayout('External Flash/0x90030000/61*64Kg,64*64Kg');
-      const planRuntime = F.planifierFlash(layoutRuntime, reel.elements);
-      ok('refus en mode runtime (flash interne absente)', !planRuntime.ok);
-      ok('l\'élément interne est bien celui qui bloque', planRuntime.elements.some((e) => !e.ok && e.element.address === 0x08000000));
-    } else {
-      console.log('  (stable.dfu absent : test du fichier réel sauté)');
-    }
   }
 
   console.log('── dump hexadécimal ──');
