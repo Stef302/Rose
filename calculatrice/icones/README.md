@@ -3,8 +3,8 @@
 L'application définitive est `rose_studio.nwa` : elle s'affiche sous le nom
 **Rose Studio** (tuile noire + rose officielle).
 
-- taille : 93 044 o
-- sha256 : `c32a405cc9a0a15914c20034aa96081fbfe4c89ba857c2da307e00b25972daaf`
+- taille : 98 644 o
+- sha256 : `97ac871b8dbabfaafd6f1cbb569061c8abb8f234b30567b69d69d6fff332946f`
 - icône : tuile noire, rose officielle (`docs/assets/img/logorose.svg`)
 - contenu : Mini Rose (interpréteur + UI), lecture des scripts embarqués
   (`eadk_external_data`, lot `ROSEPK01`) et redessin différentiel par lignes

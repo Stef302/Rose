@@ -323,7 +323,7 @@ static int execute;
 static int dessin_actif;   /* un script graphique a dessine : garder l'ecran */
 
 /* ---- ecrans ---- */
-enum { ECRAN_MENU, ECRAN_EDIT, ECRAN_EXEMPLES, ECRAN_AIDE, ECRAN_APROPOS, ECRAN_SYMBOLES, ECRAN_SCRIPTS };
+enum { ECRAN_MENU, ECRAN_EDIT, ECRAN_EXEMPLES, ECRAN_AIDE, ECRAN_APROPOS, ECRAN_SYMBOLES, ECRAN_SCRIPTS, ECRAN_CONSOLE };
 static int ecran = ECRAN_MENU;
 static int menu_sel;
 static int ex_sel;
@@ -773,10 +773,10 @@ static void dessiner_resultats(void) {
 }
 
 /* ---- menu principal ---- */
-static const char *const menu_items[] = {"Editeur", "Exemples", "Aide", "A propos"};
+static const char *const menu_items[] = {"Editeur", "Exemples", "Aide", "A propos", "Console"};
 /* « Scripts » n'apparait que si le .nwa embarque des donnees externes :
  * sans donnee, le menu (et ses captures) reste exactement l'ancien. */
-#define NMENU_BASE 4
+#define NMENU_BASE 5
 static int nmenu(void) { return NMENU_BASE + (emb_nb > 0 || emb_genre < 0 ? 1 : 0); }
 static const char *menu_item(int k) { return k < NMENU_BASE ? menu_items[k] : "Scripts"; }
 
@@ -794,7 +794,7 @@ static void dessiner_menu(void) {
     } else {
       texte(menu_item(k), 16, y, BLANC, NOIR);
     }
-    y += 26;
+    y += 24;
   }
   pied("HAUT/BAS:choisir  OK:valider  BACK:quitter");
 }
@@ -802,7 +802,7 @@ static void dessiner_menu(void) {
 #if ROSE_REDRAW == 1
 /* A : une seule ligne du menu (navigation differentielle). */
 static void dessiner_menu_ligne(int k) {
-  int y = 84 + k * 26;
+  int y = 84 + k * 24;
   if (k == menu_sel) {
     plein(8, y - 2, 304, 20, LIME);
     texte(menu_item(k), 16, y, NOIR, LIME);
@@ -968,6 +968,8 @@ static void dessiner_symboles(void) {
   texte("OK:inserer  BACK:annuler", 10, 224, GRIS, NOIR);
 }
 
+static void dessiner_console(void);
+
 static void dessiner_vue(void) {
   switch (ecran) {
     case ECRAN_MENU: dessiner_menu(); break;
@@ -978,6 +980,7 @@ static void dessiner_vue(void) {
     case ECRAN_APROPOS: dessiner_apropos(); break;
     case ECRAN_SYMBOLES: dessiner_symboles(); break;
     case ECRAN_SCRIPTS: dessiner_scripts(); break;
+    case ECRAN_CONSOLE: dessiner_console(); break;
   }
 }
 
@@ -1062,10 +1065,13 @@ static void nouvelle_ligne(void) {
 }
 
 /* ---- execution ---- */
-/* tampon unique : le jardin graphique puis le script de l'editeur (les corps
- * de fonctions gardent des positions dans ce tampon) */
-static int script[8192];
-#define SCRIPT_MAX 8188
+/* Tampon unique : le jardin graphique puis le script de l'editeur (les corps
+ * de fonctions gardent des positions dans ce tampon). Le jardin fait ~6,6 Ko
+ * de source : 8 188 mots ne laissaient que ~650 octets au script de
+ * l'utilisateur (un script de 2 000 o etait tronque). 16 K mots = 64 Kio de
+ * .bss, largement couverts par la RAM restante de l'app. */
+static int script[16384];
+#define SCRIPT_MAX 16380
 
 #include "jardin_inc.h"   /* JARDIN_SOURCE : jardins/graphique.rose embarque */
 
@@ -1261,6 +1267,211 @@ static int nav_differentielle(eadk_event_t e) {
 }
 #endif
 
+/* ---- console interactive ------------------------------------------------
+ * Saisie au clavier, historique, execution comme le REPL : un onglet
+ * « Console » du menu. Les variables persistent d'une commande a l'autre
+ * (x = 5 puis >> x) : l'arene n'est PAS remise a zero entre deux commandes,
+ * les valeurs referencees par les variables restent donc valides.
+ * Commandes : aide, info, vider. Tout le reste est du Rose.
+ */
+#define CONS_LIGNES 24
+#define CONS_HIST 8
+#define CONS_VUES 10             /* lignes de sortie visibles */
+#define Y_ENTREE (20 + CONS_VUES * LH + 8)   /* 178 */
+static char cons_out[CONS_LIGNES][MAXC + 1];
+static unsigned char cons_coul[CONS_LIGNES];
+static int cons_n;
+static char cons_in[MAXC + 1];
+static int cons_len, cons_col;
+static char cons_hist[CONS_HIST][MAXC + 1];
+static int cons_hn, cons_hix;
+static int cons_pret;            /* session initialisee (variables / arene) */
+
+static void cons_ajoute_c(const char *s, int couleur) {
+  int k = 0, d;
+  if (cons_n >= CONS_LIGNES) {
+    for (d = 1; d < CONS_LIGNES; d++) {
+      scopy(cons_out[d - 1], cons_out[d]);
+      cons_coul[d - 1] = cons_coul[d];
+    }
+    cons_n = CONS_LIGNES - 1;
+  }
+  while (s[k] && k < MAXC) { cons_out[cons_n][k] = s[k]; k++; }
+  cons_out[cons_n][k] = 0;
+  cons_coul[cons_n] = (unsigned char)couleur;
+  cons_n++;
+}
+static void cons_ajoute(const char *s) { cons_ajoute_c(s, 0); }
+
+static int cons_egal(const char *a, const char *b) {
+  int k = 0;
+  while (a[k] && b[k] && a[k] == b[k]) k++;
+  return a[k] == 0 && b[k] == 0;
+}
+
+/* 1 si la ligne est une INSTRUCTION (pas une expression a afficher). */
+static int cons_instruction(const char *s) {
+  static const char *const mots[] = {
+    "si", "sinon", "tant_que", "pour", "fn", "retour", ">>", "afficher",
+    "joindre", "inserer", "supprimer"
+  };
+  int k = 0, m;
+  int g = 0;   /* dans une chaine ? */
+  while (s[k] == ' ') k++;
+  for (m = 0; m < (int)(sizeof(mots) / sizeof(mots[0])); m++) {
+    const char *t = mots[m];
+    int j = 0;
+    while (t[j] && s[k + j] == t[j]) j++;
+    if (t[j] == 0) {
+      char ap = s[k + j];
+      if (ap == 0 || ap == ' ') return 1;
+    }
+  }
+  /* affectation : « = » seul (pas ==, !=, <=, >=) hors chaine */
+  for (k = 0; s[k]; k++) {
+    if (s[k] == '"') { g = !g; continue; }
+    if (g) continue;
+    if (s[k] == '=') {
+      char av = k > 0 ? s[k - 1] : 0;
+      char ap = s[k + 1];
+      if (av != '=' && av != '!' && av != '<' && av != '>' && ap != '=') return 1;
+    }
+  }
+  return 0;
+}
+
+static void cons_execute(void) {
+  char ligne[MAXC + 1];
+  int k, n;
+  if (cons_len == 0) return;
+  for (k = 0; k <= cons_len; k++) ligne[k] = cons_in[k];
+  cons_ajoute_c(ligne, 1);            /* echo de la commande */
+  if (cons_egal(ligne, "aide")) {
+    cons_ajoute("Rose : >> 1 + 2   x = 5   si x { }");
+    cons_ajoute("commandes : aide  info  vider");
+  } else if (cons_egal(ligne, "info")) {
+    cons_ajoute("Rose Studio v3 - Mini Rose");
+    cons_ajoute("moteur Rose reduit, portable");
+  } else if (cons_egal(ligne, "vider")) {
+    cons_n = 0;
+  } else {
+    int enveloppe = !cons_instruction(ligne);
+    n = 0;
+    script[0] = 0;
+    { const char *j = JARDIN_SOURCE;
+      while (*j && n < SCRIPT_MAX) script[++n] = (unsigned char)*j++; }
+    if (n < SCRIPT_MAX) script[++n] = '\n';
+    if (enveloppe) {
+      for (k = 0; k < 4 && n < SCRIPT_MAX; k++) script[++n] = (unsigned char)">> ("[k];
+    }
+    for (k = 0; k < cons_len && n < SCRIPT_MAX; k++) script[++n] = (unsigned char)ligne[k];
+    if (enveloppe && n < SCRIPT_MAX) script[++n] = ')';
+    if (n < SCRIPT_MAX) script[++n] = '\n';
+    rc_reset();
+    rg_reset();
+    rose_executer(script, n);
+    if (rc_erreur() != 0) {
+      char m[16];
+      scopy(m, "erreur ");
+      i32str(rc_erreur(), m + 7);
+      cons_ajoute_c(m, 2);
+    } else if (rc_nout() == 0) {
+      cons_ajoute_c("ok", 1);
+    } else {
+      for (k = 0; k < rc_nout() && k < 8; k++) {
+        char m[MAXC + 1];
+        int l;
+        scopy(m, "= ");
+        l = rv_texte(rc_out(k), m + 2, MAXC - 2);
+        m[2 + l] = 0;
+        cons_ajoute_c(m, 0);
+      }
+    }
+  }
+  /* historique des entrees */
+  if (cons_hn < CONS_HIST) {
+    for (k = 0; k <= cons_len; k++) cons_hist[cons_hn][k] = ligne[k];
+    cons_hn++;
+  } else {
+    for (k = 1; k < CONS_HIST; k++) scopy(cons_hist[k - 1], cons_hist[k]);
+    for (k = 0; k <= cons_len; k++) cons_hist[CONS_HIST - 1][k] = ligne[k];
+  }
+  cons_hix = cons_hn;
+  cons_len = 0; cons_col = 0; cons_in[0] = 0;
+}
+
+static void cons_insere(const char *s) {
+  int n = 0, k;
+  while (s[n]) n++;
+  if (cons_len + n > MAXC) return;
+  for (k = cons_len; k >= cons_col; k--) cons_in[k + n] = cons_in[k];
+  for (k = 0; k < n; k++) cons_in[cons_col + k] = s[k];
+  cons_len += n; cons_col += n;
+}
+
+static void cons_efface(void) {
+  int d, k;
+  if (cons_col == 0) return;
+  d = cons_col - 1;
+  while (d > 0 && ((unsigned char)cons_in[d] & 0xC0) == 0x80) d--;
+  for (k = cons_col; k <= cons_len; k++) cons_in[d + k - cons_col] = cons_in[k];
+  cons_len -= cons_col - d;
+  cons_col = d;
+}
+
+static void cons_gauche(void) {
+  int k;
+  if (cons_col <= 0) return;
+  k = cons_col - 1;
+  while (k > 0 && ((unsigned char)cons_in[k] & 0xC0) == 0x80) k--;
+  cons_col = k;
+}
+
+static void cons_droite(void) {
+  int n;
+  if (cons_col >= cons_len) return;
+  n = utf8_len((unsigned char)cons_in[cons_col]);
+  cons_col += n;
+  if (cons_col > cons_len) cons_col = cons_len;
+}
+
+static void cons_hist_recule(void) {
+  if (cons_hn == 0) return;
+  if (cons_hix > 0) cons_hix--;
+  scopy(cons_in, cons_hist[cons_hix]);
+  cons_len = slen(cons_in);
+  cons_col = cons_len;
+}
+
+static void cons_hist_avance(void) {
+  if (cons_hix < cons_hn - 1) { cons_hix++; scopy(cons_in, cons_hist[cons_hix]); }
+  else { cons_hix = cons_hn; cons_in[0] = 0; }
+  cons_len = slen(cons_in);
+  cons_col = cons_len;
+}
+
+/* nombre de cellules d'affichage dans [0, fin) */
+static int cons_cellules(const char *s, int fin) {
+  int k = 0, n = 0;
+  while (k < fin && s[k]) { k += utf8_len((unsigned char)s[k]); n++; }
+  return n;
+}
+
+static void dessiner_console(void) {
+  int k, y = 20, debut;
+  bandeau("CONSOLE", "Mini Rose");
+  debut = cons_n > CONS_VUES ? cons_n - CONS_VUES : 0;
+  for (k = debut; k < cons_n; k++, y += LH) {
+    eadk_color_t c = cons_coul[k] == 2 ? ROUGE : cons_coul[k] == 1 ? GRIS : LIME;
+    texte(cons_out[k], X0, y, c, NOIR);
+  }
+  plein(0, Y_ENTREE - 4, ECRAN_L, 1, GRIS_FONCE);
+  texte(">", X0, Y_ENTREE, LIME, NOIR);
+  texte(cons_in, X0 + 2 * CH, Y_ENTREE, BLANC, NOIR);
+  plein(X0 + 2 * CH + cons_cellules(cons_in, cons_col) * CH, Y_ENTREE, 2, 13, LIME);
+  pied("EXE:executer HAUT/BAS:historique BACK:menu");
+}
+
 /* ---- boucle principale ---- */
 void main(void) {
   int k;
@@ -1312,7 +1523,10 @@ void main(void) {
         else if (menu_sel == 1) ecran = ECRAN_EXEMPLES;
         else if (menu_sel == 2) ecran = ECRAN_AIDE;
         else if (menu_sel == 3) ecran = ECRAN_APROPOS;
-        else ecran = ECRAN_SCRIPTS;
+        else if (menu_sel == 4) {
+          if (!cons_pret) { rc_vars_efface(); rv_reset(); cons_pret = 1; }
+          ecran = ECRAN_CONSOLE;
+        } else ecran = ECRAN_SCRIPTS;
       }
       rafraichir();
       continue;
@@ -1337,6 +1551,23 @@ void main(void) {
         charger_exemple(ex_sel);
         sauvegarder_script();
         ecran = ECRAN_EDIT;
+      }
+      rafraichir();
+      continue;
+    }
+    if (ecran == ECRAN_CONSOLE) {
+      if (e == eadk_event_back) ecran = ECRAN_MENU;
+      else if (e == eadk_event_exe) cons_execute();
+      else if (e == eadk_event_backspace) cons_efface();
+      else if (e == eadk_event_left) cons_gauche();
+      else if (e == eadk_event_right) cons_droite();
+      else if (e == eadk_event_up) cons_hist_recule();
+      else if (e == eadk_event_down) cons_hist_avance();
+      else if (e == eadk_event_sqrt) cons_insere("√");
+      else if (e == eadk_event_pi) cons_insere("π");
+      else {
+        int c = event_vers_caractere(e);
+        if (c) { char b[2]; b[0] = (char)c; b[1] = 0; cons_insere(b); }
       }
       rafraichir();
       continue;
