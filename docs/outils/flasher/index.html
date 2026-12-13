@@ -63,22 +63,22 @@
 
     <div class="donnees-app" id="bloc-donnees">
       <div class="donnees-tete">
-        <span class="donnees-titre">SCRIPT .ROSE À EMBARQUER <span class="dim">(optionnel)</span></span>
+        <span class="donnees-titre">SCRIPTS .ROSE À EMBARQUER <span class="dim">(optionnel)</span></span>
         <span class="donnees-etat" id="etat-donnees">aucun script</span>
       </div>
       <p class="donnees-aide">
-        Le fichier part <b>tel quel</b> dans l'app (section
-        <code>.rodata.eadk_external_data</code>). L'app le lit par
-        <code>eadk_external_data</code> / <code>eadk_external_data_size</code>.
-        C'est de la <b>lecture seule</b> : l'app ne peut pas le modifier, et rien
-        ne peut être réenregistré depuis la calculatrice.
+        Un script seul part <b>brut</b> ; plusieurs partent en <b>lot ROSE</b>
+        (<code>ROSEPK01</code> : nom + source de chaque script). L'app les lit en
+        <b>lecture seule</b> via <code>eadk_external_data</code> : elle ne peut
+        rien réenregistrer, seule l'installation par le flasheur écrit la flash.
       </p>
       <div class="donnees-ligne">
-        <input type="file" id="fichier-donnees" accept=".rose,.txt,.bin,text/plain,application/octet-stream">
+        <input type="file" id="fichier-donnees" accept=".rose,.txt,.bin,text/plain,application/octet-stream" multiple>
         <button class="puce" type="button" id="btn-embarquer" disabled>EMBARQUER</button>
         <button class="puce" type="button" id="btn-exporter" disabled>EXPORTER</button>
         <button class="puce" type="button" id="btn-retirer" disabled>RETIRER</button>
       </div>
+      <ul class="liste-scripts" id="liste-scripts" hidden></ul>
       <textarea id="editeur-donnees" spellcheck="false" placeholder="… ou colle ici un script Rose, puis EMBARQUER"></textarea>
     </div>
   </section>
@@ -106,9 +106,14 @@
 
     <p class="aide">
       Branche la calculatrice en USB et laisse-la sur l'écran
-      <b>« CALCULATOR IS CONNECTED »</b> (pas besoin du mode DFU reset+6).
-      Le navigateur doit être <b>Chrome, Edge ou Opera</b>, sur une page HTTPS.
-      Sur N0120, le port USB est celui de la calculatrice allumée.
+      <b>« CALCULATOR IS CONNECTED »</b> (pas besoin du mode DFU reset+6 : il est
+      aussi accepté si tu y entres). Le navigateur doit être
+      <b>Chrome, Edge ou Opera</b>. WebUSB n'existe que sur une page
+      <b>HTTPS ou http://localhost</b> : une adresse http://192.168… ou
+      http://100.x n'est pas un contexte sécurisé. Si la calculatrice apparaît
+      dans la fenêtre mais que la connexion échoue, ferme les autres onglets ou
+      logiciels qui l'utilisent (my.numworks.com, NumWorks Workshop, autre
+      flasheur) puis réessaie.
     </p>
   </section>
 
@@ -169,8 +174,10 @@
             stockage inscriptible (eadk.h : écran, clavier, temps, batterie,
             rétroéclairage, USB branché, aléatoire, données externes) ; les données
             externes sont <code>const</code> en flash et l'app tourne en userland non
-            privilégié. Le script s'embarque à l'installation ci-dessus et s'exporte
-            depuis cette page ; l'app ne peut le garder qu'en RAM, perdu à la sortie.</li>
+            privilégié. Les scripts ne sont écrits en flash que par ce flasheur à
+            l'installation (brut, ou lot <code>ROSEPK01</code> multi-scripts) ; l'app
+            peut les <b>lister et les ouvrir en lecture seule</b> dans son éditeur, et
+            une modification ne tient qu'en RAM, perdue à la sortie.</li>
       </ul>
     </div>
     <div class="note">

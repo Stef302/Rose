@@ -148,6 +148,66 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
   egal('2 pages pour 70 000 octets (64 K + 4 464)', F.pagesToErase(memFlash, 0x90000000, 70000), [0x90000000, 0x90010000]);
   egal('depuis le 2e secteur', F.pagesToErase(memFlash, 0x90010000, 100), [0x90010000]);
 
+  console.log('── lot multi-scripts (ROSEPK01) ──');
+  {
+    const lot = F.packRoseScripts([
+      { nom: 'a.rose', source: '>> 1+1\n' },
+      { nom: 'b.rose', source: '>> 2+2\n' },
+    ]);
+    const dv = new DataView(lot.buffer);
+    egal('magie de début', new TextDecoder().decode(lot.subarray(0, 8)), 'ROSEPK01');
+    egal('magie de fin', new TextDecoder().decode(lot.subarray(lot.length - 8)), 'ROSEPK01');
+    egal('version + nombre', [dv.getUint16(8, true), dv.getUint16(10, true)], [1, 2]);
+    egal('longueur totale en tête', dv.getUint32(12, true), lot.length);
+    egal('aller-retour', F.unpackRoseScripts(lot), [
+      { nom: 'a.rose', source: '>> 1+1\n' },
+      { nom: 'b.rose', source: '>> 2+2\n' },
+    ]);
+    egal('noms et sources UTF-8', F.unpackRoseScripts(F.packRoseScripts([{ nom: 'é.rose', source: 'é = 1' }])), [{ nom: 'é.rose', source: 'é = 1' }]);
+    ok('un script brut n\'est pas un lot', F.unpackRoseScripts(new TextEncoder().encode('>> 1+1')) === null);
+    ok('lot tronqué rejeté', F.unpackRoseScripts(lot.subarray(0, lot.length - 1)) === null);
+    ok('magie abîmée rejetée', F.unpackRoseScripts((() => { const c = Uint8Array.from(lot); c[0] = 0; return c; })()) === null);
+  }
+
+  console.log('── WebUSB : erreurs et interfaces ──');
+  {
+    const sec = F.usbErrorInfo({ name: 'SecurityError', message: 'blocked' });
+    egal('nom d\'erreur conservé', sec.name, 'SecurityError');
+    ok('SecurityError -> conseil HTTPS/iframe', sec.hint.includes('HTTPS'));
+    ok('NetworkError -> conseil débrancher/fermer', F.usbErrorInfo({ name: 'NetworkError', message: 'x' }).hint.includes('Débranche'));
+    ok('formaterErreurUsb garde nom + message', F.formaterErreurUsb({ name: 'NetworkError', message: 'transfer error' }).startsWith('NetworkError : transfer error'));
+    ok('erreur simple garde son message', F.formaterErreurUsb(new Error('boom')).includes('boom'));
+
+    const configs = [{
+      configurationValue: 1,
+      interfaces: [
+        { interfaceNumber: 0, alternates: [{ alternateSetting: 0, interfaceClass: 8, interfaceSubclass: 6, interfaceProtocol: 0x50 }] },
+        { interfaceNumber: 1, alternates: [
+          { alternateSetting: 0, interfaceClass: 0xFE, interfaceSubclass: 1, interfaceProtocol: 1 },
+          { alternateSetting: 1, interfaceClass: 0xFE, interfaceSubclass: 1, interfaceProtocol: 2 },
+        ] },
+        { interfaceNumber: 2, alternates: [{ alternateSetting: 0, interfaceClass: 0xFE, interfaceSubclass: 1, interfaceProtocol: 2 }] },
+      ],
+    }];
+    const cands = F.listerCandidatsDfu(configs);
+    egal('3 candidats DFU (pas le stockage)', cands.length, 3);
+    ok('protocole 2 essayé en premier', cands[0].interfaceProtocol === 2);
+    ok('aucun candidat classe stockage', cands.every((c) => c.interfaceClass === 0xFE));
+
+    ok('flash interne détectée', F.contientFlashInterne(F.parseMemoryLayout('Internal Flash/0x08000000/4*16Kg/0x24000000/4*64Ka')));
+    ok('RAM seule refusée', !F.contientFlashInterne(F.parseMemoryLayout('RAM/0x24000000/4*64Ka')));
+
+    const desc = new Uint8Array([
+      9, 2, 9, 0, 0, 0, 0, 0, 0,
+      9, 4, 0, 0, 0, 0xFE, 1, 2, 0,
+      9, 0x21, 0x0B, 0x40, 0x00, 0x00, 0x08, 0x1A, 0x01,
+    ]);
+    const fd = F.parseDfuFunctionalDescriptor(desc, 0, 0);
+    egal('descripteur DFU : wTransferSize', fd && fd.wTransferSize, 2048);
+    egal('descripteur DFU : bcdDFUVersion', fd && fd.bcdDFUVersion, 0x011A);
+    ok('descripteur DFU : mauvais alt = absent', F.parseDfuFunctionalDescriptor(desc, 0, 1) === null);
+  }
+
   console.log('── détection de modèle ──');
   egal('N0120 par bcdDevice', F.detectModel('NumWorks Calculator', 288, mem, ''), F.MODELS.N0120);
   egal('N0110 par bcdDevice', F.detectModel('NumWorks Calculator', 272, mem, ''), F.MODELS.N0110);

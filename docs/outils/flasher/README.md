@@ -63,6 +63,113 @@ passe à la liaison comme `--external-data` de `nwlink` :
   (`contientDonnees`) et refuse l'installation plutôt que de laisser croire
   que le script est embarqué.
 
+## Lot multi-scripts (`ROSEPK01`)
+
+Avec plusieurs scripts, le flasheur ne concatène pas du texte au hasard : il
+produit un petit conteneur binaire, `ROSEPK01`, fait pour être parsé en C sur
+la calculatrice (petit-boutiste) :
+
+| Offset | Taille | Champ |
+|---|---|---|
+| 0 | 8 | magie `ROSEPK01` |
+| 8 | 2 | version (1) |
+| 10 | 2 | nombre de scripts `N` |
+| 12 | 4 | longueur totale du lot, magie de fin comprise |
+| 16 | … | `N` entrées (voir ci-dessous) |
+| fin-8 | 8 | magie `ROSEPK01` |
+
+Chaque entrée :
+
+| Taille | Champ |
+|---|---|
+| 2 | longueur du nom |
+| 2 | longueur de la source |
+| n | nom UTF-8, sans NUL |
+| s | source `.rose` UTF-8 |
+
+Avec un seul script, les données restent **brutes** (pas de conteneur) ; avec
+plusieurs, c'est le lot. Côté app, la lecture est simple :
+
+```c
+#include <eadk.h>
+
+static const char* p = 0;
+static size_t n = 0;
+
+static uint16_t u16(const char* p) {
+  return (uint8_t)p[0] | ((uint16_t)(uint8_t)p[1] << 8);
+}
+static uint32_t u32(const char* p) {
+  return (uint32_t)u16(p) | ((uint32_t)u16(p + 2) << 16);
+}
+static bool est_lot(void) {
+  p = eadk_external_data; n = eadk_external_data_size;
+  return n >= 24 && !memcmp(p, "ROSEPK01", 8)
+      && !memcmp(p + n - 8, "ROSEPK01", 8)
+      && u16(p + 8) == 1 && u32(p + 12) == n;
+}
+/* Parcourt le lot : nom = p+16, source = nom + nomLen, taille = srcLen. */
+```
+
+L'app peut alors :
+
+1. **lister** les scripts en parcourant les entrées (afficher chaque nom dans
+   une liste défilante) ;
+2. **ouvrir en lecture seule** la source choisie dans son éditeur : le texte
+   affiché est une vue du lot en flash, jamais réécrit ;
+3. si l'utilisateur modifie le texte, garder la copie en **RAM** (elle est
+   perdue à la sortie) et afficher clairement « non enregistrable ».
+
+C'est exactement la limite décrite ci-dessous : la flash ne peut être écrite
+que par le flasheur à l'installation.
+
+## WebUSB : état de la calculatrice, permissions et erreurs
+
+**État attendu de la calculatrice**
+
+- Cas normal : calculatrice allumée, écran **« CALCULATOR IS CONNECTED »**.
+  Le firmware expose alors un produit USB `0x0483:0xA291` (Epsilon) ou
+  `0x0483:0xA51A` (Scandium) avec une interface DFU (`0xFE/1/1` ou `2`).
+  C'est l'état utilisé par `nwlink install-nwa`.
+- Mode DFU : reset + touche 6, produit `0x0483:0xDF11`, nom USB
+  « STM32 BOOTLOADER ». Le flasheur l'accepte aussi, mais la détection du
+  modèle retombe alors sur la carte mémoire (et non sur `bcdDevice`) : c'est
+  un mode de secours, pas le cas conseillé.
+
+**Permissions**
+
+- WebUSB exige un **contexte sécurisé** : HTTPS, ou `http://localhost`.
+  Une adresse `http://192.168…:PORT` ou `http://100.x:PORT` n'en est pas un :
+  `navigator.usb` y est `undefined` (la page le dit explicitement).
+- En iframe, il faut `allow="usb"` ; une entête `Permissions-Policy: usb=()`
+  bloque aussi l'accès.
+- Aucun pilote ni règle udev n'est nécessaire pour Chrome/Edge/Opera : c'est
+  le navigateur qui gère la permission. En revanche, un autre programme qui
+  tient l'interface (my.numworks.com, NumWorks Workshop, autre onglet,
+  machine virtuelle) provoque un `NetworkError` au `claimInterface`.
+- Sur Linux, Chrome détache lui-même les drivers noyau courants ; certains
+  appareils exotiques peuvent refuser.
+
+**Erreurs affichées par la page** (le nom et le message réels du navigateur
+sont conservés, avec un conseil) :
+
+| Erreur | Cause typique |
+|---|---|
+| `SecurityError` | page non HTTPS/localhost, iframe sans `allow="usb"`, `Permissions-Policy`, ou interface protégée par le navigateur |
+| `NetworkError` | appareil débranché/occupé, transfert refusé par le firmware |
+| `NotFoundError` | appareil retiré ou permission expirée |
+| `InvalidStateError` | appareil déjà utilisé par un autre onglet/programme, ou sélection annulée |
+| `NotAllowedError` | permission refusée dans la fenêtre |
+| `NotSupportedError` | navigateur sans WebUSB |
+
+**Démarche de connexion** : ouverture, `selectConfiguration` seulement si
+l'appareil n'est pas déjà configuré (sinon `InvalidStateError`), puis essai de
+**toutes** les interfaces/alternates exposées (classe DFU d'abord, protocole 2
+avant 1) avec `claimInterface` et `selectAlternateInterface` pour chacune. Une
+interface n'est retenue que si sa chaîne de descripteur donne une carte
+mémoire DfuSe contenant la flash interne (`0x08000000`). Chaque tentative est
+journalisée dans la page (`· interface … : ÉCHEC NetworkError …`).
+
 ## Peut-on enregistrer un `.rose` depuis l'app ? Non.
 
 Ce qui suit est vérifié dans les sources officielles présentes localement
@@ -104,6 +211,12 @@ Les tests vérifient :
   refus du lien sans données, présence effective des octets dans le binaire lié
   (test synthétique : le symbole `_userland_trampoline_address` d'une copie
   mémoire de Mini Rose est renommé) ;
+- le lot multi-scripts `ROSEPK01` : aller-retour, UTF-8, magies, longueur en
+  tête, rejet d'un script brut, d'un lot tronqué ou d'une magie abîmée ;
+- le diagnostic WebUSB : conservation du nom et du message d'erreur, conseils
+  par type d'erreur, énumération des interfaces (DFU d'abord, protocole 2
+  avant 1), détection de la flash interne, descripteur fonctionnel DFU
+  (`wTransferSize`, `bcdDFUVersion`) ;
 - la **parité du lieur** avec `nwlink nwa-bin` : les empreintes SHA-256 de
   sorties de référence sont figées pour deux layouts mémoire différents ;
 - la construction de l'image de la zone apps externes (concaténation,
@@ -116,7 +229,8 @@ de Mini Rose s'exécute en `6.9 Kio de code, 64.0 Kio sur la flash` sans erreur.
 
 ## Ce qui exige l'appareil
 
-- l'énumération WebUSB réelle et la sélection de l'interface DFU ;
+- l'énumération WebUSB réelle et la sélection de l'interface DFU (le parcours
+  des interfaces est testé sur des descripteurs simulés, pas sur la N0120) ;
 - la lecture des en-têtes sur la calculatrice (adresses de la région apps) ;
 - l'effacement et l'écriture de la flash, puis le redémarrage ;
 - la vérification que l'app apparaît bien dans le menu d'accueil.
