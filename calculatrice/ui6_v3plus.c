@@ -71,6 +71,7 @@ int rv_texte(int v, char *buf, int max);
 void rv_reset(void);
 int rc_erreur(void);
 int rc_vars_efface(void);
+void rc_plancher_pose(void);   /* garde de pile du runtime (32 Kio) */
 
 /* ---- runtime graphique (runtime_graph6.c) ---- */
 int rg_appels(void);
@@ -1276,8 +1277,10 @@ static int nav_differentielle(eadk_event_t e) {
  */
 #define CONS_LIGNES 24
 #define CONS_HIST 8
-#define CONS_VUES 10             /* lignes de sortie visibles */
-#define Y_ENTREE (20 + CONS_VUES * LH + 8)   /* 178 */
+#define CONS_VUES 8              /* lignes de sortie visibles */
+/* petit logo Rose (ASCII), a cote de la valeur de ans */
+static const char *const cons_logo[] = { " ,( ).", "( @ )" };
+#define Y_ENTREE 180            /* sous les 8 lignes de sortie (50..169) */
 static char cons_out[CONS_LIGNES][MAXC + 1];
 static unsigned char cons_coul[CONS_LIGNES];
 static int cons_n;
@@ -1286,6 +1289,9 @@ static int cons_len, cons_col;
 static char cons_hist[CONS_HIST][MAXC + 1];
 static int cons_hn, cons_hix;
 static int cons_pret;            /* session initialisee (variables / arene) */
+static char cons_ans[24];        /* dernier resultat, en texte : une poignee
+                                  * d'arene serait perimee a la commande suivante */
+static int cons_ans_pret;
 
 static void cons_ajoute_c(const char *s, int couleur) {
   int k = 0, d;
@@ -1355,7 +1361,26 @@ static void cons_execute(void) {
   } else if (cons_egal(ligne, "vider")) {
     cons_n = 0;
   } else {
-    int enveloppe = !cons_instruction(ligne);
+    int enveloppe;
+    int len_exec = cons_len;
+    /* « ans » = dernier resultat : substitue par sa valeur texte */
+    if (cons_ans_pret) {
+      char sub[MAXC + 1];
+      int i2 = 0, o2 = 0;
+      while (ligne[i2] && o2 < MAXC) {
+        if ((i2 == 0 || !((ligne[i2-1] >= 'a' && ligne[i2-1] <= 'z') || ligne[i2-1] == '_' || (ligne[i2-1] >= '0' && ligne[i2-1] <= '9')))
+            && ligne[i2] == 'a' && ligne[i2+1] == 'n' && ligne[i2+2] == 's'
+            && !((ligne[i2+3] >= 'a' && ligne[i2+3] <= 'z') || ligne[i2+3] == '_' || (ligne[i2+3] >= '0' && ligne[i2+3] <= '9'))) {
+          int j2 = 0;
+          while (cons_ans[j2] && o2 < MAXC) sub[o2++] = cons_ans[j2++];
+          i2 += 3;
+        } else sub[o2++] = ligne[i2++];
+      }
+      sub[o2] = 0;
+      for (i2 = 0; i2 <= o2; i2++) ligne[i2] = sub[i2];
+      len_exec = o2;
+    }
+    enveloppe = !cons_instruction(ligne);
     n = 0;
     script[0] = 0;
     { const char *j = JARDIN_SOURCE;
@@ -1364,7 +1389,7 @@ static void cons_execute(void) {
     if (enveloppe) {
       for (k = 0; k < 4 && n < SCRIPT_MAX; k++) script[++n] = (unsigned char)">> ("[k];
     }
-    for (k = 0; k < cons_len && n < SCRIPT_MAX; k++) script[++n] = (unsigned char)ligne[k];
+    for (k = 0; k < len_exec && n < SCRIPT_MAX; k++) script[++n] = (unsigned char)ligne[k];
     if (enveloppe && n < SCRIPT_MAX) script[++n] = ')';
     if (n < SCRIPT_MAX) script[++n] = '\n';
     rc_reset();
@@ -1385,6 +1410,8 @@ static void cons_execute(void) {
         l = rv_texte(rc_out(k), m + 2, MAXC - 2);
         m[2 + l] = 0;
         cons_ajoute_c(m, 0);
+        rv_texte(rc_out(k), cons_ans, 20);
+        cons_ans_pret = 1;
       }
     }
   }
@@ -1458,8 +1485,16 @@ static int cons_cellules(const char *s, int fin) {
 }
 
 static void dessiner_console(void) {
-  int k, y = 20, debut;
+  int k, y = 50, debut;
+  char m[MAXC + 1];
   bandeau("CONSOLE", "Mini Rose");
+  /* interface compacte : logo Rose + variable ans (dernier resultat) */
+  texte(cons_logo[0], X0, 20, LIME, NOIR);
+  texte(cons_logo[1], X0, 34, LIME, NOIR);
+  scopy(m, "ans = ");
+  if (cons_ans_pret) scatch(m, cons_ans);
+  else scatch(m, "-");
+  texte(m, 50, 34, LIME, NOIR);
   debut = cons_n > CONS_VUES ? cons_n - CONS_VUES : 0;
   for (k = debut; k < cons_n; k++, y += LH) {
     eadk_color_t c = cons_coul[k] == 2 ? ROUGE : cons_coul[k] == 1 ? GRIS : LIME;
@@ -1470,11 +1505,13 @@ static void dessiner_console(void) {
   texte(cons_in, X0 + 2 * CH, Y_ENTREE, BLANC, NOIR);
   plein(X0 + 2 * CH + cons_cellules(cons_in, cons_col) * CH, Y_ENTREE, 2, 13, LIME);
   pied("EXE:executer HAUT/BAS:historique BACK:menu");
+  curseur_on = 1;   /* le curseur de saisie reste visible */
 }
 
 /* ---- boucle principale ---- */
 void main(void) {
   int k;
+  rc_plancher_pose();   /* borne la pile userland avant tout empilement */
   for (k = 0; k < MAXL; k++) { lignes[k][0] = 0; llen[k] = 0; }
   lig = 0; col = 0;
   emb_genre = emb_charger(emb_liste, EMB_MAX, &emb_nb);

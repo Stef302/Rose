@@ -221,7 +221,27 @@ int rc_arret(void) { return g_arret; }
  * de pile (reset de la calculatrice) ; 16 laisse ~8 Kio au pire cas et garde
  * 16 cadres possibles. Au-dela : erreur 7 propre, jamais un debordement. */
 #define RC_MAX_EVAL 16
+
+/* ---- garde de pile ------------------------------------------------------
+ * L'app tourne avec la pile userland de 32 Kio de l'EADK. rc_plancher_pose()
+ * (appelee au demarrage par l'UI) lit sp et fixe le plancher ; chaque niveau
+ * d'evaluation ou de cadre verifie qu'il reste de la place AVANT d'empiler :
+ * au-dela, erreur propre (7 / 5) au lieu d'un debordement qui reinitialise
+ * la calculatrice. Sans appel (banc, hote), la garde est inactive et les
+ * bornes statiques RC_MAX_EVAL / RC_MAXCADRES s'appliquent.
+ */
+static char *g_pile_bas;      /* 0 = pas de garde */
+void rc_plancher_pose(void) {
+  register char *sp __asm__("sp");
+  g_pile_bas = sp - 32 * 1024 + 2 * 1024;   /* 2 Kio de marge au-dessus du fond */
+}
+static int pile_ok(void) {
+  register char *sp __asm__("sp");
+  return g_pile_bas == 0 || sp > g_pile_bas;
+}
+
 int rc_entre_eval(void) {
+  if (!pile_ok()) { g_err = 7; g_arret = 1; return 0; }
   if (g_eval >= RC_MAX_EVAL) { g_err = 7; g_arret = 1; return 0; }
   g_eval++;
   return 1;
@@ -327,6 +347,7 @@ int rc_arg_sortie(void) {
 /* Nouveau cadre = copie du cadre courant (les globales restent visibles),
  * puis les paramètres sont liés par rc_appel_param. */
 int rc_appel_entree(int code) {
+  if (!pile_ok()) { g_err = 5; g_appel_rate = 1; return 0; }
   int k;
   if (g_prof + 1 >= RC_MAXCADRES) { g_err = 5; g_appel_rate = 1; return 0; }
   for (k = 0; k < 26; k++) g_cadres[g_prof + 1][k] = g_cadres[g_prof][k];
