@@ -145,7 +145,7 @@ construit **le même** `rose_app5.o` et le même runtime, puis deux exécutables
 Le pilote exerce :
 
 - rectangles, rognage (négatif, hors écran, largeur nulle), texte, glyphe ;
-- toute la table d'événements (124 événements, des deux côtés : la même table
+- toute la table d'événements (128 événements, des deux côtés : la même table
   `outils/evenements.txt` produit un rejeu EADK et un rejeu neutre) ;
 - temps, stockage (taille, octets, hors bornes) ;
 - 4 scripts Rose exécutés par le moteur (dessin par `dessine_rect`, boucle,
@@ -154,10 +154,10 @@ Le pilote exerce :
 Résultat mesuré :
 
 ```
-PARITE OK : journaux identiques (e9473cce571865f38b7e8812b62a2e0c)
+PARITE OK : journaux identiques (ff63be2b53035bfe0062e1298993d3d6)
 ```
 
-217 lignes de journal, identiques à l'octet près.
+220 lignes de journal, identiques à l'octet près.
 
 ### Non-régression des tests de référence
 

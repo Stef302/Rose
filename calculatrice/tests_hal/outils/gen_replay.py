@@ -12,6 +12,12 @@ for ligne in open(src, encoding="utf-8"):
     if not ligne or ligne.startswith("#"):
         continue
     nom, neutre = ligne.split()
+    # un nom symbolique (eadk_event_*) ou un nombre litteral (223, 0xFFFC)
+    try:
+        litteral = int(nom, 0)
+        nom = str(litteral) if litteral >= 0 else nom
+    except ValueError:
+        pass
     paires.append((nom, int(neutre)))
 
 entete = "/* genere par gen_replay.py depuis outils/evenements.txt -- ne pas editer */\n"
