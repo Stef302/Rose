@@ -155,6 +155,16 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
   ok('script présent dans le binaire lié', F.contientDonnees(avecScript, marque));
   ok('détection négative d\'une autre charge', F.contientDonnees(avecScript, new TextEncoder().encode('AUTRE-CHOSE')) === false);
 
+  // Rose Studio (définitive) ne lit pas encore eadk_external_data : le
+  // script est éliminé par --gc-sections, ce qui justifie le refus de la page.
+  ok('Rose Studio ne lit pas eadk_external_data', F.appUsesExternalData(STUDIO) === false);
+  const studioAvecScript = await F.linkApp(ctx, STUDIO, LAYOUT_DEFAUT, { externalData: marque });
+  ok('Rose Studio : script éliminé par gc-sections', !F.contientDonnees(studioAvecScript, marque));
+
+  const miniRose = '>> 1+1\n2\n';
+  egal('Mini_Rose.rose fait 9 octets', new TextEncoder().encode(miniRose).length, 9);
+  egal('lot d\'un script : aller-retour', F.unpackRoseScripts(F.packRoseScripts([{ nom: 'Mini_Rose.rose', source: miniRose }])), [{ nom: 'Mini_Rose.rose', source: miniRose }]);
+
   console.log('── parité du lieur avec nwlink nwa-bin ──');
   const refDefaut = await F.linkApp(ctx, MINI, LAYOUT_DEFAUT);
   const refN0120 = await F.linkApp(ctx, MINI, LAYOUT_N0120);
