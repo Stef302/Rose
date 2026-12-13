@@ -101,6 +101,7 @@ static int nsorties;
 static int err;
 static int execute;
 static int dessin_actif;   /* un script graphique a dessine : garder l'ecran */
+static uint64_t dernier_millis; /* horodatage du dernier evenement recu */
 
 /* ---- ecrans ---- */
 enum { ECRAN_MENU, ECRAN_EDIT, ECRAN_EXEMPLES, ECRAN_AIDE, ECRAN_APROPOS, ECRAN_SYMBOLES };
@@ -796,11 +797,19 @@ void main(void) {
   lig = 0; col = 0;
   restaurer_script();
   dessiner_ecran();
+  dernier_millis = eadk_timing_millis();
   for (;;) {
     int32_t timeout = 400; /* clignotement du curseur */
     eadk_event_t e = eadk_event_get(&timeout);
     int change = 0;        /* l'ecran doit-il etre redessine ? */
     if (e == 0xFFFC) break; /* QUIT : fin de scenario (rejeu qemu) */
+    /* ON_OFF : apres une veille l'ecran peut etre perdu. Un trou de temps
+     * entre deux evenements (> 2 s) le trahit : on repeint tout une fois. */
+    {
+      uint64_t t = eadk_timing_millis();
+      if (t - dernier_millis > 2000) { dessin_actif = 0; dessiner_ecran(); }
+      dernier_millis = t;
+    }
     if (ecran == ECRAN_MENU) {
       if (e == eadk_event_back) break;
       if (e == eadk_event_up) { menu_sel = (menu_sel + 3) % 4; change = 1; }
