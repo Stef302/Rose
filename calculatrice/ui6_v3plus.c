@@ -30,18 +30,20 @@
 
 #include "externes_embarques.h"
 
-/* Methode de redessin (variantes « Rose Studio - A/B/C/D ») :
- *   0 = Rose V3+ d'origine : tout l'ecran a chaque evenement (reference) ;
- *   1 = A : redessin differentiel par lignes / rectangles modifies ;
+/* Methode de redessin de Rose Studio :
+ *   1 = A : redessin differentiel par lignes / rectangles modifies
+ *           (METHODE OFFICIELLE, par defaut) ;
+ *   0 = ancienne Rose V3+ : tout l'ecran a chaque evenement (reference) ;
  *   2 = B : aucun redessin sur Idle/None, seulement sur un evenement reel ;
  *   3 = C : zone de contenu seule (barre de titre gardee si inchangee) ;
  *   4 = D : double tampon complet de la liste d'affichage (rects + textes),
  *           seules les operations absentes de la trame precedente sont
  *           rejouees ; trame identique = zero appel graphique.
+ * Les methodes 2 a 4 ne sont plus livrees (essais du 13/12/2026).
  * Aucune variante ne touche au traitement ON_OFF de la V3+ : sur
  * l'evenement 8, tout est redessine (et le tampon de D est invalide). */
 #ifndef ROSE_REDRAW
-#define ROSE_REDRAW 0
+#define ROSE_REDRAW 1   /* A : methode officielle de Rose Studio ; 0 = ancienne V3+ */
 #endif
 
 /* 1 si l'evenement n'est pas une touche : Idle 223, None 216, Timeout 225. */
