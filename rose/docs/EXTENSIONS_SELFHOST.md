@@ -83,3 +83,14 @@ jardin) : `factorielle_rapide`/`factorial_rapide`/`rapide`, `primorielle`,
 `t82` n'est pas une divergence : les deux moteurs rendent la même erreur
 (« index hors des limites des arguments ») ; un harnais qui classe tout
 `rc≠0` en échec doit le compter comme **refus attendu**.
+
+## 8. Limite connue : chemin compilé AOT
+
+La surcharge et les fonctions d'ordre supérieur sont portées par
+l'**interpréteur RIR** (le moteur self-host qui exécute `moteur.elf
+prog.rose`). Le chemin compilé `aot` (RIR → ELF natif via l'émetteur G5)
+ne les connaît pas encore : il résout un appel par NOM (première
+définition) et n'évalue pas un calleur dynamique. Mesuré le 13/12/2026
+avec le moteur final3 : `t104` rend `! a!`, `t105` `2 5`, `t106`/`t107`
+`0` au lieu de `3`/`a!`, `3`/`5`, `25`, `25`. `t55` (listes imbriquées)
+est correct des deux côtés (`2 2`).
