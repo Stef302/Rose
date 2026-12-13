@@ -333,6 +333,7 @@ static int emb_genre;       /* 0 aucun, 1 brut, 2 lot, -1 lot invalide */
 static int emb_sel;         /* selection dans la liste */
 static int emb_haut;        /* premiere entree affichee (defilement) */
 static int lecture_seule;   /* le script affiche vient des donnees externes */
+static int retour_liste;    /* editeur ouvert depuis la liste : BACK y revient */
 static const char *statut;  /* message discret sous l'editeur (0 = aucun) */
 
 /* ---- exemples Rose integres ---- */
@@ -523,12 +524,25 @@ static int sel_fin(void) {
 }
 static int a_selection(void) { return sel_ancre >= 0 && sel_ancre != col; }
 
-/* ---- UTF-8 : les symboles de la palette font 1 a 3 octets ---- */
+/* ---- UTF-8 : les symboles de la palette font 1 a 4 octets ---- */
 /* longueur de la sequence qui commence par cet octet (1 si isole) */
 static int utf8_len(unsigned char c) {
   if (c < 0x80) return 1;
   if ((c & 0xE0) == 0xC0) return 2;
   if ((c & 0xF0) == 0xE0) return 3;
+  if ((c & 0xF8) == 0xF0) return 4;
+  return 1;
+}
+/* 1 si la sequence a i est COMPLETE et valide (continuations correctes) ;
+ * rend sa longueur dans *len. Un octet isole n'est jamais valide. */
+static int utf8_valide(const char *s, int n, int i, int *len) {
+  unsigned char c = (unsigned char)s[i];
+  int l = utf8_len(c), k;
+  if (l == 1 && c >= 0x80) return 0;
+  if (i + l > n) return 0;
+  for (k = 1; k < l; k++)
+    if (((unsigned char)s[i + k] & 0xC0) != 0x80) return 0;
+  *len = l;
   return 1;
 }
 /* nombre de glyphes dans [0, fin) : chaque sequence compte pour une cellule */
@@ -555,7 +569,7 @@ static int borne(int l, int k) {
   while (k > 0 && k < llen[l] && ((unsigned char)lignes[l][k] & 0xC0) == 0x80) k--;
   return k;
 }
-/* copie la sequence de k dans g (au plus 3 octets + NUL), rend sa longueur */
+/* copie la sequence de k dans g (au plus 4 octets + NUL), rend sa longueur */
 static int glyphe(int l, int k, char *g) {
   int n = utf8_len((unsigned char)lignes[l][k]), j;
   if (k + n > llen[l]) n = llen[l] - k;
@@ -609,16 +623,33 @@ static void charger_exemple(int q) {
 
 /* Charge une source quelconque (script embarque) dans l'editeur. La copie vit
  * en RAM : les donnees d'origine, en flash, ne sont jamais modifiees. Rend 1
- * si le script a ete tronque (16 lignes de 44 colonnes au plus). */
+ * si le script a ete tronque (16 lignes de 44 colonnes au plus).
+ * Les sequences UTF-8 sont copiees ENTIERES : jamais d'octet isole a
+ * l'ecran, et une sequence qui ne tient plus dans la ligne est sautee avec
+ * le reste de la ligne (troncature annoncee). Un octet invalide est ignore. */
 static int charger_source(const char *s, int n) {
-  int l = 0, k = 0, i = 0, tronque = 0;
+  int l = 0, k = 0, i = 0, tronque = 0, coupe = 0;
   vider_editeur();
   while (i < n && l < MAXL) {
-    char c = s[i++];
-    if (c == '\r' && i < n && s[i] == '\n') continue;
-    if (c == '\n') { lignes[l][k] = 0; llen[l] = k; l++; k = 0; }
-    else if (k < MAXC) lignes[l][k++] = c;
-    else tronque = 1;
+    unsigned char c = (unsigned char)s[i];
+    int len;
+    if (c == '\n') {
+      lignes[l][k] = 0; llen[l] = k; l++; k = 0; coupe = 0; i++;
+    } else if (c == '\r' && i + 1 < n && s[i + 1] == '\n') {
+      i++;
+    } else if (coupe) {
+      i++;   /* ligne deja pleine : on saute jusqu'au '\n' */
+    } else if (utf8_valide(s, n, i, &len)) {
+      if (k + len > MAXC) { tronque = 1; coupe = 1; i += len; }
+      else {
+        int j;
+        for (j = 0; j < len; j++) lignes[l][k++] = s[i + j];
+        i += len;
+      }
+    } else {
+      tronque = 1;   /* octet invalide ou sequence incomplete : ignore */
+      i++;
+    }
   }
   if (i < n) tronque = 1;
   if (l < MAXL) { lignes[l][k] = 0; llen[l] = k; l++; }
@@ -634,7 +665,7 @@ static int charger_source(const char *s, int n) {
 /* une ligne de l'editeur a sa place a l'ecran (y compris curseur) */
 static void dessiner_ligne_ed(int src) {
   eadk_color_t coul[MAXC];
-  char g[4];
+  char g[5];
   int y = Y_ED + (src - haut) * LH;
   int k, x;
   if (src < haut || src >= haut + NLI || src >= nlig) return;
@@ -665,7 +696,7 @@ static void dessiner_ligne_ed(int src) {
 /* Repeint la seule cellule du curseur (clignotement sans redessin). */
 static void dessiner_curseur_ed(void) {
   eadk_color_t coul[MAXC];
-  char g[4];
+  char g[5];
   int ly = lig - haut, y, x;
   if (ly < 0 || ly >= NLI || lig >= nlig) return;
   y = Y_ED + ly * LH;
@@ -744,7 +775,7 @@ static const char *const menu_items[] = {"Editeur", "Exemples", "Aide", "A propo
 /* « Scripts » n'apparait que si le .nwa embarque des donnees externes :
  * sans donnee, le menu (et ses captures) reste exactement l'ancien. */
 #define NMENU_BASE 4
-static int nmenu(void) { return NMENU_BASE + (emb_genre != 0 ? 1 : 0); }
+static int nmenu(void) { return NMENU_BASE + (emb_nb > 0 || emb_genre < 0 ? 1 : 0); }
 static const char *menu_item(int k) { return k < NMENU_BASE ? menu_items[k] : "Scripts"; }
 
 static void dessiner_menu(void) {
@@ -926,7 +957,8 @@ static void dessiner_symboles(void) {
 static void dessiner_vue(void) {
   switch (ecran) {
     case ECRAN_MENU: dessiner_menu(); break;
-    case ECRAN_EDIT: dessiner_editeur(); dessiner_resultats(); pied("EXE:executer OK:ligne BACK:menu"); break;
+    case ECRAN_EDIT: dessiner_editeur(); dessiner_resultats();
+      pied(retour_liste ? "EXE:executer OK:ligne BACK:liste" : "EXE:executer OK:ligne BACK:menu"); break;
     case ECRAN_EXEMPLES: dessiner_exemples(); break;
     case ECRAN_AIDE: dessiner_aide(); break;
     case ECRAN_APROPOS: dessiner_apropos(); break;
@@ -1277,6 +1309,7 @@ void main(void) {
         emb_sel = (emb_sel + (e == eadk_event_up ? emb_nb - 1 : 1)) % emb_nb;
       else if ((e == eadk_event_ok || e == eadk_event_exe) && emb_nb > 0) {
         charger_source(emb_liste[emb_sel].src, emb_liste[emb_sel].src_len);
+        retour_liste = 1;   /* BACK ramene a la liste, pas au menu */
         ecran = ECRAN_EDIT;
       }
       rafraichir();
@@ -1325,7 +1358,17 @@ void main(void) {
       dl_invalide = 1;   /* l'ecran montre le dessin, pas la trame precedente */
 #endif
     }
-    if (e == eadk_event_back) { sauvegarder_script(); ecran = ECRAN_MENU; }
+    if (e == eadk_event_back) {
+      if (retour_liste) {
+        /* retour a la liste : l'editeur ne garde pas le script embarque
+         * (sinon le menu Editeur le rouvre sans fin) ; les modifications
+         * vivaient en RAM et ne sont pas enregistrables. */
+        retour_liste = 0; lecture_seule = 0; statut = 0;
+        if (sauv_nlig > 0) restaurer_script(); else vider_editeur();
+        ecran = ECRAN_SCRIPTS;
+      }
+      else { sauvegarder_script(); ecran = ECRAN_MENU; }
+    }
     else if (e == eadk_event_exe) { executer_script(); sauvegarder_script(); }
     else if (e == eadk_event_ok) { nouvelle_ligne(); }
     else if (e == eadk_event_backspace) { effacer_arriere(); }
