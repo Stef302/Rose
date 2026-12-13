@@ -13,10 +13,11 @@ sont dans `rose/docs/APP_CALCULATRICE.md` §11.
 | `calculatrice_runtime_graph6.c` | Seule primitive graphique hôte (`rg_rect` → `svc #20`). |
 | `runtime_valeurs.c` | Runtime de valeurs côté hôte (arène statique 16 Kio). |
 | `ui6.c` | Interface Rose Studio (éditeur, menu, exemples, aide, clavier complet, sélection multi-lignes, presse-papier). |
+| `externes_embarques.c` / `.h` | Lecture des scripts `.rose` embarqués dans le `.nwa` par le flasheur (`eadk_external_data`, lot `ROSEPK01` ou script brut) : pointeurs en flash, aucune copie. |
 | `exemples_dessin.rose` | Les 3 exemples visuels, source unique embarquée par `ui6.c`. |
 | `tests/*.rose` | Suite du langage Mini Rose rejouée par le banc qemu (19 tests historiques + `nid_arg2`). |
 | `rose_studio4.nwa` | Application `.nwa` produite (33 752 o, validée `nwlink`). |
-| `rose_studio7.nwa` | Application `.nwa` étape 5 corrigée (92 224 o, validée `nwlink` ; icône rose rouge, clavier complet). |
+| `rose_studio7.nwa` | Application `.nwa` étape 5 corrigée (95 920 o, validée `nwlink` ; icône rose rouge, clavier complet, lecture des scripts embarqués). |
 | `rose_studio.nwi` | Icône NWI par défaut (tuile rouge vif à coins arrondis, rose officielle, 2 484 o, md5 `e0a56ca3…`) embarquée dans `rose_studio7.nwa`. |
 | `icones/` | Variantes d'icône (rouge, noire, silhouette blanche, historiques, V3+) en `.nwi`/`.nwa` avec noms d'app distincts : voir `icones/README.md`. |
 | `clavier_qemu/` | Banc qemu qui rejoue CHAQUE événement de `eadk.h` et vérifie l'effet (128 tests, tableau touche → effet) : voir `clavier_qemu/README.md`. |
