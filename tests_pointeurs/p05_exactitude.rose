@@ -1,0 +1,12 @@
+structure Ratio {
+  n: entier,
+  d: entier
+}
+
+$r = Ratio { n: 1, d: 3 }
+# l'exactitude ne dépend pas du format d'affichage : on compare.
+>> $r.n / $r.d == 1/3
+>> 1/3 + 1/6 == 1/2
+>> (1/3) * 3 == 1
+>> 2 ^ 100 == 1267650600228229401496703205376
+>> 1/10 + 2/10 == 3/10

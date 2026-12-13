@@ -2,6 +2,8 @@
 importer "jardins/formel.rose"
 importer "jardins/math.rose"
 importer "jardins/hachage.rose"
+# Menus animés de l'interface interne (aide, info, diagnostic, attente).
+importer "jardins/menus.rose"
 
 # moteur_complet.rose — assemblage J6.7 (GÉNÉRÉ, ne pas éditer à la main).
 # Généré par scripts/build_moteur_sans_rust.sh. modules composés :
@@ -487,6 +489,10 @@ fn lsrc_nomty($v: chaine) -> chaine {
   }
   $base = sous_chaine($v, 0, $k)
   $elt = sous_chaine($v, $k + 1, $n)
+  si ($base == "pointeur") {
+    si ($elt == "" ou $elt == "vide") { retour "pointeur" }
+    retour "pointeur<" + $elt + ">"
+  }
   si ($base != "liste") { retour $base }
   si ($elt == "liste") { retour "liste<liste<vide>>" }
   retour "liste<" + $elt + ">"
@@ -541,6 +547,79 @@ fn lsrc_promote($u1: chaine, $u2: chaine) -> chaine {
   si ($r <= 1) { retour "entier|vide" }
   si ($r == 2) { retour "rationnel|vide" }
   retour "flottant|vide"
+}
+
+# ══════════════════ structures (registre compile-time) ══════════════════
+# Une structure est une PSEUDO-FONCTION « @structure:Nom » rangée dans les
+# pools existants ($fnoms / $fparams) : le vérificateur reçoit déjà ces pools,
+# donc aucun registre supplémentaire ne voyage dans les signatures.
+# $fparams[$ix] = « champ|type;champ|type », dans l'ordre de déclaration :
+# l'ordinal d'un champ EST son décalage en cellules.
+
+fn sc_index($nom: chaine, $fnoms: liste<chaine>) -> entier {
+  $j = 1
+  $n = longueur($fnoms)
+  tant_que ($j < $n) {
+    si ($fnoms[$j] == "@structure:" + $nom) { retour $j }
+    $j = $j + 1
+  }
+  retour 0
+}
+
+fn sc_est($nom: chaine, $fnoms: liste<chaine>) -> booleen {
+  retour sc_index($nom, $fnoms) > 0
+}
+
+fn sc_taille($ix: entier, $fparams: liste<chaine>) -> entier {
+  si ($ix <= 0) { retour 0 }
+  retour lsrc_nb_pieces($fparams[$ix], 59)
+}
+
+fn sc_champ_pos($ch: chaine, $ix: entier, $fparams: liste<chaine>) -> entier {
+  si ($ix <= 0) { retour 0 }
+  $ps = $fparams[$ix]
+  $n = lsrc_nb_pieces($ps, 59)
+  $j = 1
+  tant_que ($j <= $n) {
+    $ent = lsrc_piece($ps, 59, $j)
+    $pp = lsrc_premier_pipe($ent)
+    si (sous_chaine($ent, 0, $pp) == $ch) { retour $j }
+    $j = $j + 1
+  }
+  retour 0
+}
+
+fn sc_champ_type($ch: chaine, $ix: entier, $fparams: liste<chaine>) -> chaine {
+  $pos = sc_champ_pos($ch, $ix, $fparams)
+  si ($pos == 0) { retour "" }
+  $ent = lsrc_piece($fparams[$ix], 59, $pos)
+  $pp = lsrc_premier_pipe($ent)
+  retour sous_chaine($ent, $pp + 1, longueur($ent))
+}
+
+fn sc_champ_off($ch: chaine, $ix: entier, $fparams: liste<chaine>) -> entier {
+  $pos = sc_champ_pos($ch, $ix, $fparams)
+  si ($pos == 0) { retour -1 }
+  retour $pos - 1
+}
+
+# Compatibilité nominale : une structure et le pointeur vers elle sont le
+# même objet à l'exécution (une adresse de bloc).
+fn sc_compat($ta: chaine, $tb: chaine, $fnoms: liste<chaine>) -> booleen {
+  si ($ta == $tb) { retour vrai }
+  $ba = lsrc_BASE($ta)
+  $bb = lsrc_BASE($tb)
+  # Un entier est acceptable là où un pointeur est attendu (adresse brute,
+  # 0 = adresse nulle) : c'est la zone unsafe, documentée dans
+  # rose/docs/POINTEURS_STRUCTURES.md.
+  si ($ba == "pointeur" et $bb == "entier") { retour vrai }
+  si ($bb == "pointeur" et $ba == "entier") { retour vrai }
+  # Le pont structure <-> pointeur<structure> n'est examiné que si un côté
+  # est un pointeur : aucun balayage du registre pour les autres types.
+  si ($ba != "pointeur" et $bb != "pointeur") { retour faux }
+  si ($ba == "pointeur" et lsrc_ELTT($ta) == $bb et sc_est($bb, $fnoms)) { retour vrai }
+  si ($bb == "pointeur" et lsrc_ELTT($tb) == $ba et sc_est($ba, $fnoms)) { retour vrai }
+  retour faux
 }
 
 # ══════════════════ morceaux de chaînes (, et ;) ══════════════════
@@ -877,6 +956,15 @@ fn lsrc_typex($g: liste<chaine>, $x: liste<chaine>, $p: entier) -> chaine {
     si ($trouve == 1) { $base_int = sous_chaine($iv, 0, $k) }
     retour chaine($q) + "|liste|" + $base_int
   }
+  # pointeur<T> : même pli que liste (l'élément garde sa BASE seule).
+  si ($t == "pointeur") {
+    si (lsrc_T0($g, $q) == "<") { $q = $q + 1 }
+    $dp = lsrc_typex($g, $x, $q)
+    $q = lsrc_SEPR($dp)
+    $ivp = lsrc_NOD($dp)
+    si (lsrc_T0($g, $q) == ">") { $q = $q + 1 }
+    retour chaine($q) + "|pointeur|" + lsrc_BASE($ivp)
+  }
   retour chaine($q) + "|" + $t + "|vide"
 }
 
@@ -991,6 +1079,16 @@ fn lsrc_can_nud($k: liste<chaine>, $ac: liste<entier>, $e: entier) -> booleen {
   $kk = $k[$e]
   si ($kk == "v") { retour vrai }
   retour $kk == "app" et $ac[$e] == 0
+}
+
+# Un « { » qui suit une variable ouvre-t-il un littéral de structure ?
+# Oui seulement si le premier champ est de la forme `nom:` (ou `$nom:`) : un
+# bloc d'instructions ne commence jamais ainsi, donc `tant_que $x { … }` et
+# `pour $i de 1 vers $n { … }` restent des blocs.
+fn lsrc_ouvre_structure($g: liste<chaine>, $p: entier) -> booleen {
+  $t = lsrc_T0($g, $p)
+  si ($t != "ident" et $t != "mot" et $t != "var") { retour faux }
+  retour lsrc_T1($g, $p) == ":"
 }
 
 # ══════════════════ CVTO — transformateur `->` (Rose pur) ══════════════════
@@ -1188,6 +1286,50 @@ fn lsrc_post($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entie
         }
       }
     }
+    sinon si ($t == ".") {
+      # $p.champ : accès à un champ (auto-déréférencement d'un pointeur au
+      # vérificateur). Le champ est un simple suffixe, jamais un appel.
+      $lb = lsrc_GL0($gl, $q)
+      $rn = lsrc_nomid($g, $x, $q + 1)
+      $q = lsrc_SEPR($rn)
+      $cn = lsrc_NOD($rn)
+      $e = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "champ", $cn, "", $e, -1, 0, 0, $lb)
+    }
+    sinon si ($t == "{" et $k[$e] == "v" et lsrc_ouvre_structure($g, $q + 1)) {
+      # Nom { champ: expr, ... } : littéral de structure. Les arguments sont
+      # rangés en paires (nœud du nom, nœud de la valeur) dans $al.
+      $lb = lsrc_GL0($gl, $q)
+      $snom = $tx[$e]
+      $q = $q + 1
+      $col = [-1]
+      $nc = 0
+      $enc = 1
+      tant_que ($enc == 1) {
+        si (lsrc_T0($g, $q) == "}" ou lsrc_T0($g, $q) == "eof") { $enc = 0 }
+        sinon {
+          $rcn = lsrc_nomid($g, $x, $q)
+          $q = lsrc_SEPR($rcn)
+          $cnn = lsrc_NOD($rcn)
+          $jn = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "cnom", $cnn, "", -1, -1, 0, 0, $lb)
+          joindre($col, $jn)
+          si (lsrc_T0($g, $q) == ":") { $q = $q + 1 }
+          $rv = lsrc_expr1($g, $x, $gl, $q, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
+          $q = lsrc_SEPR($rv)
+          joindre($col, entier(lsrc_NOD($rv)))
+          $nc = $nc + 2
+          si (lsrc_T0($g, $q) == "," ou lsrc_T0($g, $q) == ";") { $q = $q + 1 }
+          sinon { $enc = 0 }
+        }
+      }
+      si (lsrc_T0($g, $q) == "}") { $q = $q + 1 }
+      $sa = longueur($al)
+      $u2 = 1
+      tant_que ($u2 <= $nc) {
+        joindre($al, $col[$u2])
+        $u2 = $u2 + 1
+      }
+      $e = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "strct", $snom, "", -1, -1, $sa, $nc, $lb)
+    }
     sinon { $ok = 0 }
   }
   # ══════════════════ TRANSFORMATEUR `->` ══════════════════
@@ -1274,6 +1416,22 @@ fn lsrc_unai($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entie
     $r = lsrc_unai($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
     $lf = lsrc_GL0($gl, $p)
     $e = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "sfact", "", "", entier(lsrc_NOD($r)), -1, 0, 0, $lf)
+    retour chaine(lsrc_SEPR($r)) + "|" + chaine($e)
+  }
+  # @$x : adresse ; *$p : déréférencement. Ces deux préfixes n'existaient
+  # dans aucune expression ( @ ne servait qu'à la boucle en instruction,
+  # * qu'à la multiplication binaire ) : aucune expression valide ne change
+  # de sens.
+  si ($t == "@") {
+    $r = lsrc_unai($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
+    $lf = lsrc_GL0($gl, $p)
+    $e = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "adr", "", "", entier(lsrc_NOD($r)), -1, 0, 0, $lf)
+    retour chaine(lsrc_SEPR($r)) + "|" + chaine($e)
+  }
+  si ($t == "*") {
+    $r = lsrc_unai($g, $x, $gl, $p + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
+    $lf = lsrc_GL0($gl, $p)
+    $e = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "deref", "", "", entier(lsrc_NOD($r)), -1, 0, 0, $lf)
     retour chaine(lsrc_SEPR($r)) + "|" + chaine($e)
   }
   $r = lsrc_post($g, $x, $gl, $p, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
@@ -1567,8 +1725,23 @@ fn lsrc_instruction($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p
     retour chaine(lsrc_SEPR($r)) + "|" + chaine($i)
   }
   $r = lsrc_expr1($g, $x, $gl, $p, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
-  $i = lsrc_inoeud7($ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, "expr", "", entier(lsrc_NOD($r)), -1, "", "", $l)
-  retour chaine(lsrc_SEPR($r)) + "|" + chaine($i)
+  $q = lsrc_SEPR($r)
+  $nd = entier(lsrc_NOD($r))
+  # Affectation à travers une lvalue bas niveau : $p.champ = v et *$p = v.
+  # La forme simple `$x = v` est déjà traitée plus haut.
+  si (lsrc_T0($g, $q) == "=" et ($k[$nd] == "champ" ou $k[$nd] == "deref")) {
+    $rv = lsrc_expr1($g, $x, $gl, $q + 1, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al)
+    $q = lsrc_SEPR($rv)
+    $iv = entier(lsrc_NOD($rv))
+    si ($k[$nd] == "champ") {
+      $i = lsrc_inoeud7($ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, "echamp", $tx[$nd], $a[$nd], $iv, "", "", $l)
+    } sinon {
+      $i = lsrc_inoeud7($ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, "ederef", "", $a[$nd], $iv, "", "", $l)
+    }
+    retour chaine($q) + "|" + chaine($i)
+  }
+  $i = lsrc_inoeud7($ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, "expr", "", $nd, -1, "", "", $l)
+  retour chaine($q) + "|" + chaine($i)
 }
 
 fn lsrc_bloc($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entier,
@@ -1694,6 +1867,45 @@ fn lsrc_def_fn($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: ent
   joindre($fret, $ret)
   $corps = lsrc_rnat_flat($corps)
   joindre($fcorps, $corps)
+  joindre($fligne, $lf)
+  retour chaine($q) + "|" + $nom
+}
+
+# `structure Nom { champ: type, ... }` : enregistrée comme pseudo-fonction
+# (voir sc_index). Aucun code n'est émis : c'est une information de
+# compilation, lue par le vérificateur et l'abaisseur RIR.
+fn lsrc_def_structure($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entier,
+                $fnoms: liste<chaine>, $fext: liste<chaine>, $fparams: liste<chaine>,
+                $fret: liste<chaine>, $fcorps: liste<chaine>, $fligne: liste<entier>) -> chaine {
+  $lf = lsrc_GL0($gl, $p)
+  $q = $p + 1
+  $rn = lsrc_nomid($g, $x, $q)
+  $q = lsrc_SEPR($rn)
+  $nom = lsrc_NOD($rn)
+  $champs = ""
+  si (lsrc_T0($g, $q) == "{") { $q = $q + 1 }
+  $fin = 0
+  tant_que ($fin == 0) {
+    si (lsrc_T0($g, $q) == "}" ou lsrc_T0($g, $q) == "eof") { $fin = 1 }
+    sinon {
+      $rc = lsrc_nomid($g, $x, $q)
+      $q = lsrc_SEPR($rc)
+      $cn = lsrc_NOD($rc)
+      si (lsrc_T0($g, $q) == ":") { $q = $q + 1 }
+      $rt = lsrc_typex($g, $x, $q)
+      $q = lsrc_SEPR($rt)
+      $ct = lsrc_NOD($rt)
+      si ($champs != "") { $champs = $champs + ";" }
+      $champs = $champs + $cn + "|" + $ct
+      si (lsrc_T0($g, $q) == "," ou lsrc_T0($g, $q) == ";") { $q = $q + 1 }
+    }
+  }
+  si (lsrc_T0($g, $q) == "}") { $q = $q + 1 }
+  joindre($fnoms, "@structure:" + $nom)
+  joindre($fext, "1")
+  joindre($fparams, $champs)
+  joindre($fret, "vide|vide")
+  joindre($fcorps, "")
   joindre($fligne, $lf)
   retour chaine($q) + "|" + $nom
 }
@@ -2211,6 +2423,118 @@ fn lsrc_ce_raw($i: entier,
   si ($kd == "bin") { retour lsrc_check_bin($i, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                                         $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret,
                                         $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt) }
+  # ── bas niveau : structures, champs, adresses, déréférencement ─────────
+  si ($kd == "cnom") {
+    lsrc_signaler($lg0, "Nom de champ employé comme expression", $err)
+    retour "vide|vide"
+  }
+  si ($kd == "strct") {
+    $sx_snom = $tx[$i]
+    $sx_six = sc_index($sx_snom, $fnoms)
+    si ($sx_six == 0) {
+      lsrc_signaler($lg0, "Structure '" + $sx_snom + "' inconnue", $err)
+      retour "vide|vide"
+    }
+    $sx_sa = $as[$i]
+    $sx_nb = $ac[$i]
+    $sx_j = 0
+    tant_que ($sx_j < $sx_nb) {
+      $sx_jn = $al[$sx_sa + $sx_j]
+      $sx_jv = $al[$sx_sa + $sx_j + 1]
+      $sx_cn = $tx[$sx_jn]
+      $sx_off = sc_champ_off($sx_cn, $sx_six, $fparams)
+      si ($sx_off < 0) {
+        lsrc_signaler($lg0, "Champ '" + $sx_cn + "' absent de la structure " + $sx_snom, $err)
+      } sinon {
+        $sx_d = 0
+        tant_que ($sx_d < $sx_j) {
+          si ($tx[$al[$sx_sa + $sx_d]] == $sx_cn) {
+            lsrc_signaler($lg0, "Champ '" + $sx_cn + "' fourni deux fois", $err)
+          }
+          $sx_d = $sx_d + 2
+        }
+        $sx_tv = lsrc_check_expr($sx_jv, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                    $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+        $sx_tatt = sc_champ_type($sx_cn, $sx_six, $fparams)
+        si (non sc_compat($sx_tv, $sx_tatt, $fnoms) et lsrc_BASE($sx_tv) != "?" et lsrc_BASE($sx_tatt) != "?") {
+          $sx_numok = lsrc_estnum($sx_tv) et lsrc_estnum($sx_tatt)
+          si (non($sx_numok et lsrc_promote($sx_tv, $sx_tatt) == $sx_tatt)) {
+            lsrc_signaler($lg0, "Champ '" + $sx_cn + "' de " + $sx_snom + " : " + lsrc_nomty($sx_tv) + " reçu, " + lsrc_nomty($sx_tatt) + " attendu", $err)
+          }
+        }
+      }
+      $sx_j = $sx_j + 2
+    }
+    $sx_nch = sc_taille($sx_six, $fparams)
+    $sx_c = 1
+    tant_que ($sx_c <= $sx_nch) {
+      $sx_ent = lsrc_piece($fparams[$sx_six], 59, $sx_c)
+      $sx_pp = lsrc_premier_pipe($sx_ent)
+      $sx_cnom = sous_chaine($sx_ent, 0, $sx_pp)
+      $sx_vu = 0
+      $sx_d = 0
+      tant_que ($sx_d < $sx_nb) {
+        si ($tx[$al[$sx_sa + $sx_d]] == $sx_cnom) { $sx_vu = 1 }
+        $sx_d = $sx_d + 2
+      }
+      si ($sx_vu == 0) { lsrc_signaler($lg0, "Champ '" + $sx_cnom + "' manquant dans le littéral " + $sx_snom, $err) }
+      $sx_c = $sx_c + 1
+    }
+    retour "pointeur|" + $sx_snom
+  }
+  si ($kd == "champ") {
+    $sx_tb = lsrc_check_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                    $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+    $sx_bn = lsrc_BASE($sx_tb)
+    $sx_snom = $sx_bn
+    si ($sx_bn == "pointeur") { $sx_snom = lsrc_ELTT($sx_tb) }
+    $sx_six = sc_index($sx_snom, $fnoms)
+    si ($sx_six == 0) {
+      lsrc_signaler($lg0, "Accès au champ '" + $tx[$i] + "' sur un " + lsrc_nomty($sx_tb) + " : structure attendue", $err)
+      retour "vide|vide"
+    }
+    $sx_ct = sc_champ_type($tx[$i], $sx_six, $fparams)
+    si ($sx_ct == "") {
+      lsrc_signaler($lg0, "Champ '" + $tx[$i] + "' absent de la structure " + $sx_snom, $err)
+      retour "vide|vide"
+    }
+    retour $sx_ct
+  }
+  si ($kd == "adr") {
+    $sx_cible = $a[$i]
+    si ($k[$sx_cible] == "champ") {
+      $sx_tc = lsrc_check_expr($sx_cible, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                      $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+      $sx_bn = lsrc_BASE($sx_tc)
+      si (sc_est($sx_bn, $fnoms) ou $sx_bn == "pointeur") {
+        lsrc_signaler($lg0, "Adresse d'un champ " + lsrc_nomty($sx_tc) + " non supportée en v1 (la valeur EST déjà une référence)", $err)
+        retour "vide|vide"
+      }
+      retour "pointeur|" + $sx_bn
+    }
+    $sx_tv = lsrc_check_expr($sx_cible, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                    $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+    $sx_bn = lsrc_BASE($sx_tv)
+    si ($sx_bn == "pointeur" et sc_est(lsrc_ELTT($sx_tv), $fnoms)) { retour $sx_tv }
+    si (sc_est($sx_bn, $fnoms)) { retour "pointeur|" + $sx_bn }
+    lsrc_signaler($lg0, "Adresse d'un " + lsrc_nomty($sx_tv) + " non supportée : les scalaires Rose sont des liaisons immuables ; adressez une structure ou un champ", $err)
+    retour "vide|vide"
+  }
+  si ($kd == "deref") {
+    $sx_tp = lsrc_check_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                    $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+    si (lsrc_BASE($sx_tp) == "?") { retour "?|vide" }
+    si (lsrc_BASE($sx_tp) != "pointeur") {
+      lsrc_signaler($lg0, "Déréférencement d'un " + lsrc_nomty($sx_tp) + ", pointeur attendu", $err)
+      retour "vide|vide"
+    }
+    $sx_el = lsrc_ELTT($sx_tp)
+    si (sc_est($sx_el, $fnoms)) {
+      lsrc_signaler($lg0, "Déréférencement d'un pointeur de structure non supporté : une structure EST déjà une référence", $err)
+      retour "vide|vide"
+    }
+    retour $sx_el + "|vide"
+  }
   si ($kd == "app") { retour lsrc_check_appel($i, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                                           $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret,
                                           $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt) }
@@ -2234,6 +2558,32 @@ fn lsrc_check_bin($i: entier,
   $td = lsrc_check_expr($b[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                    $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
   si (longueur($err) > 1) { retour "vide|vide" }
+  # ── pointeurs : arithmétique explicite seulement ──────────────────────
+  $pb_g = lsrc_BASE($tg)
+  $pb_d = lsrc_BASE($td)
+  si ($pb_g == "pointeur" ou $pb_d == "pointeur") {
+    si ($op == "+") {
+      si ($pb_g == "pointeur" et $pb_d == "pointeur") {
+        lsrc_signaler($lg0, "Addition de deux pointeurs interdite", $err)
+        retour "vide|vide"
+      }
+      si ($pb_g == "pointeur" et ($pb_d == "entier" ou $pb_d == "?")) { retour $tg }
+      si ($pb_d == "pointeur" et ($pb_g == "entier" ou $pb_g == "?")) { retour $td }
+    }
+    si ($op == "-") {
+      si ($pb_g == "pointeur" et ($pb_d == "entier" ou $pb_d == "?")) { retour $tg }
+      si ($pb_g == "pointeur" et $pb_d == "pointeur") { retour "entier|vide" }
+    }
+    si ($op == "==" ou $op == "!=") { retour "booleen|vide" }
+    lsrc_signaler($lg0, "Opération '" + $op + "' interdite sur un pointeur", $err)
+    retour "vide|vide"
+  }
+  # une valeur de structure n'est pas un nombre
+  si (sc_est($pb_g, $fnoms) ou sc_est($pb_d, $fnoms)) {
+    si ($op == "==" ou $op == "!=") { retour "booleen|vide" }
+    lsrc_signaler($lg0, "Opération '" + $op + "' interdite sur une structure", $err)
+    retour "vide|vide"
+  }
   si ($op == "et" ou $op == "ou") {
     si (lsrc_BASE($tg) != "booleen") {
       lsrc_signaler($lg0, "La condition de et/ou doit être booléenne, trouvé " + lsrc_nomty($tg), $err)
@@ -2430,6 +2780,12 @@ fn lsrc_std_sig($nom: chaine) -> chaine {
   si ($nom == "octets") { retour "tampon|chaine" }
   si ($nom == "tampon_case") { retour "entier|tampon,entier" }
   si ($nom == "tampon_pose") { retour "vide|tampon,entier,entier" }
+  # Tas bas niveau (pointeurs/structures) : API unsafe explicite.
+  si ($nom == "tas_allouer") { retour "?|entier" }
+  si ($nom == "tas_lire") { retour "?|tout" }
+  si ($nom == "tas_ecrire") { retour "?|tout,tout" }
+  si ($nom == "tas_case_lire") { retour "?|tout,entier" }
+  si ($nom == "tas_case_ecrire") { retour "?|tout,entier,tout" }
   si ($nom == "remplir_hasard") { retour "vide|tampon,tampon" }
   si ($nom == "remplir_hasard_philox") { retour "vide|tampon,tampon,entier" }
   si ($nom == "re" ou $nom == "im" ou $nom == "arg" ou $nom == "modulus") { retour "flottant|complexe" }
@@ -2531,7 +2887,7 @@ fn lsrc_vargs($i: entier, $codes: chaine, $nom: chaine,
     }
     sinon si ($code == "liste_elt") {
       $tolere = 0
-      si ($a_elt == 1 et lsrc_BASE($t_elt) != "vide" et $ta != $t_elt) {
+      si ($a_elt == 1 et lsrc_BASE($t_elt) != "vide" et $ta != $t_elt et non sc_compat($ta, $t_elt, $fnoms)) {
         si (lsrc_estnum($ta) et lsrc_estnum($t_elt) et lsrc_promote($ta, $t_elt) == $t_elt) { $tolere = 1 }
         si ($tolere == 0) {
           lsrc_signaler($lg[$i], $nom + ": élément " + lsrc_nomty($ta) + " ne correspond pas à la liste " + lsrc_nomty($t_elt), $err)
@@ -2659,7 +3015,7 @@ fn lsrc_check_appel($i: entier,
           $entc = lsrc_piece($psc, 59, $jc)
           $tatt = sous_chaine($entc, lsrc_premier_pipe($entc) + 1, longueur($entc))
           $targ = $ta_types[$jc]
-          si (lsrc_BASE($tatt) != "?" et $targ != $tatt) {
+          si (lsrc_BASE($tatt) != "?" et $targ != $tatt et non sc_compat($targ, $tatt, $fnoms)) {
             $numok = lsrc_estnum($targ) et lsrc_estnum($tatt) et lsrc_BASE($targ) != "complexe" et lsrc_BASE($tatt) != "complexe"
             si (non($numok et lsrc_promote($targ, $tatt) == $tatt)) { $okc = 0 }
           }
@@ -2696,7 +3052,7 @@ fn lsrc_check_appel($i: entier,
         $t_att = sous_chaine($ent, lsrc_premier_pipe($ent) + 1, longueur($ent))
         $bad = 0
         si (lsrc_BASE($ta) == "?") { $ta = $t_att }
-        si ($ta != $t_att) {
+        si ($ta != $t_att et non sc_compat($ta, $t_att, $fnoms)) {
           # front.rs:2157 — un paramètre sans annotation (Dyn) accepte tout.
           si (lsrc_BASE($t_att) != "?") {
             # est_numerique du moteur EXCLUT les complexes : aucune promotion
@@ -2827,7 +3183,7 @@ fn lsrc_check_instr($i: entier,
       # front.rs:1589 — Dyn de part ou d'autre : affectation laissée passer.
       si ($be == "valeur" ou $bt == "valeur" ou $be == "?" ou $bt == "?") { $domaine_ok = 1 }
       sinon si ($bt == "entier" et $be == "rationnel") { $domaine_ok = 1 }
-      sinon si ($t != $ex) {
+      sinon si ($t != $ex et non sc_compat($t, $ex, $fnoms)) {
         $domaine_ok = 0
         si (lsrc_promote($t, $ex) == $ex et lsrc_estnum($t) et lsrc_estnum($ex)) { $domaine_ok = 1 }
         si ($domaine_ok == 0) {
@@ -2838,6 +3194,56 @@ fn lsrc_check_instr($i: entier,
     }
     lsrc_reserver($nom, $lg0, $err)
     lsrc_env_put($nom, $cible, $vn, $vt)
+    retour 0
+  }
+  # ── bas niveau : écriture dans un champ ou par déréférencement ────────
+  si ($kd == "echamp") {
+    $bq_tb = lsrc_check_expr($ie[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                    $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+    $bq_bn = lsrc_BASE($bq_tb)
+    $bq_snom = $bq_bn
+    si ($bq_bn == "pointeur") { $bq_snom = lsrc_ELTT($bq_tb) }
+    $bq_six = sc_index($bq_snom, $fnoms)
+    si ($bq_six == 0) {
+      lsrc_signaler($lg0, "Affectation du champ '" + $ino[$i] + "' sur un " + lsrc_nomty($bq_tb) + " : structure attendue", $err)
+      retour 0
+    }
+    $bq_tatt = sc_champ_type($ino[$i], $bq_six, $fparams)
+    si ($bq_tatt == "") {
+      lsrc_signaler($lg0, "Champ '" + $ino[$i] + "' absent de la structure " + $bq_snom, $err)
+      retour 0
+    }
+    $bq_tv = lsrc_check_expr($ie2[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                    $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+    si (non sc_compat($bq_tv, $bq_tatt, $fnoms) et lsrc_BASE($bq_tv) != "?" et lsrc_BASE($bq_tatt) != "?") {
+      $bq_numok = lsrc_estnum($bq_tv) et lsrc_estnum($bq_tatt)
+      si (non($bq_numok et lsrc_promote($bq_tv, $bq_tatt) == $bq_tatt)) {
+        lsrc_signaler($lg0, "Champ '" + $ino[$i] + "' : " + lsrc_nomty($bq_tv) + " reçu, " + lsrc_nomty($bq_tatt) + " attendu", $err)
+      }
+    }
+    retour 0
+  }
+  si ($kd == "ederef") {
+    $bq_tp = lsrc_check_expr($ie[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                    $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+    si (lsrc_BASE($bq_tp) != "pointeur") {
+      lsrc_signaler($lg0, "Écriture par déréférencement d'un " + lsrc_nomty($bq_tp) + ", pointeur attendu", $err)
+      retour 0
+    }
+    $bq_el = lsrc_ELTT($bq_tp)
+    si (sc_est($bq_el, $fnoms)) {
+      lsrc_signaler($lg0, "Écriture par déréférencement d'un pointeur de structure non supportée", $err)
+      retour 0
+    }
+    $bq_tv = lsrc_check_expr($ie2[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                    $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+    $bq_tatt = $bq_el + "|vide"
+    si (non sc_compat($bq_tv, $bq_tatt, $fnoms) et lsrc_BASE($bq_tv) != "?" et lsrc_BASE($bq_tatt) != "?") {
+      $bq_numok = lsrc_estnum($bq_tv) et lsrc_estnum($bq_tatt)
+      si (non($bq_numok et lsrc_promote($bq_tv, $bq_tatt) == $bq_tatt)) {
+        lsrc_signaler($lg0, "Écriture par déréférencement : " + lsrc_nomty($bq_tv) + " reçu, " + lsrc_nomty($bq_tatt) + " attendu", $err)
+      }
+    }
     retour 0
   }
   si ($kd == "si") {
@@ -2915,7 +3321,7 @@ fn lsrc_check_instr($i: entier,
       # valeur DYNAMIQUE (paramètre non annoté, appel de valeur…) : le type
       # réel n'est connu qu'à l'exécution, on ne peut pas le prouver ici.
       sinon si (lsrc_BASE($t) == "?") { $bad = 0 }
-      sinon si ($t != $ra) {
+      sinon si ($t != $ra et non sc_compat($t, $ra, $fnoms)) {
         si (non(lsrc_estnum($t) et lsrc_estnum($ra) et lsrc_promote($t, $ra) == $ra)) { $bad = 1 }
       }
       si ($bad == 1) {
@@ -3222,7 +3628,9 @@ fn lsrc_em_ast_expr($i: entier,
               $k: liste<chaine>, $tx: liste<chaine>, $tf: liste<chaine>,
               $a: liste<entier>, $b: liste<entier>, $as: liste<entier>, $ac: liste<entier>,
               $lg: liste<entier>, $al: liste<entier>,
-              $foi: liste<entier>, $fot: liste<chaine>, $fof: liste<chaine>) -> chaine {
+              $foi: liste<entier>, $fot: liste<chaine>, $fof: liste<chaine>,
+              $fnoms: liste<chaine>, $fparams: liste<chaine>,
+              $tni: liste<entier>, $tnt: liste<chaine>) -> chaine {
   $vue = lsrc_entree($i, $foi, $fot, $fof)
   $kd = $k[$i]
   $op0 = $tx[$i]
@@ -3266,7 +3674,7 @@ fn lsrc_em_ast_expr($i: entier,
   si ($kd == "cvto_refus") { retour "(s \"" + lsrc_ast_echapper("ERREUR cvto: " + $txt) + "\")" }
   # CVTO : délégation à la MÊME primitive que le noyau cvto(element, type).
   si ($kd == "cvto") {
-    $enf = lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+    $enf = lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
     si ($txt == "entier" ou $txt == "flottant" ou $txt == "chaine" ou $txt == "partie_entiere") {
       retour "(app " + $txt + " " + $enf + ")"
     }
@@ -3281,17 +3689,98 @@ fn lsrc_em_ast_expr($i: entier,
   }
   si ($kd == "v") { retour "(v " + $txt + ")" }
   si ($kd == "idx") {
-    retour "(idx " + lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof) +
-           " " + lsrc_em_ast_expr($b[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof) + ")"
+    retour "(idx " + lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt) +
+           " " + lsrc_em_ast_expr($b[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt) + ")"
+  }
+  # ── bas niveau : structures, champs, adresses, déréférencement ────────
+  # Toute la mémoire passe par cinq primitives (tas_*) : aucun opcode RIR
+  # nouveau, donc tous les backends qui savent déjà émettre un appel les
+  # exécutent (G5 inclus).
+  si ($kd == "strct") {
+    $ar_sa = $as[$i]
+    $ar_nb = $ac[$i]
+    $ar_six = sc_index($txt, $fnoms)
+    # allocation du bloc : une cellule par champ
+    $ar_acc = "(app tas_allouer (n " + chaine($ar_nb div 2) + "))"
+    $ar_j = 0
+    tant_que ($ar_j < $ar_nb) {
+      $ar_jn = $al[$ar_sa + $ar_j]
+      $ar_jv = $al[$ar_sa + $ar_j + 1]
+      $ar_off = sc_champ_off($tx[$ar_jn], $ar_six, $fparams)
+      si ($ar_off < 0) { $ar_off = 0 }
+      $ar_vv = lsrc_em_ast_expr($ar_jv, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+      # chaque écriture rend le bloc : le littéral entier est UNE expression
+      $ar_acc = "(app tas_case_ecrire " + $ar_acc + " (n " + chaine($ar_off) + ") " + $ar_vv + ")"
+      $ar_j = $ar_j + 2
+    }
+    retour $ar_acc
+  }
+  si ($kd == "champ") {
+    $ar_base = $a[$i]
+    $ar_tb = lsrc_own($ar_base, $k, $tx, $tf, $foi, $fot, $fof, $tni, $tnt)
+    $ar_snom = lsrc_BASE($ar_tb)
+    si ($ar_snom == "pointeur") { $ar_snom = lsrc_ELTT($ar_tb) }
+    $ar_six = sc_index($ar_snom, $fnoms)
+    $ar_off = sc_champ_off($txt, $ar_six, $fparams)
+    si ($ar_off < 0) { $ar_off = 0 }
+    $ar_eb = lsrc_em_ast_expr($ar_base, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+    retour "(app tas_case_lire " + $ar_eb + " (n " + chaine($ar_off) + "))"
+  }
+  si ($kd == "deref") {
+    $ar_ep = lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+    retour "(app tas_lire " + $ar_ep + ")"
+  }
+  si ($kd == "adr") {
+    $ar_c = $a[$i]
+    si ($k[$ar_c] == "champ") {
+      # adresse d'un champ = adresse du bloc + décalage (jamais de lecture)
+      $ar_base = $a[$ar_c]
+      $ar_tb = lsrc_own($ar_base, $k, $tx, $tf, $foi, $fot, $fof, $tni, $tnt)
+      $ar_snom = lsrc_BASE($ar_tb)
+      si ($ar_snom == "pointeur") { $ar_snom = lsrc_ELTT($ar_tb) }
+      $ar_six = sc_index($ar_snom, $fnoms)
+      $ar_off = sc_champ_off($tx[$ar_c], $ar_six, $fparams)
+      $ar_eb = lsrc_em_ast_expr($ar_base, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+      si ($ar_off <= 0) { retour $ar_eb }
+      retour "(bin + " + $ar_eb + " (n " + chaine($ar_off) + "))"
+    }
+    # variable : une structure/un pointeur EST déjà une adresse
+    retour lsrc_em_ast_expr($ar_c, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+  }
+  # arithmétique de pointeur : + / - avancent d'ÉLÉMENTS du type pointé.
+  si ($kd == "bin" et ($op0 == "+" ou $op0 == "-")) {
+    $ar_tg = lsrc_own($a[$i], $k, $tx, $tf, $foi, $fot, $fof, $tni, $tnt)
+    $ar_td = lsrc_own($b[$i], $k, $tx, $tf, $foi, $fot, $fof, $tni, $tnt)
+    si (lsrc_BASE($ar_tg) == "pointeur" ou lsrc_BASE($ar_td) == "pointeur") {
+      $ar_tp = $ar_tg
+      si (lsrc_BASE($ar_tg) != "pointeur") { $ar_tp = $ar_td }
+      $ar_el = lsrc_ELTT($ar_tp)
+      $ar_six = sc_index($ar_el, $fnoms)
+      $ar_taille = 1
+      si ($ar_six > 0) { $ar_taille = sc_taille($ar_six, $fparams) }
+      $ar_ea = lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+      $ar_eb = lsrc_em_ast_expr($b[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+      # distance entre pointeurs : en éléments
+      si ($op0 == "-" et lsrc_BASE($ar_tg) == "pointeur" et lsrc_BASE($ar_td) == "pointeur") {
+        $ar_d = "(bin - " + $ar_ea + " " + $ar_eb + ")"
+        si ($ar_taille > 1) { $ar_d = "(bin div " + $ar_d + " (n " + chaine($ar_taille) + "))" }
+        retour $ar_d
+      }
+      $ar_ep = $ar_ea
+      $ar_en = $ar_eb
+      si (lsrc_BASE($ar_tg) != "pointeur") { $ar_ep = $ar_eb; $ar_en = $ar_ea }
+      si ($ar_taille > 1) { $ar_en = "(bin * " + $ar_en + " (n " + chaine($ar_taille) + "))" }
+      retour "(bin " + $op0 + " " + $ar_ep + " " + $ar_en + ")"
+    }
   }
   si ($kd == "bin") {
     retour "(bin " + $op0 + " " +
-           lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof) + " " +
-           lsrc_em_ast_expr($b[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof) + ")"
+           lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt) + " " +
+           lsrc_em_ast_expr($b[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt) + ")"
   }
   si ($kd == "uni") {
     retour "(uni " + $op0 + " " +
-           lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof) + ")"
+           lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt) + ")"
   }
   si ($kd == "fac" ou $kd == "prim" ou $kd == "term" ou $kd == "super" ou $kd == "sfact" ou $kd == "mfact") {
     $nomf = "fact"
@@ -3299,7 +3788,7 @@ fn lsrc_em_ast_expr($i: entier,
     si ($kd == "term") { $nomf = "term" }
     si ($kd == "super") { $nomf = "super" }
     si ($kd == "sfact") { $nomf = "sfact" }
-    $enf = lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+    $enf = lsrc_em_ast_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
     si ($kd == "mfact") { retour "(mfact " + $txt + " " + $enf + ")" }
     retour "(" + $nomf + " " + $enf + ")"
   }
@@ -3310,7 +3799,7 @@ fn lsrc_em_ast_expr($i: entier,
     $nb = $ac[$i]
     $j = 0
     tant_que ($j < $nb) {
-      $e = $e + " " + lsrc_em_ast_expr($al[$sa + $j], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+      $e = $e + " " + lsrc_em_ast_expr($al[$sa + $j], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
       $j = $j + 1
     }
     retour $e + ")"
@@ -3318,12 +3807,12 @@ fn lsrc_em_ast_expr($i: entier,
   si ($kd == "app") {
     si ($txt == "$") {
       # Appel d'une valeur : `(app (v f) args…)` ; b[i] = nœud calleur.
-      $ed = "(app " + lsrc_em_ast_expr($b[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+      $ed = "(app " + lsrc_em_ast_expr($b[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
       $sa = $as[$i]
       $nb = $ac[$i]
       $j = 0
       tant_que ($j < $nb) {
-        $ed = $ed + " " + lsrc_em_ast_expr($al[$sa + $j], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+        $ed = $ed + " " + lsrc_em_ast_expr($al[$sa + $j], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
         $j = $j + 1
       }
       retour $ed + ")"
@@ -3337,7 +3826,7 @@ fn lsrc_em_ast_expr($i: entier,
     $nb = $ac[$i]
     $j = 0
     tant_que ($j < $nb) {
-      $e = $e + " " + lsrc_em_ast_expr($al[$sa + $j], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+      $e = $e + " " + lsrc_em_ast_expr($al[$sa + $j], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
       $j = $j + 1
     }
     retour $e + ")"
@@ -3397,7 +3886,9 @@ fn lsrc_em_abstrait($i: entier,
               $a: liste<entier>, $b: liste<entier>, $as: liste<entier>, $ac: liste<entier>,
               $lg: liste<entier>, $al: liste<entier>,
               $foi: liste<entier>, $fot: liste<chaine>, $fof: liste<chaine>,
-              $sn: liste<chaine>, $connus: liste<chaine>) -> chaine {
+              $sn: liste<chaine>, $connus: liste<chaine>,
+              $fnoms: liste<chaine>, $fparams: liste<chaine>,
+              $tni: liste<entier>, $tnt: liste<chaine>) -> chaine {
   $vue = lsrc_entree($i, $foi, $fot, $fof)
   $kd = $k[$i]
   $op0 = $tx[$i]
@@ -3431,7 +3922,7 @@ fn lsrc_em_abstrait($i: entier,
       $e = "(appel_rir " + $nom
       $j = 0
       tant_que ($j < $nb) {
-        $e = $e + " " + lsrc_em_ast_expr($al[$sa + $j], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+        $e = $e + " " + lsrc_em_ast_expr($al[$sa + $j], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
         $j = $j + 1
       }
       retour $e + ")"
@@ -3461,6 +3952,14 @@ fn lsrc_em_abstrait($i: entier,
   }
   # Binaire : op dans le sous-ensemble, deux opérandes abstractibles
   $ops = "|" + $op0 + "|"
+  # Arithmétique de pointeur : la forme abstraite (bin + slot entier N) ne
+  # porte PAS la mise à l'échelle par la taille de l'élément (elle vit dans
+  # l'émetteur AST). On la refuse ici pour forcer le chemin AST complet.
+  si ($kd == "bin" et ($op0 == "+" ou $op0 == "-")) {
+    $ab_g = lsrc_own($a[$i], $k, $tx, $tf, $foi, $fot, $fof, $tni, $tnt)
+    $ab_d = lsrc_own($b[$i], $k, $tx, $tf, $foi, $fot, $fof, $tni, $tnt)
+    si (lsrc_BASE($ab_g) == "pointeur" ou lsrc_BASE($ab_d) == "pointeur") { retour "" }
+  }
   si ($kd == "bin" et lsrc_contient_ops("|+|-|*|/|%|^|div|<|<=|>|>=|==|!=|et|ou|", $ops)) {
     $g = ""
     $ga = $a[$i]
@@ -3472,7 +3971,7 @@ fn lsrc_em_abstrait($i: entier,
       si (longueur($pga) > 0 et ordre($pga[0]) == 45) { $pga = sous_chaine($pga, 1, longueur($pga)) }
       si ($fga == "1") { $g = "(neg flottant " + lsrc_vers_flottant($pga) + ")" }
       sinon { $g = "(neg entier " + $pga + ")" }
-    } sinon { $g = lsrc_em_abstrait($ga, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus) }
+    } sinon { $g = lsrc_em_abstrait($ga, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus, $fnoms, $fparams, $tni, $tnt) }
     $d = ""
     $gb = $b[$i]
     $vgb = lsrc_entree($gb, $foi, $fot, $fof)
@@ -3483,13 +3982,13 @@ fn lsrc_em_abstrait($i: entier,
       si (longueur($pgb) > 0 et ordre($pgb[0]) == 45) { $pgb = sous_chaine($pgb, 1, longueur($pgb)) }
       si ($fgb == "1") { $d = "(neg flottant " + lsrc_vers_flottant($pgb) + ")" }
       sinon { $d = "(neg entier " + $pgb + ")" }
-    } sinon { $d = lsrc_em_abstrait($gb, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus) }
+    } sinon { $d = lsrc_em_abstrait($gb, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus, $fnoms, $fparams, $tni, $tnt) }
     si ($g != "" et $d != "") { retour "(bin " + $op0 + " " + $g + " " + $d + ")" }
     retour ""
   }
   # Unaire : - → neg, non → non
   si ($kd == "uni") {
-    $g = lsrc_em_abstrait($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus)
+    $g = lsrc_em_abstrait($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus, $fnoms, $fparams, $tni, $tnt)
     si ($g == "") { retour "" }
     si ($op0 == "-") { retour "(neg " + $g + ")" }
     si ($op0 == "non") { retour "(non " + $g + ")" }
@@ -3981,12 +4480,14 @@ fn lsrc_rir_instr($ix: entier, $ipc: entier,
              $ib1: liste<chaine>, $ib2: liste<chaine>, $ilg: liste<entier>,
              $foi: liste<entier>, $fot: liste<chaine>, $fof: liste<chaine>,
              $sn: liste<chaine>, $glst: liste<entier>, $connus: liste<chaine>, $ops: liste<chaine>,
-             $estprincipal: booleen, $dans_pour: booleen) -> entier {
+             $estprincipal: booleen, $dans_pour: booleen,
+             $fnoms: liste<chaine>, $fparams: liste<chaine>,
+             $tni: liste<entier>, $tnt: liste<chaine>) -> entier {
   $kd = $ik[$ix]
   $pc = $ipc
   si ($kd == "aff") {
-    $absres = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus)
-    $ex = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+    $absres = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus, $fnoms, $fparams, $tni, $tnt)
+    $ex = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
     si ($absres != "") {
       lsrc_rir_op("afficher_abstrait " + $absres, $pc, $ops)
     } sinon {
@@ -3995,7 +4496,26 @@ fn lsrc_rir_instr($ix: entier, $ipc: entier,
     retour $pc + 1
   }
   si ($kd == "expr") {
-    lsrc_rir_op("expr " + lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof), $pc, $ops)
+    lsrc_rir_op("expr " + lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt), $pc, $ops)
+    retour $pc + 1
+  }
+  # ── bas niveau : écritures (champ, déréférencement) ──────────────────
+  si ($kd == "echamp") {
+    $ex_b = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+    $ex_v = lsrc_em_ast_expr($ie2[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+    $ex_tb = lsrc_own($ie[$ix], $k, $tx, $tf, $foi, $fot, $fof, $tni, $tnt)
+    $ex_snom = lsrc_BASE($ex_tb)
+    si ($ex_snom == "pointeur") { $ex_snom = lsrc_ELTT($ex_tb) }
+    $ex_six = sc_index($ex_snom, $fnoms)
+    $ex_off = sc_champ_off($ino[$ix], $ex_six, $fparams)
+    si ($ex_off < 0) { $ex_off = 0 }
+    lsrc_rir_op("expr (app tas_case_ecrire " + $ex_b + " (n " + chaine($ex_off) + ") " + $ex_v + ")", $pc, $ops)
+    retour $pc + 1
+  }
+  si ($kd == "ederef") {
+    $ex_p = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+    $ex_v = lsrc_em_ast_expr($ie2[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+    lsrc_rir_op("expr (app tas_ecrire " + $ex_p + " " + $ex_v + ")", $pc, $ops)
     retour $pc + 1
   }
   si ($kd == "affi") {
@@ -4004,8 +4524,8 @@ fn lsrc_rir_instr($ix: entier, $ipc: entier,
     # de « pour » n'est pas declarée globale (mesuré : t_tampon $x slot 3 et
     # $c slot 8 absents de « globaux » dans l'oracle).
     si ($estprincipal et non $dans_pour) { lsrc_marquer_global($rislot, $glst) }
-    $riab = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus)
-    $riex = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+    $riab = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus, $fnoms, $fparams, $tni, $tnt)
+    $riex = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
     si ($riab != "") {
       lsrc_rir_op("affect slot " + chaine($rislot) + " = " + $riab, $pc, $ops)
     } sinon {
@@ -4015,8 +4535,8 @@ fn lsrc_rir_instr($ix: entier, $ipc: entier,
   }
   si ($kd == "retour") {
     si ($ie[$ix] >= 0) {
-      $ab = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus)
-      $ex = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+      $ab = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus, $fnoms, $fparams, $tni, $tnt)
+      $ex = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
       si ($ab != "") { lsrc_rir_op("retour_abstrait " + $ab, $pc, $ops) }
       sinon { lsrc_rir_op("retour " + $ex, $pc, $ops) }
     } sinon {
@@ -4032,38 +4552,38 @@ fn lsrc_rir_instr($ix: entier, $ipc: entier,
   }
   # contrôle de flux : sauts (à patcher)
   si ($kd == "si") {
-    $ab = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus)
-    $ex = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+    $ab = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus, $fnoms, $fparams, $tni, $tnt)
+    $ex = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
     $a_sinon = 0
     si (longueur($ib2[$ix]) > 0) { $a_sinon = 1 }
     si ($a_sinon == 1) {
       si ($ab != "") { lsrc_rir_op("saut_si_faux_abstrait @sinon_" + chaine($ix) + "_ " + $ab, $pc, $ops) }
       sinon { lsrc_rir_op("saut_si_faux @sinon_" + chaine($ix) + "_ " + $ex, $pc, $ops) }
       $pc = $pc + 1
-      $pc = lsrc_rir_corps($ib1[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
+      $pc = lsrc_rir_corps($ib1[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour, $fnoms, $fparams, $tni, $tnt)
       lsrc_rir_op("saut @fin_" + chaine($ix) + "_", $pc, $ops)
       $pc = $pc + 1
       joindre($ops, "@sinon_" + chaine($ix) + "_:")
-      $pc = lsrc_rir_corps($ib2[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
+      $pc = lsrc_rir_corps($ib2[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour, $fnoms, $fparams, $tni, $tnt)
       joindre($ops, "@fin_" + chaine($ix) + "_:")
     } sinon {
       # sans sinon : saut-si-faux vise directement « après », aucun saut final
       si ($ab != "") { lsrc_rir_op("saut_si_faux_abstrait @fin_" + chaine($ix) + "_ " + $ab, $pc, $ops) }
       sinon { lsrc_rir_op("saut_si_faux @fin_" + chaine($ix) + "_ " + $ex, $pc, $ops) }
       $pc = $pc + 1
-      $pc = lsrc_rir_corps($ib1[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
+      $pc = lsrc_rir_corps($ib1[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour, $fnoms, $fparams, $tni, $tnt)
       joindre($ops, "@fin_" + chaine($ix) + "_:")
     }
     retour $pc
   }
   si ($kd == "tq") {
     joindre($ops, "@cond_" + chaine($ix) + "_:")
-    $ab = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus)
-    $ex = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+    $ab = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus, $fnoms, $fparams, $tni, $tnt)
+    $ex = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
     si ($ab != "") { lsrc_rir_op("saut_si_faux_abstrait @fin_" + chaine($ix) + "_ " + $ab, $pc, $ops) }
     sinon { lsrc_rir_op("saut_si_faux @fin_" + chaine($ix) + "_ " + $ex, $pc, $ops) }
     $pc = $pc + 1
-    $pc = lsrc_rir_corps($ib1[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
+    $pc = lsrc_rir_corps($ib1[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour, $fnoms, $fparams, $tni, $tnt)
     lsrc_rir_op("saut @cond_" + chaine($ix) + "_", $pc, $ops)
     $pc = $pc + 1
     joindre($ops, "@fin_" + chaine($ix) + "_:")
@@ -4072,15 +4592,15 @@ fn lsrc_rir_instr($ix: entier, $ipc: entier,
   si ($kd == "pour") {
     $pslot = lsrc_slot_de($ino[$ix], $sn)
     si ($estprincipal et non $dans_pour) { lsrc_marquer_global($pslot, $glst) }
-    $pdebut = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
-    $pab = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus)
+    $pdebut = lsrc_em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+    $pab = lsrc_em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus, $fnoms, $fparams, $tni, $tnt)
     si ($pab != "") { lsrc_rir_op("affect slot " + chaine($pslot) + " = " + $pab, $pc, $ops) }
     sinon { lsrc_rir_op("affect_ast slot " + chaine($pslot) + " = " + $pdebut, $pc, $ops) }
     $pc = $pc + 1
     joindre($ops, "@pcond_" + chaine($ix) + "_:")
     # test : bin < (v var) fin
-    $pfin = lsrc_em_ast_expr($ie2[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
-    $pfab = lsrc_em_abstrait($ie2[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus)
+    $pfin = lsrc_em_ast_expr($ie2[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $fnoms, $fparams, $tni, $tnt)
+    $pfab = lsrc_em_abstrait($ie2[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus, $fnoms, $fparams, $tni, $tnt)
     $pvar = "slot " + chaine($pslot)
     si ($pfab != "") {
       lsrc_rir_op("saut_si_faux_abstrait @pfin_" + chaine($ix) + "_ (bin < " + $pvar + " " + $pfab + ")", $pc, $ops)
@@ -4088,7 +4608,7 @@ fn lsrc_rir_instr($ix: entier, $ipc: entier,
       lsrc_rir_op("saut_si_faux @pfin_" + chaine($ix) + "_ (bin < (v " + $ino[$ix] + ") " + $pfin + ")", $pc, $ops)
     }
     $pc = $pc + 1
-    $pc = lsrc_rir_corps($ib1[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, vrai)
+    $pc = lsrc_rir_corps($ib1[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, vrai, $fnoms, $fparams, $tni, $tnt)
     lsrc_rir_op("affect slot " + chaine($pslot) + " = (bin + slot " + chaine($pslot) + " entier 1)", $pc, $ops)
     $pc = $pc + 1
     lsrc_rir_op("saut @pcond_" + chaine($ix) + "_", $pc, $ops)
@@ -4097,7 +4617,7 @@ fn lsrc_rir_instr($ix: entier, $ipc: entier,
     retour $pc
   }
   si ($kd == "bloc") {
-    retour lsrc_rir_corps($ib1[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
+    retour lsrc_rir_corps($ib1[$ix], $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour, $fnoms, $fparams, $tni, $tnt)
   }
   retour $pc
 }
@@ -4110,7 +4630,9 @@ fn lsrc_rir_corps($cs: chaine, $ipc: entier,
              $ib1: liste<chaine>, $ib2: liste<chaine>, $ilg: liste<entier>,
              $foi: liste<entier>, $fot: liste<chaine>, $fof: liste<chaine>,
              $sn: liste<chaine>, $glst: liste<entier>, $connus: liste<chaine>, $ops: liste<chaine>,
-             $estprincipal: booleen, $dans_pour: booleen) -> entier {
+             $estprincipal: booleen, $dans_pour: booleen,
+             $fnoms: liste<chaine>, $fparams: liste<chaine>,
+             $tni: liste<entier>, $tnt: liste<chaine>) -> entier {
   $pc = $ipc
   $j = 0
   $n = longueur($cs)
@@ -4129,7 +4651,7 @@ fn lsrc_rir_corps($cs: chaine, $ipc: entier,
       si (ordre($w[$p]) == 44) {
         $jj = $j + $p
         si ($jj > $debut) {
-          $pc = lsrc_rir_instr(entier(sous_chaine($cs, $debut, $jj)), $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
+          $pc = lsrc_rir_instr(entier(sous_chaine($cs, $debut, $jj)), $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour, $fnoms, $fparams, $tni, $tnt)
           $debut = $jj + 1
         }
       }
@@ -4138,7 +4660,7 @@ fn lsrc_rir_corps($cs: chaine, $ipc: entier,
     $j = $chb
   }
   si ($debut < $n) {
-    $pc = lsrc_rir_instr(entier(sous_chaine($cs, $debut, $n)), $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour)
+    $pc = lsrc_rir_instr(entier(sous_chaine($cs, $debut, $n)), $pc, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, $dans_pour, $fnoms, $fparams, $tni, $tnt)
   }
   retour $pc
 }
@@ -4256,7 +4778,9 @@ fn lsrc_em_fonction_rir($nom: chaine, $ps: chaine, $ra: chaine, $corps: chaine,
              $ik: liste<chaine>, $ino: liste<chaine>, $ie: liste<entier>, $ie2: liste<entier>,
              $ib1: liste<chaine>, $ib2: liste<chaine>, $ilg: liste<entier>,
              $foi: liste<entier>, $fot: liste<chaine>, $fof: liste<chaine>,
-             $connus: liste<chaine>, $outl: liste<chaine>) {
+             $connus: liste<chaine>, $outl: liste<chaine>,
+             $fnoms: liste<chaine>, $fparams: liste<chaine>,
+             $tni: liste<entier>, $tnt: liste<chaine>) {
   $sn = [""]
   $glst = [0]   # sentinelle (0 au lieu de -1 : évite un repli de -1 fragile)
   # paramètres d'abord
@@ -4270,7 +4794,7 @@ fn lsrc_em_fonction_rir($nom: chaine, $ps: chaine, $ra: chaine, $corps: chaine,
     $u = $u + 1
   }
   $ops = [""]
-  $pc = lsrc_rir_corps($corps, 0, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, faux)
+  $pc = lsrc_rir_corps($corps, 0, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, $foi, $fot, $fof, $sn, $glst, $connus, $ops, $estprincipal, faux, $fnoms, $fparams, $tni, $tnt)
   $ops = lsrc_rir_patcher($ops)
   # patch des marqueurs : d'abord retirer les lignes marqueurs, noter leur cible
   # (les marqueurs sont émis avec un numéro séquentiel dans $ops).
@@ -4736,6 +5260,10 @@ tant_que (lsrc_T0($gen, $p) != "eof") {
                 $fnoms, $fext, $fparams, $fret, $fcorps, $fligne)
     $p = lsrc_SEPR($r)
   }
+  sinon si (lsrc_EMOT($gen, $x, $p, "structure") et lsrc_T0($gen, $p + 2) == "{") {
+    $r = lsrc_def_structure($gen, $x, $gl, $p, $fnoms, $fext, $fparams, $fret, $fcorps, $fligne)
+    $p = lsrc_SEPR($r)
+  }
   sinon {
     $r = lsrc_instruction($gen, $x, $gl, $p, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                       $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg)
@@ -4866,7 +5394,11 @@ $w = 1
 tant_que ($w < longueur($ordre)) {
   si (longueur($err) == 1) {
     $ix = $ordre[$w]
-    si ($fext[$ix] != "") {
+    # Une déclaration de structure est une information de compilation :
+    # pas de paramètres à réserver, pas de corps à vérifier.
+    si (sous_chaine($fnoms[$ix], 0, 11) == "@structure:") {
+    }
+    sinon si ($fext[$ix] != "") {
       $ps = $fparams[$ix]
       $np = lsrc_nb_pieces($ps, 59)
       $u = 1
@@ -4938,20 +5470,22 @@ si (longueur($err) == 1) {
   $w = 1
   tant_que ($w < longueur($ordre)) {
     $ix = $ordre[$w]
-    si ($fext[$ix] == "") {
-      lsrc_em_fonction_rir($fnoms[$ix], $fparams[$ix], $fret[$ix], $fcorps[$ix], faux,
-                  $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
-                  $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg,
-                  $foi, $fot, $fof, $connus, $outl)
-    } sinon {
-      joindre($outl, "fonction " + $fnoms[$ix] + " (sans RIR)")
+    si (sous_chaine($fnoms[$ix], 0, 11) != "@structure:") {
+      si ($fext[$ix] == "") {
+        lsrc_em_fonction_rir($fnoms[$ix], $fparams[$ix], $fret[$ix], $fcorps[$ix], faux,
+                    $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                    $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg,
+                    $foi, $fot, $fof, $connus, $outl, $fnoms, $fparams, $tni, $tnt)
+      } sinon {
+        joindre($outl, "fonction " + $fnoms[$ix] + " (sans RIR)")
+      }
     }
     $w = $w + 1
   }
   lsrc_em_fonction_rir("$principal", "", "vide|vide", $topb, vrai,
               $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
               $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg,
-              $foi, $fot, $fof, $connus, $outl)
+              $foi, $fot, $fof, $connus, $outl, $fnoms, $fparams, $tni, $tnt)
 }
 si (longueur($err) > 1) { retour "ERR|" + $err[1] }
 retour "OK|" + lsrc_rnat_join_nl($outl, 1, longueur($outl))
@@ -7340,6 +7874,12 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
         rev_refuser("I/O externe non suivie : " + $name + "(\"" + $chemin + "\") — déclarez rev_suivre(\"" + $chemin + "\")"); retour "v:"
       }
     }
+    # Le tas bas niveau n'est pas journalisé : refus explicite plutôt qu'un
+    # retour en arrière faux.
+    si ($name == "tas_allouer" ou $name == "tas_lire" ou $name == "tas_ecrire"
+        ou $name == "tas_case_lire" ou $name == "tas_case_ecrire") {
+      rev_refuser("mémoire bas niveau : " + $name + "() n'est pas journalisée"); retour "v:"
+    }
   }
   si ($name == "inverser" ou $name == "revenir_en_arriere" ou $name == "rev_inverser") { retour vi("1") }
   si ($name == "rev_activer") { retour vi("1") }
@@ -7352,6 +7892,61 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
   }
   si ($name == "rev_etat_canonique") { retour vs("") }
   $n = longueur($a) - 1
+  # ── TAS BAS NIVEAU (pointeurs/structures) : API unsafe explicite ──────
+  # adresses = indices de cellules (0 = nul) ; aucune libération.
+  si ($name == "tas_allouer") {
+    si ($n < 1) { retour vi("0") }
+    $tas_n = entier(val_str($a[1]))
+    si ($tas_n <= 0) { retour vi("0") }
+    $tas_cur = 1
+    # La valeur rangée dans une table du MOTEUR est native sous G5 : entier()
+    # sur un entier natif passe par la routine de conversion de CHAÎNE et
+    # plante (mesuré). On normalise par chaine(), qui accepte les deux.
+    # supprimer AVANT inserer : sous G5, insérer sur une clé existante AJOUTE
+    # un doublon et la lecture rend l'ANCIENNE valeur (le compteur resterait
+    # figé, deux allocations rendraient la même adresse).
+    si (cle_existe($tas_ctl, 0)) {
+      $tas_cur = entier(chaine($tas_ctl[0]))
+      supprimer($tas_ctl, 0)
+    }
+    inserer($tas_ctl, 0, chaine($tas_cur + $tas_n))
+    retour vi(chaine($tas_cur))
+  }
+  si ($name == "tas_lire") {
+    si ($n < 1) { retour "v:" }
+    $tas_ad = entier(val_str($a[1]))
+    si ($tas_ad <= 0) { retour "v:" }
+    si (non cle_existe($tas, $tas_ad)) { retour vi("0") }
+    # chaine() : le contenu d'une cellule est dynamique (?) ; la valeur est
+    # déjà une chaîne d'encodage Rose, chaine() la laisse telle quelle.
+    retour chaine($tas[$tas_ad])
+  }
+  si ($name == "tas_ecrire") {
+    si ($n < 2) { retour "v:" }
+    $tas_ad = entier(val_str($a[1]))
+    si ($tas_ad > 0) {
+      si (cle_existe($tas, $tas_ad)) { supprimer($tas, $tas_ad) }
+      inserer($tas, $tas_ad, $a[2])
+    }
+    retour $a[2]
+  }
+  si ($name == "tas_case_lire") {
+    si ($n < 2) { retour "v:" }
+    $tas_base = entier(val_str($a[1]))
+    si ($tas_base <= 0) { retour vi("0") }
+    $tas_ad = $tas_base + entier(val_str($a[2]))
+    si (non cle_existe($tas, $tas_ad)) { retour vi("0") }
+    retour chaine($tas[$tas_ad])
+  }
+  si ($name == "tas_case_ecrire") {
+    si ($n < 3) { retour "v:" }
+    $tas_base = entier(val_str($a[1]))
+    si ($tas_base <= 0) { retour $a[1] }
+    $tas_ad = $tas_base + entier(val_str($a[2]))
+    si (cle_existe($tas, $tas_ad)) { supprimer($tas, $tas_ad) }
+    inserer($tas, $tas_ad, $a[3])
+    retour $a[1]
+  }
   # CORR6 — valeur fonction (paramètre-fonction / HOF). Une référence de
   # fonction est encodée `n:<nom>` (tag 'n' réservé, distinct de 'f' flottant).
   # Deux écritures sont acceptées : `(fn carre)` (littéral, traité dans
@@ -7489,9 +8084,13 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
   si ($name == "joindre") { si ($n < 2) { retour "v:" }; retour lst_append($a[1], $a[2]) }
   si ($name == "concatener") {
     si ($n < 1) { retour vs("") }
-    $r = ""; $k = lst_len($a[1]); $i = 0
-    tant_que ($i < $k) { $r = $r + vpay(lst_get($a[1], $i)); $i = $i + 1 }
-    retour vs($r)
+    # Variable DISTINCTE : en Rose une variable est typée par sa PREMIÈRE
+    # affectation dans la fonction. `$r` sert ailleurs dans call_prim à des
+    # entiers (val_rang) et à des listes ; le réutiliser ici pour un texte
+    # faisait échouer la vérification de types du composite.
+    $cc_txt = ""; $k = lst_len($a[1]); $i = 0
+    tant_que ($i < $k) { $cc_txt = $cc_txt + vpay(lst_get($a[1], $i)); $i = $i + 1 }
+    retour vs($cc_txt)
   }
   # ── PARITÉ E/S — le backend G5 ne signale PAS d'erreur : une ouverture
   # impossible rend « » et une écriture impossible est silencieuse. Le moteur
@@ -7613,6 +8212,14 @@ fn show($v: chaine) -> entier {
 # supprimer puis insérer (sinon la table accumule des doublons et fuit).
 # Tout appelant lit le canal AVANT d'évaluer le nœud suivant.
 $rc = table()
+# Tas bas niveau (pointeurs/structures) de l'exécution interprétée :
+#   $tas_ctl : une table à une clé (0) = prochaine adresse libre ;
+#   $tas     : adresse -> valeur.
+# Deux tables SÉPARÉES : une écriture sauvage à l'adresse 0 ne peut pas
+# corrompre le pointeur d'allocation. Mutées en place par call_prim (jamais
+# réaffectées), donc la mutation est visible dans tout le moteur G5.
+$tas_ctl = table()
+$tas = table()
 fn rc_pose($i: entier, $v: chaine) {
   si (cle_existe($rc, $i)) { supprimer($rc, $i) }
   inserer($rc, $i, $v)
@@ -14700,32 +15307,32 @@ fn rep_cmd($ligne: chaine) -> liste<chaine> {
 $rep_banniere = "╭────────────────────────────────────────────╮\n" +
   "│                    ,-.                     │\n" +
   "│                   /   \\                    │\n" +
-  "│                  |  .  |                   │\n" +
-  "│                   \\   /                    │\n" +
+  "│                  |  .  |                   │\n"
+$rep_banniere = $rep_banniere + "│                   \\   /                    │\n" +
   "│                    `-|                     │\n" +
   "│                      |                     │\n" +
-  "│                     _|_                    │\n" +
-  "│                                            │\n" +
+  "│                     _|_                    │\n"
+$rep_banniere = $rep_banniere + "│                                            │\n" +
   "│                Rose 0.1.98                 │\n" +
   "│            console interactive             │\n" +
-  "╰────────────────────────────────────────────╯\n" +
-  "Tapez du code Rose. :help pour l'aide, :quit pour sortir.\n" +
+  "╰────────────────────────────────────────────╯\n"
+$rep_banniere = $rep_banniere + "Tapez du code Rose. :help pour l'aide, :quit pour sortir.\n" +
   "Méthode courante : jit — changez avec :methode aot | interprete.\n" +
   "↑/↓ historique · Tab complète · Ctrl-C annule · Ctrl-L efface"
 
 $rep_aide = "Console Rose — commandes\n" +
   "  :help                          cette aide\n" +
   "  :methode <jit|aot|interprete>  choisit la méthode, affichée dans l'invite\n" +
-  "  :show                          affiche le code accumulé\n" +
-  "  :reset                         vide le buffer et le compteur :more\n" +
+  "  :show                          affiche le code accumulé\n"
+$rep_aide = $rep_aide + "  :reset                         vide le buffer et le compteur :more\n" +
   "  :load <fichier>                charge un fichier et l'exécute\n" +
   "  :save <fichier>                écrit le buffer dans un fichier\n" +
-  "  :type <expr>                   type d'une expression\n" +
-  "  :latex                         formule LaTeX du buffer\n" +
+  "  :type <expr>                   type d'une expression\n"
+$rep_aide = $rep_aide + "  :latex                         formule LaTeX du buffer\n" +
   "  :more [N]                      30 (ou N) chiffres de plus sur le dernier résultat symbolique\n" +
   "  :plus / :digits                alias de :more\n" +
-  "  :quit                          quitter\n" +
-  "\n" +
+  "  :quit                          quitter\n"
+$rep_aide = $rep_aide + "\n" +
   "Toute autre ligne est du code Rose, exécuté dans le contexte du buffer.\n" +
   "Les définitions sont mémorisées ; les >> expr s'affichent.\n" +
   "↑ et ↓ rappellent l'historique, Tab complète."
@@ -14771,7 +15378,12 @@ tant_que ($rep_ii < longueur($rep_lignes) et non $rep_stop) {
           $rep_out = $rep_out + "rose: :methode attend jit, aot ou interprete (reçu : " + $rep_arg + ")\n"
         }
       } sinon si ($rep_c == ":aide" ou $rep_c == ":help" ou $rep_c == ":h" ou $rep_c == ":?") {
-        $rep_out = $rep_out + $rep_aide + "\n"
+        # Menu animé des rubriques (image stable t=2) puis les commandes de
+        # la console, qui n'existent que dans le REPL.
+        $rep_menu = mn_rendu_menu(mn_items_aide(), 1, 2,
+                                  "R O S E   ·   A I D E",
+                                  "console · choisissez une rubrique", 80, 24)
+        $rep_out = $rep_out + mn_join_lignes($rep_menu) + "\n" + $rep_aide + "\n"
       } sinon si ($rep_c == ":show" ou $rep_c == ":code") {
         si (longueur($rep_buffer) <= 1) {
           $rep_out = $rep_out + "(buffer vide)\n"
@@ -16362,10 +16974,19 @@ fn g5_lay_v($k: entier) -> entier {
   $n = longueur($g5_lay)
   retour $g5_lay[$n - 4 + $k]
 }
-$g5_RL = [0, 15, 16, 17, 24, 28, 39, 47, 50, 58, 64, 72, 77, 86, 90, 91, 92, 93, 102, 107, 114, 127, 140, 149, 150, 151, 154, 157, 158, 159, 164, 165, 166, 168, 170, 172, 177, 180, 183, 184, 191, 227, 231, 244, 252, 254, 255, 256, 257]
+$g5_RL = [0, 15, 16, 17, 24, 28, 39, 47, 50, 58, 64, 72, 77, 86, 90, 91, 92, 93, 102, 107, 114, 127, 140, 149, 150, 151, 154, 157, 158, 159, 164, 165, 166, 168, 170, 172, 177, 180, 183, 184, 191, 227, 231, 244, 252, 254, 255, 256, 257, 990011, 990013, 990015, 990017, 990019]
 $g5_oplbl = [0 : entier]
 $g5_endlbl = [0 : entier]
 $g5_err = [0 : chaine]
+# ── AOT-RUN : mode d'émission pour la commande `run` ────────────────────
+# Quand il vaut 1, l'ELF émis TAMPONNE sa sortie (au lieu d'écrire sur stdout)
+# et, sur tout cas non prouvé (débordement, type inattendu, % sur grand
+# entier…), jette le tampon et EXÉCUTE le script de repli : l'interpréteur
+# rejoue le programme depuis le début, exact et complet. Le tampon est la
+# première allocation du tas (0x60008000) : [0] = longueur, puis les octets.
+$g5_run_aot = 0
+$g5_aot_script = ""      # chemin du script de repli gravé dans l'ELF émis
+$g5_aot_cap = 1048576     # capacité du tampon (octets de sortie)
 # SH4 : slots ayant recu une expression booleenne, indexes "fonction|slot".
 # Table Rose native (l'emetteur s'execute dans rose/rose, pas dans l'ELF emis).
 $g5_sbool = table()
@@ -16503,6 +17124,27 @@ $g5_mmap_l = 0
 $g5_mprotect_l = 0
 $g5_chmod_l = 0
 $g5_execve_l = 0
+# AOT-RUN : étiquettes des routines tampon / vidage / repli et d'execve.
+# Constantes FIXES déclarées ici (avant les fonctions qui les référencent ;
+# la section d'allocation du compteur vient bien plus bas). 990001.. est
+# libre : $g5_lctr reste sous 1000 et g5_next travaille au-delà de 1e9.
+$g5_tamponl = 990001
+$g5_viderl = 990002
+$g5_replil = 990003
+# execve : c'est l'étiquette du runtime déjà indexée par $g5_RL[26] (le
+# dispatch `app execve` l'utilise) ; on la nomme sans la redéfinir.
+$g5_execve_l = $g5_RL[26]
+$g5_cheminl = 990005
+# TAS BAS NIVEAU : étiquettes FIXES des cinq primitives mémoire (une par
+# primitive, +1 = label interne « adresse nulle »). Fixes comme l'AOT-RUN :
+# la numérotation séquentielle des routines est fragile, ces valeurs sont
+# hors de sa plage ($g5_lctr < 1000, g5_next > 1e9) et déclarées AVANT les
+# fonctions qui les référencent.
+$g5_tasall_l = 990011
+$g5_taslire_l = 990013
+$g5_tasecrire_l = 990015
+$g5_tascaselire_l = 990017
+$g5_tascaseecrire_l = 990019
 
 fn RET_I() -> entier { retour 3596551104 }
 
@@ -16945,6 +17587,13 @@ fn g5_compile_fonction($f: entier, $principal: entier, $printl: entier, $exitl: 
     # 0x60000300 (chaînes) et 0x60003000 (caractères) sont hors du tas.
     g5_load(8, 1610645504)
     g5_emit(stroff(8, 9, 0))
+    si ($g5_run_aot == 1) {
+      # AOT-RUN : le tampon de sortie est la PREMIÈRE allocation du tas.
+      g5_emit(stroff(31, 8, 0))    # longueur initiale = 0 (xzr)
+      g5_load(10, $g5_aot_cap + 8)
+      g5_emit(addr(10, 8, 10))
+      g5_emit(stroff(10, 9, 0))    # le tas commence après le tampon
+    }
   }
   $p = 0
   tant_que ($p < $g5_fparam[$f] et $p < 30) { g5_emit(stroff($p, 31, g5_slotoff($p))); $p = $p + 1 }
@@ -17393,7 +18042,10 @@ fn g5_emit_bigneg($lbl: entier) -> entier {
   g5_mark($lbl + 2)
   g5_emit(g5_tag1(0, 10)); g5_emit(g5_tag2(0, 0)); g5_emit(RET_I())
   g5_mark($lbl + 3)
-  g5_emit(subr(0, 31, 0)); g5_emit(RET_I())
+  si ($g5_run_aot == 1) {
+    g5_emit(subsr(0, 31, 0)); g5_branch(106, $g5_replil)  # b.vs : débordement -> repli
+  } sinon { g5_emit(subr(0, 31, 0)) }
+  g5_emit(RET_I())
   retour 0
 }
 
@@ -17532,6 +18184,15 @@ fn g5_emit_cat($lbl: entier) -> entier {
   g5_emit(movz(1, 1)); g5_emit(stroff(1, 5, 0))
   g5_emit(orrr(1, 31, 10)); g5_emit(stroff(1, 5, 8))
   g5_emit(movz(2, 0))
+  # Copie de a : 8 octets par 8 octets tant qu'il en reste au moins 8, puis
+  # octet par octet. Le descripteur et sa charge sont alignés 8 : ldr/str
+  # 64 bits sont sûrs et 8 fois moins d'itérations qu'un octet à la fois.
+  $lwa = g5_next(9)
+  g5_mark($lwa)
+  g5_emit(addi(3, 2, 8)); g5_emit(cmpr(3, 8)); g5_branch(112, $lla)
+  g5_emit(addi(9, 6, 16)); g5_emit(ldrxr(4, 9, 2))
+  g5_emit(addi(10, 5, 16)); g5_emit(strxr(4, 10, 2))
+  g5_emit(addi(2, 2, 8)); g5_branch(0, $lwa)
   g5_mark($lla)
   g5_emit(cmpr(2, 8)); g5_branch(110, $laa)
   g5_emit(addi(3, 2, 16)); g5_emit(ldrbr(4, 6, 3))
@@ -17540,6 +18201,12 @@ fn g5_emit_cat($lbl: entier) -> entier {
   g5_mark($laa)
   g5_emit(addi(6, 8, 16))
   g5_emit(movz(2, 0))
+  $lwb = g5_next(10)
+  g5_mark($lwb)
+  g5_emit(addi(3, 2, 8)); g5_emit(cmpr(3, 11)); g5_branch(112, $llb)
+  g5_emit(addi(9, 7, 16)); g5_emit(ldrxr(4, 9, 2))
+  g5_emit(addr(9, 6, 2)); g5_emit(strxr(4, 5, 9))
+  g5_emit(addi(2, 2, 8)); g5_branch(0, $lwb)
   g5_mark($llb)
   g5_emit(cmpr(2, 11)); g5_branch(110, $ldn)
   g5_emit(addi(3, 2, 16)); g5_emit(ldrbr(4, 7, 3))
@@ -17554,6 +18221,13 @@ fn g5_emit_cat($lbl: entier) -> entier {
 fn g5_emit_ch($lbl: entier) -> entier {
   g5_mark($lbl)
   $lconv = g5_next(1)
+  si ($g5_run_aot == 1) {
+    # AOT-RUN : chaîne() d'une LISTE ou d'un GRAND ENTIER n'est pas couverte
+    # par cette routine -> repli (l'interpréteur sait le faire).
+    g5_emit(g5_tagbits(2, 0))
+    g5_emit(cmpi(2, 2)); g5_branch(100, $g5_replil)
+    g5_emit(cmpi(2, 3)); g5_branch(100, $g5_replil)
+  }
   # ABI unique : le tag (bits bas) décide du comportement.
   g5_emit(g5_tagbits(2, 0))
   g5_emit(cmpi(2, 1))
@@ -17752,6 +18426,12 @@ fn g5_emit_clex($lbl: entier) -> entier {
 fn g5_emit_cmp_value($c: entier) -> entier {
   # Détection des deux chaînes : chemin lexicographique dédié. Sauts à
   # déplacement CONSTANT (aucun label par comparaison, comme le chemin big).
+  si ($g5_run_aot == 1) {
+    # AOT-RUN : listes/tables comparées par contenu dans l'interpréteur mais
+    # par adresse ici -> repli.
+    g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 2)); g5_branch(100, $g5_replil)
+    g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 2)); g5_branch(100, $g5_replil)
+  }
   g5_emit(g5_tagbits(2, 1))
   g5_emit(cmpi(2, 1))
   g5_branch_off(100, 2)            # gauche chaîne -> +4
@@ -17855,6 +18535,11 @@ fn g5_emit_entier($lbl: entier) -> entier {
   g5_mark($lbl + 2)
   g5_emit(cmpr(2, 1))
   g5_branch(110, $lbl + 3)
+  si ($g5_run_aot == 1) {
+    # AOT-RUN : au-delà de 18 chiffres la conversion native déborde
+    # silencieusement -> repli (l'interpréteur rend un grand entier exact).
+    g5_emit(cmpi(2, 18)); g5_branch(110, $g5_replil)
+  }
   g5_emit(addi(6, 2, 16))
   g5_emit(ldrbr(5, 9, 6))
   # SH3 : s'arreter au premier non-chiffre. Sans cela flottant("1e16")
@@ -18011,6 +18696,76 @@ fn g5_emit_gc_stats($lbl: entier) -> entier {
   retour 0
 }
 
+# ── TAS BAS NIVEAU : primitives mémoire des pointeurs/structures ─────────
+# Les adresses sont des entiers G5 ORDINAIRES : le mot interne est l'adresse
+# native (multiple de 8), donc la valeur logique vaut adresse/8 et `+1` en
+# source avance d'une cellule de 8 octets. Aucune étiquette nouvelle : une
+# adresse est un entier comme un autre (type() la voit « entier »).
+fn g5_emit_tasall($lbl: entier) -> entier {
+  g5_mark($lbl)
+  g5_emit(g5_asr3(10, 0))        # x10 = n (cellules)
+  g5_emit(cmpi(10, 0))
+  g5_branch(113, $lbl + 1)       # b.le : n <= 0 -> adresse nulle
+  g5_emit(g5_lsl3(0, 10))        # x0 = n*8 octets
+  g5_alloc_inline()             # x0 = adresse brute (clobber x1,x2,x9)
+  g5_emit(RET_I())
+  g5_mark($lbl + 1)
+  g5_emit(movz(0, 0))
+  g5_emit(RET_I())
+  retour 0
+}
+
+fn g5_emit_taslire($lbl: entier) -> entier {
+  g5_mark($lbl)
+  g5_emit(cmpi(0, 0))
+  g5_branch(100, $lbl + 1)       # adresse nulle -> 0
+  g5_emit(ldroff(0, 0, 0))       # x0 = [x0]
+  g5_emit(RET_I())
+  g5_mark($lbl + 1)
+  g5_emit(movz(0, 0))
+  g5_emit(RET_I())
+  retour 0
+}
+
+fn g5_emit_tasecrire($lbl: entier) -> entier {
+  g5_mark($lbl)
+  g5_emit(cmpi(0, 0))
+  g5_branch(100, $lbl + 1)       # adresse nulle : écriture ignorée
+  g5_emit(stroff(1, 0, 0))       # [x0] = x1
+  g5_mark($lbl + 1)
+  g5_emit(orrr(0, 31, 1))        # rend la valeur écrite
+  g5_emit(RET_I())
+  retour 0
+}
+
+fn g5_emit_tascaselire($lbl: entier) -> entier {
+  g5_mark($lbl)
+  g5_emit(g5_asr3(10, 1))        # x10 = indice
+  g5_emit(g5_lsl3(10, 10))       # x10 = indice*8
+  g5_emit(addr(10, 0, 10))       # x10 = adresse + 8*indice
+  g5_emit(cmpi(0, 0))
+  g5_branch(100, $lbl + 1)
+  g5_emit(ldroff(0, 10, 0))
+  g5_emit(RET_I())
+  g5_mark($lbl + 1)
+  g5_emit(movz(0, 0))
+  g5_emit(RET_I())
+  retour 0
+}
+
+fn g5_emit_tascaseecrire($lbl: entier) -> entier {
+  g5_mark($lbl)
+  g5_emit(g5_asr3(10, 1))        # x10 = indice
+  g5_emit(g5_lsl3(10, 10))       # x10 = indice*8
+  g5_emit(addr(10, 0, 10))       # x10 = adresse + 8*indice
+  g5_emit(cmpi(0, 0))
+  g5_branch(100, $lbl + 1)
+  g5_emit(stroff(2, 10, 0))      # [x10] = x2
+  g5_mark($lbl + 1)
+  g5_emit(RET_I())              # rend l'adresse (x0 inchangé)
+  retour 0
+}
+
 fn g5_emit_graine($lbl: entier) -> entier {
   g5_mark($lbl)
   g5_emit(g5_asr3(10, 0))         # n brut
@@ -18141,6 +18896,12 @@ fn g5_emit_idx($lbl: entier) -> entier {
   g5_emit(cmpi(3, 0))
   g5_branch(111, $lbl + 3)
   g5_emit(g5_asr3(1, 1))
+  si ($g5_run_aot == 1) {
+    # AOT-RUN : index hors bornes = lecture de mémoire arbitraire en natif ->
+    # repli (l'interpréteur rend la valeur de son choix).
+    g5_emit(ldroff(2, 6, 8))
+    g5_emit(cmpr(1, 2)); g5_branch(102, $g5_replil)
+  }
   g5_emit(addr(2, 1, 1))
   g5_emit(addr(2, 2, 2))
   g5_emit(addr(2, 2, 2))          # x2 = 8 * index
@@ -18676,6 +19437,10 @@ fn g5_emit_par($lbl: entier) -> entier {
 
 fn g5_emit_plist($lbl: entier) -> entier {
   g5_mark($lbl)
+  si ($g5_run_aot == 1) {
+    # AOT-RUN : l'affichage de liste écrit hors du tampon -> repli.
+    g5_branch(1, $g5_replil)
+  }
   $lloop = g5_next(1)
   $lnd = g5_next(2)
   $lcomma = g5_next(3)
@@ -18841,6 +19606,13 @@ fn g5_emit_print($lbl: entier) -> entier {
   $lbpsign2 = g5_next(21)
   $lbpwrite = g5_next(22)
   g5_emit(stroff(0, 31, 8))
+  si ($g5_run_aot == 1) {
+    # AOT-RUN : une LISTE (tag 2) atteignant l'imprimeur générique n'est pas
+    # couverte (l'affichage de liste passe par g5_emit_plist) -> repli.
+    g5_emit(g5_tagbits(2, 0))
+    g5_emit(cmpi(2, 2))
+    g5_branch(100, $g5_replil)
+  }
   g5_emit(g5_tagbits(2, 0))
   g5_emit(cmpi(2, 3))
   g5_branch(100, $lbigp)         # grand entier -> conversion multi-limbes
@@ -18892,10 +19664,16 @@ fn g5_emit_print($lbl: entier) -> entier {
   g5_branch(0, $lrevloop)
   g5_mark($lwrtint)
   g5_emit(subr(2, 7, 6))
-  g5_emit(movz(0, 1))
-  g5_emit(addi(1, 31, 64))
-  g5_emit(movz(8, 64))
-  g5_emit(SVC_I())
+  si ($g5_run_aot == 1) {
+    g5_emit(orrr(1, 31, 2))
+    g5_emit(addi(0, 31, 64))
+    g5_branch(1, $g5_tamponl)
+  } sinon {
+    g5_emit(movz(0, 1))
+    g5_emit(addi(1, 31, 64))
+    g5_emit(movz(8, 64))
+    g5_emit(SVC_I())
+  }
   g5_branch(0, $lfin)
   # ── chaîne : write(1, descripteur+16, len) par blocs, SANS tampon de pile ──
   # (une copie dans sp+64 débordait le cadre de 9232 o dès ~9 Ko ; constat
@@ -18903,6 +19681,12 @@ fn g5_emit_print($lbl: entier) -> entier {
   g5_mark($lstr)
   g5_emit(g5_masktag(9, 0))
   g5_emit(ldroff(10, 9, 8))
+  si ($g5_run_aot == 1) {
+    g5_emit(addi(0, 9, 16))
+    g5_emit(orrr(1, 31, 10))
+    g5_branch(1, $g5_tamponl)
+    g5_branch(0, $lfin)
+  } sinon {
   g5_emit(addi(1, 9, 16))
   g5_emit(movz(5, 0))
   g5_mark($lcpy)
@@ -18920,6 +19704,7 @@ fn g5_emit_print($lbl: entier) -> entier {
   g5_branch(0, $lcpy)
   g5_mark($lwrtstr)
   g5_branch(0, $lfin)
+  }
   # ── G5-BIG : affichage exact d'un [3][signe][nlimbs][limbs base 10^9] ──
   # Copy des limbs vers 0x60005000, puis écriture de 9 chiffres par limb dans
   # le tampon DÉCROISSANT 0x60006000 ; les zéros de tête sont retirés avant
@@ -18967,17 +19752,31 @@ fn g5_emit_print($lbl: entier) -> entier {
   g5_emit(movz(2, 45)); g5_emit(subi(14, 14, 1)); g5_emit(strbio(2, 14, 0))
   g5_mark($lbpwrite)
   g5_load(2, 1610637312); g5_emit(subr(2, 2, 14))
-  g5_emit(movz(0, 1)); g5_emit(orrr(1, 31, 14)); g5_emit(movz(8, 64)); g5_emit(SVC_I())
+  si ($g5_run_aot == 1) {
+    g5_emit(orrr(1, 31, 2))
+    g5_emit(orrr(0, 31, 14))
+    g5_branch(1, $g5_tamponl)
+  } sinon {
+    g5_emit(movz(0, 1)); g5_emit(orrr(1, 31, 14)); g5_emit(movz(8, 64)); g5_emit(SVC_I())
+  }
   g5_branch(0, $lfin)
   g5_mark($lfin)
   # `>>` de Rose termine chaque affichage par un saut de ligne.
   g5_emit(movz(1, 10))
   g5_emit(strbio(1, 31, 64))
-  g5_emit(movz(0, 1))
-  g5_emit(addi(1, 31, 64))
-  g5_emit(movz(2, 1))
-  g5_emit(movz(8, 64))
-  g5_emit(SVC_I())
+  si ($g5_run_aot == 1) {
+    g5_emit(addi(0, 31, 64))
+    g5_emit(movz(1, 1))
+    g5_branch(1, $g5_tamponl)
+    # L'appel ci-dessus a écrasé x30 : on restaure le lien sauvé au prologue.
+    g5_emit(ldroff(30, 31, 0))
+  } sinon {
+    g5_emit(movz(0, 1))
+    g5_emit(addi(1, 31, 64))
+    g5_emit(movz(2, 1))
+    g5_emit(movz(8, 64))
+    g5_emit(SVC_I())
+  }
   g5_emit(RET_I())
   retour 0
 }
@@ -18985,9 +19784,111 @@ fn g5_emit_print($lbl: entier) -> entier {
 fn g5_emit_quit($lbl: entier) -> entier {
   g5_mark($lbl)
   g5_emit(g5_asr3(0, 0))
+  si ($g5_run_aot == 1) {
+    # AOT-RUN : sortie normale -> vider le tampon avant de quitter.
+    g5_emit(orrr(19, 31, 0))
+    g5_branch(1, $g5_viderl)
+    g5_emit(orrr(0, 31, 19))
+  }
   g5_emit(movz(8, 93))
   g5_emit(SVC_I())
   g5_emit(RET_I())             # jamais atteint, garde-fou
+  retour 0
+}
+
+# ── AOT-RUN : tampon de sortie, vidage, repli ───────────────────────────
+# Le tampon occupe le début du tas (0x60008000), réservé au prologue du
+# principal : [0] = longueur courante, octets à partir de +8. Toute
+# écriture passe par g5_emit_tampon ; au-delà de la capacité on se replie
+# sur l'interpréteur (script) sans rien avoir écrit sur stdout.
+fn g5_emit_tampon($lbl: entier) -> entier {
+  $lcp = g5_next(1)
+  $lfin = g5_next(2)
+  g5_mark($lbl)
+  g5_load(2, 1610645504)          # x2 = 0x60008000 (bloc tampon)
+  g5_emit(ldroff(3, 2, 0))        # x3 = longueur courante
+  g5_emit(addr(4, 3, 1))          # x4 = nouvelle longueur
+  g5_load(5, $g5_aot_cap)
+  g5_emit(cmpr(4, 5))
+  g5_branch(108, $g5_replil)      # b.hi : capacité dépassée -> repli
+  g5_emit(addi(5, 3, 8))          # décalage destination
+  g5_emit(addr(5, 2, 5))          # x5 = 0x60008000 + 8 + longueur
+  g5_emit(movz(6, 0))
+  g5_mark($lcp)
+  g5_emit(cmpr(6, 1))
+  g5_branch(110, $lfin)
+  g5_emit(ldrbr(7, 0, 6))
+  g5_emit(strbr(7, 5, 6))
+  g5_emit(addi(6, 6, 1))
+  g5_branch(0, $lcp)
+  g5_mark($lfin)
+  g5_emit(stroff(4, 2, 0))        # longueur = nouvelle
+  g5_emit(RET_I())
+  retour 0
+}
+
+fn g5_emit_vider($lbl: entier) -> entier {
+  $lfin = g5_next(1)
+  g5_mark($lbl)
+  g5_load(9, 1610645504)
+  g5_emit(ldroff(2, 9, 0))        # x2 = longueur
+  g5_emit(cmpi(2, 0))
+  g5_branch(100, $lfin)           # b.eq : rien à écrire
+  g5_emit(movz(0, 1))
+  g5_emit(addi(1, 9, 8))
+  g5_emit(movz(8, 64))
+  g5_emit(SVC_I())
+  g5_mark($lfin)
+  g5_emit(RET_I())
+  retour 0
+}
+
+fn g5_emit_repli($lbl: entier) -> entier {
+  g5_mark($lbl)
+  g5_make_str($g5_aot_script)     # x0 = chemin du script (descripteur tagué)
+  g5_branch(1, $g5_execve_l)      # execve : succès = ne revient jamais
+  g5_emit(g5_asr3(0, 0))          # échec : errno -> code de sortie
+  g5_emit(movz(8, 93))
+  g5_emit(SVC_I())
+  g5_emit(RET_I())
+  retour 0
+}
+
+# argv[0] du processus : le chemin du moteur tel qu'invoqué, en chaîne Rose.
+# La pile initiale du noyau a argc à [sp] et argv juste au-dessus ; le
+# prologue du principal les a mémorisés en 0x60000000 / 0x60000008.
+fn g5_emit_chemin_moteur($lbl: entier) -> entier {
+  $lstr = g5_next(1)
+  $lfin = g5_next(2)
+  $lcopie = g5_next(3)
+  $lcd = g5_next(4)
+  g5_mark($lbl)
+  g5_load(9, 1610612752)
+  g5_emit(ldroff(6, 9, 8))         # x6 = argv
+  g5_emit(ldroff(6, 6, 0))         # x6 = argv[0] (char *)
+  g5_emit(movz(7, 0))              # x7 = strlen
+  g5_mark($lstr)
+  g5_emit(ldrbr(2, 6, 7))
+  g5_emit(cmpi(2, 0))
+  g5_branch(100, $lfin)            # fin de chaîne
+  g5_emit(addi(7, 7, 1))
+  g5_branch(0, $lstr)
+  g5_mark($lfin)
+  g5_emit(addi(0, 7, 7)); g5_emit(g5_lsr3(0, 0)); g5_emit(g5_lsl3(0, 0)); g5_emit(addi(0, 0, 16))
+  g5_alloc_inline()
+  g5_emit(orrr(10, 31, 0))
+  g5_emit(movz(1, 1)); g5_emit(stroff(1, 10, 0))
+  g5_emit(orrr(1, 31, 7)); g5_emit(stroff(1, 10, 8))
+  g5_emit(movz(2, 0))
+  g5_mark($lcopie)
+  g5_emit(cmpr(2, 7))
+  g5_branch(110, $lcd)
+  g5_emit(ldrbr(4, 6, 2))
+  g5_emit(addi(3, 2, 16)); g5_emit(strbr(4, 10, 3))
+  g5_emit(addi(2, 2, 1)); g5_branch(0, $lcopie)
+  g5_mark($lcd)
+  g5_emit(g5_tag1(0, 10))
+  g5_emit(RET_I())
   retour 0
 }
 
@@ -19579,7 +20480,10 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_emit(cmpi(2, 0)); g5_branch_off(101, 6)
         g5_emit(g5_tagbits(2, 0))
         g5_emit(cmpi(2, 0)); g5_branch_off(101, 3)
-        g5_emit(addr(0, 1, 0)); g5_branch_off(0, 17)
+        si ($g5_run_aot == 1) {
+          g5_emit(addsr(0, 1, 0)); g5_branch(106, $g5_replil)   # b.vs : débordement -> repli
+        } sinon { g5_emit(addr(0, 1, 0)) }
+        g5_branch_off(0, 17)
         g5_emit(orrr(2, 31, 0)); g5_emit(orrr(0, 31, 1)); g5_emit(orrr(1, 31, 2))
         g5_branch(1, $g5_RL[12])
         g5_branch_off(0, 12)           # retour de concat : sauter le bloc big
@@ -19608,12 +20512,40 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_emit(orrr(1, 31, 12)); g5_emit(orrr(0, 31, 13))
         g5_branch(1, $g5_RL[40])
         g5_branch_off(0, 2)                         # retour bigadd : enjamber la voie 64 bits
-        g5_emit(subr(0, 1, 0))                      # voie 64 bits (petits entiers)
+        si ($g5_run_aot == 1) {
+          g5_emit(subsr(0, 1, 0)); g5_branch(106, $g5_replil)  # b.vs : débordement -> repli
+        } sinon {
+          g5_emit(subr(0, 1, 0))                    # voie 64 bits (petits entiers)
+        }
       # CORRECTIF G5-NEG : les entiers sont tagués n<<3. Le produit de deux
       # tagués vaut (a*b)<<6 ; il faut le RÉTABLIR par un décalage ARITHMÉTIQUE
       # (ASR #3). L'ancien LSR #3 remplissait de zéros les bits de poids fort
       # dès que a*b était négatif : -4 devenait (2^61-32)>>3 = 2^58-4.
-      } sinon si ($op == "*") { g5_emit(mulr(0, 1, 0)); g5_emit(g5_asr3(0, 0))
+      } sinon si ($op == "*") {
+        si ($g5_run_aot == 1) {
+          # AOT-RUN : produit EXACT ou repli. Un opérande multi-limbes n'est
+          # pas émis (pas de bigmul) ; le produit i64 est vérifié (SMULH) et
+          # sa plage (|n| <= 2^60-1) avant de le ré-étiqueter.
+          g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 3)); g5_branch(100, $g5_replil)
+          g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 3)); g5_branch(100, $g5_replil)
+          g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
+          g5_emit(mulr(2, 1, 0)); g5_emit(smulh(3, 1, 0))
+          $lok = g5_next(1)
+          $lhz = g5_next(2)
+          g5_emit(movz(4, 1)); g5_emit(subr(4, 31, 4))      # x4 = -1
+          g5_emit(cmpr(3, 4)); g5_branch(100, $lhz)          # haut == -1 ?
+          g5_emit(cmpi(3, 0)); g5_branch(101, $g5_replil)    # haut != 0 -> débordement
+          g5_emit(cmpi(2, 0)); g5_branch(110, $lok)          # haut=0, bas>=0 -> ok
+          g5_branch(0, $g5_replil)
+          g5_mark($lhz)
+          g5_emit(cmpi(2, 0)); g5_branch(111, $lok)          # haut=-1, bas<0 -> ok
+          g5_branch(0, $g5_replil)
+          g5_mark($lok)
+          g5_load(5, 1152921504606846975)
+          g5_emit(cmpr(2, 5)); g5_branch(112, $g5_replil)
+          g5_emit(subr(5, 31, 5)); g5_emit(cmpr(2, 5)); g5_branch(111, $g5_replil)
+          g5_emit(g5_lsl3(0, 2))
+        } sinon { g5_emit(mulr(0, 1, 0)); g5_emit(g5_asr3(0, 0)) }
       } sinon si ($op == "/" ou $op == "//" ou $op == "div") {
         g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
         g5_emit(sdivr(0, 1, 0)); g5_emit(g5_lsl3(0, 0))
@@ -19622,7 +20554,14 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         # pas le reste C (-1). SDIV+MSUB donne le reste ; on ajoute le
         # diviseur quand le signe du reste diffère du sien (r!=0).
         $lmodok = g5_next(10)
+        si ($g5_run_aot == 1) {
+          # AOT-RUN : modulo sur grand entier non émis ; division par zéro
+          # (piège matériel) -> repli dans les deux cas.
+          g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 3)); g5_branch(100, $g5_replil)
+          g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 3)); g5_branch(100, $g5_replil)
+        }
         g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
+        si ($g5_run_aot == 1) { g5_emit(cmpi(0, 0)); g5_branch(100, $g5_replil) }
         g5_emit(sdivr(2, 1, 0))
         g5_emit(msubr(3, 2, 0, 1))
         g5_emit(cmpi(3, 0)); g5_branch(100, $lmodok)   # r == 0
@@ -19768,6 +20707,12 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       # (cles ET valeurs) ; plus de repli sur joindre pour inserer.
       si ($nom == "table") { $lbl = $g5_RL[16] }
       si ($nom == "supprimer") { $lbl = $g5_RL[10] }
+      # TAS BAS NIVEAU : primitives mémoire des pointeurs/structures.
+      si ($nom == "tas_allouer") { $lbl = $g5_RL[49] }
+      si ($nom == "tas_lire") { $lbl = $g5_RL[50] }
+      si ($nom == "tas_ecrire") { $lbl = $g5_RL[51] }
+      si ($nom == "tas_case_lire") { $lbl = $g5_RL[52] }
+      si ($nom == "tas_case_ecrire") { $lbl = $g5_RL[53] }
       si ($lbl < 0) {
         $trouve = 0
         $fi = 0
@@ -20893,6 +21838,16 @@ fn udivr($rd: entier, $rn: entier, $rm: entier) -> entier { retour 2596276224 + 
 
 fn umulh($rd: entier, $rn: entier, $rm: entier) -> entier { retour 2613083136 + $rm * 65536 + $rn * 32 + $rd }  # 0x9BC07C00
 
+# ── AOT-RUN : encodeurs supplémentaires (mêmes formules vérifiées) ──────
+# ADDS/SUBS positionnent les drapeaux (détection de débordement par b.vs) ;
+# SMULH donne les 64 bits hauts du produit signé ; LDR/STR à décalage
+# registre servent à la copie 8 octets par 8 octets.
+fn addsr($rd: entier, $rn: entier, $rm: entier) -> entier { retour 2868903936 + $rm * 65536 + $rn * 32 + $rd }  # 0xAB000000
+fn subsr($rd: entier, $rn: entier, $rm: entier) -> entier { retour 3942645760 + $rm * 65536 + $rn * 32 + $rd }  # 0xEB000000
+fn smulh($rd: entier, $rn: entier, $rm: entier) -> entier { retour 2604694528 + $rm * 65536 + $rn * 32 + $rd }  # 0x9B407C00
+fn ldrxr($rt: entier, $rn: entier, $rm: entier) -> entier { retour 4167067648 + $rm * 65536 + $rn * 32 + $rt }  # 0xF8606800
+fn strxr($rt: entier, $rn: entier, $rm: entier) -> entier { retour 4162873344 + $rm * 65536 + $rn * 32 + $rt }  # 0xF8206800
+
 
 # ── Pont AOT : RIR (texte) -> ELF64 aarch64 ──────────────────────────
 # Contrat : "OK|<octets ELF>" en réussite, "ERR|<message>" sinon.
@@ -20983,9 +21938,7 @@ $g5_mprotect_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $g5_chmod_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
 tant_que ($k < 2) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
-$g5_execve_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
-$k = 0
-tant_que ($k < 2) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
+# execve : étiquette fixe 990004 (constante déclarée tôt, voir $g5_RL).
 $exitl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 # SH7 : une étiquette par routine C0 ; aucune n'utilise de label interne
 # ($lbl+N), donc aucune réservation supplémentaire n'est nécessaire.
@@ -21075,6 +22028,11 @@ g5_emit_gc_liberer($g5_gcliber_l)
 g5_emit_gc_save($g5_gcsave_l)
 g5_emit_gc_restore($g5_gcrest_l)
 g5_emit_gc_stats($g5_gcstats_l)
+g5_emit_tasall($g5_tasall_l)
+g5_emit_taslire($g5_taslire_l)
+g5_emit_tasecrire($g5_tasecrire_l)
+g5_emit_tascaselire($g5_tascaselire_l)
+g5_emit_tascaseecrire($g5_tascaseecrire_l)
 g5_emit_nbargs($g5_nbargs_l)
 g5_emit_argument($g5_argument_l)
 g5_emit_lire($g5_lire_l)
@@ -21084,9 +22042,16 @@ g5_emit_mmap($g5_mmap_l)
 g5_emit_mprotect($g5_mprotect_l)
 g5_emit_chmod($g5_chmod_l)
 g5_emit_execve($g5_execve_l)
+g5_emit_chemin_moteur($g5_cheminl)
+si ($g5_run_aot == 1) {
+  g5_emit_tampon($g5_tamponl)
+  g5_emit_vider($g5_viderl)
+  g5_emit_repli($g5_replil)
+}
 g5_emit_plist($g5_plist_l)
 g5_emit_print($printl)
 g5_mark($exitl)
+si ($g5_run_aot == 1) { g5_branch(1, $g5_viderl) }
 g5_emit(movz(0, 0))
 g5_emit(movz(8, 93))
 g5_emit(SVC_I())
@@ -21130,6 +22095,12 @@ fn chmod($chemin: chaine, $mode: entier) -> entier { retour 0 }
 
 # Intercepté par le backend G5 avant la recherche de fonction utilisateur.
 fn execve($chemin: chaine) -> entier { retour 0 }
+
+# Chemin du moteur (argv[0]) : le backend G5 intercepte l'appel (routine
+# g5_emit_chemin_moteur) ; sous l'interpréteur on ne peut pas le lire, on
+# rend "rose" (le script de repli n'est alors pas utilisable, mais aucun
+# repli natif n'a lieu sous l'interpréteur).
+fn chemin_moteur() -> chaine { retour "rose" }
 
 # ── État ─────────────────────────────────────────────────────────────────
 $js_code   = [0]   # mots machine (index 0 = sentinelle)
@@ -25022,10 +25993,14 @@ si ($mc_n == 0) {
   quitter(1)
 }
 
-# `aide` : alias de --help (court-circuit Rust, même usage quel que soit
-# le nombre d'arguments — contrairement à `help <commande>`).
+# `aide` : MENU ANIMÉ des rubriques (jardins/menus.rose). Un script de
+# touches peut venir de stdin (une touche par ligne) ; `help` garde le texte.
+# Court-circuit identique quel que soit le nombre d'arguments.
 si ($mc_cmd == "aide") {
-  ecrire_bytes("/dev/stdout", cli_aide())
+  $mc_men = mn_ecran_aide(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+  ecrire_bytes("/dev/stdout", $mc_men[1])
+  $mc_men_t = cli_aide_pour($mc_men[2])
+  si (longueur($mc_men_t) > 0) { ecrire_bytes("/dev/stdout", $mc_men_t) }
   quitter(0)
 }
 
@@ -25054,7 +26029,7 @@ si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-
 }
 
 si ($mc_cmd == "info") {
-  ecrire_bytes("/dev/stdout", cli_info())
+  ecrire_bytes("/dev/stdout", mn_ecran_info(3, 80))
   quitter(0)
 }
 
@@ -25280,7 +26255,14 @@ si ($mc_cmd == "verif" ou $mc_cmd == "rir" ou $mc_cmd == "tokens" ou $mc_cmd == 
   }
   $mc_res = lsrc_lire_programme(argument(1))
   si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
-    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    $mc_errmsg = sous_chaine($mc_res, 4, longueur($mc_res))
+    si ($mc_cmd == "verif") {
+      # Écran de diagnostic animé ; le message classique reste en dernière
+      # ligne, donc les outils qui le cherchent le retrouvent.
+      ecrire_bytes("/dev/stderr", mn_ecran_erreur($mc_errmsg, argument(1), lire_texte(argument(1)), 2))
+    } sinon {
+      cli_err($mc_errmsg)
+    }
     quitter(1)
   }
   si ($mc_cmd == "verif") {
@@ -26217,6 +27199,9 @@ si ($mc_cmd == "comp") {
     $mc_j = $mc_j + 1
   }
   si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  # Écran d'attente animé (stderr : stdout reste au résultat).
+  ecrire_bytes("/dev/stderr", mn_ecran_attente(2, $mc_src,
+              "lecture · vérification · RIR · ELF autonome", 80))
   $mc_res = lsrc_lire_programme($mc_src)
   si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
     cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
@@ -28092,6 +29077,88 @@ fn mc_aot_soutenable($rir: chaine) -> entier {
   retour 1
 }
 
+# ── AOT automatique de `run` : sous-ensemble SEMANTIQUEMENT sur ─────────
+# L'ELF natif peut être produit par le même émetteur que `aot`, mais son
+# exécution n'est fidèle que sur un sous-ensemble : tout débordement, type
+# inattendu ou grand entier se REPLIE sur l'interpréteur (script de repli)
+# sans sortie dupliquée, car la sortie native est tamponnée. Cette porte
+# refuse EN AMONT ce dont on sait déjà que le natif diverge.
+fn mc_aot_auto_possible($rir: chaine) -> entier {
+  $n = longueur($rir)
+  si ($n == 0 ou $n > 200000) { retour 0 }
+  $refus = ["flottant", "rationnel", "complexe", "irrationnel", "tampon",
+            "argument", "nb_arguments", "hasard", "graine", "/dev/stdin", "ecrire",
+            "afficher_erreur", "surcharge", "appel_surcharge", "(fn ", "fn (",
+            "puissance", "factorielle", "fibonacci", "est_premier", "pgcd", "temps",
+            "millisecondes", "bin /", "bin //", "bin div", "bin ^", "b vraie", "b faux"]
+  $i = 0
+  tant_que ($i < longueur($refus)) {
+    si (g4_pos($rir, $refus[$i]) >= 0) { retour 0 }
+    $i = $i + 1
+  }
+  # Littéraux entiers hors de la plage sûre de l'émetteur (|n| < 2^59 :
+  # au-delà, les valeurs étiquetées n<<3 débordent silencieusement).
+  $p = g4_pos($rir, "entier ")
+  tant_que ($p >= 0) {
+    $q = $p + 7
+    si ($q < $n et sous_chaine($rir, $q, $q + 1) == "-") { $q = $q + 1 }
+    $deb = $q
+    tant_que ($q < $n et ordre(sous_chaine($rir, $q, $q + 1)) >= 48
+           et ordre(sous_chaine($rir, $q, $q + 1)) <= 57) { $q = $q + 1 }
+    si ($q - $deb > 18) { retour 0 }
+    si ($q - $deb == 18) {
+      si (bcmp(sous_chaine($rir, $deb, $q), "576460752303423487") > 0) { retour 0 }
+    }
+    $p = g4_pos(sous_chaine($rir, $q, $n), "entier ")
+    si ($p >= 0) { $p = $p + $q }
+  }
+  # Affichage d'une COMPARAISON : le natif perd le type booléen (tag 0) et
+  # imprime 1/0 au lieu de vrai/faux -> refus.
+  $l = 0
+  tant_que ($l < $n) {
+    $fin = $l
+    tant_que ($fin < $n et ordre(sous_chaine($rir, $fin, $fin + 1)) != 10) { $fin = $fin + 1 }
+    $ligne = sous_chaine($rir, $l, $fin)
+    $l = $fin + 1
+    $premier_c = sous_chaine($ligne, 0, 1)
+    si (longueur($premier_c) == 1 et ordre($premier_c) >= 48 et ordre($premier_c) <= 57) {
+      # Ligne d'op RIR : "0000 <tête> …" (tête en colonne 5).
+      $reste_l = sous_chaine($ligne, 5, longueur($ligne))
+      $esp_l = g4_pos($reste_l, " ")
+      $tete_l = $reste_l
+      si ($esp_l > 0) { $tete_l = sous_chaine($reste_l, 0, $esp_l) }
+      si ($tete_l == "lire") { retour 0 }   # lecture clavier : stdin consommé deux fois
+    }
+    si (g4_pos($ligne, "afficher") >= 0 ou g4_pos($ligne, "(app chaine") >= 0) {
+      si (g4_pos($ligne, " bin <") >= 0 ou g4_pos($ligne, " bin >") >= 0
+          ou g4_pos($ligne, " bin ==") >= 0 ou g4_pos($ligne, " bin !=") >= 0
+          ou g4_pos($ligne, " et ") >= 0 ou g4_pos($ligne, " ou ") >= 0
+          ou g4_pos($ligne, " non ") >= 0) { retour 0 }
+    }
+  }
+  retour 1
+}
+
+# Chemin du moteur tel qu'invoqué (argv[0]) : primitive `chemin_moteur`,
+# interceptée par le backend G5 (sous l'interpréteur : "rose").
+fn mc_argv0() -> chaine {
+  $p = chemin_moteur()
+  si (longueur($p) == 0) { retour "rose" }
+  retour $p
+}
+
+# Guillemet simple pour un script /bin/sh : ' -> '\''
+fn mc_shq($s: chaine) -> chaine {
+  $r = "'"
+  $i = 0
+  tant_que ($i < longueur($s)) {
+    $c = sous_chaine($s, $i, $i + 1)
+    si ($c == "'") { $r = $r + "'\\''" } sinon { $r = $r + $c }
+    $i = $i + 1
+  }
+  retour $r + "'"
+}
+
 # ── llvm : C99 lisible (alias historique du moteur Rust, PAS de LLVM) ──────
 si ($mc_cmd == "llvm") {
   si ($mc_n < 2) { cli_err("rose llvm : quel programme ?"); quitter(1) }
@@ -28150,9 +29217,13 @@ si ($mc_cmd == "aot" ou $mc_cmd == "orc" ou $mc_cmd == "link") {
     $mc_j = $mc_j + 1
   }
   si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  # Écran d'attente animé (stderr : stdout reste au résultat).
+  ecrire_bytes("/dev/stderr", mn_ecran_attente(2, $mc_src,
+              "lecture · vérification · RIR · ELF aarch64", 80))
   $mc_res = lsrc_lire_programme($mc_src)
   si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
-    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    ecrire_bytes("/dev/stderr", mn_ecran_erreur(sous_chaine($mc_res, 4, longueur($mc_res)),
+                $mc_src, lire_texte($mc_src), 2))
     quitter(1)
   }
   $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
@@ -28220,21 +29291,25 @@ si ($rev_mode == 0 et $mc_n >= 2) {
   }
 }
 si ($mc_cmd == "methode" ou $mc_cmd == "--methode") {
-  # Le backend G5 réécrit les premiers octets d'une écriture longue quand
-  # une instruction >> suit (mesuré : "42\n" écrase "Com"). On écrit donc
-  # le menu ET la valeur en UNE SEULE écriture. La valeur vient du RIR,
-  # exactement comme dans `comp` (mc_const_rir).
+  # Menu ANIMÉ (jardins/menus.rose) à la place du texte statique. Le script
+  # de touches vient de stdin (une touche par ligne, vide sur un terminal) ;
+  # sans choix, on garde le défaut historique : JIT.
   si ($mc_n < 2) { cli_err("rose methode : quel programme ?"); quitter(1) }
   $mc_src = argument(1)
   si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
   $mc_res = lsrc_lire_programme($mc_src)
   si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
-    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    ecrire_bytes("/dev/stderr", mn_ecran_erreur(sous_chaine($mc_res, 4, longueur($mc_res)),
+                $mc_src, lire_texte($mc_src), 2))
     quitter(1)
   }
-  $mc_val = mc_const_rir(sous_chaine($mc_res, 3, longueur($mc_res)))
-  si (longueur($mc_val) == 0) { $mc_val = "0" }
-  ecrire_bytes("/dev/stdout", mc_menu_texte() + $mc_val + "\n")
+  $mc_rm = mn_jouer_menu(mn_items_methode(), mn_cles(lire_texte("/dev/stdin")), 0, 2,
+                         "R O S E   ·   M É T H O D E",
+                         "choisissez comment exécuter votre programme", 80, 24)
+  ecrire_bytes("/dev/stdout", $mc_rm[1])
+  $mc_choix = $mc_rm[2]
+  si (longueur($mc_choix) == 0 ou $mc_choix == "quit") { $mc_choix = "jit" }
+  ecrire_bytes("/dev/stdout", "méthode choisie : " + $mc_choix + "\n")
   quitter(0)
 }
 
@@ -28317,7 +29392,10 @@ si (longueur($mc_cached) > 4 et sous_chaine($mc_cached, 0, 4) == "rir\n") {
 } sinon {
   $mc_res = lsrc_lire_programme($mc_chemin)
   si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
-    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    # Erreur de compilation : écran de diagnostic animé (le message
+    # classique reste en dernière ligne).
+    ecrire_bytes("/dev/stderr", mn_ecran_erreur(sous_chaine($mc_res, 4, longueur($mc_res)),
+                $mc_chemin, $mc_src_txt, 2))
     quitter(1)
   }
   $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
@@ -28342,6 +29420,42 @@ si ($rev_actif == 0) { $mc_const = mc_const_programme($mc_rir) }
 si (longueur($mc_const) > 0) {
   >> $mc_const;
   quitter(0)
+}
+# ── AOT automatique : exécute le programme en code machine natif ────────
+# Seulement pour `run`/défaut (jamais `interprete` ni le mode réversible) et
+# sur le sous-ensemble prouvé par mc_aot_auto_possible. La sortie native est
+# tamponnée ; tout cas non prouvé EXÉCUTE le script de repli qui rejoue le
+# programme par l'interpréteur : le résultat reste exact dans tous les cas.
+# execve ne revient qu'en cas d'échec : on retombe alors sur l'interprété.
+si ($rev_actif == 0 et $mc_cmd != "interprete" et mc_aot_auto_possible($mc_rir) == 1) {
+  $mc_aot_cle = mc_hashes($mc_rir)
+  $mc_aot_elf_p = "/tmp/opencode/aotelf_v1_" + $mc_aot_cle + ".elf"
+  $mc_aot_ok = 0
+  si (lire_texte($mc_aot_elf_p + ".ok") == "ok") { $mc_aot_ok = 1 }
+  sinon {
+    $g5_run_aot = 1
+    $g5_aot_script = "/tmp/opencode/aotbail_v1_" + $mc_aot_cle + ".sh"
+    $mc_aot_elf = ea_rir_vers_elf($mc_rir)
+    $g5_run_aot = 0
+    si (longueur($mc_aot_elf) > 4 et sous_chaine($mc_aot_elf, 0, 3) == "OK|") {
+      ecrire_bytes($mc_aot_elf_p, sous_chaine($mc_aot_elf, 3, longueur($mc_aot_elf)))
+      chmod($mc_aot_elf_p, 493)
+      ecrire_bytes($mc_aot_elf_p + ".ok", "ok")
+      $mc_aot_ok = 1
+    }
+  }
+  si ($mc_aot_ok == 1) {
+    $mc_aot_bail = "/tmp/opencode/aotbail_v1_" + $mc_aot_cle + ".sh"
+    $mc_aot_cmd = "#!/bin/sh\nexec " + mc_shq(mc_argv0()) + " interprete " + mc_shq($mc_chemin)
+    $mc_aot_ai = $mc_idx + 1
+    tant_que ($mc_aot_ai < nb_arguments()) {
+      $mc_aot_cmd = $mc_aot_cmd + " " + mc_shq(argument($mc_aot_ai))
+      $mc_aot_ai = $mc_aot_ai + 1
+    }
+    ecrire_bytes($mc_aot_bail, $mc_aot_cmd + "\n")
+    chmod($mc_aot_bail, 493)
+    execve($mc_aot_elf_p)
+  }
 }
 # Le RIR est chargé : on peut décider si la sortie est mémorisable. Le
 # tampon ne capture que les programmes dont les entrées sont couvertes par

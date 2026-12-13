@@ -1,0 +1,12 @@
+structure Point {
+  x: entier,
+  y: entier
+}
+
+$p = Point { x: 5, y: 6 }
+$n = @$p.x
+>> *$n;
+*$n = 9
+>> $p.x
+$m = @$p.y
+>> *$m

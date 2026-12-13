@@ -1,0 +1,13 @@
+structure Point {
+  x: entier,
+  y: entier
+}
+
+$p = Point { x: 1, y: 2 }
+$q = $p
+$q.x = 7
+>> $p.x
+>> $q.y
+$r = @$p
+>> $r.x
+>> $r == $p

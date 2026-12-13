@@ -52,7 +52,7 @@ flottants, qui sont lexés d'un bloc).
 ## 3. Modèle mémoire
 
 - **Tas** (« arena ») plat de cellules, une valeur Rose par cellule.
-- **Adresse** = entier non négatif, index de cellule. `0` = adresse nulle.
+- **Adresse** = entier non négatif, opaque. `0` = adresse nulle.
 - Allocation par **bosse** (bump) : `tas_allouer(n)` rend l'adresse de `n`
   cellules consécutives ; **aucune libération en v1** (le tas ne réutilise
   pas les cellules).
@@ -70,13 +70,18 @@ Primitives (explicitement unsafe, préfixe réservé) :
 | `tas_allouer(n)` | réserve `n` cellules, rend l'adresse de la première |
 | `tas_lire(a)` | lit la cellule d'adresse `a` |
 | `tas_ecrire(a, v)` | écrit `v` dans la cellule d'adresse `a` |
+| `tas_case_lire(a, i)` | lit la cellule `a + i` |
+| `tas_case_ecrire(a, i, v)` | écrit `v` dans `a + i`, rend `a` |
 
 Sous G5, ces primitives sont des routines AArch64 réelles : `tas_allouer`
-fait une allocation dans le tas natif (même allocateur que les listes),
-`tas_lire`/`tas_ecrire` font un `ldr`/`str` 64 bits. Les adresses sont des
-entiers G5 ordinaires dont la valeur est `octet/8` : `+1` avance donc d'une
-cellule de 8 octets, exactement comme l'arithmétique de pointeur en source.
-Sous l'interpréteur RIR, le tas est une table globale indexée par l'adresse.
+alloue dans le tas natif (même allocateur que les listes), `tas_lire` et
+`tas_ecrire` font un `ldr`/`str` 64 bits. Une adresse est alors un entier G5
+ordinaire dont la valeur est `adresse_native / 8` : `+1` avance d'une cellule
+de 8 octets, exactement comme l'arithmétique de pointeur en source. Sous
+l'interpréteur RIR, le tas est une table globale adresse → valeur, et les
+adresses sont des indices de cellules. Les valeurs numériques d'adresses ne
+sont donc **pas** comparables entre deux moteurs ni entre deux exécutions :
+elles sont opaques (voir § 7).
 
 ## 4. Types et exactitude
 
@@ -85,7 +90,8 @@ Sous l'interpréteur RIR, le tas est une table globale indexée par l'adresse.
   ordinaires (sauf `+`/`-` de pointeur explicitement définis).
 - `Point` (nom de structure) et `pointeur<Point>` sont compatibles à
   l'affectation, au passage d'argument et au retour ; `pointeur<entier>` et
-  `entier` ne le sont pas.
+  `entier` sont compatibles aussi (une adresse EST un entier) mais c'est la
+  **zone unsafe** : `0` = adresse nulle, tout entier forgé peut planter.
 - Les opérations refusées le sont **explicitement** par le vérificateur :
   `*` `/` `%` `^` sur un pointeur, ordre `< <= > >=` entre pointeurs,
   arithmétique sur une valeur de structure.
@@ -104,21 +110,30 @@ les backends qui savent déjà émettre `call`, `add`, `mul`, `sub`, `divf` et
 ```
 $p = Point { x: 1, y: 2 }
 ```
-se dégrade en :
+se dégrade en une seule expression imbriquée (l'écriture d'un champ rend le
+bloc, d'où l'imbrication) :
 ```
-  %t0 = call $tas_allouer @c2        # 2 champs
-  %t1 = call $tas_ecrire %t0 @c1     # x (décalage 0)
-  %t2 = call $tas_ecrire (%t0 + 1) @c2   # y (décalage 1)
+(app tas_case_ecrire
+  (app tas_case_ecrire
+    (app tas_allouer (n 2))
+    (n 0) (n 1))
+  (n 1) (n 2))
 ```
 
-- lecture de champ `$p.x` → `add.z` (base + décalage) puis `call $tas_lire`
-- écriture de champ `$p.x = v` → `add.z` puis `call $tas_ecrire`
-- adresse de champ `@$p.x` → `add.z` seul
+- lecture de champ `$p.x` → `(app tas_case_lire <p> (n <décalage>))`
+- écriture de champ `$p.x = v` → `expr (app tas_case_ecrire <p> (n <décalage>) <v>)`
+- adresse de champ `@$p.x` → `(bin + <p> (n <décalage>))`
 - `@$s` (structure) → la variable elle-même (elle porte déjà l'adresse)
-- `*$p` → `call $tas_lire`
-- `$p + n` → `mul.z` par la taille de l'élément puis `add.z`
-- `$p - $q` → `sub.z` puis `divf.z` par la taille de l'élément
-- `$p == $q` → `cmp.eq.z` (les adresses sont des entiers)
+- `*$p` → `(app tas_lire <p>)` ; `*$p = v` → `expr (app tas_ecrire <p> <v>)`
+- `$p + n` → `(bin + <p> (bin * <n> (n <taille>)))` (`<taille>` omis si 1)
+- `$p - n` → idem avec `-`
+- `$p - $q` → `(bin div (bin - <p> <q>) (n <taille>))`
+- `$p == $q` → `(bin == <p> <q>)` (les adresses sont des entiers)
+
+L'abstraction RIR (forme optimisée `slot`) n'est **jamais** employée pour une
+opération de pointeur : la mise à l'échelle par la taille de l'élément vit
+dans l'émetteur AST, donc `$p ± n` est toujours émise sous sa forme AST
+complète (`affect_ast`), jamais sous la forme abrégée `(bin + slot entier N)`.
 
 ## 6. Backends
 
@@ -132,6 +147,10 @@ se dégrade en :
 
 - Pas de libération (pas de `libérer`), donc fuite assumée du tas.
 - `@$x` sur un scalaire refusé (voir § 4).
+- Pas de déclaration locale typée `$x: T = …` (règle Rose existante) : pour
+  fixer un type, annotez un paramètre ou un retour de fonction.
+- `*` sur un `pointeur<Structure>` refusé : une structure EST déjà une
+  référence ; `@` d'un champ de type structure ou pointeur refusé aussi.
 - Pas de pointeur vers un élément de liste.
 - Pas de structures génériques, ni d'imbrication de listes de structures.
 - Les adresses sont opaques : les afficher ou les comparer entre deux
@@ -151,18 +170,18 @@ $p = Point { x: 3, y: 4 }
 $p.x = 10
 >> $p.x                 # 10
 
-$q: pointeur<Point> = $p
->> (*$q).x              # 10
+$q = $p                  # même adresse (pointeur<Point>)
+>> $q.x                 # 10 (même bloc)
 $q.y = 20
->> $p.y                 # 20 (même bloc)
+>> $p.y                 # 20
 
-$n: pointeur<entier> = @$p.x
-$n = 7                  # écrit la cellule pointée
+$n = @$p.x              # pointeur<entier> vers la cellule du champ
+>> *$n                  # 10
+*$n = 7                 # écrit la cellule pointée
 >> $p.x                 # 7
 
-$r = @$p
-$s = *$r
->> $s.x                 # 7
+$m = $n + 1             # champ suivant (cellules contiguës)
+>> *$m                  # 20
 ```
 
 ## 9. Codes d'erreur (vérificateur)
@@ -174,3 +193,31 @@ $s = *$r
 - `Opération ... interdite sur un pointeur`.
 - `Adresse d'une valeur non adressable` / `adresse d'un scalaire non supportée`.
 - `Déréférencement d'un X, pointeur attendu`.
+
+## 10. État de l'implémentation (13/12/2026, moteur auto-hébergé)
+
+| Couche | Où | État |
+|---|---|---|
+| Lexeur | `lsrc_car`/jetons | **aucun jeton nouveau** : `@`, `*`, `.`, `{`, `}`, `:`, `;` existaient déjà |
+| Analyseur | `lsrc_typex`, `lsrc_unai`, `lsrc_post`, `lsrc_instruction`, `lsrc_def_structure` | `structure`, `pointeur<T>`, littéraux, champs, `@`, `*`, écritures par champ/déréf |
+| Registre | `sc_index`, `sc_champ_*`, `sc_taille`, `sc_compat` | structure = pseudo-fonction `@structure:Nom` dans `$fnoms`/`$fparams` |
+| Vérifieur | `lsrc_ce_raw`, `lsrc_check_bin`, `lsrc_check_instr` | types nominaux, compatibilité structure ↔ pointeur, refus explicites |
+| RIR | `lsrc_em_ast_expr`, `lsrc_rir_instr`, `lsrc_em_abstrait` | dégradation en primitives `tas_*` (aucun opcode nouveau), formes documentées § 5 |
+| Interpréteur | `call_prim` | `tas_*` sur table d'arène globale ; refus en mode réversible |
+| G5 (ELF AArch64) | routines 990011..990019 | `ldr`/`str`/allocation native ; dispatch `$g5_RL[49..53]` |
+| ARM Thumb | `emetteur_thumb_arm.rose` | non couvert : aucun runtime mémoire Thumb |
+
+Tests : `tests_pointeurs/` (17 programmes + `lancer.sh` interpréteur +
+`lancer_aot.sh` natif), plus la non-régression `tests_pointeurs/corpus.sh`
+sur `tests_selfhost/` et `jardins/tests/` (TSV comparables).
+
+## 11. Limites connues et travail restant
+
+- ARM Thumb : les primitives `tas_*` n'ont pas de routine Thumb (la
+  calculatrice ne peut pas encore s'en servir).
+- `comp-nu` (`abaisser_nu.rose`) : un appel `tas_*` est signalé
+  `appel_non_resolu` et vaut 0.
+- JIT de boucles chaudes et REPL : ne connaissent pas les nouvelles formes.
+- Pas de libération, pas de pointeur vers un élément de liste, pas de
+  `@` sur un scalaire.
+

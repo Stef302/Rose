@@ -1,0 +1,18 @@
+structure Point {
+  x: entier,
+  y: entier
+}
+
+fn norme($p: Point) -> entier {
+  retour $p.x * $p.x + $p.y * $p.y
+}
+
+fn origine() -> Point {
+  retour Point { x: 0, y: 0 }
+}
+
+$p = Point { x: 3, y: 4 }
+>> norme($p)
+$o = origine()
+>> $o.x
+>> $o.y

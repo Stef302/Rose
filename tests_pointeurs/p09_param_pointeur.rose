@@ -1,0 +1,22 @@
+structure Point {
+  x: entier,
+  y: entier
+}
+
+fn avancer($p: pointeur<Point>) -> entier {
+  retour $p.x
+}
+
+fn creer() -> pointeur<Point> {
+  retour Point { x: 1, y: 2 }
+}
+
+$q = Point { x: 8, y: 9 }
+>> avancer($q)
+$r = @$q
+>> $r == $q
+$r.x = 11
+>> $q.x
+$c = creer()
+>> $c.x
+>> $c.y

@@ -1,0 +1,16 @@
+structure Point {
+  x: entier,
+  y: entier
+}
+
+structure Segment {
+  a: Point,
+  b: Point
+}
+
+$s = Segment { a: Point { x: 1, y: 2 }, b: Point { x: 3, y: 4 } }
+>> $s.a.x
+>> $s.b.y
+$s.a.x = 10
+>> $s.a.x
+>> $s.b.x

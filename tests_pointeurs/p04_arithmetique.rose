@@ -1,0 +1,15 @@
+structure Couple {
+  a: entier,
+  b: entier
+}
+
+$c = Couple { a: 10, b: 20 }
+$p = $c
+$q = $p + 1
+>> $q - $p
+>> $q == $p
+>> $q != $p
+# les champs d'un bloc sont contigus : @b == @a + 1
+$n = @$c.a
+$m = $n + 1
+>> *$m
