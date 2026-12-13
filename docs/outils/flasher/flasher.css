@@ -160,9 +160,10 @@ h1 .point{color:var(--vert)}
 #editeur-donnees:focus{outline:none;border-color:var(--vert)}
 #editeur-donnees:disabled{opacity:.5}
 .donnees-limite{
-  margin-top:10px;border-left:2px solid var(--rouge);padding:8px 12px;
-  font-size:.72rem;line-height:1.8;color:var(--sub);background:rgba(230,32,42,.06);
+  margin-top:10px;border-left:2px solid var(--ligne);padding:8px 12px;
+  font-size:.72rem;line-height:1.8;color:var(--sub);background:var(--noir2);
 }
+.donnees-limite.alerte{border-left-color:var(--rouge);background:rgba(230,32,42,.06)}
 .donnees-limite[hidden]{display:none}
 .donnees-limite b{color:var(--rouge-vif);font-weight:500}
 .donnees-limite code{color:var(--vert)}

@@ -9,7 +9,8 @@ le navigateur.
 - Binaires : `toolchain/` (binutils wasm + runtime EADK, licences dans
   `toolchain/LICENCES.md`)
 - App proposée en un clic : `apps/rose-studio.nwa` (Rose Studio définitive,
-  copie de `calculatrice/icones/v3plus_noire.nwa`, SHA-256 `a6032764…`)
+  base V3+ reconstruite depuis `calculatrice/ui6_v3plus.c` avec la lecture des
+  scripts embarqués, icône tuile noire, SHA-256 `e2637522…`)
 
 ## Ce que fait la page
 
@@ -48,11 +49,10 @@ le navigateur.
 
 ## Catalogue
 
-Les entrées sont dans `js/catalogue.js` : `CATALOGUE` (Mini Rose et Rose
-Studio, cette dernière pointant sur la version définitive
-`apps/variantes/v3plus_noire.nwa`) et `VARIANTES` (les 7 variantes d'icônes,
-même app complète, affichées dans une galerie séparée). Chaque entrée porte
-nom, surtitre, description, fichier `.nwa`, version Rose et SHA-256. La page charge chaque `.nwa` pour
+Les entrées sont dans `js/catalogue.js` : `CATALOGUE` (Rose Studio, la
+version définitive ci-dessus : base V3+, icône tuile noire, lecture des
+scripts embarqués). Chaque entrée porte nom, surtitre, description, fichier
+`.nwa`, version Rose et SHA-256. La page charge chaque `.nwa` pour
 afficher son icône réelle et sa taille. Les versions affichées sont la version
 Rose du site (`docs/telechargements/VERSION`) et les 8 premiers caractères du
 SHA-256 ; les tests Node vérifient que fichiers, noms et empreintes
@@ -94,11 +94,19 @@ passe à la liaison comme `--external-data` de `nwlink` :
   section : les données ne sont **pas** installées. La page le détecte
   (`contientDonnees`) et refuse l'installation plutôt que de laisser croire
   que le script est embarqué.
-- **Rose Studio ne lit pas encore `eadk_external_data`** : un script peut être
-  chargé/édité/exporté dans la page, mais il est éliminé à la liaison et la
-  page l'affiche clairement (et refuse l'installation avec un message). Il
-  deviendra utile quand l'app lira `eadk_external_data` /
-  `eadk_external_data_size`.
+- **Aucun script n'est obligatoire** : si l'app référence l'API et que rien
+  n'est joint, le lieur fournit automatiquement un lot `ROSEPK01` v1 vide
+  (24 octets, 0 script). La liaison réussit et l'app n'affiche aucune entrée
+  Scripts.
+- **Rose Studio lit les données externes** : `externes_embarques.c` (dans
+  `calculatrice/`) lit `eadk_external_data` / `eadk_external_data_size` au
+  démarrage, détecte le lot `ROSEPK01` (ou un script unique brut), et ajoute
+  une entrée **Scripts** au menu quand des données sont présentes. La liste
+  affiche nom et taille ; OK ouvre le script dans l'éditeur en **lecture
+  seule** (la copie vit en RAM, la flash n'est jamais réécrite). Sans donnée
+  externe, l'app est inchangée (même menu, mêmes captures).
+  Le flasheur fournit automatiquement ce minimum, donc aucun script n'est
+  requis pour installer Rose Studio.
 - Parcours : bouton stylé AJOUTER UN SCRIPT .ROSE (sélecteur natif masqué),
   un ou plusieurs fichiers, liste des scripts, éditeur, EMBARQUER / EXPORTER
   / RETIRER.
