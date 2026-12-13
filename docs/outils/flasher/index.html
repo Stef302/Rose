@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flasheur Rose — installer une app sur NumWorks</title>
+<meta name="description" content="Installe une application .nwa sur une calculatrice NumWorks depuis le navigateur, par WebUSB. Outil Rose, sans dépendance propriétaire.">
+<link rel="icon" type="image/svg+xml" href="../../assets/img/logorose.svg">
+<link rel="stylesheet" href="flasher.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/logorose.svg" alt="Logo Rose"><span>ROSE</span></a>
+  <span class="nav-tag">FLASHEUR · NUMWORKS</span>
+  <a class="nav-lien" href="../../index.html">← retour au site</a>
+</header>
+
+<main class="enveloppe">
+
+  <section class="hero">
+    <p class="overline">Outil · WebUSB · 100 % local</p>
+    <h1>FLASHEUR<span class="point">.</span></h1>
+    <p class="lead">
+      Installe une application <code>.nwa</code> sur ta calculatrice NumWorks directement
+      depuis le navigateur. Le fichier est lié et transféré sur ta machine : rien n'est
+      envoyé à un serveur. Aucune installation, aucun pilote.
+    </p>
+    <ul class="badges">
+      <li class="badge">MINI ROSE INCLUS</li>
+      <li class="badge">DFU STM32</li>
+      <li class="badge">CHROME / EDGE</li>
+    </ul>
+  </section>
+
+  <!-- 01 ─ choisir l'app -->
+  <section class="etape" id="etape-app">
+    <div class="etape-tete">
+      <span class="etape-num">01</span>
+      <h2>Choisir l'application</h2>
+      <span class="sous-titre">fichier .nwa</span>
+    </div>
+
+    <div class="zone-depot" id="zone-depot">
+      <button class="btn btn-rouge" id="btn-choisir-app" type="button">CHOISIR UN .NWA</button>
+      <p>ou dépose le fichier ici</p>
+      <input type="file" id="fichier-app" accept=".nwa,application/octet-stream" hidden>
+    </div>
+
+    <div class="apps-rapides">
+      <button class="puce" type="button" data-app="mini-rose" title="Mini Rose 8dd726f4 : à l'allumage, retour à l'accueil">MINI ROSE · sans reset</button>
+      <button class="puce" type="button" data-app="rose-studio">ROSE STUDIO</button>
+    </div>
+
+    <div class="apercu" id="apercu-app" hidden>
+      <canvas id="icone-app" width="55" height="56"></canvas>
+      <div>
+        <div class="nom" id="nom-app">…</div>
+        <div class="meta">Taille sur la calculatrice : <b id="taille-app">…</b></div>
+        <div class="meta" id="meta-app">…</div>
+      </div>
+    </div>
+
+    <div class="champ-donnees" id="champ-donnees" hidden>
+      <label for="fichier-donnees">Cette app a besoin de données externes (.bin) :</label>
+      <input type="file" id="fichier-donnees">
+    </div>
+  </section>
+
+  <!-- 02 ─ brancher -->
+  <section class="etape" id="etape-calculatrice">
+    <div class="etape-tete">
+      <span class="etape-num">02</span>
+      <h2>Brancher la calculatrice</h2>
+      <span class="sous-titre">USB · WebUSB</span>
+    </div>
+
+    <div class="connexion">
+      <button class="btn btn-vert" id="btn-connecter" type="button">CONNECTER LA CALCULATRICE</button>
+      <span class="etat-connect" id="etat-connect">Non connectée</span>
+    </div>
+
+    <div class="infos-calc" id="infos-calc" hidden>
+      <div class="info"><span>Modèle</span><b id="info-modele">…</b></div>
+      <div class="info"><span>Firmware</span><b id="info-firmware">…</b></div>
+      <div class="info"><span>Numéro de série</span><b id="info-serie">…</b></div>
+      <div class="info"><span>Zone des apps externes</span><b id="info-zone">…</b></div>
+      <div class="info"><span>Espace libre</span><b class="vert" id="info-libre">…</b></div>
+    </div>
+
+    <p class="aide">
+      Branche la calculatrice en USB et laisse-la sur l'écran
+      <b>« CALCULATOR IS CONNECTED »</b> (pas besoin du mode DFU reset+6).
+      Le navigateur doit être <b>Chrome, Edge ou Opera</b>, sur une page HTTPS.
+      Sur N0120, le port USB est celui de la calculatrice allumée.
+    </p>
+  </section>
+
+  <!-- 03 ─ installer -->
+  <section class="etape" id="etape-installation">
+    <div class="etape-tete">
+      <span class="etape-num">03</span>
+      <h2>Installer</h2>
+      <span class="sous-titre">écriture flash</span>
+    </div>
+
+    <div class="avertissement">
+      <b>ATTENTION.</b> Cette opération <b>efface et remplace toutes les applications
+      externes</b> déjà installées sur la calculatrice (Mini Rose, Rose Studio, autres…).
+      Elle n'efface ni le firmware NumWorks ni tes données. Ne débranche pas la
+      calculatrice pendant le transfert.
+    </div>
+
+    <label class="confirmation" for="chk-compris">
+      <input type="checkbox" id="chk-compris">
+      <span>J'ai compris que mes applications externes actuelles seront remplacées.</span>
+    </label>
+
+    <button class="btn btn-vert" id="btn-installer" type="button" disabled>INSTALLER SUR LA CALCULATRICE</button>
+
+    <div class="progression"><div class="barre" id="barre"></div></div>
+    <div class="progression-texte"><span id="etape-progression">En attente</span><span id="pct-progression">0 %</span></div>
+
+    <div class="terminal">
+      <div class="term-bar"><span class="dot rouge"></span><span class="dot vert"></span><span class="dot blanc"></span><span>JOURNAL</span></div>
+      <pre id="journal"><span class="dim">Prêt. Sélectionne une app puis connecte la calculatrice.</span></pre>
+    </div>
+  </section>
+
+  <!-- notes -->
+  <section class="notes">
+    <div class="note">
+      <h3>Mode d'emploi</h3>
+      <ul>
+        <li>Branche la calculatrice en USB, allumée, écran « CALCULATOR IS CONNECTED ».</li>
+        <li>Choisis un <code>.nwa</code> (ou la puce Mini Rose).</li>
+        <li>Clique « Connecter », sélectionne la calculatrice dans la fenêtre du navigateur.</li>
+        <li>Coche la confirmation, puis « Installer ».</li>
+        <li>Attends 100 % : l'app apparaît dans le menu d'accueil de la calculatrice.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>Limites connues</h3>
+      <ul>
+        <li>WebUSB : Chrome / Edge / Opera uniquement (pas Firefox ni Safari).</li>
+        <li>Seule l'installation d'apps externes (<code>.nwa</code>) est proposée :
+            pas de flashage complet du firmware (risque de brique, pas d'image Rose).</li>
+        <li>Sur N0120 (firmware 26.4.2) une app externe revient à l'accueil au rallumage
+            et quitter l'app après un réveil remet la calculatrice à zéro : c'est le
+            comportement général des apps externes, pas un bug de Mini Rose.</li>
+        <li>Un reset du firmware efface les apps externes ; un plantage les conserve.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>Comment ça marche</h3>
+      <p>
+        Le <code>.nwa</code> est un ELF ARM relogeable. La page le lie avec le runtime EADK
+        et un script de link à la taille de la mémoire de ta calculatrice
+        (<code>ld.wasm</code>), puis le convertit en binaire plat (<code>objcopy.wasm</code>).
+        Le tout tourne dans ton navigateur ; le transfert passe par le protocole DFU
+        du firmware NumWorks.
+      </p>
+    </div>
+    <div class="note">
+      <h3>Licences</h3>
+      <p>
+        Les binaires <code>wasm</code> de binutils sont distribués sous GPL v2 ;
+        le runtime EADK NumWorks sous licence BSD. Détails et sources dans
+        <code>toolchain/LICENCES.md</code>. L'outil Rose lui-même est sous MIT.
+      </p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="pied">
+  <span>ROSE · FLASHEUR NUMWORKS · <span class="vert">STEF302</span></span>
+  <a href="../../index.html">rose · retour au site</a>
+</footer>
+
+<script src="js/wasm-toolchain.js"></script>
+<script src="js/nwa-linker.js"></script>
+<script src="js/dfu.js"></script>
+<script src="js/flasher.js"></script>
+</body>
+</html>

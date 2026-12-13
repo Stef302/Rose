@@ -1,0 +1,533 @@
+/* Rose Flasheur - protocole DFU sur WebUSB pour calculatrices NumWorks.
+ *
+ * Ré-implémentation documentée à partir de l'AN3156 (DFU STM32) et du
+ * comportement de nwlink install-nwa (voir docs/outils/flasher/README.md).
+ * Aucune dépendance : uniquement l'API WebUSB du navigateur.
+ */
+(function (root) {
+  'use strict';
+
+  const VID = 0x0483;                       // STMicroelectronics
+  const PID = {
+    EPSILON: 0xA291,                       // calculatrice en fonctionnement
+    SCANDIUM: 0xA51A,
+    ST_DFU: 0xDF11,                        // bootloader DFU STM32 (mode reset+6)
+  };
+
+  const DFU = { DNLOAD: 1, UPLOAD: 2, GETSTATUS: 3, CLRSTATUS: 4, GETSTATE: 5, ABORT: 6 };
+  const STATE = {
+    APP_IDLE: 0, APP_DETACH: 1, DFU_IDLE: 2, DOWNLOAD_SYNC: 3, DOWNLOAD_BUSY: 4,
+    DOWNLOAD_IDLE: 5, MANIFEST_SYNC: 6, MANIFEST: 7, MANIFEST_WAIT_RESET: 8,
+    UPLOAD_IDLE: 9, ERROR: 10,
+  };
+  const STATUS_OK = 0;
+  const SET_ADDRESS_PREFIX = 0x21;
+  const ERASE_PREFIX = 0x41;
+
+  const FLASH_MAGIC = 'F00DC0DE';
+  const USERLAND_MAGIC = 'FEEDC0DE';
+  const SLOT_MAGIC = 'BADD0BEE';
+
+  const MODELS = {
+    N0100: { name: 'N0100', RAMAddressStart: 0x20000000, RAMAddressEnd: 0x20010000, InternalFlashStart: 0x08000000, InternalFlashEnd: 0x08100000, ExternalFlashStart: -1, ExternalFlashEnd: -1, ElectronicSignatureAddress: 536836624 },
+    N0110: { name: 'N0110', RAMAddressStart: 0x20000000, RAMAddressEnd: 0x20040000, InternalFlashStart: 0x08000000, InternalFlashEnd: 0x08080000, ExternalFlashStart: 0x90000000, ExternalFlashEnd: 0x90800000, ElectronicSignatureAddress: 535853584 },
+    N0115: { name: 'N0115', RAMAddressStart: 0x20000000, RAMAddressEnd: 0x20040000, InternalFlashStart: 0x08000000, InternalFlashEnd: 0x08080000, ExternalFlashStart: 0x90000000, ExternalFlashEnd: 0x90800000, ElectronicSignatureAddress: 535853584 },
+    N0120: { name: 'N0120', RAMAddressStart: 0x24000000, RAMAddressEnd: 0x24050000, InternalFlashStart: 0x08000000, InternalFlashEnd: 0x08080000, ExternalFlashStart: 0x90000000, ExternalFlashEnd: 0x90800000, ElectronicSignatureAddress: 535947264 },
+    N0200: { name: 'N0200', RAMAddressStart: -1, RAMAddressEnd: -1, InternalFlashStart: 0x98000000, InternalFlashEnd: 0x98040000, ExternalFlashStart: -1, ExternalFlashEnd: -1, ElectronicSignatureAddress: -1 },
+  };
+
+  const HEADER0 = { offset: 428, size: 24 };
+  const HEADER1 = { offset: 452, size: 32 };
+  const HEADER2 = { slotInfoSize: 16, kernelHeaderSize: 24, userlandMaxHeaderSize: 48, userlandISRSize: 8 };
+
+  /* ---------- utilitaires purs (testables) ---------- */
+
+  function magic(str) {
+    const out = new Uint8Array(str.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(str.substr(2 * i, 2), 16);
+    return out;
+  }
+  function startsWith(data, m) {
+    if (data.length < m.length) return false;
+    for (let i = 0; i < m.length; i++) if (data[i] !== m[i]) return false;
+    return true;
+  }
+  function endsWith(data, m) {
+    return data.length >= m.length && startsWith(data.subarray(data.length - m.length), m);
+  }
+  function cString(data) {
+    const end = data.indexOf(0);
+    return new TextDecoder('utf-8').decode(data.subarray(0, end < 0 ? data.length : end));
+  }
+  function toHex(data) {
+    let out = '';
+    for (let i = 0; i < data.length; i++) out += data[i].toString(16).padStart(2, '0').toUpperCase();
+    return out;
+  }
+
+  /* "Internal Flash/0x08000000/4*16Kg,1*64Kg/0x90000000/..." ->
+   * [{ name, address, lastAddress, size, nbPage, pageSize, type }] */
+  function parseMemoryLayout(str) {
+    const parts = str.split('/');
+    const name = parts[0];
+    const out = [];
+    const re = /(\d+)\*(\d+)([BKM])(\w)/;
+    for (let i = 1; i < parts.length; i += 2) {
+      let addr = parseInt(parts[i], 0);
+      for (const seg of parts[i + 1].split(',')) {
+        const m = seg.match(re);
+        if (!m) continue;
+        const nbPage = parseInt(m[1], 10);
+        let pageSize = parseInt(m[2], 10);
+        const mult = m[3];
+        if (mult === 'K') pageSize *= 1024;
+        if (mult === 'M') pageSize *= 1024 * 1024;
+        const size = nbPage * pageSize;
+        out.push({ name, address: addr, lastAddress: addr + size - 1, size, nbPage, pageSize, type: m[4] });
+        addr += size;
+      }
+    }
+    return out;
+  }
+
+  function parseSlotInfo(data) {
+    const m = magic(SLOT_MAGIC);
+    if (!startsWith(data, m) || !endsWith(data, m)) return null;
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    return { kernelHeaderAddress: dv.getUint32(4, true), userlandHeaderAddress: dv.getUint32(8, true) };
+  }
+
+  function parseFirmwareHeader(data, info) {
+    const m = magic(FLASH_MAGIC);
+    if (!startsWith(data, m)) return false;
+    info.version = cString(data.subarray(4));
+    info.patch = cString(data.subarray(12));
+    const rest = data.subarray(20);
+    if (!startsWith(rest, m)) {
+      const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      info.storageAddress = dv.getUint32(20, true);
+      if (!startsWith(data.subarray(24), m)) info.storageSize = dv.getUint32(24, true);
+    }
+    return true;
+  }
+
+  /* Renvoie l'offset de la fin de l'en-tête userland (ou -1). */
+  function parseUserlandHeader(data, info) {
+    if (!startsWith(data, magic(USERLAND_MAGIC))) return -1;
+    info.userlandVersion = cString(data.subarray(4));
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    let n = 12;
+    info.storageAddress = dv.getUint32(n, true); n += 4;
+    info.storageSize = dv.getUint32(n, true); n += 4;
+    info.externalAppsFlashStart = dv.getUint32(n, true); n += 4;
+    info.externalAppsFlashEnd = dv.getUint32(n, true); n += 4;
+    if (startsWith(data.subarray(n), magic(USERLAND_MAGIC))) return n;
+    info.externalAppsRamStart = dv.getUint32(n, true); n += 4;
+    info.externalAppsRamEnd = dv.getUint32(n, true); n += 4;
+    if (startsWith(data.subarray(n), magic(USERLAND_MAGIC))) return n;
+    info.deviceNameFlashStart = dv.getUint32(n, true); n += 4;
+    info.deviceNameFlashEnd = dv.getUint32(n, true); n += 4;
+    return n;
+  }
+
+  function isAddressValidFlash(model, addr, len) {
+    const end = addr + len;
+    const okInternal = model.InternalFlashStart <= addr && end <= model.InternalFlashEnd;
+    const okExternal = model.ExternalFlashStart >= 0 && model.ExternalFlashStart <= addr && end <= model.ExternalFlashEnd;
+    if (!okInternal && !okExternal) {
+      throw new Error('Adresse ' + addr + ' (longueur ' + len + ') hors de la flash connue du modèle.');
+    }
+  }
+  function isAddressValidRAM(model, addr, len) {
+    const end = addr + len;
+    if (!(model.RAMAddressStart <= addr && end <= model.RAMAddressEnd)) {
+      throw new Error('Adresse ' + addr + ' (longueur ' + len + ') hors de la RAM connue du modèle.');
+    }
+  }
+
+  /* Frames DFU : [0x21, adresse 4 octets LE] / [0x41, adresse 4 octets LE]. */
+  function setAddressFrame(address) {
+    const buf = new ArrayBuffer(5);
+    const dv = new DataView(buf);
+    dv.setUint8(0, SET_ADDRESS_PREFIX);
+    dv.setUint32(1, address, true);
+    return buf;
+  }
+  function eraseFrame(address) {
+    const buf = new ArrayBuffer(5);
+    const dv = new DataView(buf);
+    dv.setUint8(0, ERASE_PREFIX);
+    dv.setUint32(1, address, true);
+    return buf;
+  }
+
+  function bytesOf(dataView) {
+    return new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+  }
+
+  /* Pages à effacer pour écrire `length` octets à partir de `address`.
+   * Même parcours que nwlink : on trouve le segment contenant l'adresse,
+   * la page exacte, puis on accumule les tailles de page jusqu'à couvrir
+   * la longueur demandée. Renvoie la liste des adresses de page. */
+  function pagesToErase(memoryLayout, address, length) {
+    let firstSeg = -1, firstPage = -1, lastSeg = -1, lastPage = -1;
+    let done = 0;
+    outer:
+    for (let h = 0; h < memoryLayout.length; h++) {
+      if (firstSeg < 0) {
+        if (address > memoryLayout[h].lastAddress) continue;
+        firstSeg = h;
+      }
+      for (let p = 0; p < memoryLayout[h].nbPage; p++) {
+        if (firstPage < 0) {
+          if (address !== memoryLayout[h].address + p * memoryLayout[h].pageSize) continue;
+          firstPage = p;
+        }
+        done += memoryLayout[h].pageSize;
+        if (done >= length) { lastSeg = h; lastPage = p; break outer; }
+      }
+    }
+    if (firstSeg < 0 || firstPage < 0 || lastSeg < 0) {
+      throw new Error('Impossible de planifier l\'effacement : adresse ' + address + ' / longueur ' + length + ' hors de la carte mémoire.');
+    }
+    const pages = [];
+    for (let d = firstSeg; d <= lastSeg; d++) {
+      const from = d === firstSeg ? firstPage : 0;
+      const to = d === lastSeg ? lastPage + 1 : memoryLayout[d].nbPage;
+      for (let m = from; m < to; m++) pages.push(memoryLayout[d].address + m * memoryLayout[d].pageSize);
+    }
+    return pages;
+  }
+
+  function detectModel(productName, bcdDevice, memoryLayout, serialNumber) {
+    let model = null;
+    const isCalc = productName === 'NumWorks Calculator';
+    const isSci = productName === 'NumWorks Scientific Calculator';
+    const isBoot = productName === 'STM32  BOOTLOADER';
+    if (!isCalc && !isSci && !isBoot) {
+      throw new Error('Modèle non reconnu (produit USB : ' + JSON.stringify(productName) + ').');
+    }
+    if (isCalc || isSci) {
+      switch (bcdDevice) {
+        case 512: model = MODELS.N0200; break;
+        case 288: model = MODELS.N0120; break;
+        case 277: model = MODELS.N0115; break;
+        case 272: model = MODELS.N0110; break;
+        case 256: break;
+        default: throw new Error('Modèle inconnu (bcdDevice ' + bcdDevice + ').');
+      }
+    }
+    if (!model) {
+      const last = memoryLayout[memoryLayout.length - 1].lastAddress;
+      model = (last > 135135232 && last < 2415919104) ? MODELS.N0100 : MODELS.N0110;
+    }
+    return model;
+  }
+
+  /* ---------- classe DFU WebUSB ---------- */
+
+  class DfuDevice {
+    constructor(device, transferSize) {
+      this.device = device;
+      this.transferSize = transferSize || 2048;
+      this.interfaceNumber = 0;
+      this.alternateSetting = 0;
+      this.infos = null;
+    }
+
+    /* Ouvre le sélecteur WebUSB (doit être appelé depuis un clic). */
+    static async request(pids) {
+      if (!navigator.usb) throw new Error('WebUSB n\'est pas disponible dans ce navigateur (utiliser Chrome/Edge/Opera, en HTTPS).');
+      const list = pids || [PID.EPSILON, PID.SCANDIUM, PID.ST_DFU];
+      const device = await navigator.usb.requestDevice({ filters: list.map((p) => ({ vendorId: VID, productId: p })) });
+      return new DfuDevice(device);
+    }
+
+    async open() {
+      const d = this.device;
+      if (!d.opened) await d.open();
+      if (!d.configuration || d.configuration.configurationValue !== 1) await d.selectConfiguration(1);
+      // Cherche l'interface DFU (classe 0xFE, sous-classe 1, protocole 1 ou 2).
+      let found = null;
+      for (const cfg of d.configurations) {
+        for (const itf of cfg.interfaces) {
+          for (const alt of itf.alternates) {
+            if (alt.interfaceClass === 0xFE && alt.interfaceSubclass === 1 && (alt.interfaceProtocol === 1 || alt.interfaceProtocol === 2)) {
+              found = { itf, alt };
+            }
+          }
+        }
+      }
+      if (found) { this.interfaceNumber = found.itf.interfaceNumber; this.alternateSetting = found.alt.alternateSetting; }
+      const itf = d.configuration.interfaces[this.interfaceNumber];
+      if (!itf.claimed) await d.claimInterface(this.interfaceNumber);
+      if (!itf.alternate || itf.alternate.alternateSetting !== this.alternateSetting) {
+        await d.selectAlternateInterface(this.interfaceNumber, this.alternateSetting);
+      }
+    }
+
+    async close() {
+      if (this.device.opened) await this.device.close();
+    }
+
+    async requestIn(request, length, value) {
+      const r = await this.device.controlTransferIn({
+        requestType: 'class', recipient: 'interface', request,
+        value: value || 0, index: this.interfaceNumber,
+      }, length);
+      if (r.status !== 'ok') throw new Error('controlTransferIn : statut ' + r.status);
+      return r.data;
+    }
+
+    async requestOut(request, data, value) {
+      const r = await this.device.controlTransferOut({
+        requestType: 'class', recipient: 'interface', request,
+        value: value || 0, index: this.interfaceNumber,
+      }, data);
+      if (r.status !== 'ok') throw new Error('controlTransferOut : statut ' + r.status);
+      return r.bytesWritten;
+    }
+
+    async getState() {
+      const dv = await this.requestIn(DFU.GETSTATE, 1);
+      return dv.getUint8(0);
+    }
+
+    async getStatus() {
+      const dv = await this.requestIn(DFU.GETSTATUS, 6);
+      return {
+        status: dv.getUint8(0),
+        pollTimeout: dv.getUint32(1, true) & 0xFFFFFF,
+        state: dv.getUint8(4),
+      };
+    }
+
+    async abortToIdle() {
+      await this.requestOut(DFU.ABORT);
+      let state = await this.getState();
+      if (state === STATE.ERROR) {
+        await this.requestOut(DFU.CLRSTATUS);
+        state = await this.getState();
+      }
+      if (state !== STATE.DFU_IDLE) throw new Error('État ' + state + ' au lieu de DFU_IDLE (2).');
+    }
+
+    sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+    async pollUntil(predicate, pollTimeout) {
+      let st = await this.getStatus();
+      if (st.status !== STATUS_OK) throw new Error('Statut DFU ' + st.status + ' au lieu de OK (0).');
+      let wait = pollTimeout != null ? pollTimeout : st.pollTimeout;
+      while (!predicate(st.state) && st.state !== STATE.ERROR) {
+        if (wait) await this.sleep(wait);
+        st = await this.getStatus();
+        if (st.status !== STATUS_OK) throw new Error('Statut DFU ' + st.status + ' au lieu de OK (0).');
+      }
+      return st;
+    }
+
+    async setAddress(address) {
+      let st;
+      do {
+        await this.requestOut(DFU.DNLOAD, setAddressFrame(address));
+        st = await this.pollUntil((s) => s !== STATE.DOWNLOAD_BUSY, 0);
+      } while (st.state !== STATE.DOWNLOAD_IDLE);
+    }
+
+    async eraseSegment(address) {
+      let state = await this.getState();
+      if (state !== STATE.DFU_IDLE) await this.abortToIdle();
+      await this.requestOut(DFU.DNLOAD, eraseFrame(address), 0);
+      let st = await this.getStatus();
+      if (st.status !== STATUS_OK) throw new Error('Effacement refusé (statut ' + st.status + ').');
+      while (st.state === STATE.DOWNLOAD_BUSY) {
+        st = await this.pollUntil((s) => s !== STATE.DOWNLOAD_BUSY);
+        if (st.status !== STATUS_OK) throw new Error('Effacement refusé (statut ' + st.status + ').');
+      }
+    }
+
+    async upload(address, length, progress, alt) {
+      const altSetting = alt || 0;
+      await this.device.selectAlternateInterface(0, altSetting);
+      let state = await this.getState();
+      if (state !== STATE.DFU_IDLE) await this.abortToIdle();
+      await this.setAddress(address);
+      await this.abortToIdle();
+      const out = new Uint8Array(length);
+      let done = 0;
+      let block = 2;
+      if (progress) progress(0);
+      while (done < length) {
+        const want = Math.min(this.transferSize, length - done);
+        const dv = await this.requestIn(DFU.UPLOAD, want, block++);
+        const chunk = bytesOf(dv);
+        if (chunk.byteLength > 0) {
+          out.set(chunk, done);
+          done += chunk.byteLength;
+        }
+        if (chunk.byteLength === 0) break;
+        if (progress) progress(done / length);
+      }
+      await this.abortToIdle();
+      if (altSetting !== 0) await this.device.selectAlternateInterface(0, 0);
+      return out;
+    }
+
+    async download(address, data, progress, alt) {
+      const altSetting = alt || 0;
+      await this.device.selectAlternateInterface(0, altSetting);
+      let pos = 0;
+      let addr = address;
+      if (progress) progress(0);
+      while (pos < data.length) {
+        const chunkLen = Math.min(data.length - pos, this.transferSize);
+        await this.setAddress(addr);
+        const written = await this.requestOut(DFU.DNLOAD, data.slice(pos, pos + chunkLen), 2);
+        await this.pollUntil((s) => s === STATE.DOWNLOAD_IDLE);
+        addr += chunkLen;
+        pos += written;
+        if (progress) progress(pos / data.length);
+      }
+      if (altSetting !== 0) await this.device.selectAlternateInterface(0, 0);
+    }
+
+    /* Quitte le DFU : adresse de saut puis DNLOAD vide -> MANIFEST. */
+    async leave(address) {
+      await this.setAddress(address);
+      await this.requestOut(DFU.DNLOAD, new ArrayBuffer(0), 2);
+      await this.pollUntil((s) => s === STATE.MANIFEST);
+    }
+
+    /* ---------- lecture des descripteurs ---------- */
+
+    async getConfiguration() {
+      const dv = await this.device.controlTransferIn({ requestType: 'standard', recipient: 'device', request: 8, value: 0, index: 0 }, 1);
+      if (dv.status !== 'ok') throw new Error('getConfiguration : ' + dv.status);
+      return dv.data.getUint8(0);
+    }
+
+    async getInterface() {
+      const dv = await this.device.controlTransferIn({ requestType: 'standard', recipient: 'interface', request: 10, value: 0, index: this.interfaceNumber }, 1);
+      if (dv.status !== 'ok') throw new Error('getInterface : ' + dv.status);
+      return dv.data.getUint8(0);
+    }
+
+    async getConfigurationDescriptor(index) {
+      let dv = await this.device.controlTransferIn({ requestType: 'standard', recipient: 'device', request: 6, value: index | (2 << 8), index: 0 }, 4);
+      if (dv.status !== 'ok') throw new Error('getConfigurationDescriptor (taille) : ' + dv.status);
+      const total = dv.data.getUint16(2, true);
+      dv = await this.device.controlTransferIn({ requestType: 'standard', recipient: 'device', request: 6, value: index | (2 << 8), index: 0 }, total);
+      if (dv.status !== 'ok') throw new Error('getConfigurationDescriptor : ' + dv.status);
+      return dv.data;
+    }
+
+    async getStringDescriptor(index) {
+      const dv = await this.device.controlTransferIn({ requestType: 'standard', recipient: 'device', request: 6, value: index | (3 << 8), index: 1033 }, 255);
+      if (dv.status !== 'ok') throw new Error('getStringDescriptor : ' + dv.status);
+      const bytes = bytesOf(dv.data);
+      if (bytes[1] !== 3) throw new Error('Type de descripteur inattendu : ' + bytes[1]);
+      // bLength, bDescriptorType puis chaîne UTF-16LE.
+      const u16 = new Uint16Array(bytes.buffer.slice(bytes.byteOffset + 2, bytes.byteOffset + (bytes.byteLength & ~1)));
+      return new TextDecoder('utf-16le').decode(u16);
+    }
+
+    async getDeviceDescriptor() {
+      const dv = await this.device.controlTransferIn({ requestType: 'standard', recipient: 'device', request: 6, value: 1 << 8, index: 0 }, 255);
+      if (dv.status !== 'ok') throw new Error('getDeviceDescriptor : ' + dv.status);
+      return bytesOf(dv.data);
+    }
+
+    /* Lit la carte mémoire publiée par la calculatrice (chaîne du descripteur
+     * d'interface, format DfuSe). */
+    async getMemoryLayout() {
+      const config = await this.getConfiguration();
+      const descriptor = await this.getConfigurationDescriptor(config - 1);
+      const itf = await this.getInterface();
+      // Reparse le descripteur de configuration pour trouver iInterface
+      // de l'interface courante (bInterfaceNumber, offset 2).
+      let offset = 9;
+      const bytes = bytesOf(descriptor);
+      while (offset < bytes.length) {
+        const len = bytes[offset];
+        const type = bytes[offset + 1];
+        if (type === 4 && bytes[offset + 2] === itf) { // INTERFACE
+          return parseMemoryLayout(await this.getStringDescriptor(bytes[offset + 8]));
+        }
+        offset += len;
+      }
+      throw new Error('Descripteur d\'interface introuvable.');
+    }
+
+    async getSerialNumber(model) {
+      const serial = this.device.serialNumber;
+      if (serial && serial.length === 16) return serial;
+      const sig = await this.upload(model.ElectronicSignatureAddress - 1, 13);
+      const hex = toHex(sig.subarray(1, 13));
+      const chars = (hex.match(/\w{2}/g) || []).map((h) => String.fromCharCode(parseInt(h, 16))).join('');
+      return btoa(chars);
+    }
+
+    async detectModel(memoryLayout) {
+      const desc = await this.getDeviceDescriptor();
+      const bcdDevice = (desc[13] << 8) + desc[12];
+      return detectModel(this.device.productName, bcdDevice, memoryLayout, this.device.serialNumber);
+    }
+
+    /* ---------- extraction des infos de la calculatrice ---------- */
+
+    async uploadHeader(memoryLayout, model) {
+      const info = {
+        version: '0.0.0', patch: '0000000', userlandVersion: 'unknown',
+        trampolineAddress: 'unknown',
+        externalAppsFlashStart: 'unknown', externalAppsFlashEnd: 'unknown',
+        externalAppsRamStart: 'unknown', externalAppsRamEnd: 'unknown',
+        deviceNameFlashStart: 'unknown', deviceNameFlashEnd: 'unknown',
+        storageAddress: 'unknown', storageSize: 4096,
+      };
+      const readHeader = async (offset, size) => {
+        const addr = memoryLayout[0].address + offset;
+        isAddressValidFlash(model, addr, size);
+        const data = await this.upload(addr, size);
+        if (startsWith(data, magic(FLASH_MAGIC)) && endsWith(data, magic(FLASH_MAGIC))) {
+          parseFirmwareHeader(data, info);
+          return true;
+        }
+        return false;
+      };
+      if (await readHeader(HEADER0.offset, HEADER0.size)) return info;
+      if (await readHeader(HEADER1.offset, HEADER1.size)) return info;
+
+      const slotRaw = await this.upload(model.RAMAddressStart, HEADER2.slotInfoSize, undefined, 1);
+      const slot = parseSlotInfo(slotRaw);
+      if (!slot) throw new Error('Slot info corrompue.');
+      isAddressValidFlash(model, slot.kernelHeaderAddress, HEADER2.kernelHeaderSize);
+      const kernel = await this.upload(slot.kernelHeaderAddress, HEADER2.kernelHeaderSize);
+      parseFirmwareHeader(kernel, info);
+      isAddressValidFlash(model, slot.userlandHeaderAddress, HEADER2.userlandMaxHeaderSize);
+      const userland = await this.upload(slot.userlandHeaderAddress, HEADER2.userlandMaxHeaderSize);
+      if (!startsWith(userland, magic(USERLAND_MAGIC))) throw new Error('En-tête userland corrompu.');
+      const p = parseUserlandHeader(userland, info);
+      if (p < 0 || !startsWith(userland.subarray(p), magic(USERLAND_MAGIC))) throw new Error('En-tête userland corrompu.');
+      info.trampolineAddress = slot.userlandHeaderAddress + p + magic(USERLAND_MAGIC).length + HEADER2.userlandISRSize;
+      return info;
+    }
+
+    async extractInfos() {
+      if (this.infos) return this.infos;
+      const memoryLayout = await this.getMemoryLayout();
+      const model = await this.detectModel(memoryLayout);
+      const firmware = await this.uploadHeader(memoryLayout, model);
+      const serialNumber = await this.getSerialNumber(model);
+      this.infos = { serialNumber, model, memoryLayout, firmware };
+      return this.infos;
+    }
+  }
+
+  root.RoseFlasher = root.RoseFlasher || {};
+  Object.assign(root.RoseFlasher, {
+    DFU: DFU, DFU_STATE: STATE, USB_IDS: { VID, PID }, MODELS, DfuDevice,
+    parseMemoryLayout, parseSlotInfo, parseFirmwareHeader, parseUserlandHeader,
+    setAddressFrame, eraseFrame, detectModel, isAddressValidFlash, isAddressValidRAM,
+    magic, startsWith, endsWith, cString, toHex, pagesToErase,
+  });
+})(typeof globalThis !== 'undefined' ? globalThis : this);
