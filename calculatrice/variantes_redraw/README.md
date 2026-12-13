@@ -4,7 +4,7 @@ La variante **A** (redessin différentiel par lignes / rectangles modifiés) a �
 choisie par l'utilisateur après essai sur la N0120. Elle est **promue** :
 
 - `.nwa` officiel : `docs/outils/flasher/apps/rose-studio.nwa` (et
-  `calculatrice/icones/v3plus_noire.nwa`), nom d'app **« Rose Studio »**,
+  `calculatrice/icones/rose_studio.nwa`), nom d'app **« Rose Studio »**,
   icône tuile noire + rose ;
 - source : `calculatrice/ui6_v3plus.c`, méthode par défaut
   (`ROSE_REDRAW=1`).
@@ -19,7 +19,7 @@ mais aucun `.nwa` n'est livré.
 | Méthode | Rect./flèche menu | Rect./flèche éditeur | Au repos (Idle) | Après ON_OFF | Taille `.nwa` | SHA-256 |
 |---|---|---|---|---|---|---|
 | Réf. ancienne V3+ (`ROSE_REDRAW=0`) | 4 | 4 | 4 | 4 | 87 496 o | `e2637522…` |
-| **A** (officielle) | **2** | **1–2** | **0** | 4 puis 0 | **92 928 o** | `31dbe93d4c4313ec9629e487f8390cc7a2fe0490cdb3867a0087d95ed4efd8f6` |
+| **A** (officielle) | **2** | **1–2** | **0** | 4 puis 0 | **93 044 o** | `c32a405cc9a0a15914c20034aa96081fbfe4c89ba857c2da307e00b25972daaf` |
 
 Lien raw : [apps/rose-studio.nwa](https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/docs/outils/flasher/apps/rose-studio.nwa)
 
