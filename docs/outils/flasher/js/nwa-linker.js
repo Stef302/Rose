@@ -164,7 +164,18 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
       args.push('extra-data.o');
     }
     args.push('--output', 'output.elf');
-    ld.run(args);
+    try {
+      ld.run(args);
+    } catch (e) {
+      const m = String(e && e.message);
+      if (m.includes('cannot move location counter backwards')) {
+        // Le .bss/.data de l'app dépasse la fin de la RAM réservée.
+        throw new Error('l\'app ne tient pas dans la RAM réservée aux apps externes (' +
+          hex(layout.ramStart) + ' → ' + hex(layout.ramStart + layout.ramLength) + ', ' +
+          layout.ramLength + ' octets) : réduis ses variables globales ou choisis une autre app');
+      }
+      throw e;
+    }
     const elf = ld.fs.readFile('output.elf');
 
     const objcopy = await createWasmToolchain({
