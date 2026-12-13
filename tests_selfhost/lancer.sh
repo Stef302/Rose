@@ -14,6 +14,9 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Les bancs qui `importer` un jardin (formel_multivar) résolvent le chemin
+# depuis le répertoire courant : se placer à la racine du dépôt.
+cd "$ROOT" || exit 1
 ROSE="$ROOT/rose/rose"
 TESTDIR="$ROOT/tests_selfhost"
 FIXED="/tmp/opencode/sh9_agents/battery"

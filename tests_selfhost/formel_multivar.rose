@@ -2,25 +2,21 @@
 # préfixes >>~ / >>~*. 38 cas, tous en Rose pur (aucune primitive Rust,
 # aucun JIT, aucun WASM).
 #
-# Ce banc appelle les fonctions du MODULE FORMEL INLINE de
-# compilateur/moteur_complet.rose. Ce module n'est pas `importer`-able par
-# le moteur auto-hébergé C0 : on le concatène, comme pour les autres bancs
-# self-host :
+# Ce banc appelle les fonctions du jardin `jardins/formel.rose` : il
+# l'IMPORTE directement (résolu à côté du fichier puis depuis le répertoire
+# courant), donc plus besoin de concaténer le module à la main :
 #
-#   cd /home/clausake/Stefan/ROSE
-#   awk 'index($0,"module : formel.rose"){f=1} \
-#        f && index($0,"POINT D"){exit} f' compilateur/moteur_complet.rose \
-#        > /tmp/formel_multivar_module.rose
-#   cat /tmp/formel_multivar_module.rose tests_selfhost/formel_multivar.rose \
-#        > /tmp/formel_multivar_banc.rose
-#   ROSE_SANS_JIT=1 ./rose/target/release/rose /tmp/formel_multivar_banc.rose
-#   /tmp/opencode/v25cmd1_build/C0_new.elf /tmp/formel_multivar_banc.rose
+#   cd <racine du dépôt>
+#   ROSE_SANS_JIT=1 ./rose/target/release/rose tests_selfhost/formel_multivar.rose
+#   /tmp/opencode/v25cmd1_build/C0_new.elf tests_selfhost/formel_multivar.rose
 #
 # Syntaxe testée (identique dans les deux moteurs) :
 #   >>~ EXPR          multivarié implicite (rétrocompatible pour 3x-7x)
 #   >>~ VAR EXPR      canon univarié : toute lettre est ramenée à VAR
 #   >>~* EXPR         ERREUR : repli désactivé sans variable déclarée
 #   >>~* VAR EXPR     strict : aucune fusion de variables
+
+importer "jardins/formel.rose"
 
 fn fmv_ver(n: entier, obtenu: chaine, attendu: chaine) -> booleen {
   si (obtenu == attendu) {
