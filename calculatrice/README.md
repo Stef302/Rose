@@ -23,3 +23,22 @@ sont dans `rose/docs/APP_CALCULATRICE.md` §11.
 
 Reproduction : voir §11 de la documentation. Limites connues : arène saturable
 (étape 2 nécessaire), grands nombres absents, `13!` signale un débordement.
+
+## f64 (`racine`, trigonométrie) : non porté, mesuré le 13/12/2026
+
+- **Rien à porter de l'oracle** : Rose 0.1.98 n'a pas d'IEEE f64. Ses décimaux
+  sont des rationnels EXACTS (`1.0 / 3.0` rend `0.[3]`, `0.1 + 0.2` rend `0.3`,
+  déjà le cas de Mini Rose) et `>> racine(n)` rend une LIGNE VIDE pour tout n
+  essayé (0, 1, 2, 4, 9, 100) : le type « irrationnel » n'est jamais affichable,
+  et les opérations mixtes sont refusées à la compilation (« Opération
+  irrationnel * irrationnel impossible »).
+- **ABI** : la n0110 se construit en fpv5-sp-d16 (simple précision,
+  `arm-gcc-m7f`) ; les instructions double (`fpv5-d16`, profil `m7h` de la
+  n0120) ne sont pas garanties dans une app externe tournant sous ce noyau.
+- **Coût d'un double logiciel** (libgcc nofp, ABI sûr, mesuré) : 3 064 o de
+  `.text` pour `+ - * /`, comparaisons et conversions seuls - avant `racine`,
+  trigonométrie et formatage décimal.
+- **Le tas n'est pas le facteur limitant** : `.heap` 181 176 o dans la vue
+  256 Kio de l'ELF local ; sur l'appareil, 0x37000 (~220 Kio) moins
+  `.data`/`.bss` (80 968 o) laisse 144 312 o de tas sous la pile userland de
+  32 Kio.
