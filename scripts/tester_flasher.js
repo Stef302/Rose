@@ -444,6 +444,54 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
     ok('plus aucune variante exposée', F.VARIANTES === undefined);
   }
 
+  console.log('── fiche produit : captures et carrousel ──');
+  {
+    const caps = F.CAPTURES || [];
+    ok('au moins 4 captures', caps.length >= 4);
+    for (const c of caps) {
+      const chemin = path.join(DOSSIER, c.fichier);
+      ok(c.fichier + ' : fichier présent', fs.existsSync(chemin));
+      if (!fs.existsSync(chemin)) continue;
+      const b = fs.readFileSync(chemin);
+      const estPng = b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+      ok(c.fichier + ' : PNG', estPng);
+      if (estPng) egal(c.fichier + ' : 320×240', [b.readUInt32BE(16), b.readUInt32BE(20)], [320, 240]);
+      ok(c.fichier + ' : titre et alt', !!c.titre && !!c.alt);
+    }
+    egal('titres uniques', new Set(caps.map((c) => c.titre)).size, caps.length);
+
+    const html = fs.readFileSync(path.join(DOSSIER, 'index.html'), 'utf8');
+    for (const id of ['fiche-app', 'carrousel', 'carrousel-image', 'carrousel-prec', 'carrousel-suiv', 'carrousel-indicateurs', 'visionneuse', 'btn-fiche-installer']) {
+      ok('index.html contient #' + id, html.includes('id="' + id + '"'));
+    }
+    const js = fs.readFileSync(path.join(DOSSIER, 'js', 'flasher.js'), 'utf8');
+    ok('flasher.js branche le carrousel', js.includes('function initCarrousel') && js.includes('initCarrousel()'));
+  }
+
+  console.log('── fiche produit : captures et carrousel ──');
+  {
+    const caps = F.CAPTURES || [];
+    ok('au moins 4 captures', caps.length >= 4);
+    for (const c of caps) {
+      const chemin = path.join(DOSSIER, c.fichier);
+      ok(c.fichier + ' : fichier présent', fs.existsSync(chemin));
+      if (!fs.existsSync(chemin)) continue;
+      const b = fs.readFileSync(chemin);
+      const estPng = b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+      ok(c.fichier + ' : PNG', estPng);
+      if (estPng) egal(c.fichier + ' : 320×240', [b.readUInt32BE(16), b.readUInt32BE(20)], [320, 240]);
+      ok(c.fichier + ' : titre et alt', !!c.titre && !!c.alt);
+    }
+    egal('titres uniques', new Set(caps.map((c) => c.titre)).size, caps.length);
+
+    const html = fs.readFileSync(path.join(DOSSIER, 'index.html'), 'utf8');
+    for (const id of ['fiche-app', 'carrousel', 'carrousel-image', 'carrousel-prec', 'carrousel-suiv', 'carrousel-indicateurs', 'visionneuse', 'btn-fiche-installer']) {
+      ok('index.html contient #' + id, html.includes('id="' + id + '"'));
+    }
+    const js = fs.readFileSync(path.join(DOSSIER, 'js', 'flasher.js'), 'utf8');
+    ok('flasher.js branche le carrousel', js.includes('function initCarrousel') && js.includes('initCarrousel()'));
+  }
+
   console.log('── dump hexadécimal ──');
   {
     const d = F.hexdump(0x90030000, new Uint8Array([0xfe, 0xed, 0xc0, 0xde, 0x41, 0x42]));
