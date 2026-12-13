@@ -213,6 +213,25 @@ pas exécutée sur matériel.
   `hal_temps` et `hal_veille`, ce qui couvre tous ses appels matériels.
 - Le banc de clavier `calculatrice/clavier_qemu` (128 touches) et les captures
   UI sont donc laissés à l'étape UI.
+- **Portage de l'UI (guide)** : chaque appel matériel de `ui6.c` a déjà son
+  remplaçant HAL :
+
+  | `ui6.c` (EADK) | HAL |
+  |---|---|
+  | `eadk_display_push_rect_uniform(r, c)` | `hal_rect(r.x, r.y, r.width, r.height, c)` |
+  | `eadk_display_draw_string(s, p, false, fg, bg)` | `hal_texte(p.x, p.y, s, fg, bg)` |
+  | `eadk_event_get(&timeout)` | `hal_evenement(attendre)` (0 = non bloquant) |
+  | `eadk_timing_millis()` | `hal_temps()` |
+  | `eadk_timing_msleep(ms)` | `hal_veille(ms)` |
+  | `eadk_event_*` | `HAL_TOUCHE_*` (la table complète est dans `hal_eadk.c`) |
+
+  Les touches de texte deviennent l'ASCII imprimable : `event_vers_caractere`
+  se réduit à `return (e >= 32 && e <= 126) ? e : 0`, et seules les touches
+  nommées (flèches, OK, EXE, BACK, BACKSPACE, MAJ, TOOLBOX, presse-papier) et de
+  fonction (`HAL_TOUCHE_PI`…) restent à traiter. Les métadonnées `.nwa`
+  (`eadk_app_name`, `eadk_api_level`) sont des exigences du PAQUET NumWorks :
+  elles ont leur place dans le backend EADK ou dans un `main` d'app, pas dans
+  l'UI portative.
 - **Autres appareils** : le contrat ne suppose qu'un écran RGB565 par rectangles
   pleins, un clavier d'événements entiers, un stockage en lecture et une horloge.
   Un backend MicroPython (`framebuf`, `machine`), un backend SDL/terminal natif
