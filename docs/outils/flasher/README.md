@@ -48,8 +48,11 @@ le navigateur.
 
 ## Catalogue
 
-Les entrées sont dans `js/catalogue.js` (nom, surtitre, description, points,
-fichier `.nwa`, version Rose, SHA-256). La page charge chaque `.nwa` pour
+Les entrées sont dans `js/catalogue.js` : `CATALOGUE` (Mini Rose et Rose
+Studio, cette dernière pointant sur la version définitive
+`apps/variantes/v3plus_noire.nwa`) et `VARIANTES` (les 7 variantes d'icônes,
+même app complète, affichées dans une galerie séparée). Chaque entrée porte
+nom, surtitre, description, fichier `.nwa`, version Rose et SHA-256. La page charge chaque `.nwa` pour
 afficher son icône réelle et sa taille. Les versions affichées sont la version
 Rose du site (`docs/telechargements/VERSION`) et les 8 premiers caractères du
 SHA-256 ; les tests Node vérifient que fichiers, noms et empreintes
