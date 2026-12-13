@@ -758,6 +758,29 @@ fn instruction(script: liste<entier>, n: entier) -> entier {
     avance(pos() + 1)
     saute_esp(script, n)
     $qa = pos()
+    # « pour k dans d » : itération de dict (extension Mini Rose ; Rose
+    # 0.1.98 n'a que « pour i de a vers b »). La variable reçoit chaque CLE
+    # dans l'ordre d'insertion ; la valeur se lit par d[cle].
+    si (ch(script, $qa, n) == 100 et ch(script, $qa + 1, n) == 97 et
+        ch(script, $qa + 2, n) == 110 et ch(script, $qa + 3, n) == 115) {
+      avance($qa + 4)
+      $vd = expr(script, n)
+      saute_blanc(script, n)
+      $q = pos()
+      si (ch(script, $q, n) == 123) { avance($q + 1) }
+      $corps = pos()
+      si (rc_pour_dict_entree($cp, $vd, $corps) == 1) {
+        bloc(script, n)
+        si (rc_retour_actif() == 1) {
+          rc_pour_sortie()
+          retour 0
+        }
+        avance($p)             # revient au mot « pour » : la continuation y est reconnue
+      } sinon {
+        avance(sauter_bloc(script, n, $q + 1))
+      }
+      retour 0
+    }
     si (ch(script, $qa, n) == 100) { avance($qa + 2) }          # « de »
     $va = expr(script, n)
     saute_esp(script, n)

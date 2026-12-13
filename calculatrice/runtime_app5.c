@@ -48,7 +48,17 @@ static int g_pour_c[RC_MAXPOUR];
 static int g_pour_cur[RC_MAXPOUR];
 static int g_pour_fin[RC_MAXPOUR];
 static int g_pour_corps[RC_MAXPOUR];
+/* Iteration de dict : g_pour_dict[k] != 0 = boucle sur un dict (poignee de
+ * l'objet), g_pour_ix = index de la paire courante. Ces poignees sont des
+ * RACINES du recuperateur d'arene tant que la boucle est active. */
+static int g_pour_dict[RC_MAXPOUR];
+static int g_pour_ix[RC_MAXPOUR];
 static int g_npour;
+
+/* Runtime de valeurs : nombre de paires d'un dict (-1 si ce n'est pas un
+ * dict) et i-eme cle (0 hors bornes ; une cle est une chaine, jamais 0). */
+extern int rv_dict_paires(int d);
+extern int rv_dict_cle(int d, int i);
 
 void rc_reset(void) {
   g_pos = 0;
@@ -87,6 +97,15 @@ int rc_pour_entree(int c, int a, int corps) {
   if (g_npour > 0) {
     k = g_npour - 1;
     if (g_pour_corps[k] == corps) {          /* continuation de CETTE boucle */
+      int cle;
+      if (g_pour_dict[k] != 0) {             /* boucle sur un dict */
+        g_pour_ix[k]++;
+        cle = rv_dict_cle(g_pour_dict[k], g_pour_ix[k]);
+        if (cle == 0) { g_npour--; return 0; }
+        if (g_pour_c[k] >= 'a' && g_pour_c[k] <= 'z')
+          g_cadres[g_prof][g_pour_c[k] - 'a'] = cle;
+        return 1;
+      }
       g_pour_cur[k] += 2;
       if (g_pour_cur[k] < g_pour_fin[k]) {
         if (g_pour_c[k] >= 'a' && g_pour_c[k] <= 'z')
@@ -107,8 +126,42 @@ int rc_pour_entree(int c, int a, int corps) {
   g_pour_cur[g_npour] = a;
   g_pour_fin[g_npour] = g_pour_fin_attente;
   g_pour_corps[g_npour] = corps;
+  g_pour_dict[g_npour] = 0;                 /* boucle numerique */
   g_npour++;
   if (c >= 'a' && c <= 'z') g_cadres[g_prof][c - 'a'] = a;
+  return 1;
+}
+/* « pour k dans d » : meme pile de boucles, un dict dans g_pour_dict.
+ * La variable de boucle (une lettre a..z) recoit la cle suivante a chaque
+ * tour ; la continuation est reconnue par la position du corps, comme le
+ * « pour » numerique. Un dict vide ne pousse aucun cadre et ne touche pas
+ * la variable (comme MicroPython, la variable reste non liee). */
+int rc_pour_dict_entree(int c, int d, int corps) {
+  int k, cle;
+  if (g_npour > 0) {
+    k = g_npour - 1;
+    if (g_pour_corps[k] == corps && g_pour_dict[k] != 0) {
+      g_pour_ix[k]++;
+      cle = rv_dict_cle(g_pour_dict[k], g_pour_ix[k]);
+      if (cle == 0) { g_npour--; return 0; }
+      if (g_pour_c[k] >= 'a' && g_pour_c[k] <= 'z')
+        g_cadres[g_prof][g_pour_c[k] - 'a'] = cle;
+      return 1;
+    }
+  }
+  if (g_npour >= RC_MAXPOUR) { g_err = 5; return 0; }
+  if (rv_dict_paires(d) < 0) { g_err = 1; return 0; }
+  cle = rv_dict_cle(d, 0);
+  if (cle == 0) return 0;                   /* dict vide : aucune iteration */
+  k = g_npour;
+  g_pour_c[k] = c;
+  g_pour_cur[k] = 0;
+  g_pour_fin[k] = 0;
+  g_pour_corps[k] = corps;
+  g_pour_dict[k] = d;
+  g_pour_ix[k] = 0;
+  g_npour++;
+  if (c >= 'a' && c <= 'z') g_cadres[g_prof][c - 'a'] = cle;
   return 1;
 }
 int rc_pour_sortie(void) { if (g_npour > 0) g_npour--; return g_npour; }
@@ -167,17 +220,24 @@ int rc_out(int k) { return (k >= 0 && k < g_nout) ? g_out[k] : 0; }
 int rc_erreur(void) { return g_err; }
 
 /* --- racines du récupérateur d'arène (étape 2) : cadre courant + sorties --- */
-#define RC_RACINES (26 + RC_MAX_SORTIES)
+/* + les poignées de dict des boucles « pour k dans d » actives : l'arène est
+ * compactée entre deux instructions, y compris DANS le corps d'une boucle, et
+ * la boucle garde son dict d'un tour à l'autre. */
+#define RC_RACINES (26 + RC_MAX_SORTIES + RC_MAXPOUR)
 int rc_racines(int *buf, int max) {
   int n = 0, k;
   for (k = 0; k < 26 && n < max; k++) buf[n++] = g_cadres[g_prof][k];
   for (k = 0; k < g_nout && n < max; k++) buf[n++] = g_out[k];
+  for (k = 0; k < g_npour && n < max; k++)
+    if (g_pour_dict[k] != 0) buf[n++] = g_pour_dict[k];
   return n;
 }
 void rc_racines_pose(int *buf, int n) {
   int k, m = 0;
   for (k = 0; k < 26 && m < n; k++) g_cadres[g_prof][k] = buf[m++];
   for (k = 0; k < g_nout && m < n; k++) g_out[k] = buf[m++];
+  for (k = 0; k < g_npour && m < n; k++)
+    if (g_pour_dict[k] != 0) g_pour_dict[k] = buf[m++];
 }
 
 /* --- fonctions utilisateur (étape 3) --- */

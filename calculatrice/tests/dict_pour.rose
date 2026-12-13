@@ -1,0 +1,21 @@
+# iteration de dict : « pour k dans d » donne chaque CLE, ordre d'insertion
+d = table()
+inserer(d, "a", 1)
+inserer(d, "b", 2)
+inserer(d, "c", 3)
+$s = 0
+pour k dans d { $s = $s + d[k] }
+>> $s
+$n = 0
+pour k dans d { $n = $n + 1 }
+>> $n
+pour k dans d { >> k }
+# imbrication : 3 cles x 3 cles
+$m = 0
+pour k dans d { pour j dans d { $m = $m + 1 } }
+>> $m
+# dict vide : la boucle ne tourne pas, la variable n'est pas touchee
+e = table()
+$z = 7
+pour k dans e { $z = 0 }
+>> $z
