@@ -28,8 +28,15 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "externes_embarques.h"
+
 /* Metadonnees exigees par le format .nwa. */
-const char eadk_app_name[] __attribute__((section(".rodata.eadk_app_name"))) = "Rose V3+";
+/* Nom de l'app : redefinissable a la compilation pour le catalogue du
+ * flasheur et ses variantes (-DROSE_APP_NOM='"Rose Studio"'). */
+#ifndef ROSE_APP_NOM
+#define ROSE_APP_NOM "Rose V3+"
+#endif
+const char eadk_app_name[] __attribute__((section(".rodata.eadk_app_name"))) = ROSE_APP_NOM;
 const uint32_t eadk_api_level __attribute__((section(".rodata.eadk_api_level"))) = 0;
 
 /* ---- interpreteur Rose compile en Thumb ---- */
@@ -118,10 +125,19 @@ static int execute;
 static int dessin_actif;   /* un script graphique a dessine : garder l'ecran */
 
 /* ---- ecrans ---- */
-enum { ECRAN_MENU, ECRAN_EDIT, ECRAN_EXEMPLES, ECRAN_AIDE, ECRAN_APROPOS, ECRAN_SYMBOLES };
+enum { ECRAN_MENU, ECRAN_EDIT, ECRAN_EXEMPLES, ECRAN_AIDE, ECRAN_APROPOS, ECRAN_SYMBOLES, ECRAN_SCRIPTS };
 static int ecran = ECRAN_MENU;
 static int menu_sel;
 static int ex_sel;
+
+/* ---- scripts embarques dans le .nwa (donnees externes en flash) ---- */
+static emb_script emb_liste[EMB_MAX];
+static int emb_nb;          /* nombre de scripts listes */
+static int emb_genre;       /* 0 aucun, 1 brut, 2 lot, -1 lot invalide */
+static int emb_sel;         /* selection dans la liste */
+static int emb_haut;        /* premiere entree affichee (defilement) */
+static int lecture_seule;   /* le script affiche vient des donnees externes */
+static const char *statut;  /* message discret sous l'editeur (0 = aucun) */
 
 /* ---- exemples Rose integres ---- */
 /* les 5 exemples de base, puis les exemples de DESSIN generes depuis
@@ -381,6 +397,32 @@ static void charger_exemple(int q) {
   if (l < MAXL) { lignes[l][k] = 0; llen[l] = k; l++; }
   nlig = l; lig = 0; col = 0; haut = 0;
   execute = 0; nsorties = 0; err = 0;
+  lecture_seule = 0;
+  statut = 0;
+}
+
+/* Charge une source quelconque (script embarque) dans l'editeur. La copie vit
+ * en RAM : les donnees d'origine, en flash, ne sont jamais modifiees. Rend 1
+ * si le script a ete tronque (16 lignes de 44 colonnes au plus). */
+static int charger_source(const char *s, int n) {
+  int l = 0, k = 0, i = 0, tronque = 0;
+  vider_editeur();
+  while (i < n && l < MAXL) {
+    char c = s[i++];
+    if (c == '\r' && i < n && s[i] == '\n') continue;
+    if (c == '\n') { lignes[l][k] = 0; llen[l] = k; l++; k = 0; }
+    else if (k < MAXC) lignes[l][k++] = c;
+    else tronque = 1;
+  }
+  if (i < n) tronque = 1;
+  if (l < MAXL) { lignes[l][k] = 0; llen[l] = k; l++; }
+  if (l == 0) { lignes[0][0] = 0; llen[0] = 0; l = 1; }
+  nlig = l; lig = 0; col = 0; haut = 0;
+  execute = 0; nsorties = 0; err = 0;
+  lecture_seule = 1;
+  statut = tronque ? "embarque (tronque) : lecture seule"
+                   : "embarque : lecture seule (RAM)";
+  return tronque;
 }
 
 static void dessiner_editeur(void) {
@@ -390,6 +432,7 @@ static void dessiner_editeur(void) {
   int l;
   scopy(titre, "ligne ");
   i32str(lig + 1, titre + 6);
+  if (lecture_seule) scatch(titre, " E");
   bandeau("EDITEUR", titre);
   if (lig < haut) haut = lig;
   if (lig >= haut + NLI) haut = lig - NLI + 1;
@@ -422,12 +465,14 @@ static void dessiner_resultats(void) {
   char buf[24];
   int k, y = Y_SORTIE;
   int debut;
+  if (statut) { texte(statut, X0, y, GRIS, NOIR); y += LH; }
   if (!execute) {
     texte("EXE : executer", X0, y, GRIS, NOIR);
     return;
   }
   {
     int place = err ? NSORTIE - 1 : NSORTIE;
+    if (statut && place > 1) place--;
     debut = nsorties > place ? nsorties - place : 0;
     for (k = debut; k < nsorties && k < debut + place; k++) {
       int l;
@@ -450,6 +495,11 @@ static void dessiner_resultats(void) {
 
 /* ---- menu principal ---- */
 static const char *const menu_items[] = {"Editeur", "Exemples", "Aide", "A propos"};
+/* « Scripts » n'apparait que si le .nwa embarque des donnees externes :
+ * sans donnee, le menu (et ses captures) reste exactement l'ancien. */
+#define NMENU_BASE 4
+static int nmenu(void) { return NMENU_BASE + (emb_genre != 0 ? 1 : 0); }
+static const char *menu_item(int k) { return k < NMENU_BASE ? menu_items[k] : "Scripts"; }
 
 static void dessiner_menu(void) {
   int k, y;
@@ -458,12 +508,12 @@ static void dessiner_menu(void) {
   texte("atelier de scripts Rose", 4, 50, GRIS, NOIR);
   plein(4, 66, 312, 2, LIME);
   y = 84;
-  for (k = 0; k < 4; k++) {
+  for (k = 0; k < nmenu(); k++) {
     if (k == menu_sel) {
       plein(8, y - 2, 304, 20, LIME);
-      texte(menu_items[k], 16, y, NOIR, LIME);
+      texte(menu_item(k), 16, y, NOIR, LIME);
     } else {
-      texte(menu_items[k], 16, y, BLANC, NOIR);
+      texte(menu_item(k), 16, y, BLANC, NOIR);
     }
     y += 26;
   }
@@ -485,6 +535,36 @@ static void dessiner_exemples(void) {
     y += 22;
   }
   pied("HAUT/BAS:choisir  OK:charger  BACK:menu");
+}
+
+/* ---- scripts embarques (donnees externes du flasheur) ---- */
+#define NSL 7   /* entrees visibles dans la liste */
+
+static void dessiner_script_ligne(int k) {
+  char l[48];
+  int y = 36 + (k - emb_haut) * 22;
+  int n;
+  if (k < emb_haut || k >= emb_haut + NSL) return;
+  if (k == emb_sel) plein(8, y - 2, 304, 20, LIME);
+  n = emb_nom_copie(&emb_liste[k], l, 26);
+  scatch(l, "  ");
+  i32str(emb_liste[k].src_len, l + n + 2);
+  scatch(l, " o");
+  texte(l, 16, y, k == emb_sel ? NOIR : BLANC, k == emb_sel ? LIME : NOIR);
+}
+
+static void dessiner_scripts(void) {
+  int k;
+  bandeau("SCRIPTS EMBARQUES", NULL);
+  if (emb_nb <= 0) {
+    texte(emb_genre < 0 ? "lot ROSE invalide" : "aucun script embarque", X0, 40, GRIS, NOIR);
+    if (emb_genre < 0) texte("verifier les donnees du .nwa", X0, 55, GRIS, NOIR);
+  } else {
+    if (emb_sel < emb_haut) emb_haut = emb_sel;
+    if (emb_sel >= emb_haut + NSL) emb_haut = emb_sel - NSL + 1;
+    for (k = 0; k < emb_nb; k++) dessiner_script_ligne(k);
+  }
+  pied("HAUT/BAS:choisir  OK:ouvrir  BACK:menu");
 }
 
 static void dessiner_aide(void) {
@@ -576,6 +656,7 @@ static void dessiner_ecran(void) {
     case ECRAN_AIDE: dessiner_aide(); break;
     case ECRAN_APROPOS: dessiner_apropos(); break;
     case ECRAN_SYMBOLES: dessiner_symboles(); break;
+    case ECRAN_SCRIPTS: dessiner_scripts(); break;
   }
 }
 
@@ -785,6 +866,7 @@ void main(void) {
   int k;
   for (k = 0; k < MAXL; k++) { lignes[k][0] = 0; llen[k] = 0; }
   lig = 0; col = 0;
+  emb_genre = emb_charger(emb_liste, EMB_MAX, &emb_nb);
   restaurer_script();
   dessiner_ecran();
   for (;;) {
@@ -793,13 +875,25 @@ void main(void) {
     if (e == 0xFFFC) break; /* QUIT : fin de scenario (rejeu qemu) */
     if (ecran == ECRAN_MENU) {
       if (e == eadk_event_back) break;
-      if (e == eadk_event_up) { menu_sel = (menu_sel + 3) % 4; }
-      else if (e == eadk_event_down) { menu_sel = (menu_sel + 1) % 4; }
+      if (e == eadk_event_up) { menu_sel = (menu_sel + nmenu() - 1) % nmenu(); }
+      else if (e == eadk_event_down) { menu_sel = (menu_sel + 1) % nmenu(); }
       else if (e == eadk_event_ok || e == eadk_event_exe) {
         if (menu_sel == 0) { restaurer_script(); ecran = ECRAN_EDIT; }
         else if (menu_sel == 1) ecran = ECRAN_EXEMPLES;
         else if (menu_sel == 2) ecran = ECRAN_AIDE;
-        else ecran = ECRAN_APROPOS;
+        else if (menu_sel == 3) ecran = ECRAN_APROPOS;
+        else ecran = ECRAN_SCRIPTS;
+      }
+      dessiner_ecran();
+      continue;
+    }
+    if (ecran == ECRAN_SCRIPTS) {
+      if (e == eadk_event_back) ecran = ECRAN_MENU;
+      else if ((e == eadk_event_up || e == eadk_event_down) && emb_nb > 0)
+        emb_sel = (emb_sel + (e == eadk_event_up ? emb_nb - 1 : 1)) % emb_nb;
+      else if ((e == eadk_event_ok || e == eadk_event_exe) && emb_nb > 0) {
+        charger_source(emb_liste[emb_sel].src, emb_liste[emb_sel].src_len);
+        ecran = ECRAN_EDIT;
       }
       dessiner_ecran();
       continue;
