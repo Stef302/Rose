@@ -202,17 +202,6 @@ pre.dump{
 .carte-app ul{list-style:none;display:flex;flex-wrap:wrap;gap:6px}
 .carte-app ul li{border:1px solid var(--ligne);color:var(--gris);font-size:.64rem;letter-spacing:1px;padding:3px 7px}
 .carte-app .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:6px}
-.catalogue-sep{
-  margin:26px 0 14px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;
-  border-top:1px solid var(--ligne);padding-top:20px;
-}
-.catalogue-sep span{font-size:.72rem;letter-spacing:2px;color:var(--rouge-vif)}
-.catalogue-sep p{font-size:.72rem;color:var(--gris);line-height:1.7}
-.catalogue-grille.variantes{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
-.carte-app.variante{padding:14px}
-.carte-app.variante h3{font-size:1.12rem}
-.carte-app.variante > p{font-size:.7rem}
-.carte-app.variante ul{display:none}
 
 /* ── listes d'apps (file et installées) ── */
 .liste-apps{list-style:none;display:flex;flex-direction:column;gap:6px;margin:16px 0 0;padding:0}
