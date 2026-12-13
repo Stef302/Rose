@@ -1,0 +1,33 @@
+# hal_extras.rose -- helpers HAL en Rose pur pour les programmes qui tournent
+# sur le MOTEUR ROSE HOTE (fix25 : interpreteur ou AOT), pas sur la
+# calculatrice : ils utilisent `chaine`, `longueur`, `sous_chaine`, `ordre` et
+# `joindre`, que l'abaissement ARM de Mini Rose ne couvre pas (le moteur, lui,
+# n'appelle que les externes de hal.rose). A concatener APRES hal.rose.
+
+# Dessine une chaine caractere par caractere (pas de 7 px par glyphe).
+fn hal_affiche_texte(x: entier, y: entier, s: chaine, fg: entier, bg: entier) -> entier {
+  $k = 0
+  $n = longueur($s)
+  tant_que ($k < $n) {
+    hal_glyphe3(hal_point(x + $k * 7, y), ordre(sous_chaine($s, $k, $k + 1)), hal_couleurs($fg, $bg))
+    $k = $k + 1
+  }
+  retour $n
+}
+
+fn hal_affiche_entier(x: entier, y: entier, v: entier, fg: entier, bg: entier) -> entier {
+  retour hal_affiche_texte(x, y, chaine(v), $fg, $bg)
+}
+
+# Le script installe avec l'app (donnees externes sur NumWorks, fichier ou
+# tampon sur l'hote) comme liste Rose : index 0 = porteuse, puis les codes.
+fn hal_charge_script() -> liste<entier> {
+  $n = hal_donnee_taille()
+  $l = [0]
+  $k = 0
+  tant_que ($k < $n) {
+    joindre($l, hal_donnee_lit($k))
+    $k = $k + 1
+  }
+  retour $l
+}

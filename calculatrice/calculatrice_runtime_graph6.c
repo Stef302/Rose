@@ -1,8 +1,9 @@
-/* runtime_graph6.c -- primitives graphiques de Rose Studio (EADK 320x240 RGB565).
+/* runtime_graph6.c -- primitives graphiques de Rose Studio, sur la HAL.
  *
- * L'interpreteur Rose (app6.rose) appelle rg_* ; ces fonctions passent par
- * l'EADK (eadk_display_push_rect_uniform, svc #20 cote appareil) et dessinent
- * les formes composees par rectangles.
+ * L'interpreteur Rose (app6.rose) appelle rg_* ; ces fonctions dessinent les
+ * formes composees par rectangles a travers la couche materielle hal.h
+ * (backend EADK sur NumWorks, backend hote terminal sur PC). Plus aucune
+ * reference a l'EADK ici.
  *
  * Convention d'arguments : les valeurs Rose sont etiquetees (bit 0 = 1 pour
  * une poignee d'objet, 0 pour un petit entier v >> 1). Les coordonnees
@@ -12,11 +13,12 @@
  * (trois arguments au plus : l'emetteur ARM reserve r3 a l'adresse de la
  * fonction externe).
  */
-#include <eadk.h>
 #include <stdint.h>
 
-#define LARGEUR 320
-#define HAUTEUR 240
+#include "hal.h"
+
+#define LARGEUR HAL_LARGEUR
+#define HAUTEUR HAL_HAUTEUR
 
 static int g_appels;
 
@@ -29,24 +31,16 @@ static int brut(int v) { return v >> 1; }  /* valeur etiquetee -> entier */
 static int px(int v) { int p = brut(v); return (p & 1023) - 512; }
 static int py(int v) { int p = brut(v); return p >> 10; }
 
-/* Rectangle rogne a l'ecran : un seul appel EADK, jamais de coordonnee
- * negative ou hors ecran (l'EADK prend des uint16_t), sans debordement. */
+/* Rectangle a l'ecran : un seul appel HAL, qui rogne (le backend ne recoit
+ * jamais de coordonnee negative ou hors ecran). */
 static void rect(int x, int y, int w, int h, int c) {
   if (w <= 0 || h <= 0) return;
-  if (x < 0) { w += x; x = 0; }
-  if (y < 0) { h += y; y = 0; }
-  if (x >= LARGEUR || y >= HAUTEUR) return;
-  if (w > LARGEUR - x) w = LARGEUR - x;
-  if (h > HAUTEUR - y) h = HAUTEUR - y;
-  if (w <= 0 || h <= 0) return;
-  eadk_display_push_rect_uniform(
-      (eadk_rect_t){(uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h},
-      (eadk_color_t)c);
+  hal_rect(x, y, w, h, c);
 }
 
 int rg_efface(int c) {
   g_appels++;
-  rect(0, 0, LARGEUR, HAUTEUR, brut(c));
+  hal_efface(brut(c));
   return 0;
 }
 

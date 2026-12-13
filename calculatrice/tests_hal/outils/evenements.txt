@@ -1,0 +1,143 @@
+# evenements.txt -- table unique des evenements du banc de parite HAL.
+# Une ligne : nom EADK   code NEUTRE (hal.h).
+# gen_replay.py en tire replay_eadk.c (colonne EADK) et replay_hote.c
+# (colonne neutre) : les deux backends rejouent donc la MEME sequence
+# semantique, et leurs journaux doivent etre identiques.
+#   - codes neutres : 1..22 nommes, 32..126 ASCII, 128..144 fonctions,
+#     255 = fin de scenario, 0 = delai expire.
+
+# navigation et actions
+eadk_event_left        3
+eadk_event_up          1
+eadk_event_down        2
+eadk_event_right       4
+eadk_event_ok          5
+eadk_event_back        6
+eadk_event_toolbox     11
+eadk_event_backspace   7
+eadk_event_exe         8
+eadk_event_shift       9
+eadk_event_alpha       10
+eadk_event_shift_left  18
+eadk_event_shift_up    19
+eadk_event_shift_down  20
+eadk_event_shift_right 21
+eadk_event_alpha_lock  22
+eadk_event_cut         12
+eadk_event_copy        13
+eadk_event_paste       14
+eadk_event_clear       15
+
+# chiffres et operateurs
+eadk_event_zero                48
+eadk_event_one                 49
+eadk_event_two                 50
+eadk_event_three               51
+eadk_event_four                52
+eadk_event_five                53
+eadk_event_six                 54
+eadk_event_seven               55
+eadk_event_eight               56
+eadk_event_nine                57
+eadk_event_dot                 46
+eadk_event_comma               44
+eadk_event_plus                43
+eadk_event_minus               45
+eadk_event_multiplication      42
+eadk_event_division            47
+eadk_event_power               94
+eadk_event_left_parenthesis    40
+eadk_event_right_parenthesis   41
+eadk_event_equal               61
+eadk_event_sto                 61
+eadk_event_lower               60
+eadk_event_greater             62
+eadk_event_space               32
+eadk_event_left_bracket        91
+eadk_event_right_bracket       93
+eadk_event_left_brace          123
+eadk_event_right_brace         125
+eadk_event_underscore          95
+eadk_event_colon               58
+eadk_event_semicolon           59
+eadk_event_double_quotes       34
+eadk_event_percent             37
+eadk_event_question            63
+eadk_event_exclamation         33
+
+# lettres minuscules
+eadk_event_lower_a  97
+eadk_event_lower_b  98
+eadk_event_lower_c  99
+eadk_event_lower_d  100
+eadk_event_lower_e  101
+eadk_event_lower_f  102
+eadk_event_lower_g  103
+eadk_event_lower_h  104
+eadk_event_lower_i  105
+eadk_event_lower_j  106
+eadk_event_lower_k  107
+eadk_event_lower_l  108
+eadk_event_lower_m  109
+eadk_event_lower_n  110
+eadk_event_lower_o  111
+eadk_event_lower_p  112
+eadk_event_lower_q  113
+eadk_event_lower_r  114
+eadk_event_lower_s  115
+eadk_event_lower_t  116
+eadk_event_lower_u  117
+eadk_event_lower_v  118
+eadk_event_lower_w  119
+eadk_event_lower_x  120
+eadk_event_lower_y  121
+eadk_event_lower_z  122
+
+# lettres majuscules
+eadk_event_upper_a  65
+eadk_event_upper_b  66
+eadk_event_upper_c  67
+eadk_event_upper_d  68
+eadk_event_upper_e  69
+eadk_event_upper_f  70
+eadk_event_upper_g  71
+eadk_event_upper_h  72
+eadk_event_upper_i  73
+eadk_event_upper_j  74
+eadk_event_upper_k  75
+eadk_event_upper_l  76
+eadk_event_upper_m  77
+eadk_event_upper_n  78
+eadk_event_upper_o  79
+eadk_event_upper_p  80
+eadk_event_upper_q  81
+eadk_event_upper_r  82
+eadk_event_upper_s  83
+eadk_event_upper_t  84
+eadk_event_upper_u  85
+eadk_event_upper_v  86
+eadk_event_upper_w  87
+eadk_event_upper_x  88
+eadk_event_upper_y  89
+eadk_event_upper_z  90
+
+# touches de fonction
+eadk_event_pi          128
+eadk_event_sqrt        129
+eadk_event_square      130
+eadk_event_imaginary   131
+eadk_event_ee          132
+eadk_event_xnt         133
+eadk_event_var         134
+eadk_event_ans         135
+eadk_event_exp         136
+eadk_event_ln          137
+eadk_event_log         138
+eadk_event_sine        139
+eadk_event_cosine      140
+eadk_event_tangent     141
+eadk_event_arcsine     142
+eadk_event_arccosine   143
+eadk_event_arctangent  144
+
+# sentinelles : la fin du flux est traitee par le backend (255).

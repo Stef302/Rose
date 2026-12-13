@@ -116,12 +116,8 @@ fn rc_retour_actif() -> entier
 fn rc_retour_valeur() -> entier
 @dll("", "") @sym("rc_retour_efface")
 fn rc_retour_efface() -> entier
-# Primitive graphique : rectangle uniforme EADK (runtime_graph6.c).
-# L'emetteur ARM ne passe que 3 arguments (r0..r2 ; r3 = adresse de la
-# fonction) : les coordonnées arrivent empaquetées x + 512 + y * 1024 et
-# les couleurs sont des mots RGB565.
-@dll("", "") @sym("rg_rect")
-fn rg_rect(a: entier, b: entier, c: entier) -> entier
+# Primitive graphique : la HAL de calculatrice/hal.rose (hal_rect3) est
+# declaree la-bas ; le moteur ne declare plus aucune primitive EADK.
 @dll("", "") @sym("rc_fn_param")
 fn rc_fn_param(code: entier, k: entier, c: entier) -> entier
 # Etape 5 : decimaux exacts (rationnels), chaines, listes, dict, puissance.
