@@ -86,7 +86,8 @@ static int llen[MAXL];
 static int nlig = 1;
 static int lig, col;
 static int haut;          /* premiere ligne affichee (defilement) */
-static int sel_ancre = -1; /* colonne d'ancrage de la selection, -1 = aucune */
+static int ancre_lig = -1; /* ancre de selection (ligne, colonne), -1 = aucune */
+static int ancre_col = -1;
 static int curseur_on = 1;
 
 /* ---- memoire douce du dernier script ---- */
@@ -276,16 +277,36 @@ static void pied(const char *s) {
   texte(s, X0, Y_PIED, GRIS, NOIR);
 }
 
-/* ---- selection (sur la ligne courante) ---- */
-static int sel_debut(void) {
-  int a = sel_ancre < 0 ? col : sel_ancre;
-  return a < col ? a : col;
+/* ---- selection (peut couvrir plusieurs lignes) ---- */
+static int sel_active(void) {
+  return ancre_lig >= 0 && (ancre_lig != lig || ancre_col != col);
 }
-static int sel_fin(void) {
-  int a = sel_ancre < 0 ? col : sel_ancre;
-  return a > col ? a : col;
+/* pose l'ancre sur la position courante au premier appui MAJ */
+static void sel_ancre(void) {
+  if (ancre_lig < 0) { ancre_lig = lig; ancre_col = col; }
 }
-static int a_selection(void) { return sel_ancre >= 0 && sel_ancre != col; }
+static void sel_efface(void) { ancre_lig = -1; ancre_col = -1; }
+static int pos_avant(int l1, int c1, int l2, int c2) {
+  return l1 < l2 || (l1 == l2 && c1 < c2);
+}
+/* bornes normalisees (debut, fin) de la selection */
+static void sel_bornes(int *l0, int *c0, int *l1, int *c1) {
+  if (pos_avant(ancre_lig, ancre_col, lig, col)) {
+    *l0 = ancre_lig; *c0 = ancre_col; *l1 = lig; *c1 = col;
+  } else {
+    *l0 = lig; *c0 = col; *l1 = ancre_lig; *c1 = ancre_col;
+  }
+}
+/* partie [h0, h1) de la ligne l couverte par la selection ; 0 = aucune */
+static int sel_intervalle(int l, int *h0, int *h1) {
+  int l0, c0, l1, c1;
+  if (!sel_active()) return 0;
+  sel_bornes(&l0, &c0, &l1, &c1);
+  if (l < l0 || l > l1) return 0;
+  *h0 = (l == l0) ? c0 : 0;
+  *h1 = (l == l1) ? c1 : llen[l];
+  return 1;
+}
 
 /* ---- UTF-8 : les symboles de la palette font 1 a 3 octets ---- */
 /* longueur de la sequence qui commence par cet octet (1 si isole) */
@@ -353,7 +374,7 @@ static void restaurer_script(void) {
 static void vider_editeur(void) {
   int l;
   for (l = 0; l < MAXL; l++) { lignes[l][0] = 0; llen[l] = 0; }
-  nlig = 1; lig = 0; col = 0; haut = 0; sel_ancre = -1;
+  nlig = 1; lig = 0; col = 0; haut = 0; sel_efface();
 }
 static void charger_exemple(int q) {
   const char *s = code_exemple(q);
@@ -386,17 +407,18 @@ static void dessiner_editeur(void) {
     if (src >= nlig) break;
     colorer(src, coul);
     x = X0;
-    for (k = 0; k < llen[src]; ) {
-      int n = glyphe(src, k, g);
-      eadk_color_t fg = coul[k], bg = NOIR;
-      if (src == lig && a_selection() && k < sel_fin() && k + n > sel_debut()) {
-        fg = NOIR; bg = LIME;
+    {
+      int h0 = 0, h1 = 0, sel = sel_intervalle(src, &h0, &h1);
+      for (k = 0; k < llen[src]; ) {
+        int n = glyphe(src, k, g);
+        eadk_color_t fg = coul[k], bg = NOIR;
+        if (sel && k < h1 && k + n > h0) { fg = NOIR; bg = LIME; }
+        texte(g, x, y, fg, bg);
+        x += CH;
+        k += n;
       }
-      texte(g, x, y, fg, bg);
-      x += CH;
-      k += n;
     }
-    if (src == lig && curseur_on && !a_selection()) {
+    if (src == lig && curseur_on && !sel_active()) {
       int cx = X0 + cellules(lig, col) * CH;
       plein(cx, y, 2, 13, LIME);
     }
@@ -443,7 +465,7 @@ static void dessiner_curseur(void) {
   if (ly < 0 || ly >= NLI || lig >= nlig) return;
   y = Y_ED + ly * LH;
   x = X0 + cellules(lig, col) * CH;
-  if (curseur_on && !a_selection()) {
+  if (curseur_on && !sel_active()) {
     /* allume : la cellule est deja correcte, seuls les 2 px du curseur changent */
     plein(x, y, 2, 13, LIME);
     return;
@@ -618,15 +640,35 @@ static void dessiner_ecran(void) {
 }
 
 /* ---- tampon ---- */
+/* supprime la selection (multi-lignes comprise) ; le curseur revient a son
+ * debut. Sans selection : ne fait rien. */
+static void supprimer_selection(void) {
+  int l0, c0, l1, c1, k, pre, suf;
+  if (!sel_active()) { sel_efface(); return; }
+  sel_bornes(&l0, &c0, &l1, &c1);
+  if (l0 == l1) {
+    for (k = c1; k <= llen[l0]; k++) lignes[l0][c0 + k - c1] = lignes[l0][k];
+    llen[l0] -= c1 - c0;
+  } else {
+    pre = c0;
+    suf = llen[l1] - c1;
+    if (pre + suf > MAXC) suf = MAXC - pre;
+    for (k = 0; k < suf; k++) lignes[l0][pre + k] = lignes[l1][c1 + k];
+    llen[l0] = pre + suf;
+    lignes[l0][llen[l0]] = 0;
+    for (k = l1 + 1; k < nlig; k++) {
+      scopy(lignes[k - (l1 - l0)], lignes[k]);
+      llen[k - (l1 - l0)] = llen[k];
+    }
+    nlig -= l1 - l0;
+  }
+  lig = l0; col = c0;
+  sel_efface();
+}
+
 static void inserer(char c) {
   int k;
-  if (a_selection()) {
-    int d = sel_debut(), f = sel_fin();
-    for (k = f; k <= llen[lig]; k++) lignes[lig][d + k - f] = lignes[lig][k];
-    llen[lig] -= f - d;
-    col = d;
-    sel_ancre = -1;
-  }
+  supprimer_selection();
   if (llen[lig] >= MAXC) return;
   for (k = llen[lig]; k > col; k--) lignes[lig][k] = lignes[lig][k - 1];
   lignes[lig][col] = c;
@@ -639,20 +681,65 @@ static void inserer(char c) {
 static void inserer_chaine(const char *s) {
   int n = 0, k;
   while (s[n]) n++;
-  if (llen[lig] + n > MAXC) return;  /* pas de place : rien n'est insere */
+  if (llen[lig] + n > MAXC && !sel_active()) return;  /* pas de place : rien n'est insere */
   for (k = 0; k < n; k++) inserer(s[k]);
+}
+
+/* coupe la ligne courante en col : la fin passe sur une nouvelle ligne */
+static void scinder_ligne(void) {
+  int k, q = 0;
+  if (nlig >= MAXL) return;
+  for (k = nlig; k > lig + 1; k--) {
+    scopy(lignes[k], lignes[k - 1]);
+    llen[k] = llen[k - 1];
+  }
+  for (k = col; k <= llen[lig]; k++) lignes[lig + 1][q++] = lignes[lig][k];
+  llen[lig + 1] = q - 1;          /* sans le NUL final */
+  llen[lig] = col;
+  lignes[lig][col] = 0;
+  nlig++;
+  lig++;
+  col = 0;
+}
+
+/* presse-papier de l'app (une seule case, comme une calculatrice) */
+static char presse[MAXL * (MAXC + 1)];
+static int presse_n;
+static void copier(void) {
+  int l, k, l0, c0, l1, c1;
+  presse_n = 0;
+  if (sel_active()) {
+    sel_bornes(&l0, &c0, &l1, &c1);
+    for (l = l0; l <= l1; l++) {
+      int d = (l == l0) ? c0 : 0;
+      int f = (l == l1) ? c1 : llen[l];
+      if (l > l0) presse[presse_n++] = '\n';
+      for (k = d; k < f; k++) presse[presse_n++] = lignes[l][k];
+    }
+  } else {
+    for (k = 0; k < llen[lig]; k++) presse[presse_n++] = lignes[lig][k];
+  }
+}
+static void couper(void) {
+  copier();
+  if (sel_active()) supprimer_selection();
+  else { lignes[lig][0] = 0; llen[lig] = 0; col = 0; }
+}
+static void coller(void) {
+  int k;
+  if (presse_n > 0) supprimer_selection();
+  for (k = 0; k < presse_n; k++) {
+    if (presse[k] == '\n') scinder_ligne();
+    else inserer(presse[k]);
+  }
+}
+static void vider_ligne(void) {
+  lignes[lig][0] = 0; llen[lig] = 0; col = 0; sel_efface();
 }
 
 static void effacer_arriere(void) {
   int k;
-  if (a_selection()) {
-    int d = sel_debut(), f = sel_fin();
-    for (k = f; k <= llen[lig]; k++) lignes[lig][d + k - f] = lignes[lig][k];
-    llen[lig] -= f - d;
-    col = d;
-    sel_ancre = -1;
-    return;
-  }
+  if (sel_active()) { supprimer_selection(); return; }
   if (col == 0) {
     if (lig == 0) return;
     /* fusion avec la ligne precedente */
@@ -676,6 +763,7 @@ static void effacer_arriere(void) {
 
 static void nouvelle_ligne(void) {
   int k;
+  supprimer_selection();
   if (nlig >= MAXL) return;
   for (k = nlig; k > lig + 1; k--) {
     scopy(lignes[k], lignes[k - 1]);
@@ -686,7 +774,7 @@ static void nouvelle_ligne(void) {
   nlig++;
   lig++;
   col = 0;
-  sel_ancre = -1;
+  sel_efface();
 }
 
 /* ---- execution ---- */
@@ -717,6 +805,7 @@ static int event_vers_caractere(eadk_event_t e) {
     case eadk_event_left_parenthesis: return '(';
     case eadk_event_right_parenthesis: return ')';
     case eadk_event_equal: return '=';
+    case eadk_event_sto: return '=';      /* touche STO : affectation Rose */
     case eadk_event_greater: return '>';
     case eadk_event_lower: return '<';
     case eadk_event_left_brace: return '{';
@@ -732,6 +821,11 @@ static int event_vers_caractere(eadk_event_t e) {
     case eadk_event_colon: return ':';
     case eadk_event_semicolon: return ';';
     case eadk_event_double_quotes: return '"';
+    case eadk_event_question: return '?';
+    case eadk_event_ee: return 0;         /* x10^x : chaine "×10^" (event_vers_chaine) */
+    case eadk_event_imaginary: return 'i';
+    case eadk_event_xnt: return 'x';      /* touche x,n,t */
+    case eadk_event_var: return '$';     /* variable locale Rose : $x */
     default: break;
   }
   /* les codes d'evenements des lettres ne sont pas contigus (eadk.h) */
@@ -791,6 +885,33 @@ static int event_vers_caractere(eadk_event_t e) {
     default: break;
   }
   return 0;
+}
+
+/* Touches qui inserent plusieurs octets (symboles UTF-8, noms de fonction,
+ * identifiants) : rend NULL si la touche n'insere pas de texte. */
+static const char *event_vers_chaine(eadk_event_t e) {
+  switch (e) {
+    case eadk_event_sqrt: return "√";
+    case eadk_event_pi: return "π";
+    case eadk_event_square: return "²";        /* touche x² */
+    case eadk_event_ee: return "×10^";         /* touche x10^x : notation du lexeur Rose */
+    case eadk_event_exp: return "e^";          /* touche e^x */
+    case eadk_event_ln: return "ln(";
+    case eadk_event_log: return "log(";
+    case eadk_event_sine: return "sin(";
+    case eadk_event_cosine: return "cos(";
+    case eadk_event_tangent: return "tan(";
+    case eadk_event_arcsine: return "asin(";
+    case eadk_event_arccosine: return "acos(";
+    case eadk_event_arctangent: return "atan(";
+    case eadk_event_ans: return "ans";
+    default: return 0;
+  }
+}
+
+/* vrai si l'evenement est une touche qui change le tampon d'edition */
+static int est_touche_texte(eadk_event_t e) {
+  return event_vers_caractere(e) != 0 || event_vers_chaine(e) != 0;
 }
 
 static void executer_script(void) {
@@ -909,34 +1030,48 @@ void main(void) {
                          e == eadk_event_ok || e == eadk_event_backspace ||
                          e == eadk_event_left || e == eadk_event_right ||
                          e == eadk_event_up || e == eadk_event_down ||
-                         event_vers_caractere(e))) { dessin_actif = 0; change = 1; }
+                         est_touche_texte(e))) { dessin_actif = 0; change = 1; }
     if (e == eadk_event_back) { sauvegarder_script(); ecran = ECRAN_MENU; change = 1; }
     else if (e == eadk_event_exe) { executer_script(); sauvegarder_script(); change = !dessin_actif; }
     else if (e == eadk_event_ok) { nouvelle_ligne(); change = 1; }
     else if (e == eadk_event_backspace) { effacer_arriere(); change = 1; }
     else if (e == eadk_event_toolbox) { ecran = ECRAN_SYMBOLES; change = 1; }
-    else if (e == eadk_event_left) { if (col > 0) col = debut_precedent(lig, col); sel_ancre = -1; change = 1; }
-    else if (e == eadk_event_right) { if (col < llen[lig]) col = fin_suivante(lig, col); sel_ancre = -1; change = 1; }
-    else if (e == eadk_event_up) { if (lig > 0) { lig--; col = borne(lig, col); } sel_ancre = -1; change = 1; }
-    else if (e == eadk_event_down) { if (lig + 1 < nlig) { lig++; col = borne(lig, col); } sel_ancre = -1; change = 1; }
+    else if (e == eadk_event_left) { if (col > 0) col = debut_precedent(lig, col); sel_efface(); change = 1; }
+    else if (e == eadk_event_right) { if (col < llen[lig]) col = fin_suivante(lig, col); sel_efface(); change = 1; }
+    else if (e == eadk_event_up) { if (lig > 0) { lig--; col = borne(lig, col); } sel_efface(); change = 1; }
+    else if (e == eadk_event_down) { if (lig + 1 < nlig) { lig++; col = borne(lig, col); } sel_efface(); change = 1; }
     else if (e == eadk_event_shift_left) {
-      if (sel_ancre < 0) sel_ancre = col;
+      sel_ancre();
       if (col > 0) col = debut_precedent(lig, col);
+      else if (lig > 0) { lig--; col = llen[lig]; }
       change = 1;
     } else if (e == eadk_event_shift_right) {
-      if (sel_ancre < 0) sel_ancre = col;
+      sel_ancre();
       if (col < llen[lig]) col = fin_suivante(lig, col);
+      else if (lig + 1 < nlig) { lig++; col = 0; }
       change = 1;
-    } else if (e == eadk_event_sqrt) {
-      inserer_chaine("√");   /* touche √ : sequence UTF-8 complete */
+    } else if (e == eadk_event_shift_up) {
+      sel_ancre();
+      if (lig > 0) { lig--; col = borne(lig, col); }
       change = 1;
-    } else if (e == eadk_event_pi) {
-      inserer_chaine("π");   /* touche π */
+    } else if (e == eadk_event_shift_down) {
+      sel_ancre();
+      if (lig + 1 < nlig) { lig++; col = borne(lig, col); }
       change = 1;
+    } else if (e == eadk_event_cut) {
+      couper(); change = 1;
+    } else if (e == eadk_event_copy) {
+      copier();              /* rien a redessiner */
+    } else if (e == eadk_event_paste) {
+      coller(); change = 1;
+    } else if (e == eadk_event_clear) {
+      vider_ligne(); change = 1;
     } else {
+      const char *t = event_vers_chaine(e);
       int c = event_vers_caractere(e);
-      if (c) { inserer((char)c); change = 1; }
-      else if (e == EV_IDLE && !dessin_actif && !a_selection()) {
+      if (t) { inserer_chaine(t); change = 1; }
+      else if (c) { inserer((char)c); change = 1; }
+      else if (e == EV_IDLE && !dessin_actif && !sel_active()) {
         curseur_on = !curseur_on; /* delai d'attente : clignotement */
         dessiner_curseur();       /* uniquement la cellule du curseur */
       }

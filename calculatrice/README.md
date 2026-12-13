@@ -12,12 +12,14 @@ sont dans `rose/docs/APP_CALCULATRICE.md` §11.
 | `runtime_valeurs5.c` | Runtime des valeurs (arène, rationnels, chaînes, listes, dict). |
 | `calculatrice_runtime_graph6.c` | Seule primitive graphique hôte (`rg_rect` → `svc #20`). |
 | `runtime_valeurs.c` | Runtime de valeurs côté hôte (arène statique 16 Kio). |
-| `ui6.c` | Interface Rose Studio (éditeur, menu, exemples, aide). |
+| `ui6.c` | Interface Rose Studio (éditeur, menu, exemples, aide, clavier complet, sélection multi-lignes, presse-papier). |
 | `exemples_dessin.rose` | Les 3 exemples visuels, source unique embarquée par `ui6.c`. |
 | `tests/*.rose` | Suite du langage Mini Rose rejouée par le banc qemu (19 tests historiques + `nid_arg2`). |
 | `rose_studio4.nwa` | Application `.nwa` produite (33 752 o, validée `nwlink`). |
-| `rose_studio7.nwa` | Application `.nwa` étape 5 corrigée (90 664 o, validée `nwlink` ; icône historique de la rose). |
-| `rose_studio.nwi` | Icône NWI de la rose (tuile rouge à coins arrondis, 5 345 o, md5 `66cd6030…`) embarquée dans `rose_studio7.nwa`. |
+| `rose_studio7.nwa` | Application `.nwa` étape 5 corrigée (92 224 o, validée `nwlink` ; icône rose rouge, clavier complet). |
+| `rose_studio.nwi` | Icône NWI par défaut (tuile rouge vif à coins arrondis, rose officielle, 2 484 o, md5 `e0a56ca3…`) embarquée dans `rose_studio7.nwa`. |
+| `icones/` | Variantes d'icône (rouge, noire, silhouette blanche, historiques, V3+) en `.nwi`/`.nwa` avec noms d'app distincts : voir `icones/README.md`. |
+| `clavier_qemu/` | Banc qemu qui rejoue CHAQUE événement de `eadk.h` et vérifie l'effet (128 tests, tableau touche → effet) : voir `clavier_qemu/README.md`. |
 | `echelle/rose_v3plus.nwa` | Variante « Rose V3+ » : la V3 (`e64f448`) + éditeur UTF-8, palette TOOLBOX étendue, touches √/π, icône de la rose, SANS les correctifs de redessin (cf. `rose/docs/ROSE_V3PLUS.md`). |
 | `mini_rose_texte.rose` | Mini Rose NumWorks en texte par `svc #20` (police 5x7, sans trampoline) et générateur du TRACEUR pas à pas (section 6). |
 | `mini_trace.nwa` | Traceur pas à pas : avant chaque `svc`, panneau (étape, svc, r0-r3, sp) ; le svc part après OK. 17 884 o. |
