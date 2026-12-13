@@ -23,9 +23,11 @@
 #
 # L'écran bruité après extinction/rallumage vient de la PERTE de la mémoire
 # d'image du LCD par Ion::Power::suspend() (voir AppsContainer::didSuspend),
-# pas du nombre de pushs : l'app doit redessiner après le réveil. ON_OFF est
-# une NOTIFICATION d'après-réveil : l'app ne doit PAS rendre la main dessus,
-# sinon l'userland la remplace par l'accueil (voir mr_corps_app).
+# pas du nombre de pushs. Mais TOUT redessin après ON_OFF reset la
+# calculatrice (mesuré : 483c629 et d38f3134) : aucune API EADK ne
+# ré-initialise l'écran, donc l'app ne peut pas se repeindre après le réveil.
+# ON_OFF rend donc la main : l'userland bascule sur l'accueil et l'OS
+# repeint (voir mr_corps_app).
 #
 # Se concatène après les deux émetteurs, depuis la RACINE du dépôt :
 #   cat compilateur/emetteur_thumb_arm.rose compilateur/emetteur_nwa.rose \
@@ -35,20 +37,18 @@
 #
 # Entrées : calculatrice/mini_rose_texte.nwi (icône NWI, faite par
 #           `nwlink png-nwi` sur la rose officielle, fond noir, coins blancs).
-# Sorties : /tmp/opencode/mini_rose/{mini_rose,mini_rose_reprise,mini_svc,
+# Sorties : /tmp/opencode/mini_rose/{mini_rose,mini_rose_touche,mini_svc,
 #           mini_hote,mini_test,mini_police,mini_trace,mini_trace_hote}.nwa
 #
-# Six variantes émises à partir du MÊME générateur :
+# Variantes émises à partir du MÊME générateur :
 #   1. mini_rose.nwa : l'app livrée, dessine par svc #20, puis boucle sur
-#                      eadk_event_get (svc #23) : sur ON_OFF (8) elle NE
-#                      dessine PAS dans la fenêtre qui suit le réveil (la
-#                      seule fenêtre corrélée au reset matériel) : elle arme
-#                      un drapeau et redessine au prochain événement ; HOME
-#                      (6) et BACK (5) rendent la main au menu. Voir la
-#                      politique détaillée en mr_corps_app ;
-#   1b. mini_rose_sortie.nwa : variante de RÉFÉRENCE, ON_OFF rend la main
-#                      (comportement du 19383ea prouvé no-reset, mais qui
-#                      ramène à l'accueil) ;
+#                      eadk_event_get (svc #23) : ON_OFF (8), HOME (6) et
+#                      BACK (5) rendent la main au menu. Seule politique
+#                      SANS reset (prouvée sur l'appareil) ; l'OS traite
+#                      l'extinction et redessine l'accueil au réveil ;
+#   1b. mini_rose_touche.nwa : variante EXPÉRIMENTALE (non livrée) : après
+#                      ON_OFF elle ne redessine que sur une touche réelle,
+#                      jamais sur le timeout ; risque de reset non levé ;
 #   2. mini_svc.nwa  : même dessin svc, puis sortie (preuve qemu sans crash) ;
 #   3. mini_hote.nwa : dessine en ENREGISTRANT les rectangles en mémoire et
 #                      les écrit sur stdout (preuve qemu exacte des rectangles) ;
@@ -306,39 +306,42 @@ fn mr_ecran_police($mode: entier) -> liste<entier> {
 #     RETOUR l'userland fait TOUJOURS switchToBuiltinApp(homeAppSnapshot())
 #     (:274) = retour à l'accueil.
 #
-# MESURÉ sur l'appareil (deux builds consécutifs, firmware 26.3.0) :
-#   - rendre la main sur ON_OFF (19383ea) : AUCUN reset, retour à l'accueil ;
-#   - REDESSINER puis reboucler sur ON_OFF (483c629) : RESET de la calculatrice.
-#     Seul changement entre les deux : le test de l'événement 8 ; aucun svc
-#     ajouté, prologue/épilogue inchangés, rectangles valides dans les deux.
-#   - ni continuer après ON_OFF sans redessiner (b4db9dd) ni redessiner sur
-#     timeout (19383ea redessine chaque seconde) ne resettent : c'est la
-#     COMBINAISON redessin + ON_OFF qui est fatale. Le noyau étant privé, le
-#     mécanisme exact (svc pendant la fenêtre de suspension, état du LCD non
-#     réinitialisé, chien de garde) n'est pas prouvable ici.
+# MESURÉ sur l'appareil (firmware 26.3.0, quatre builds consécutifs) :
+#   - rendre la main sur ON_OFF (19383ea, .nwa 8dd726f4) : AUCUN reset,
+#     retour à l'accueil ;
+#   - ne jamais redessiner après ON_OFF (b4db9dd) : AUCUN reset, app active,
+#     mais écran bruité au réveil (la mémoire d'image du LCD est perdue) ;
+#   - REDESSINER juste après ON_OFF (483c629) : RESET ;
+#   - REDESSINER au prochain événement, timeout ou touche (31b3da5, .nwa
+#     d38f3134) : RESET AUSSI. La fenêtre « immédiate » n'est donc pas la
+#     bonne : tout redessin APRÈS ON_OFF reset, même une seconde plus tard.
+# Conclusion : le seul facteur est le redessin après ON_OFF (b4db9dd et
+# 19383ea, qui ne redessinent pas, ne resettent pas). Aucune API EADK ne
+# ré-initialise l'écran après la coupure du contrôleur LCD ; reprendre l'app
+# en repeignant n'est donc pas réalisable. La politique livrée rend la main
+# sur ON_OFF : l'userland bascule sur l'accueil et l'OS repeint l'écran.
 #
-# $politique : 1 = reprise DIFFÉRÉE (LIVRÉ à partir de 8deae8c, 12/12/2026) :
-#                  ON_OFF arme un drapeau et reboucle SANS redessiner ; le
-#                  redessin se fait au prochain événement, donc JAMAIS dans la
-#                  fenêtre ON_OFF -> attente suivante (la seule corrélée au
-#                  reset). Cumule les deux comportements mesurés sans reset
-#                  (rester actif sans dessiner, puis dessiner hors fenêtre) et
-#                  garde l'app active, comme une app interne au réveil.
-#                  Reste à confirmer sur l'appareil : ce harnais ne modélise
-#                  ni la suspension ni le noyau Epsilon.
-#              0 = ON_OFF rend la main (RÉFÉRENCE, émise en mini_rose_sortie :
-#                  no-reset prouvé sur l'appareil, mais retour à l'accueil).
-#   - HOME (6) et BACK (5) rendent la main dans les deux politiques.
-#   - Tout autre événement ou timeout redessine AUSSI tout : si l'OnOff a été
-#     consommé par le noyau, le réveil n'arrive que par un timeout (1 s).
+# $politique : 0 = ON_OFF rend la main (LIVRÉE) : seule politique SANS reset
+#                  ET sans écran bruité ; l'userland traite l'extinction et
+#                  redessine l'accueil (didSuspend, apps_container.cpp:127-149).
+#              2 = redessin seulement sur TOUCHE réelle (expérimentale, NON
+#                  livrée) : après ON_OFF, Idle (223) et None (216) ne
+#                  repeignent pas ; seule une touche (< 216) repeint. Mesuré
+#                  au harnais, 0 rectangle entre ON_OFF et la touche. Risque
+#                  non levé : le redessin APRÈS la touche peut encore reset
+#                  (aucun test appareil ne l'a montré sûr).
+#              1 = reprise différée au prochain événement (ancienne livrée,
+#                  d38f3134) : RESET mesuré, conservée pour comparaison.
+#   - HOME (6) et BACK (5) rendent la main dans toutes les politiques.
 #
-# Structure compacte (aucun saut long), politique 1 :
+# Structure compacte (aucun saut long), politique 2 :
 #   push {r4, r5, r6, r7, lr} ; sub sp, #8 ; drapeau [sp+4] = 0 ; bl dessin ;
 #   b boucle
 # arret : add sp, #8 ; pop {r4, r5, r6, r7, pc}
 # boucle : timeout = 1000 ; svc #23 ; zéro-extension ; si 6/5 -> arret ;
 #          si 8 -> drapeau = 1 et b boucle ;
-#          si drapeau -> drapeau = 0 ; bl dessin ; b boucle
+#          si drapeau et événement >= 216 -> b boucle (aucun dessin) ;
+#          sinon drapeau = 0 ; bl dessin ; b boucle
 # dessin : 182 svc #20 ; bx lr
 # Politique 0 : sur 8 -> arret (au lieu du drapeau).
 # Les branches vers arret/boucle sont courtes (recul de ~20-30 octets) ; les
@@ -359,8 +362,9 @@ fn mr_ecran_police($mode: entier) -> liste<entier> {
 fn mr_corps_app($politique: entier) -> liste<entier> {
   $c = at_push(240, 1)                           # push {r4, r5, r6, r7, lr}
   $t = at_cat($c, at_sub_sp(8)); $c = $t
-  si ($politique == 1) {
-    # drapeau de redessin différé en [sp+4] (0 = rien à repeindre)
+  si ($politique != 0) {
+    # drapeau « ON_OFF vu, ne plus dessiner tant qu'aucune touche réelle »
+    # en [sp+4] (0 = rien à différer)
     $t = at_cat($c, at_movs_imm(0, 0)); $c = $t
     $t = at_cat($c, at_str_sp(0, 4)); $c = $t
   }
@@ -409,6 +413,25 @@ fn mr_corps_app($politique: entier) -> liste<entier> {
     $t = at_cat($c, at_ldr_sp(0, 4)); $c = $t    # drapeau posé ?
     $t = at_cat($c, at_cmp_imm(0, 0)); $c = $t
     $t = at_cat($c, at_beq(2)); $c = $t          # non : dessiner
+    $t = at_cat($c, at_movs_imm(0, 0)); $c = $t
+    $t = at_cat($c, at_str_sp(0, 4)); $c = $t
+  }
+  si ($politique == 2) {
+    # Même drapeau, mais le redessin n'a lieu que sur une TOUCHE RÉELLE :
+    # après ON_OFF, les échéances de timeout rendent Idle (223) puis None (216)
+    # ou tout autre événement spécial >= 216 ; aucune ne repeint. Seul un
+    # événement de touche (< 216, ON_OFF déjà traité) déclenche le redessin.
+    $t = at_cat($c, at_cmp_imm(0, 8)); $c = $t   # ON_OFF ?
+    $t = at_cat($c, at_bne(4)); $c = $t          # non -> voir le drapeau
+    $t = at_cat($c, at_movs_imm(0, 1)); $c = $t
+    $t = at_cat($c, at_str_sp(0, 4)); $c = $t
+    $ici = longueur($c) - 1
+    $t = at_cat($c, at_b($debut - ($ici + 4))); $c = $t
+    $t = at_cat($c, at_ldr_sp(1, 4)); $c = $t    # drapeau posé ?
+    $t = at_cat($c, at_cmp_imm(1, 0)); $c = $t
+    $t = at_cat($c, at_beq(2)); $c = $t          # non : dessiner (état normal)
+    $t = at_cat($c, at_cmp_imm(0, 216)); $c = $t # touche réelle ? (< 216)
+    $t = at_cat($c, at_bcs(6)); $c = $t          # non : ne pas dessiner
     $t = at_cat($c, at_movs_imm(0, 0)); $c = $t
     $t = at_cat($c, at_str_sp(0, 4)); $c = $t
   }
@@ -649,18 +672,17 @@ fn mr_test_qemu($chemin: chaine, $nom: liste<entier>, $icone: liste<entier>, $po
   retour $n
 }
 
-# ── 1. App livrée : ON_OFF = veille/reprise sans dessiner dans la fenêtre
-#        ON_OFF -> attente suivante (redessin au prochain événement) ────────
+# ── 1. App livrée : ON_OFF rend la main (seule politique sans reset) ──────
 $icone = mr_icon_brut($racine + "calculatrice/mini_rose_texte.nwi")
-$cf = mr_corps_app(1)
+$cf = mr_corps_app(0)
 $n = mr_elf_nwa($sortie + "mini_rose.nwa", $cf, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone, -1, [0])
 >> "nwa (app)  : " + chaine($n) + " octets, code " + chaine(longueur($cf) - 1) + " octets, icone " + chaine(longueur($icone) - 1)
 
-# ── 1b. Variante de RÉFÉRENCE : ON_OFF rend la main (no-reset prouvé sur
-#        l'appareil, mais retour à l'accueil). Non livrée.
-$cf2 = mr_corps_app(0)
-$n = mr_elf_nwa($sortie + "mini_rose_sortie.nwa", $cf2, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone, -1, [0])
->> "nwa (sortie) : " + chaine($n) + " octets, code " + chaine(longueur($cf2) - 1) + " octets"
+# ── 1b. Variante EXPÉRIMENTALE non livrée : redessin seulement sur touche
+#        réelle après ON_OFF (risque de reset après la touche non levé) ────
+$cf2 = mr_corps_app(2)
+$n = mr_elf_nwa($sortie + "mini_rose_touche.nwa", $cf2, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone, -1, [0])
+>> "nwa (touche) : " + chaine($n) + " octets, code " + chaine(longueur($cf2) - 1) + " octets"
 
 # ── 2. qemu : même dessin par svc #20, puis sortie propre ─────────────────
 $cq = at_push(112, 1)
