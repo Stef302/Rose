@@ -21,8 +21,8 @@ NWL=/tmp/opencode/nwa/nwlink/bin/nwlink \
 3. lie le même moteur à `hal_eadk.c` (EADK simulée) et à `hal_hote.c`
    (hôte terminal), exécute les deux sous `qemu-arm-static` et **diffe** leurs
    journaux ;
-4. rejoue les scripts de `calculatrice/tests/*.rose` avec le moteur d'avant
-   (commit de référence) et d'après, et diffe ;
+4. rejoue les 27 scripts de `calculatrice/tests/*.rose` (+ 2 scripts de
+   dessin) avec le moteur d'avant (commit de référence) et d'après, et diffe ;
 5. construit un `.nwa` NumWorks minimal du backend EADK et le valide avec
    `nwlink`.
 
@@ -33,7 +33,7 @@ PARITE OK : journaux identiques (ff63be2b53035bfe0062e1298993d3d6)
 NON-REGRESSION OK : les 36 tests rendent exactement pareil
 CAPTURES EADK OK : ancien chemin direct et nouveau chemin HAL identiques
 nom : Mini Rose HAL
-.nwa 62764 o, .bin 38884 o
+.nwa 62944 o, .bin 38936 o
 ```
 
 ## Fichiers

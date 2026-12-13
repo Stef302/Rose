@@ -22,10 +22,11 @@ scripts Rose ── app5.rose (moteur)
       (NumWorks EADK)          (hôte Linux terminal)
 ```
 
-`ui6.c` (l'interface) n'est pas touché par cette étape : un autre agent le
-modifie dans le même worktree au moment de la livraison (mtime du 13/12
-15:57), et la règle du dépôt interdit d'éditer le fichier d'un autre agent.
-La HAL couvre déjà tout ce dont il a besoin (voir §6).
+`ui6.c` (l'interface) est porté sur cette HAL (§6) : plus aucun `eadk.h` hors
+de `hal_eadk.c` dans le chemin de l'app. `ui6_v3plus.c` (variante V3+) n'est
+pas porté : un autre agent l'éditait encore au moment de la livraison
+(mtime du 13/12 16:37, +416 lignes non commitées), et la règle du dépôt
+interdit d'éditer le fichier d'un autre agent.
 
 ## 2. Le contrat (`calculatrice/hal.h`, `calculatrice/hal.rose`)
 
@@ -161,14 +162,14 @@ PARITE OK : journaux identiques (ff63be2b53035bfe0062e1298993d3d6)
 
 ### Non-régression des tests de référence
 
-Le même banc rejoue les 27 scripts de `calculatrice/tests/*.rose` avec le
-moteur **d'avant** (commit de référence, avant l'introduction de `hal.rose`)
-et le moteur **d'après** :
+Le même banc rejoue les 27 scripts de `calculatrice/tests/*.rose` (plus deux
+scripts de dessin) avec le moteur **d'avant** (commit de référence, avant
+l'introduction de `hal.rose`) et le moteur **d'après** :
 
 ```
-avant : 23/27 sans erreur
-apres : 23/27 sans erreur
-NON-REGRESSION OK : les 27 tests rendent exactement pareil
+avant : 25/36 sans erreur
+apres : 25/36 sans erreur
+NON-REGRESSION OK : les 36 tests rendent exactement pareil
 ```
 
 Les 4 scripts qui rendent une erreur sont ceux qui la provoquent
@@ -185,9 +186,30 @@ EADK) :
 CAPTURES EADK OK : ancien chemin direct et nouveau chemin HAL identiques
 ```
 
-C'est la preuve « captures UI identiques » au niveau des primitives que
-`ui6.c` utilise (rectangles et texte) ; l'écran de l'UI elle-même n'est pas
-rejoué ici puisque `ui6.c` n'est pas porté (§7).
+### Banc clavier et captures de l'UI
+
+`calculatrice/clavier_qemu` rejoue les 128 événements de `eadk.h` dans l'UI
+**réelle portée** (`ui6.c`), liée à l'EADK simulée et au moteur construit par
+la même chaîne que ci-dessus :
+
+```
+128 touches testees, 0 echec(s)
+```
+
+`captures_ui.py` compare en plus 4 captures brutes (suite exacte des appels
+d'écran) entre l'UI d'avant (commit de référence) et l'UI portée :
+
+```
+capture menu      : IDENTIQUE (14 lignes)
+capture edition   : IDENTIQUE (695 lignes)
+capture exemples  : IDENTIQUE (191 lignes)
+capture symboles  : IDENTIQUE (162 lignes)
+4 capture(s) sur 4 identiques
+```
+
+Les métadonnées `.nwa` ont quitté l'UI pour `calculatrice/app_metadata.c`
+(exigence du paquet NumWorks), et le stockage des scripts installés passe par
+`hal_donnee_adresse`/`hal_donnee_taille` (`externes_embarques.c`).
 
 ### `.nwa` NumWorks du backend EADK
 
@@ -197,7 +219,7 @@ hal_eadk_device.o + icon.o`, liée par `nwlink` contre la **vraie** EADK.
 
 ```
 nom : Mini Rose HAL
-.nwa 62764 o, .bin 38884 o
+.nwa 62944 o, .bin 38936 o
 ```
 
 `nwlink nwa-name`, `nwa-bin` et `nwa-elf` passent : le format est valide, avec
@@ -207,14 +229,10 @@ pas exécutée sur matériel.
 
 ## 7. Limites et suite
 
-- **UI non portée ici** : `ui6.c` appelle encore l'EADK directement et reste
-  NumWorks-spécifique ; c'était hors de la portée autorisée (fichier d'un autre
-  agent). La HAL fournit déjà `hal_rect`, `hal_texte`, `hal_evenement`,
-  `hal_temps` et `hal_veille`, ce qui couvre tous ses appels matériels.
-- Le banc de clavier `calculatrice/clavier_qemu` (128 touches) et les captures
-  UI sont donc laissés à l'étape UI.
-- **Portage de l'UI (guide)** : chaque appel matériel de `ui6.c` a déjà son
-  remplaçant HAL :
+- **UI restante** : `ui6_v3plus.c` (variante V3+) appelle encore l'EADK :
+  fichier d'un autre agent, non touché. Tout le reste est porté.
+- **Portage de l'UI (guide appliqué à `ui6.c`)** : chaque appel matériel avait
+  son remplaçant HAL :
 
   | `ui6.c` (EADK) | HAL |
   |---|---|
@@ -225,20 +243,18 @@ pas exécutée sur matériel.
   | `eadk_timing_msleep(ms)` | `hal_veille(ms)` |
   | `eadk_event_*` | `HAL_TOUCHE_*` (la table complète est dans `hal_eadk.c`) |
 
-  Les touches de texte deviennent l'ASCII imprimable : `event_vers_caractere`
-  se réduit à `return (e >= 32 && e <= 126) ? e : 0`, et seules les touches
-  nommées (flèches, OK, EXE, BACK, BACKSPACE, MAJ, TOOLBOX, presse-papier) et de
-  fonction (`HAL_TOUCHE_PI`…) restent à traiter. Les métadonnées `.nwa`
-  (`eadk_app_name`, `eadk_api_level`) sont des exigences du PAQUET NumWorks :
-  elles ont leur place dans le backend EADK ou dans un `main` d'app, pas dans
-  l'UI portative.
+  Les touches de texte sont l'ASCII imprimable : `event_vers_caractere` se
+  réduit à `if (e >= 32 && e <= 126) return e;`, et seules les touches nommées
+  (flèches, OK, EXE, BACK, BACKSPACE, MAJ, TOOLBOX, presse-papier) et de
+  fonction (`HAL_TOUCHE_PI`…) ont un traitement particulier.
 - **Autres appareils** : le contrat ne suppose qu'un écran RGB565 par rectangles
   pleins, un clavier d'événements entiers, un stockage en lecture et une horloge.
   Un backend MicroPython (`framebuf`, `machine`), un backend SDL/terminal natif
   ou un autre MCU n'ont qu'à implémenter les 11 primitives de §2. Le vrai coût
   hors NumWorks n'est pas la HAL mais le moteur : il est abaissé en ARM Thumb
-  par Rose ; un autre processeur demande un backend d'émission (voir
-  `rose/docs/NWA_NUMWORKS.md` §2b pour la cible `arm_thumb`).
+  par Rose ; un autre processeur demande un backend d'émission. Faisabilité et
+  effort par cible (aarch64 recommandée, x86_64, wasm, RISC-V) :
+  `rose/docs/BACKEND_EMISSION_AUTRE_CPU.md`.
 
 ## 8. Reproduction
 
