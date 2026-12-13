@@ -170,6 +170,10 @@ int rc_pour_dict_entree(int c, int d, int corps) {
 }
 int rc_pour_sortie(void) { if (g_npour > 0) g_npour--; return g_npour; }
 
+/* Valeur Rose etiquetee -> entier brut (bit 0 = etiquette) : la HAL recoit
+ * des entiers ordinaires, jamais l'encodage du moteur. */
+int rc_brut(int v) { return v >> 1; }
+
 int rc_pos(void) { return g_pos; }
 int rc_set(int p) { g_pos = p; return p; }
 

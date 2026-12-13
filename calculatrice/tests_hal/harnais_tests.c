@@ -3,11 +3,11 @@
  *
  *   T <nom> erreur=<e> sorties=<n> : <valeur> <valeur> ...
  *
- * Le MEME pilote est lie deux fois :
- *   - moteur AVANT : app5.rose de HEAD + graphique EADK de HEAD ;
- *   - moteur APRES : app5.rose + hal.rose, backend hote.
- * Les deux journaux doivent etre identiques (non-regression) et le moteur
- * APRES ne doit rendre aucune erreur la ou AVANT n'en rendait pas.
+ * Deux scripts de dessin sont ajoutes a la fin : ils n'exercent que la
+ * primitive graphique, donc le journal de l'EADK simulee (lignes R) doit
+ * etre identique entre l'ANCIEN chemin direct (app5 HEAD -> rg_rect ->
+ * graphique EADK) et le NOUVEAU chemin HAL (app5 -> hal_rect3 ->
+ * hal_eadk.c -> EADK) : c'est la preuve « captures UI identiques ».
  */
 #include "tests_sources.h"
 
@@ -45,29 +45,41 @@ static void ecrire_entier(int v) {
 static void sep(void) { sys_write(" ", 1); }
 static void fin_ligne(void) { sys_write("\n", 1); }
 
-void main(void) {
+static void lancer(const char *nom, const char *s) {
   static int script[4096];
   char tampon[80];
-  int t;
-  for (t = 0; t < k_ntests; t++) {
-    const char *s = k_tests[t];
-    int n = 0, k, l;
-    script[0] = 0;
-    while (s[n] && n < 4095) { script[n + 1] = (unsigned char)s[n]; n++; }
-    rc_reset();
-    rv_reset();
-    rose_executer(script, n);
-    ecrire("T ");
-    ecrire(k_test_noms[t]);
-    ecrire(" erreur=");
-    ecrire_entier(rc_erreur());
-    ecrire(" sorties=");
-    ecrire_entier(rc_nout());
-    for (k = 0; k < rc_nout(); k++) {
-      sep();
-      l = rv_texte(rc_out(k), tampon, 70);
-      sys_write(tampon, l);
-    }
-    fin_ligne();
+  int n = 0, k, l;
+  script[0] = 0;
+  while (s[n] && n < 4095) { script[n + 1] = (unsigned char)s[n]; n++; }
+  rc_reset();
+  rv_reset();
+  rose_executer(script, n);
+  ecrire("T ");
+  ecrire(nom);
+  ecrire(" erreur=");
+  ecrire_entier(rc_erreur());
+  ecrire(" sorties=");
+  ecrire_entier(rc_nout());
+  for (k = 0; k < rc_nout(); k++) {
+    sep();
+    l = rv_texte(rc_out(k), tampon, 70);
+    sys_write(tampon, l);
   }
+  fin_ligne();
+}
+
+void main(void) {
+  int t;
+  for (t = 0; t < k_ntests; t++) lancer(k_test_noms[t], k_tests[t]);
+  /* dessin : la seule primitive materielle du moteur, deux fois */
+  lancer("dessin_rects",
+         "dessine_rect(10, 10, 20, 10, ROUGE)\n"
+         "dessine_rect(0, 0, 319, 239, NOIR)\n"
+         "dessine_rect(-8, -8, 16, 16, VERT)\n");
+  lancer("dessin_boucle",
+         "i = 0\n"
+         "tant_que i < 4 {\n"
+         "  dessine_rect(i * 12, i * 7, 10, 6, JAUNE)\n"
+         "  i = i + 1\n"
+         "}\n");
 }
