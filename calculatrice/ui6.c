@@ -810,6 +810,9 @@ void main(void) {
       if (t - dernier_millis > 2000) { dessin_actif = 0; dessiner_ecran(); }
       dernier_millis = t;
     }
+    /* ON_OFF (touche 8) : livree au reveil ; l'horloge peut etre arretee
+     * pendant la veille -> repeindre tout sur cet evenement, sans horloge. */
+    if (e == 8) { dessin_actif = 0; dessiner_ecran(); continue; }
     if (ecran == ECRAN_MENU) {
       if (e == eadk_event_back) break;
       if (e == eadk_event_up) { menu_sel = (menu_sel + 3) % 4; change = 1; }
