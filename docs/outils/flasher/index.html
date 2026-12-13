@@ -131,44 +131,6 @@
       </div>
     </div>
 
-    <div class="firmware" id="bloc-firmware" hidden>
-      <div class="donnees-tete">
-        <span class="donnees-titre">MISE À JOUR DU FIRMWARE</span>
-        <span class="donnees-etat" id="etat-firmware">…</span>
-      </div>
-      <div class="infos-calc">
-        <div class="info"><span>Version installée</span><b id="fw-installee">…</b></div>
-        <div class="info"><span>Version stable connue</span><b id="fw-stable">à vérifier</b></div>
-        <div class="info"><span>Fichier .dfu</span><b id="fw-fichier">aucun</b></div>
-      </div>
-      <div class="donnees-ligne">
-        <button class="puce" type="button" id="btn-verifier-fw">VÉRIFIER EN LIGNE</button>
-        <a class="puce" id="lien-fw-stable" href="#" target="_blank" rel="noopener">TÉLÉCHARGER LE .DFU OFFICIEL</a>
-        <input type="file" id="fichier-dfu" accept=".dfu,application/octet-stream">
-      </div>
-      <p class="aide">
-        La récupération directe depuis la page peut être bloquée (CORS ou
-        autorisation du serveur NumWorks) : dans ce cas télécharge le
-        <code>.dfu</code> avec le lien ci-dessus, puis charge-le ici. Le fichier
-        reste sur ta machine.
-      </p>
-      <ul class="liste-apps" id="fw-elements" hidden></ul>
-      <div class="avertissement" id="fw-avertissement" hidden>
-        <b>RISQUE.</b> Le flashage du firmware réécrit la flash interne et les
-        deux slots. Une coupure pendant l'opération peut rendre la calculatrice
-        inutilisable (récupération possible par le bootloader ROM DFU, reset+6,
-        si celui-ci est intact). Sauvegarde tes scripts, garde la batterie
-        suffisamment chargée et ne débranche pas.
-      </div>
-      <label class="confirmation" for="chk-fw">
-        <input type="checkbox" id="chk-fw">
-        <span>Je comprends le risque et je veux mettre à jour le firmware.</span>
-      </label>
-      <button class="btn btn-rouge" id="btn-installer-fw" type="button" disabled>INSTALLER LE FIRMWARE</button>
-      <div class="progression"><div class="barre" id="fw-barre"></div></div>
-      <div class="progression-texte"><span id="fw-etape">En attente</span><span id="fw-pct">0 %</span></div>
-    </div>
-
     <div class="dump-actions">
       <button class="btn btn-fantome" id="btn-dump" type="button" disabled>DUMP MÉMOIRE (HEXADÉCIMAL)</button>
     </div>
@@ -293,7 +255,6 @@
 <script src="js/wasm-toolchain.js"></script>
 <script src="js/nwa-linker.js"></script>
 <script src="js/dfu.js"></script>
-<script src="js/firmware.js"></script>
 <script src="js/catalogue.js"></script>
 <script src="js/flasher.js"></script>
 </body>
