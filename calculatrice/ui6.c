@@ -460,6 +460,21 @@ static void dessiner_curseur(void) {
 /* ---- menu principal ---- */
 static const char *const menu_items[] = {"Editeur", "Exemples", "Aide", "A propos"};
 
+/* Une seule ligne du menu : c'est la seule zone qui change quand la
+ * selection se deplace (le bandeau, le titre et le pied ne bougent pas).
+ * Appelee pour l'ANCIENNE et la NOUVELLE position : 2 rectangles par
+ * navigation au lieu d'un repeint complet. */
+static void dessiner_menu_ligne(int k) {
+  int y = 84 + k * 26;
+  if (k == menu_sel) {
+    plein(8, y - 2, 304, 20, LIME);
+    texte(menu_items[k], 16, y, NOIR, LIME);
+  } else {
+    plein(8, y - 2, 304, 20, NOIR);
+    texte(menu_items[k], 16, y, BLANC, NOIR);
+  }
+}
+
 static void dessiner_menu(void) {
   int k, y;
   bandeau("ROSE STUDIO", "v2");
@@ -477,6 +492,20 @@ static void dessiner_menu(void) {
     y += 26;
   }
   pied("HAUT/BAS:choisir  OK:valider  BACK:quitter");
+}
+
+/* Une seule ligne de la liste d'exemples (meme raison que ci-dessus). */
+static void dessiner_exemple_ligne(int k) {
+  int y = 36 + k * 22;
+  if (k == ex_sel) {
+    plein(8, y - 2, 304, 20, LIME);
+    texte(nom_exemple(k), 16, y, NOIR, LIME);
+    texte(desc_exemple(k), 120, y, NOIR, LIME);
+  } else {
+    plein(8, y - 2, 304, 20, NOIR);
+    texte(nom_exemple(k), 16, y, BLANC, NOIR);
+    texte(desc_exemple(k), 120, y, GRIS, NOIR);
+  }
 }
 
 static void dessiner_exemples(void) {
@@ -540,18 +569,24 @@ static void dessiner_apropos(void) {
 }
 
 /* ---- palette de symboles (menu Symboles ou TOOLBOX dans l'editeur) ---- */
-/* Points de code Unicode que Rose accepte et que le clavier n'a pas ou
- * difficilement (cf. exemples/symboles.rose) ; ^ et ! sont ASCII. */
-#define NSYM 14
+/* Tout ce que Rose accepte (cf. exemples/symboles.rose et les alias Unicode
+ * du lexeur : × ⋅ · ÷ ≤ ≥ ≠ ≈ ← → √ π ² ³ φ) plus les classiques du clavier
+ * mathématique (+ - parenthèses, infini, etc.). ^ et ! sont ASCII.
+ * 35 symboles = 5 rangees de 7, toutes visibles d'un coup. */
+#define NSYM 35
 static const char *const sym_code[NSYM] = {
-  "√", "π", "≤", "≥", "≠", "×", "÷",
-  "^", "!", "∞", "±", "≈", "∈", "→"
+  "+", "-", "×", "÷", "^", "%", "!",
+  "=", "≠", "<", ">", "≤", "≥", "≈",
+  "√", "π", "²", "³", "φ", "→", "←",
+  "(", ")", "[", "]", "{", "}", "±",
+  ",", ".", ":", ";", "\"", "_", "∞"
 };
 static const char *const sym_nom[NSYM] = {
-  "racine carree", "pi", "inferieur ou egal", "superieur ou egal",
-  "different", "multiplication", "division",
-  "puissance", "factorielle", "infini", "plus ou moins",
-  "environ egal", "appartient", "fleche"
+  "plus", "moins", "multiplication", "division", "puissance", "modulo", "factorielle",
+  "egal", "different", "inferieur", "superieur", "inferieur ou egal", "superieur ou egal", "environ egal",
+  "racine carree", "pi", "carre", "cube", "nombre d'or", "fleche", "fleche gauche",
+  "parenthese gauche", "parenthese droite", "crochet gauche", "crochet droit", "accolade gauche", "accolade droite", "plus ou moins",
+  "virgule", "point", "deux points", "point-virgule", "guillemet", "souligne", "infini"
 };
 static int sym_sel;
 
@@ -560,14 +595,14 @@ static void dessiner_symboles(void) {
   bandeau("SYMBOLES", NULL);
   for (k = 0; k < NSYM; k++) {
     int cx = 10 + (k % 7) * 44;
-    int cy = 44 + (k / 7) * 46;
-    if (k == sym_sel) plein(cx - 4, cy - 6, 36, 30, LIME);
+    int cy = 34 + (k / 7) * 36;
+    if (k == sym_sel) plein(cx - 4, cy - 6, 36, 26, LIME);
     texte(sym_code[k], cx + 8, cy, k == sym_sel ? NOIR : BLANC,
           k == sym_sel ? LIME : NOIR);
   }
-  texte(sym_nom[sym_sel], 10, 150, LIME, NOIR);
-  texte("FLECHES:choisir", 10, 180, GRIS, NOIR);
-  texte("OK:inserer  BACK:annuler", 10, 196, GRIS, NOIR);
+  texte(sym_nom[sym_sel], 10, 198, LIME, NOIR);
+  texte("FLECHES:choisir", 10, 212, GRIS, NOIR);
+  texte("OK:inserer  BACK:annuler", 10, 224, GRIS, NOIR);
 }
 
 static void dessiner_ecran(void) {
@@ -815,8 +850,13 @@ void main(void) {
     if (e == 8) { dessin_actif = 0; dessiner_ecran(); continue; }
     if (ecran == ECRAN_MENU) {
       if (e == eadk_event_back) break;
-      if (e == eadk_event_up) { menu_sel = (menu_sel + 3) % 4; change = 1; }
-      else if (e == eadk_event_down) { menu_sel = (menu_sel + 1) % 4; change = 1; }
+      if (e == eadk_event_up || e == eadk_event_down) {
+        /* ne repeindre que les deux lignes qui changent */
+        int ancien = menu_sel;
+        menu_sel = (menu_sel + (e == eadk_event_up ? 3 : 1)) % 4;
+        dessiner_menu_ligne(ancien);
+        dessiner_menu_ligne(menu_sel);
+      }
       else if (e == eadk_event_ok || e == eadk_event_exe) {
         if (menu_sel == 0) { restaurer_script(); ecran = ECRAN_EDIT; }
         else if (menu_sel == 1) ecran = ECRAN_EXEMPLES;
@@ -829,8 +869,12 @@ void main(void) {
     }
     if (ecran == ECRAN_EXEMPLES) {
       if (e == eadk_event_back) { ecran = ECRAN_MENU; change = 1; }
-      else if (e == eadk_event_up) { ex_sel = (ex_sel + NEX - 1) % NEX; change = 1; }
-      else if (e == eadk_event_down) { ex_sel = (ex_sel + 1) % NEX; change = 1; }
+      else if (e == eadk_event_up || e == eadk_event_down) {
+        int ancien = ex_sel;
+        ex_sel = (ex_sel + (e == eadk_event_up ? NEX - 1 : 1)) % NEX;
+        dessiner_exemple_ligne(ancien);
+        dessiner_exemple_ligne(ex_sel);
+      }
       else if (e == eadk_event_ok || e == eadk_event_exe) {
         charger_exemple(ex_sel);
         sauvegarder_script();
@@ -882,6 +926,12 @@ void main(void) {
     } else if (e == eadk_event_shift_right) {
       if (sel_ancre < 0) sel_ancre = col;
       if (col < llen[lig]) col = fin_suivante(lig, col);
+      change = 1;
+    } else if (e == eadk_event_sqrt) {
+      inserer_chaine("√");   /* touche √ : sequence UTF-8 complete */
+      change = 1;
+    } else if (e == eadk_event_pi) {
+      inserer_chaine("π");   /* touche π */
       change = 1;
     } else {
       int c = event_vers_caractere(e);
