@@ -10,7 +10,8 @@ le navigateur.
   `toolchain/LICENCES.md`)
 - App proposée en un clic : `apps/rose-studio.nwa` (Rose Studio définitive,
   base V3+ reconstruite depuis `calculatrice/ui6_v3plus.c` avec la lecture des
-  scripts embarqués, icône tuile noire, SHA-256 `e2637522…`)
+  scripts embarqués et le redessin différentiel (méthode A), icône tuile noire,
+  SHA-256 `31dbe93d…`)
 
 ## Ce que fait la page
 
@@ -38,6 +39,9 @@ le navigateur.
 - La file accepte plusieurs `.nwa` (sélection multiple, glisser-déposer,
   catalogue). Chaque app a son propre script `.rose` optionnel, édité quand
   elle est sélectionnée dans la file.
+- Chaque app est liée **indépendamment** avec la même base RAM (aucune
+  accumulation d'une app à l'autre) ; si une app dépasse la RAM réservée aux
+  apps externes, l'erreur le dit clairement au lieu de l'erreur brute de `ld`.
 - L'installation écrit les apps à la suite dans la zone externe, dans l'ordre
   de la file. Comme `nwlink install-nwa a.nwa b.nwa`, elle **remplace** les
   apps installées : l'image commence à `externalAppsFlashStart` et un secteur
