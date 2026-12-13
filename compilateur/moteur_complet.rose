@@ -23757,15 +23757,22 @@ fn c0_reg_file($hklm: entier, $exe: chaine, $en: entier, $remove: entier) -> cha
     $t = $t + "-" + $rac + $b + $prog + $e
     retour $t
   }
-  $t = $t + "[" + $rac + $b + ".rose" + "]" + $e + "@=" + $q + $prog + $q + $e + $e
-  $t = $t + "[" + $rac + $b + $prog + "]" + $e + "@=" + $q + $nom + $q + $e
+  $k = "[" + $rac + $b + ".rose" + "]" + $e
+  $t = $t + $k + "@=" + $q + $prog + $q + $e + $e
+  $k = "[" + $rac + $b + $prog + "]" + $e
+  $t = $t + $k + "@=" + $q + $nom + $q + $e
   $t = $t + "\"FriendlyName\"=" + $q + $nom + $q + $e
   $t = $t + "\"Description\"=" + $q + $desc + $q + $e + $e
-  $t = $t + "[" + $rac + $b + $prog + $b + "DefaultIcon" + "]" + $e + "@=" + $q + $exe + ",0" + $q + $e + $e
-  $t = $t + "[" + $rac + $b + $prog + $b + "shell" + $b + "open" + "]" + $e + "@=" + $q + $ouvrir + $q + $e + $e
-  $t = $t + "[" + $rac + $b + $prog + $b + "shell" + $b + "open" + $b + "command" + "]" + $e + "@=" + $q + $exe + $q + " run " + $q + "%1" + $q + $e + $e
-  $t = $t + "[" + $rac + $b + $prog + $b + "shell" + $b + "console" + "]" + $e + "@=" + $q + $console + $q + $e + $e
-  $t = $t + "[" + $rac + $b + $prog + $b + "shell" + $b + "console" + $b + "command" + "]" + $e + "@=" + $q + $exe + $q + " console " + $q + "%1" + $q + $e
+  $k = "[" + $rac + $b + $prog + $b + "DefaultIcon" + "]" + $e
+  $t = $t + $k + "@=" + $q + $exe + ",0" + $q + $e + $e
+  $k = "[" + $rac + $b + $prog + $b + "shell" + $b + "open" + "]" + $e
+  $t = $t + $k + "@=" + $q + $ouvrir + $q + $e + $e
+  $k = "[" + $rac + $b + $prog + $b + "shell" + $b + "open" + $b + "command" + "]" + $e
+  $t = $t + $k + "@=" + $q + $exe + $q + " run " + $q + "%1" + $q + $e + $e
+  $k = "[" + $rac + $b + $prog + $b + "shell" + $b + "console" + "]" + $e
+  $t = $t + $k + "@=" + $q + $console + $q + $e + $e
+  $k = "[" + $rac + $b + $prog + $b + "shell" + $b + "console" + $b + "command" + "]" + $e
+  $t = $t + $k + "@=" + $q + $exe + $q + " console " + $q + "%1" + $q + $e
   retour $t
 }
 
@@ -25163,12 +25170,12 @@ si ($mc_cmd == "debug-lenteur" ou $mc_cmd == "lenteur") {
   }
   $db_out = "Rose — diagnostic de lenteur (moteur C0)\n" +
     "Horloge : sysfs RTC, résolution 1 s — temps en secondes entières\n" +
-    "Répétitions : " + chaine($db_n) + "\n\n" +
-    "étape                                   temps    détail\n" +
-    "─────────────────────────────────────────────────────────────\n" +
-    "démarrage (entrée → dispatch)             " + chaine($db_depart) + " s     horodatage C0\n" +
-    "analyse (programme minimal)               " + chaine($db_analyse) + " s     " + chaine($db_n) + " lectures\n" +
-    "préparation exécution (parse RIR)         " + chaine($db_exec) + " s     " + chaine($db_n) + " parses\n"
+    "Répétitions : " + chaine($db_n) + "\n\n"
+  $db_out = $db_out + "étape                                   temps    détail\n" +
+    "─────────────────────────────────────────────────────────────\n"
+  $db_out = $db_out + "démarrage (entrée → dispatch)             " + chaine($db_depart) + " s     horodatage C0\n"
+  $db_out = $db_out + "analyse (programme minimal)               " + chaine($db_analyse) + " s     " + chaine($db_n) + " lectures\n"
+  $db_out = $db_out + "préparation exécution (parse RIR)         " + chaine($db_exec) + " s     " + chaine($db_n) + " parses\n"
   si ($db_util >= 0) {
     $db_out = $db_out + "analyse (" + $db_prog + ")             " + chaine($db_util) + " s     " + chaine($db_n) + " lectures\n"
   }

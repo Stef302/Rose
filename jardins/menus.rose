@@ -562,11 +562,12 @@ fn mn_entete($t: entier, $titre: chaine, $sous: chaine, $largeur: entier) -> lis
   $texte = [""]
   joindre($texte, mn_scintille(mn_tronque($titre, $largeur - 12), $t))
   joindre($texte, mn_italique() + mn_fg(mn_c_gris()) + mn_tronque($sous, $largeur - 12) + mn_fin())
-  joindre($texte, mn_gras() + mn_fg(mn_c_vert()) + "v0.1.98 " + mn_fin() +
-          mn_fg(mn_c_gris()) + "· MIT · " + mn_fin() +
-          mn_gras() + mn_fg(mn_c_vert()) + "#81CE24" + mn_fin() +
-          mn_fg(mn_c_or()) + " ✦ " + mn_fin() +
-          mn_gras() + mn_fg(mn_c_rouge()) + "#FE0401" + mn_fin())
+  $ver = mn_gras() + mn_fg(mn_c_vert()) + "v0.1.98 " + mn_fin()
+  $ver = $ver + mn_fg(mn_c_gris()) + "· MIT · " + mn_fin()
+  $ver = $ver + mn_gras() + mn_fg(mn_c_vert()) + "#81CE24" + mn_fin()
+  $ver = $ver + mn_fg(mn_c_or()) + " ✦ " + mn_fin()
+  $ver = $ver + mn_gras() + mn_fg(mn_c_rouge()) + "#FE0401" + mn_fin()
+  joindre($texte, $ver)
   joindre($texte, mn_tirets($t, 30))
   $out = [""]
   $y = 1
@@ -633,9 +634,10 @@ fn mn_rendu_menu($items: liste<chaine>, $sel: entier, $t: entier,
       $txt = $icone + "  " + mn_ajuster($nom, 12) + " " + $desc
       joindre($l, mn_gras() + mn_fg(mn_c_blanc()) + " ▶ " + mn_fin() + mn_barre($txt, $t, $bar_w))
     } sinon {
-      joindre($l, "   " + mn_gras() + mn_fg(mn_pal(($i * 4) % 24)) + $icone + mn_fin() +
-              "  " + mn_gras() + mn_fg(mn_c_gris()) + mn_ajuster($nom, 12) + mn_fin() +
-              " " + mn_fg(mn_c_sombre()) + mn_tronque($desc, $bar_w - 16) + mn_fin())
+      $lig = "   " + mn_gras() + mn_fg(mn_pal(($i * 4) % 24)) + $icone + mn_fin()
+      $lig = $lig + "  " + mn_gras() + mn_fg(mn_c_gris()) + mn_ajuster($nom, 12) + mn_fin()
+      $lig = $lig + " " + mn_fg(mn_c_sombre()) + mn_tronque($desc, $bar_w - 16) + mn_fin()
+      joindre($l, $lig)
     }
     $i = $i + 1
   }
@@ -644,14 +646,15 @@ fn mn_rendu_menu($items: liste<chaine>, $sel: entier, $t: entier,
   si ($sel >= 1 et $sel <= mn_nb($items)) { $detail = mn_champ($items[$sel], 5) }
   joindre($l, "  " + mn_fg(mn_c_cyan()) + mn_tronque($detail, $largeur - 2) + mn_fin())
   joindre($l, "")
-  joindre($l, "  " + mn_gras() + mn_fg(mn_c_vert()) + "↑↓ " + mn_fin() +
-          mn_fg(mn_c_gris()) + "déplacer  " + mn_fin() +
-          mn_gras() + mn_fg(mn_c_vert()) + "⏎ " + mn_fin() +
-          mn_fg(mn_c_gris()) + "ouvrir  " + mn_fin() +
-          mn_gras() + mn_fg(mn_c_vert()) + "1-" + chaine(mn_nb($items)) + " " + mn_fin() +
-          mn_fg(mn_c_gris()) + "direct  " + mn_fin() +
-          mn_gras() + mn_fg(mn_c_rouge()) + "q " + mn_fin() +
-          mn_fg(mn_c_gris()) + "retour" + mn_fin())
+  $pied = "  " + mn_gras() + mn_fg(mn_c_vert()) + "↑↓ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "déplacer  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_vert()) + "⏎ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "ouvrir  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_vert()) + "1-" + chaine(mn_nb($items)) + " " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "direct  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_rouge()) + "q " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "retour" + mn_fin()
+  joindre($l, $pied)
   joindre($l, mn_ticker($t, $largeur, mn_msg_ticker()))
   retour mn_cadrer_hauteur($l, $hauteur, $largeur)
 }
@@ -786,18 +789,19 @@ fn mn_rendu_reglages($reglages: liste<chaine>, $sel: entier, $t: entier,
     $i = $i + 1
   }
   joindre($l, "")
-  joindre($l, "  " + mn_gras() + mn_fg(mn_c_vert()) + "↑↓ " + mn_fin() +
-          mn_fg(mn_c_gris()) + "choisir  " + mn_fin() +
-          mn_gras() + mn_fg(mn_c_vert()) + "←→ " + mn_fin() +
-          mn_fg(mn_c_gris()) + "régler  " + mn_fin() +
-          mn_gras() + mn_fg(mn_c_vert()) + "⏎ " + mn_fin() +
-          mn_fg(mn_c_gris()) + "basculer  " + mn_fin() +
-          mn_gras() + mn_fg(mn_c_or()) + "r " + mn_fin() +
-          mn_fg(mn_c_gris()) + "reset  " + mn_fin() +
-          mn_gras() + mn_fg(mn_c_cyan()) + "e " + mn_fin() +
-          mn_fg(mn_c_gris()) + "exporter  " + mn_fin() +
-          mn_gras() + mn_fg(mn_c_rouge()) + "q " + mn_fin() +
-          mn_fg(mn_c_gris()) + "retour" + mn_fin())
+  $pied = "  " + mn_gras() + mn_fg(mn_c_vert()) + "↑↓ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "choisir  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_vert()) + "←→ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "régler  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_vert()) + "⏎ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "basculer  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_or()) + "r " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "reset  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_cyan()) + "e " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "exporter  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_rouge()) + "q " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "retour" + mn_fin()
+  joindre($l, $pied)
   joindre($l, "  " + mn_fg(mn_c_sombre()) + "rose_studio.json" + mn_fin())
   retour mn_cadrer_hauteur($l, $hauteur, $largeur)
 }
@@ -861,10 +865,11 @@ fn mn_rendu_info($t: entier, $largeur: entier) -> liste<chaine> {
   joindre($l, mn_centrer_ansi(mn_tirets($t, 60), $largeur))
   joindre($l, "")
   joindre($l, "  " + mn_bandeau("Pipeline", $t, "", $largeur - 4))
-  joindre($l, "  " + mn_fg(mn_c_vert()) + "SOURCE " + mn_fg(mn_c_gris()) + "texte" + mn_fg(mn_c_rouge()) + " ─▶ " +
-          mn_fg(mn_c_vert()) + "LEXER " + mn_fg(mn_c_gris()) + "jetons" + mn_fg(mn_c_rouge()) + " ─▶ " +
-          mn_fg(mn_c_vert()) + "AST " + mn_fg(mn_c_gris()) + "arbre" + mn_fg(mn_c_rouge()) + " ─▶ " +
-          mn_fg(mn_c_vert()) + "VÉRIF " + mn_fg(mn_c_gris()) + "règles" + mn_fin())
+  $pipe = "  " + mn_fg(mn_c_vert()) + "SOURCE " + mn_fg(mn_c_gris()) + "texte" + mn_fg(mn_c_rouge()) + " ─▶ "
+  $pipe = $pipe + mn_fg(mn_c_vert()) + "LEXER " + mn_fg(mn_c_gris()) + "jetons" + mn_fg(mn_c_rouge()) + " ─▶ "
+  $pipe = $pipe + mn_fg(mn_c_vert()) + "AST " + mn_fg(mn_c_gris()) + "arbre" + mn_fg(mn_c_rouge()) + " ─▶ "
+  $pipe = $pipe + mn_fg(mn_c_vert()) + "VÉRIF " + mn_fg(mn_c_gris()) + "règles" + mn_fin()
+  joindre($l, $pipe)
   joindre($l, "  " + mn_fg(mn_c_vert()) + "RIR " + mn_fg(mn_c_gris()) + "intermédiaire" + mn_fg(mn_c_rouge()) + " ─▶ " +
           mn_fg(mn_c_vert()) + "3 VOIES " + mn_fg(mn_c_gris()) + "interp · JIT · AOT" + mn_fin())
   joindre($l, "")
@@ -955,8 +960,9 @@ fn mn_rendu_diagnostic($diag: chaine, $source: liste<chaine>, $t: entier,
   joindre($l, "")
   joindre($l, "  " + mn_bandeau("ERREURS", $t, $fichier, $largeur - 4))
   joindre($l, "")
-  joindre($l, "  " + mn_gras() + mn_fg(mn_c_rouge()) + "✗ erreur[" + $code + "]" + mn_fin() +
-          "  " + mn_fg(mn_c_blanc()) + $fichier + ":" + chaine($ligne) + ":" + chaine($col) + mn_fin())
+  $ent = "  " + mn_gras() + mn_fg(mn_c_rouge()) + "✗ erreur[" + $code + "]" + mn_fin()
+  $ent = $ent + "  " + mn_fg(mn_c_blanc()) + $fichier + ":" + chaine($ligne) + ":" + chaine($col) + mn_fin()
+  joindre($l, $ent)
   joindre($l, "")
   # contexte : 3 lignes avant, la ligne fautive, 1 après
   $sdeb = mn_debut($source)
