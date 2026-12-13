@@ -4,6 +4,11 @@ Quatre `.nwa` de test, tous bâtis sur **Rose V3+** (`calculatrice/ui6_v3plus.c`
 la base qui survit à la veille sans bouillie) avec la lecture des scripts
 embarqués. Le nom affiché par la calculatrice est « Rose Studio - A/B/C/D ».
 
+Reconstruits depuis la source à jour (HEAD `102d0b8`, md5
+`8b39ce24303be6567453b53c241e87e0` de `ui6_v3plus.c`) : rien n'était en attente
+dans `git status` pour ce fichier. Le backend HAL EADK (`hal_eadk.c`) est lié
+pour les données externes, l'interpréteur et les runtimes sont ceux de la V3.
+
 Le même source sert aux quatre méthodes : `-DROSE_REDRAW=1..4` (0 = V3+
 d'origine). Le nom d'app vient de `-DROSE_APP_NOM`.
 
@@ -23,10 +28,10 @@ puis repeint, 2 fois). `R` = appels `push_rect_uniform` par événement.
 | Méthode | Flèche menu | Flèche éditeur | Au repos (Idle) | Après ON_OFF | Taille `.nwa` | SHA-256 | Lien raw |
 |---|---|---|---|---|---|---|---|
 | V3+ origine (réf.) | 4 | 4 | 4 | 4 | 87 496 o | `e2637522…` | [apps/rose-studio.nwa](https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/docs/outils/flasher/apps/rose-studio.nwa) |
-| **A** | **2** | **1–2** | **0** | 4 puis 0 | 90 076 o | `be8ffefcbaf7975b124c3ba420ed0daede92060dd4869af23b2100c108736f53` | [rose_studio_A.nwa](https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_A.nwa) |
-| **B** | 4 | 4 | **0** | 4 puis 0 | 88 432 o | `c0afb19231e790ca934b488dd966f308964b42ab07781c321a5cedab167400d2` | [rose_studio_B.nwa](https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_B.nwa) |
-| **C** | 3 | 3–4 | **0** | 4 puis 0 | 88 908 o | `04c0745f642da6258f7bd3b60ccc4fa544d35c0b3594ed10ecf169b6e089335e` | [rose_studio_C.nwa](https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_C.nwa) |
-| **D** | **2** | **2** | **0** | 4 puis 0 | 91 388 o | `7a67ee2fc24195a1d3d1708e65d36eae6a2dc5f3f3a843c3fdb5284040d27e04` | [rose_studio_D.nwa](https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_D.nwa) |
+| **A** | **2** | **1–2** | **0** | 4 puis 0 | 92 120 o | `3e13f617a7d24a5801c16a47eba60a29dfbb26f82d7ab552fed144137daed950` | [rose_studio_A.nwa](https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_A.nwa) |
+| **B** | 4 | 4 | **0** | 4 puis 0 | 90 476 o | `2596a781f798afe7fb55a158a407165e811d4337465c3e2921e8754d6a192553` | [rose_studio_B.nwa](https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_B.nwa) |
+| **C** | 3 | 3–4 | **0** | 4 puis 0 | 90 956 o | `6eff6c5183c97065159d6c67e0a380b4d4908f500c2415909f816dd356ee2f84` | [rose_studio_C.nwa](https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_C.nwa) |
+| **D** | **2** | **2** | **0** | 4 puis 0 | 93 432 o | `1995b15b68fc10f973161d66c54b0096a1b8b205c2d5fadc693eed4ed701674e` | [rose_studio_D.nwa](https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_D.nwa) |
 
 - Toutes les trames finales sont **identiques pixel à pixel** à la référence
   (hash et RLE comparés, 5 scénarios × 5 modes) ; y compris après ON_OFF, où
