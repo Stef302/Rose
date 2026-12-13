@@ -1,0 +1,123 @@
+# hal.rose -- contrat materiel (HAL) de Mini Rose, cote Rose.
+#
+# Mini Rose est le moteur Rose de l'app calculatrice. Ce fichier est la
+# SEULE porte du moteur vers le materiel : ecran, clavier, stockage en
+# lecture, temps, sortie. Le moteur n'appelle plus jamais l'EADK
+# directement ; deux backends implementent les externes ci-dessous :
+#
+#   - NumWorks EADK  : calculatrice/hal_eadk.c (l'appareil .nwa) ;
+#   - hote terminal  : calculatrice/hal_hote.c (sur PC, sans calculatrice).
+#
+# CONTRAINTE D'ABI : l'emetteur ARM de Rose ne passe que TROIS arguments
+# aux fonctions externes (r0..r2 ; r3 = adresse de la fonction). Les
+# primitives appelables depuis Rose prennent donc au plus 3 entiers : les
+# paires de coordonnees sont EMPAQUETTEES par hal_point(a, b) et les deux
+# couleurs par hal_couleurs(fg, bg). Le contrat C correspondant est hal.h.
+
+# ── primitives (implementees par le backend) ─────────────────────────────
+@dll("", "") @sym("hal_init")
+fn hal_init() -> entier
+@dll("", "") @sym("hal_efface")
+fn hal_efface(couleur: entier) -> entier
+# xy = x + 512 + y * 1024 ; lh = largeur + 512 + hauteur * 1024 ; RGB565.
+@dll("", "") @sym("hal_rect3")
+fn hal_rect3(xy: entier, lh: entier, couleur: entier) -> entier
+# xy comme ci-dessus ; couleurs = fg + bg * 65536 ; code = code du caractere.
+@dll("", "") @sym("hal_glyphe3")
+fn hal_glyphe3(xy: entier, code: entier, couleurs: entier) -> entier
+# attendre = 1 : bloque jusqu'a un evenement ; 0 : rend 0 tout de suite.
+# Retour : un code de touche NEUTRE (voir hal_touche_* ci-dessous).
+@dll("", "") @sym("hal_evenement")
+fn hal_evenement(attendre: entier) -> entier
+@dll("", "") @sym("hal_temps")
+fn hal_temps() -> entier
+@dll("", "") @sym("hal_veille")
+fn hal_veille(ms: entier) -> entier
+@dll("", "") @sym("hal_donnee_taille")
+fn hal_donnee_taille() -> entier
+@dll("", "") @sym("hal_donnee_lit")
+fn hal_donnee_lit(index: entier) -> entier
+@dll("", "") @sym("hal_sortie")
+fn hal_sortie(valeur: entier) -> entier
+@dll("", "") @sym("hal_erreur")
+fn hal_erreur(code: entier) -> entier
+
+# ── ecran : dimensions et empaquetage ─────────────────────────────────────
+fn hal_largeur() -> entier { retour 320 }
+fn hal_hauteur() -> entier { retour 240 }
+
+# Empaquette une paire (a, b) : a + 512 + b * 1024. Le decodage est
+# a = (p % 1024) - 512, b = p / 1024 (plancher) ; a tient donc dans
+# [-512, 511] et b dans [0, 1023] pour rester non ambigu.
+fn hal_point(a: entier, b: entier) -> entier {
+  retour a + 512 + b * 1024
+}
+fn hal_couleurs(fg: entier, bg: entier) -> entier {
+  retour fg + bg * 65536
+}
+
+fn hal_rect(x: entier, y: entier, largeur: entier, hauteur: entier, couleur: entier) -> entier {
+  retour hal_rect3(hal_point(x, y), hal_point(largeur, hauteur), couleur)
+}
+
+# ── clavier : codes NEUTRES ───────────────────────────────────────────────
+# 0 = aucun evenement ; 1..22 = touches nommees ; 32..126 = ASCII
+# imprimable ; 128..144 = touches de fonction ; 255 = fin de scenario.
+fn hal_touche_aucune() -> entier { retour 0 }
+fn hal_touche_haut() -> entier { retour 1 }
+fn hal_touche_bas() -> entier { retour 2 }
+fn hal_touche_gauche() -> entier { retour 3 }
+fn hal_touche_droite() -> entier { retour 4 }
+fn hal_touche_ok() -> entier { retour 5 }
+fn hal_touche_retour() -> entier { retour 6 }
+fn hal_touche_effacer() -> entier { retour 7 }
+fn hal_touche_exe() -> entier { retour 8 }
+fn hal_touche_maj() -> entier { retour 9 }
+fn hal_touche_alpha() -> entier { retour 10 }
+fn hal_touche_toolbox() -> entier { retour 11 }
+fn hal_touche_couper() -> entier { retour 12 }
+fn hal_touche_copier() -> entier { retour 13 }
+fn hal_touche_coller() -> entier { retour 14 }
+fn hal_touche_vider() -> entier { retour 15 }
+fn hal_touche_accueil() -> entier { retour 16 }
+fn hal_touche_marche() -> entier { retour 17 }
+fn hal_touche_maj_gauche() -> entier { retour 18 }
+fn hal_touche_maj_haut() -> entier { retour 19 }
+fn hal_touche_maj_bas() -> entier { retour 20 }
+fn hal_touche_maj_droite() -> entier { retour 21 }
+fn hal_touche_alpha_verrou() -> entier { retour 22 }
+fn hal_touche_pi() -> entier { retour 128 }
+fn hal_touche_racine() -> entier { retour 129 }
+fn hal_touche_carre() -> entier { retour 130 }
+fn hal_touche_imaginaire() -> entier { retour 131 }
+fn hal_touche_ee() -> entier { retour 132 }
+fn hal_touche_xnt() -> entier { retour 133 }
+fn hal_touche_var() -> entier { retour 134 }
+fn hal_touche_ans() -> entier { retour 135 }
+fn hal_touche_exp() -> entier { retour 136 }
+fn hal_touche_ln() -> entier { retour 137 }
+fn hal_touche_log() -> entier { retour 138 }
+fn hal_touche_sin() -> entier { retour 139 }
+fn hal_touche_cos() -> entier { retour 140 }
+fn hal_touche_tan() -> entier { retour 141 }
+fn hal_touche_asin() -> entier { retour 142 }
+fn hal_touche_acos() -> entier { retour 143 }
+fn hal_touche_atan() -> entier { retour 144 }
+fn hal_touche_quitter() -> entier { retour 255 }
+
+# Un code neutre est-il un caractere de texte insérable ?
+fn hal_est_texte(c: entier) -> entier {
+  si (c >= 32 et c <= 126) { retour 1 }
+  retour 0
+}
+
+# Prochain evenement, sans bloquer (0 si rien).
+fn hal_touche() -> entier { retour hal_evenement(0) }
+# Prochain evenement, en bloquant.
+fn hal_attend_touche() -> entier { retour hal_evenement(1) }
+
+# ── stockage en lecture ──────────────────────────────────────────────────
+# Les externes hal_donnee_taille / hal_donnee_lit (declares en tete) rendent
+# le script installe avec l'app octet par octet. L'assemblage en liste Rose
+# (hal_charge_script) est dans hal_extras.rose : il utilise des primitives
+# Rose que l'abaissement ARM du moteur ne couvre pas.

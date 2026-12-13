@@ -1,0 +1,34 @@
+# pilote_arm.rose — pilote de l'abaissement RIR -> ARM pour l'app calculatrice.
+# À concaténer APRÈS emetteur_thumb_arm.rose + abaissement_rir_arm.rose :
+#   cat emetteur_thumb_arm.rose abaissement_rir_arm.rose pilote_arm.rose > prog.rose
+# Lit le RIR de app.rose (produit par `rose rir app.rose`), l'abaisse, écrit
+# les octets Thumb dans code.bin et imprime le manifeste (point d'entrée
+# `executer`, symboles externes, mots de pool à reloger).
+
+fn p_ecrire(chemin: chaine, l: liste<entier>) -> entier {
+  $s = ""
+  $k = 1
+  tant_que ($k < longueur($l)) { $s = $s + octet_brut($l[$k] % 256); $k = $k + 1 }
+  ecrire_bytes($chemin, $s)
+  retour longueur($l) - 1
+}
+
+# $p_rir est fourni par app_rir.rose (littéral par morceaux, généré).
+$p_nfn = ra_parse($p_rir)
+ra_abaisse()
+$p_code = ra_code_final()
+
+$p_fi = ra_find_fn("executer")
+>> "ENTRY " + chaine(ra_etiq_pos($p_fi)) + " rose_executer"
+$p_e = 1
+tant_que ($p_e < longueur($ra_ext_nom)) {
+  >> "EXTERN " + chaine($p_e) + " " + $ra_ext_nom[$p_e]
+  $p_e = $p_e + 1
+}
+$p_k = 1
+tant_que ($p_k < longueur($ra_pool)) {
+  >> "MOV " + chaine($ra_pool[$p_k]) + " " + chaine($ra_pool[$p_k + 1])
+  $p_k = $p_k + 2
+}
+>> "DIAG " + ra_diagnostics()
+>> "TAILLE " + chaine(p_ecrire("code.bin", $p_code))

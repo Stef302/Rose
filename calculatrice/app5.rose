@@ -892,16 +892,20 @@ fn executer(script: liste<entier>, n: entier) -> entier {
   retour 0
 }
 
-# ── liaison hôte graphique ───────────────────────────────────────────────────
+# ── liaison hôte graphique (HAL) ─────────────────────────────────────────────
 # La SEULE primitive graphique du moteur : dessine_rect(x, y, largeur,
-# hauteur, couleur) envoie un rectangle uniforme à l'EADK (svc #20 sur la
-# calculatrice). Les algorithmes de formes vivent dans jardins/graphique.rose.
-# L'emetteur ARM ne passe que 3 arguments aux fonctions externes : les
-# coordonnées sont empaquetées (x + 512 + y * 1024) pour rg_rect.
+# hauteur, couleur) passe par la HAL (hal.rose, primitive hal_rect3 à 3
+# arguments : paquet de coordonnées, paquet de taille, couleur). Les
+# algorithmes de formes vivent dans jardins/graphique.rose.
+# Les arguments sont des valeurs Rose ETIQUETEES (bit 0 = 1 : poignee,
+# 0 : petit entier v >> 1) : l'empaquetage se fait donc avec rv_add/rv_mul,
+# jamais avec + et * du Rose compile.
+# Backends de hal_rect3 : EADK NumWorks (hal_eadk.c) ou hote terminal
+# (hal_hote.c) : le moteur ne nomme plus aucun materiel.
 fn paquet(x: entier, y: entier) -> entier {
   retour rv_add(rv_add(x, rv_int(512)), rv_mul(y, rv_int(1024)))
 }
 
 fn dessine_rect(x: entier, y: entier, largeur: entier, hauteur: entier, couleur: entier) -> entier {
-  retour rg_rect(paquet(x, y), paquet(largeur, hauteur), couleur)
+  retour hal_rect3(paquet(x, y), paquet(largeur, hauteur), couleur)
 }
