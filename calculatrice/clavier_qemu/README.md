@@ -11,10 +11,14 @@ l'éditeur de Rose Studio (`calculatrice/ui6.c`) : 124 événements distincts,
   capturés sur stdout (`R x y w h couleur`, `S x y large fg bg texte`,
   `E code`). Marques spéciales : 65000 = veille avec horloge qui court,
   64999 = veille horloge arrêtée, 65532 = QUIT.
-- `build_clavier.sh` : compile l'UI **réelle du dépôt** et la lie à l'EADK
-  simulée et aux objets de l'interpréteur déjà construits
-  (`OBJETS=/tmp/opencode/studio_final` par défaut : mêmes sources `.rose`
-  que HEAD).
+- `build_clavier.sh` : compile l'UI **réelle du dépôt** (`ui6.c`, portée sur
+  la HAL `calculatrice/hal.h`) et la lie à l'EADK simulée et au moteur Mini
+  Rose construit depuis les sources du dépôt par la même chaîne que le banc
+  de parité (`calculatrice/tests_hal/construire_moteur.sh`). Les en-têtes
+  `exemples_inc.h` / `jardin_inc.h` sont générés par `gen_exemples.py` /
+  `gen_inc.py` depuis les sources uniques du dépôt.
+- `captures_ui.py` : compare 4 captures brutes (menu, édition, exemples,
+  symboles) entre l'UI d'avant (commit de référence) et l'UI portée.
 - `test_clavier.py` : rejoue `[OK, préparation, touche testée, QUIT]` pour
   chaque événement, reconstruit l'écran final (texte des lignes, sélection,
   curseur) et compare à l'attendu. Il vérifie aussi la **complétude** :
@@ -27,6 +31,20 @@ python3 test_clavier.py          # 128 touches testées, 0 échec
 ```
 
 Résultat mesuré le 13/12/2026 : `128 touches testees, 0 echec(s)`.
+
+Captures avant/après le portage HAL (mêmes scénarios d'événements, sortie
+brute du banc comparée) :
+
+```sh
+python3 captures_ui.py
+# capture menu      : IDENTIQUE (14 lignes)
+# capture edition   : IDENTIQUE (695 lignes)
+# capture exemples  : IDENTIQUE (191 lignes)
+# capture symboles  : IDENTIQUE (162 lignes)
+# 4 capture(s) sur 4 identiques
+```
+
+Les captures de l'UI portée sont conservées dans `captures_ui/*.txt`.
 
 ## Choix de correspondance (documentés)
 

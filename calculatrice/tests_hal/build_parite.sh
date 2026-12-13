@@ -74,9 +74,9 @@ echo "== 7. non-regression : les tests de reference (calculatrice/tests/*.rose)"
 python3 "$OUTILS/gen_tests.py" "$R/calculatrice/tests" tests_sources.h
 clang $CF -I. -c "$R/calculatrice/tests_hal/harnais_tests.c" -o harnais_tests.o
 mkdir -p avant
-# reference AVANT la HAL : le commit qui precede l'introduction de hal.rose
-# (stable meme si d'autres commits arrivent ensuite).
-BASE=$(git -C "$R" rev-parse "$(git -C "$R" log --format=%H -1 -- calculatrice/hal.rose)^")
+# reference AVANT la HAL : le commit qui precede l'INTRODUCTION de hal.rose
+# (premier commit qui l'a touche, pas le dernier : stable ensuite).
+BASE=$(git -C "$R" rev-parse "$(git -C "$R" log --reverse --format=%H -- calculatrice/hal.rose | head -1)^")
 echo "   reference : $BASE"
 git -C "$R" show "$BASE:calculatrice/app5.rose" > avant/app5.rose
 git -C "$R" show "$BASE:calculatrice/externes_calc5.rose" > avant/externes_calc5.rose

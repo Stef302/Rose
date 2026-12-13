@@ -8,7 +8,6 @@
  * Ce fichier porte les metadonnees du format .nwa (nom, niveau d'API) : ce
  * sont des exigences du paquet NumWorks, pas du moteur.
  */
-#include <eadk.h>
 #include <stdint.h>
 
 #include "hal.h"
