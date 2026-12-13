@@ -14,16 +14,80 @@ le navigateur.
 ## Ce que fait la page
 
 1. lit un `.nwa` (ELF ARM relogeable) et affiche son nom et son icône ;
-2. se connecte à la calculatrice par WebUSB (calculatrice allumée, écran
+2. peut embarquer un **script `.rose`** (ou n'importe quel fichier) comme
+   données externes de l'app (voir ci-dessous) ;
+3. se connecte à la calculatrice par WebUSB (calculatrice allumée, écran
    « CALCULATOR IS CONNECTED », produit USB `0x0483:0xA291` Epsilon ou
    `0x0483:0xA51A` Scandium ; le bootloader `0xDF11` est aussi accepté) ;
-3. lit la carte mémoire DFU et les en-têtes de la calculatrice (modèle,
+4. lit la carte mémoire DFU et les en-têtes de la calculatrice (modèle,
    firmware, région des apps externes, adresse de trampoline) ;
-4. lie le `.nwa` avec le runtime EADK et un script de link à la taille de la
+5. lie le `.nwa` avec le runtime EADK et un script de link à la taille de la
    mémoire de l'appareil (`ld.wasm`), convertit en binaire plat
    (`objcopy.wasm`), aligne sur 64 Kio et ajoute le secteur de fin ;
-5. efface les pages nécessaires (DFU), écrit l'image par blocs de 2048 octets
+6. efface les pages nécessaires (DFU), écrit l'image par blocs de 2048 octets
    puis redémarre la calculatrice.
+
+## Embarquer un script `.rose`
+
+Le flasheur accepte un fichier `.rose` (ou du texte collé dans l'éditeur) et le
+passe à la liaison comme `--external-data` de `nwlink` :
+
+- **Format** : les octets bruts du fichier, **sans en-tête, sans magic, sans
+  terminateur NUL**. Un `.rose` UTF-8 est donc embarqué tel quel ; si l'app
+  veut une chaîne C, c'est à elle d'ajouter ou d'exiger son NUL et de borner
+  avec la taille.
+- **Où** : section ELF `.rodata.eadk_external_data` (objcopy la renomme depuis
+  `.data`, attributs `alloc,load,readonly,data,contents`), donc en **flash**,
+  liée dans l'image de l'app. Les symboles fournis au lieur sont
+  `_eadk_external_data_start` et `_eadk_external_data_size`.
+- **Comment l'app les lit** : l'API EADK les expose dans `eadk.h` :
+
+  ```c
+  extern const char* eadk_external_data;
+  extern size_t eadk_external_data_size;
+  ```
+
+  `eadk.o` (`platform.c`) initialise `eadk_external_data` avec l'adresse de
+  `_eadk_external_data_start` et `eadk_external_data_size` avec la valeur de
+  `_eadk_external_data_size`. Côté app :
+
+  ```c
+  #include <eadk.h>
+  for (size_t i = 0; i < eadk_external_data_size; i++) {
+    char c = eadk_external_data[i];
+  }
+  ```
+
+- Si l'app ne référence pas ces symboles, `ld --gc-sections` élimine la
+  section : les données ne sont **pas** installées. La page le détecte
+  (`contientDonnees`) et refuse l'installation plutôt que de laisser croire
+  que le script est embarqué.
+
+## Peut-on enregistrer un `.rose` depuis l'app ? Non.
+
+Ce qui suit est vérifié dans les sources officielles présentes localement
+(`/tmp/opencode/nwa/epsilon`, commit `ea4d93b`) :
+
+1. **Aucune API de stockage.** `eadk/eadk.h` n'expose que : clavier et
+   événements, rétroéclairage, batterie, affichage, temps, USB *branché*
+   (`eadk_usb_is_plugged`), aléatoire et données externes. Aucune fonction de
+   fichier, de lecture/écriture persistante ou de flash.
+2. **Les données externes sont en lecture seule.** Elles sont déclarées
+   `extern const char* eadk_external_data` et vivent dans
+   `.rodata.eadk_external_data`, liée dans la région FLASH du script de link.
+3. **La libc de l'app n'a pas de fichiers.** `eadk/src/platform.c` :
+   `_open` renvoie `-1`, `_read` renvoie `0`, `_close` renvoie `-1`, seul
+   `_write` écrit vers l'écran.
+4. **L'app est non privilégiée.** Elle tourne en userland Epsilon ; les
+   svcalls d'écriture flash du noyau (`SVC_FLASH_WRITE_MEMORY_WITH_INTERRUPTIONS`,
+   etc.) ne font pas partie de l'ABI EADK. Le seul stockage inscriptible
+   de l'app est la RAM (`.data`/`.bss`/tas), perdue à la sortie de l'app.
+
+**Alternatives retenues** : le script s'embarque **à l'installation** depuis
+cette page (ci-dessus) et peut être **exporté** à tout moment depuis l'éditeur
+(bouton EXPORTER). Une édition dans l'app ne peut être conservée qu'en RAM,
+donc perdue à la sortie : il faut la recopier / la réinstaller depuis le
+navigateur.
 
 ## Tests sans appareil
 
@@ -36,6 +100,10 @@ Les tests vérifient :
 - les trames DFU (`[0x21, adresse LE32]`, `[0x41, adresse LE32]`) ;
 - l'analyse de la carte mémoire DfuSe, du slot info et de l'en-tête userland ;
 - la lecture du nom et de l'icône NWI d'un `.nwa` ;
+- l'embarquement d'un script `.rose` : détection de `eadk_external_data`,
+  refus du lien sans données, présence effective des octets dans le binaire lié
+  (test synthétique : le symbole `_userland_trampoline_address` d'une copie
+  mémoire de Mini Rose est renommé) ;
 - la **parité du lieur** avec `nwlink nwa-bin` : les empreintes SHA-256 de
   sorties de référence sont figées pour deux layouts mémoire différents ;
 - la construction de l'image de la zone apps externes (concaténation,

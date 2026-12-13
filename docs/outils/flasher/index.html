@@ -61,9 +61,25 @@
       </div>
     </div>
 
-    <div class="champ-donnees" id="champ-donnees" hidden>
-      <label for="fichier-donnees">Cette app a besoin de données externes (.bin) :</label>
-      <input type="file" id="fichier-donnees">
+    <div class="donnees-app" id="bloc-donnees">
+      <div class="donnees-tete">
+        <span class="donnees-titre">SCRIPT .ROSE À EMBARQUER <span class="dim">(optionnel)</span></span>
+        <span class="donnees-etat" id="etat-donnees">aucun script</span>
+      </div>
+      <p class="donnees-aide">
+        Le fichier part <b>tel quel</b> dans l'app (section
+        <code>.rodata.eadk_external_data</code>). L'app le lit par
+        <code>eadk_external_data</code> / <code>eadk_external_data_size</code>.
+        C'est de la <b>lecture seule</b> : l'app ne peut pas le modifier, et rien
+        ne peut être réenregistré depuis la calculatrice.
+      </p>
+      <div class="donnees-ligne">
+        <input type="file" id="fichier-donnees" accept=".rose,.txt,.bin,text/plain,application/octet-stream">
+        <button class="puce" type="button" id="btn-embarquer" disabled>EMBARQUER</button>
+        <button class="puce" type="button" id="btn-exporter" disabled>EXPORTER</button>
+        <button class="puce" type="button" id="btn-retirer" disabled>RETIRER</button>
+      </div>
+      <textarea id="editeur-donnees" spellcheck="false" placeholder="… ou colle ici un script Rose, puis EMBARQUER"></textarea>
     </div>
   </section>
 
@@ -149,6 +165,12 @@
             et quitter l'app après un réveil remet la calculatrice à zéro : c'est le
             comportement général des apps externes, pas un bug de Mini Rose.</li>
         <li>Un reset du firmware efface les apps externes ; un plantage les conserve.</li>
+        <li>« Enregistrer » depuis l'app : <b>impossible</b>. L'EADK n'expose aucun
+            stockage inscriptible (eadk.h : écran, clavier, temps, batterie,
+            rétroéclairage, USB branché, aléatoire, données externes) ; les données
+            externes sont <code>const</code> en flash et l'app tourne en userland non
+            privilégié. Le script s'embarque à l'installation ci-dessus et s'exporte
+            depuis cette page ; l'app ne peut le garder qu'en RAM, perdu à la sortie.</li>
       </ul>
     </div>
     <div class="note">
