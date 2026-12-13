@@ -13,19 +13,48 @@ le navigateur.
 
 ## Ce que fait la page
 
-1. lit un `.nwa` (ELF ARM relogeable) et affiche son nom et son icône ;
+0. propose un **catalogue** des apps Rose (Mini Rose = le moteur seul,
+   Rose Studio = toute l'app autour : éditeur, menus, UI), avec icône,
+   version, empreinte, taille, ajout à la file ou téléchargement direct ;
+1. lit un ou **plusieurs** `.nwa` (ELF ARM relogeables) et affiche nom et icône
+   de chacun dans la file d'installation ;
 2. peut embarquer un **script `.rose`** (ou n'importe quel fichier) comme
-   données externes de l'app (voir ci-dessous) ;
+   données externes de chaque app (voir ci-dessous) ;
 3. se connecte à la calculatrice par WebUSB (calculatrice allumée, écran
    « CALCULATOR IS CONNECTED », produit USB `0x0483:0xA291` Epsilon ou
    `0x0483:0xA51A` Scandium ; le bootloader `0xDF11` est aussi accepté) ;
 4. lit la carte mémoire DFU et les en-têtes de la calculatrice (modèle,
-   firmware, région des apps externes, adresse de trampoline) ;
-5. lie le `.nwa` avec le runtime EADK et un script de link à la taille de la
+   firmware, région des apps externes, adresse de trampoline) ainsi que la
+   **liste des apps déjà installées** (en-têtes d'app dans la zone externe) ;
+5. lie les apps avec le runtime EADK et un script de link à la taille de la
    mémoire de l'appareil (`ld.wasm`), convertit en binaire plat
    (`objcopy.wasm`), aligne sur 64 Kio et ajoute le secteur de fin ;
 6. efface les pages nécessaires (DFU), écrit l'image par blocs de 2048 octets
-   puis redémarre la calculatrice.
+   puis redémarre la calculatrice. Le résultat de chaque app est affiché.
+
+## Plusieurs apps, remplacement et suppression
+
+- La file accepte plusieurs `.nwa` (sélection multiple, glisser-déposer,
+  catalogue). Chaque app a son propre script `.rose` optionnel, édité quand
+  elle est sélectionnée dans la file.
+- L'installation écrit les apps à la suite dans la zone externe, dans l'ordre
+  de la file. Comme `nwlink install-nwa a.nwa b.nwa`, elle **remplace** les
+  apps installées : l'image commence à `externalAppsFlashStart` et un secteur
+  `0xFF` marque la fin.
+- Après connexion, la page lit et liste les apps déjà installées (nom, taille,
+  adresse) et permet de **tout supprimer** (effacement des pages utilisées +
+  secteur vide). Le récapitulatif avant installation indique ce qui sera
+  remplacé, et le résultat donne l'adresse et la taille de chaque app écrite.
+
+## Catalogue
+
+Les entrées sont dans `js/catalogue.js` (nom, surtitre, description, points,
+fichier `.nwa`, version Rose, SHA-256). La page charge chaque `.nwa` pour
+afficher son icône réelle et sa taille. Les versions affichées sont la version
+Rose du site (`docs/telechargements/VERSION`) et les 8 premiers caractères du
+SHA-256 ; les tests Node vérifient que fichiers, noms et empreintes
+correspondent. Pour publier une nouvelle app : déposer le `.nwa`, mettre à
+jour l'entrée et son SHA-256.
 
 ## Embarquer un script `.rose`
 
@@ -280,6 +309,11 @@ Les tests vérifient :
   sorties de référence sont figées pour deux layouts mémoire différents ;
 - la construction de l'image de la zone apps externes (concaténation,
   remplissage 0xFF, secteur de fin, SHA-256 pour deux apps) ;
+- le multi-apps : placements rapportés (nom, adresse, taille arrondie) et
+  **aller-retour** image écrite → `listerAppsInstallees` (noms, tailles
+  d'en-tête, adresses), région vide et taille aberrante ignorée ;
+- le catalogue : au moins deux entrées, fichiers présents, nom lu dans le
+  `.nwa` = nom du catalogue, SHA-256 et version Rose conformes au site ;
 - la planification des pages à effacer ;
 - la détection du modèle.
 

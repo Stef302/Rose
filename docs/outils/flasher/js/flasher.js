@@ -1,6 +1,6 @@
-/* Rose Flasheur - logique de la page (sélection d'app, scripts .rose
- * embarqués, connexion WebUSB, liaison .nwa puis effacement/écriture de la
- * zone des apps externes). */
+/* Rose Flasheur - logique de la page : catalogue, file d'apps multiples,
+ * scripts .rose embarqués, connexion WebUSB, lecture des apps installées,
+ * liaison .nwa puis effacement/écriture de la zone des apps externes. */
 (function () {
   'use strict';
 
@@ -17,18 +17,18 @@
     trampolineStart: 0x90010030,
   };
 
-  const PRESETS = {
-    'mini-rose': { url: 'apps/mini-rose.nwa', nom: 'Mini Rose' },
-    'rose-studio': { url: '../../telechargements/Rose-Studio.nwa', nom: 'Rose Studio' },
-  };
-
   const etat = {
     assets: null,
-    app: null,
+    apps: [],          // file d'installation
+    actif: 0,
     dfu: null,
     infos: null,
     occupe: false,
+    installees: null,
+    catalogue: new Map(), // id -> { entree, bytes, nom, icone }
   };
+
+  function appActive() { return etat.apps[etat.actif] || null; }
 
   /* ───────────────────────── journal / progression ───────────────────────── */
 
@@ -93,9 +93,13 @@
     catch (e) { return false; }
   }
 
-  function nouvelleApp(bytes, nom, icone) {
+  function estNwa(bytes) {
+    return bytes.length >= 4 && bytes[0] === 0x7F && bytes[1] === 0x45 && bytes[2] === 0x4C && bytes[3] === 0x46;
+  }
+
+  function nouvelleApp(bytes, nom, icone, source) {
     return {
-      data: bytes, nom, icone,
+      data: bytes, nom, icone, source: source || 'fichier',
       scripts: [], scriptActif: 0,
       externalData: null, donneesNom: null, donneesBinaire: false,
       binaire: null, taille: 0, besoinDonnees: false, donneesEmbarquees: false,
@@ -125,8 +129,9 @@
   }
 
   function afficherScriptActif() {
-    const app = etat.app;
+    const app = appActive();
     const ta = $('editeur-donnees');
+    $('nom-app-scripts').textContent = app ? app.nom.toUpperCase() : 'CETTE APP';
     if (!app || app.donneesBinaire) {
       ta.value = '';
       ta.disabled = true;
@@ -141,97 +146,8 @@
     ta.value = s ? s.texte : '';
   }
 
-  /* ───────────────────────── choix de l'app ───────────────────────── */
-
-  async function chargerApp(data, source) {
-    await occupe(async () => {
-      journalVide();
-      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-      if (bytes.length < 4 || bytes[0] !== 0x7F || bytes[1] !== 0x45 || bytes[2] !== 0x4C || bytes[3] !== 0x46) {
-        throw new Error('Ce fichier n\'est pas un ELF/.nwa valide.');
-      }
-      let nom = null, icone = null;
-      try { nom = F.appName(bytes); } catch (e) { /* nom optionnel */ }
-      try { icone = F.appIcon(bytes); } catch (e) { /* icône optionnelle */ }
-      const ancienne = etat.app;
-      etat.app = nouvelleApp(bytes, nom || source || 'Application', icone);
-      reprendreDonnees(ancienne);
-      dessinerIcone(icone);
-      afficherScriptActif();
-      journal('Application chargée : ' + etat.app.nom + ' (' + octets(bytes) + ').');
-      await lierApercu();
-    });
-    rafraichir();
-  }
-
-  async function choisirPreset(nom) {
-    const preset = PRESETS[nom];
-    if (!preset) return;
-    await occupe(async () => {
-      journalVide();
-      journal('Téléchargement de ' + preset.nom + '…');
-      const r = await fetch(preset.url);
-      if (!r.ok) throw new Error('Fichier ' + preset.url + ' introuvable (' + r.status + ').');
-      const bytes = new Uint8Array(await r.arrayBuffer());
-      let nomReel = null, icone = null;
-      try { nomReel = F.appName(bytes); } catch (e) { /* ignore */ }
-      try { icone = F.appIcon(bytes); } catch (e) { /* ignore */ }
-      const ancienne = etat.app;
-      etat.app = nouvelleApp(bytes, nomReel || preset.nom, icone);
-      reprendreDonnees(ancienne);
-      dessinerIcone(icone);
-      afficherScriptActif();
-      journal('Application chargée : ' + etat.app.nom + ' (' + octets(bytes) + ').');
-      await lierApercu();
-    });
-    rafraichir();
-  }
-
-  /* Les scripts choisis appartiennent à l'utilisateur, pas au .nwa :
-   * on les garde quand on change d'application. */
-  function reprendreDonnees(ancienne) {
-    if (!ancienne || (!ancienne.scripts.length && !ancienne.externalData)) return;
-    etat.app.scripts = ancienne.scripts.map((s) => ({ nom: s.nom, texte: s.texte }));
-    etat.app.scriptActif = Math.min(ancienne.scriptActif, Math.max(0, etat.app.scripts.length - 1));
-    etat.app.donneesBinaire = ancienne.donneesBinaire;
-    etat.app.externalData = ancienne.externalData;
-    etat.app.donneesNom = ancienne.donneesNom;
-  }
-
-  async function lierApercu() {
-    const app = etat.app;
-    if (!app) return;
-    const ctx = await assets();
-    journal('Liaison d\'essai (layout par défaut)…');
-    app.donneesEmbarquees = false;
-    try {
-      app.binaire = await F.linkApp(ctx, app.data, LAYOUT_ESTIMATION, { externalData: app.externalData });
-      const rem = app.binaire.length % F.AppSectorSize;
-      app.taille = app.binaire.length + (rem ? F.AppSectorSize - rem : F.AppSectorSize);
-      app.besoinDonnees = false;
-      journal('Liaison OK : ' + octets(app.binaire.length) + ' de code, ' + octets(app.taille) + ' sur la flash (secteur de 64 Kio).', 'ok');
-      if (app.externalData) {
-        app.donneesEmbarquees = F.contientDonnees(app.binaire, app.externalData);
-        if (app.donneesEmbarquees) {
-          journal('Données embarquées dans le binaire (' + octets(app.externalData.length) + ').', 'ok');
-        } else {
-          journal('ATTENTION : cette app ne lit pas eadk_external_data, les scripts ne seraient pas embarqués.', 'ko');
-        }
-      }
-    } catch (e) {
-      if (String(e && e.message).includes('_eadk_external_data')) {
-        app.binaire = null;
-        app.besoinDonnees = true;
-        journal('Cette app a besoin de données externes : ajoute un script .rose ci-dessous.', 'ko');
-      } else {
-        app.binaire = null;
-        throw e;
-      }
-    }
-  }
-
-  function dessinerIcone(icone) {
-    const canvas = $('icone-app');
+  function dessinerIconeSur(canvas, icone) {
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (!icone) return;
@@ -244,10 +160,100 @@
     ctx.drawImage(tmp, 0, 0, canvas.width, canvas.height);
   }
 
+  /* ───────────────────────── file d'apps ───────────────────────── */
+
+  function ajouterApp(app) {
+    etat.apps.push(app);
+    etat.actif = etat.apps.length - 1;
+  }
+
+  async function preparerApp(app) {
+    const ctx = await assets();
+    app.donneesEmbarquees = false;
+    try {
+      app.binaire = await F.linkApp(ctx, app.data, LAYOUT_ESTIMATION, { externalData: app.externalData });
+      const rem = app.binaire.length % F.AppSectorSize;
+      app.taille = app.binaire.length + (rem ? F.AppSectorSize - rem : F.AppSectorSize);
+      app.besoinDonnees = false;
+      if (app.externalData) {
+        app.donneesEmbarquees = F.contientDonnees(app.binaire, app.externalData);
+      }
+    } catch (e) {
+      if (String(e && e.message).includes('_eadk_external_data')) {
+        app.binaire = null;
+        app.besoinDonnees = true;
+      } else {
+        app.binaire = null;
+        throw e;
+      }
+    }
+  }
+
+  async function lierApercu() {
+    const app = appActive();
+    if (!app) return;
+    journal('Liaison d\'essai de ' + app.nom + ' (layout par défaut)…');
+    await preparerApp(app);
+    if (app.binaire) {
+      journal(app.nom + ' : ' + octets(app.binaire.length) + ' de code, ' + octets(app.taille) + ' sur la flash.', 'ok');
+      if (app.externalData) {
+        if (app.donneesEmbarquees) journal('Scripts embarqués dans le binaire (' + octets(app.externalData.length) + ').', 'ok');
+        else journal('ATTENTION : ' + app.nom + ' ne lit pas eadk_external_data, les scripts ne seraient pas embarqués.', 'ko');
+      }
+    } else if (app.besoinDonnees) {
+      journal(app.nom + ' a besoin de données externes : ajoute un script .rose ci-dessous.', 'ko');
+    }
+  }
+
+  async function chargerAppsFichiers(fichiers) {
+    await occupe(async () => {
+      journalVide();
+      const ajoutees = [];
+      for (const f of fichiers) {
+        if (!estNwa(f.bytes)) { journal(f.nom + ' : ce n\'est pas un .nwa valide.', 'ko'); continue; }
+        let nom = null, icone = null;
+        try { nom = F.appName(f.bytes); } catch (e) { /* optionnel */ }
+        try { icone = F.appIcon(f.bytes); } catch (e) { /* optionnel */ }
+        const app = nouvelleApp(f.bytes, nom || f.nom, icone, 'fichier');
+        ajouterApp(app);
+        ajoutees.push(app);
+        journal('App ajoutée : ' + app.nom + ' (' + octets(f.bytes.length) + ').');
+      }
+      for (const app of ajoutees) {
+        try { await preparerApp(app); journal(app.nom + ' : ' + (app.binaire ? octets(app.taille) + ' sur la flash.' : 'données externes requises.'), app.binaire ? 'ok' : 'ko'); }
+        catch (e) { journal(app.nom + ' : liaison impossible - ' + e.message, 'ko'); }
+      }
+      if (appActive()) {
+        dessinerIconeSur($('icone-app'), appActive().icone);
+        afficherScriptActif();
+      }
+    });
+  }
+
+  function selectionnerApp(i) {
+    if (!etat.apps[i]) return;
+    etat.actif = i;
+    dessinerIconeSur($('icone-app'), etat.apps[i].icone);
+    afficherScriptActif();
+    rafraichir();
+  }
+
+  function supprimerApp(i) {
+    return occupe(async () => {
+      const app = etat.apps[i];
+      etat.apps.splice(i, 1);
+      if (etat.actif >= etat.apps.length) etat.actif = Math.max(0, etat.apps.length - 1);
+      journal((app ? app.nom : 'app') + ' retirée de la file.');
+      const a = appActive();
+      dessinerIconeSur($('icone-app'), a ? a.icone : null);
+      afficherScriptActif();
+    });
+  }
+
   /* ───────────────────────── scripts .rose ───────────────────────── */
 
   async function chargerScripts(fichiers) {
-    const app = etat.app;
+    const app = appActive();
     if (!app) { journal('Choisis d\'abord une application .nwa.', 'ko'); return; }
     await occupe(async () => {
       for (const f of fichiers) {
@@ -255,13 +261,13 @@
           app.scripts.push({ nom: f.nom, texte: decodeur.decode(f.bytes) });
           app.scriptActif = app.scripts.length - 1;
           app.donneesBinaire = false;
-          journal('Script ajouté : ' + f.nom + ' (' + octets(f.bytes.length) + ').');
+          journal('Script ajouté à ' + app.nom + ' : ' + f.nom + ' (' + octets(f.bytes.length) + ').');
         } else {
           app.scripts = [];
           app.donneesBinaire = true;
           app.externalData = f.bytes;
           app.donneesNom = f.nom;
-          journal('Fichier binaire chargé : ' + f.nom + ' (' + octets(f.bytes.length) + ').');
+          journal('Fichier binaire chargé pour ' + app.nom + ' : ' + f.nom + ' (' + octets(f.bytes.length) + ').');
         }
       }
       majDonnees(app);
@@ -272,19 +278,19 @@
 
   function supprimerScript(i) {
     return occupe(async () => {
-      const app = etat.app;
+      const app = appActive();
       if (!app) return;
       const [retire] = app.scripts.splice(i, 1);
       if (app.scriptActif >= app.scripts.length) app.scriptActif = Math.max(0, app.scripts.length - 1);
       majDonnees(app);
       afficherScriptActif();
-      journal('Script retiré : ' + (retire ? retire.nom : i) + '.');
+      journal('Script retiré de ' + app.nom + ' : ' + (retire ? retire.nom : i) + '.');
       await lierApercu();
     });
   }
 
   function selectionnerScript(i) {
-    const app = etat.app;
+    const app = appActive();
     if (!app) return;
     app.scriptActif = i;
     afficherScriptActif();
@@ -292,7 +298,7 @@
   }
 
   async function embarquer() {
-    const app = etat.app;
+    const app = appActive();
     if (!app) return;
     const ta = $('editeur-donnees');
     if (!app.donneesBinaire) {
@@ -306,13 +312,13 @@
     await occupe(async () => {
       majDonnees(app);
       if (!app.externalData) throw new Error('Aucun script à embarquer.');
-      journal('Données prêtes (' + app.donneesNom + ', ' + octets(app.externalData.length) + '), nouvelle liaison…');
+      journal('Scripts prêts pour ' + app.nom + ' (' + app.donneesNom + ', ' + octets(app.externalData.length) + '), nouvelle liaison…');
       await lierApercu();
     });
   }
 
   function exporter() {
-    const app = etat.app;
+    const app = appActive();
     if (!app) return;
     if (!app.donneesBinaire && app.scripts.length) {
       app.scripts[app.scriptActif].texte = $('editeur-donnees').value;
@@ -333,7 +339,7 @@
   }
 
   async function retirerDonnees() {
-    const app = etat.app;
+    const app = appActive();
     if (!app) return;
     await occupe(async () => {
       app.scripts = [];
@@ -343,9 +349,103 @@
       app.donneesBinaire = false;
       app.donneesEmbarquees = false;
       afficherScriptActif();
-      journal('Scripts retirés.');
+      journal('Scripts retirés de ' + app.nom + '.');
       await lierApercu();
     });
+  }
+
+  /* ───────────────────────── catalogue ───────────────────────── */
+
+  function carteCatalogue(entree) {
+    const carte = document.createElement('article');
+    carte.className = 'carte-app';
+    carte.dataset.id = entree.id;
+
+    const entete = document.createElement('div');
+    entete.className = 'entete';
+    const canvas = document.createElement('canvas');
+    canvas.width = 55; canvas.height = 56;
+    const textes = document.createElement('div');
+    const surtitre = document.createElement('div');
+    surtitre.className = 'surtitre';
+    surtitre.textContent = entree.surtitre;
+    const h3 = document.createElement('h3');
+    h3.textContent = entree.nom;
+    const version = document.createElement('div');
+    version.className = 'version';
+    version.textContent = 'chargement…';
+    textes.appendChild(surtitre); textes.appendChild(h3); textes.appendChild(version);
+    entete.appendChild(canvas); entete.appendChild(textes);
+
+    const p = document.createElement('p');
+    p.textContent = entree.description;
+    const ul = document.createElement('ul');
+    for (const point of entree.points) {
+      const li = document.createElement('li');
+      li.textContent = point;
+      ul.appendChild(li);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    const btnAjouter = document.createElement('button');
+    btnAjouter.type = 'button';
+    btnAjouter.className = 'btn btn-rouge';
+    btnAjouter.style.cssText = 'font-size:.68rem;padding:9px 14px';
+    btnAjouter.textContent = 'AJOUTER À LA FILE';
+    btnAjouter.disabled = true;
+    const lien = document.createElement('a');
+    lien.className = 'btn btn-fantome';
+    lien.style.cssText = 'font-size:.68rem;padding:9px 14px';
+    lien.href = entree.fichier;
+    lien.download = '';
+    lien.textContent = 'TÉLÉCHARGER';
+    actions.appendChild(btnAjouter); actions.appendChild(lien);
+
+    carte.appendChild(entete); carte.appendChild(p); carte.appendChild(ul); carte.appendChild(actions);
+
+    btnAjouter.addEventListener('click', () => {
+      const data = etat.catalogue.get(entree.id);
+      if (!data) return;
+      if (etat.apps.some((a) => a.catalogueId === entree.id)) {
+        journal(entree.nom + ' est déjà dans la file.', 'dim');
+        return;
+      }
+      occupe(async () => {
+        const app = nouvelleApp(data.bytes, data.nom, data.icone, 'catalogue');
+        app.catalogueId = entree.id;
+        ajouterApp(app);
+        journal('App ajoutée depuis le catalogue : ' + app.nom + ' (' + octets(data.bytes.length) + ').');
+        dessinerIconeSur($('icone-app'), app.icone);
+        afficherScriptActif();
+        await lierApercu();
+      });
+    });
+
+    return { carte, canvas, version, btnAjouter };
+  }
+
+  async function initCatalogue() {
+    const grille = $('catalogue-grille');
+    grille.textContent = '';
+    for (const entree of F.CATALOGUE || []) {
+      const ui = carteCatalogue(entree);
+      grille.appendChild(ui.carte);
+      try {
+        const r = await fetch(entree.fichier);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const bytes = new Uint8Array(await r.arrayBuffer());
+        let nom = entree.nom, icone = null;
+        try { nom = F.appName(bytes) || entree.nom; } catch (e) { /* garde le nom du catalogue */ }
+        try { icone = F.appIcon(bytes); } catch (e) { /* optionnel */ }
+        etat.catalogue.set(entree.id, { bytes, nom, icone });
+        dessinerIconeSur(ui.canvas, icone);
+        ui.version.textContent = 'v' + entree.versionRose + ' · ' + entree.sha256.slice(0, 8) + ' · ' + octets(bytes.length);
+        ui.btnAjouter.disabled = false;
+      } catch (e) {
+        ui.version.textContent = 'indisponible : ' + e.message;
+        ui.btnAjouter.disabled = true;
+      }
+    }
   }
 
   /* ───────────────────────── calculatrice ───────────────────────── */
@@ -369,6 +469,11 @@
         $('etat-connect').className = 'etat-connect ok';
         journal('Calculatrice ' + infos.model.name + ' prête.', 'ok');
         afficherInfos();
+        try {
+          await lireInstallees();
+        } catch (e) {
+          journal('Liste des apps installées impossible : ' + (e && e.message ? e.message : e), 'ko');
+        }
       } catch (e) {
         if (dfu) { try { await dfu.close(); } catch (err) { /* déjà fermé */ } }
         const info = F.usbErrorInfo(e);
@@ -389,18 +494,91 @@
     $('info-serie').textContent = infos.serialNumber || 'inconnu';
     if (Number.isFinite(fw.externalAppsFlashStart)) {
       $('info-zone').textContent = hex(fw.externalAppsFlashStart) + ' → ' + hex(fw.externalAppsFlashEnd);
-      const mib = (fw.externalAppsFlashEnd - fw.externalAppsFlashStart) / 1048576;
-      $('info-libre').textContent = mib.toFixed(2) + ' Mio au total';
     } else {
       $('info-zone').textContent = 'inconnue';
-      $('info-libre').textContent = 'inconnu';
     }
-    if (etat.app && etat.app.taille) {
-      const total = fw.externalAppsFlashEnd - fw.externalAppsFlashStart;
-      const libre = total - etat.app.taille - F.AppSectorSize;
-      $('info-libre').textContent = (Math.max(0, libre) / 1024).toFixed(0) + ' Kio libres après installation';
-      $('info-libre').className = libre >= 0 ? 'vert' : 'rouge';
+    majEspaceLibre();
+  }
+
+  function majEspaceLibre() {
+    const infos = etat.infos;
+    if (!infos) return;
+    const fw = infos.firmware;
+    if (!Number.isFinite(fw.externalAppsFlashStart)) { $('info-libre').textContent = 'inconnu'; return; }
+    const total = fw.externalAppsFlashEnd - fw.externalAppsFlashStart;
+    let utilise = 0;
+    if (etat.installees) for (const a of etat.installees) utilise += Math.max(65536, Math.ceil(a.taille / 65536) * 65536);
+    let aInstaller = 0;
+    for (const a of etat.apps) aInstaller += (a.taille || 0);
+    if (aInstaller) aInstaller += 65536; // secteur de fin
+    const libre = total - Math.max(utilise, aInstaller);
+    $('info-libre').textContent = (Math.max(0, libre) / 1024).toFixed(0) + ' Kio libres';
+    $('info-libre').className = libre >= 0 ? 'vert' : 'rouge';
+  }
+
+  async function lireInstallees() {
+    const infos = etat.infos, dfu = etat.dfu;
+    if (!infos || !dfu) return;
+    const fw = infos.firmware;
+    if (!Number.isFinite(fw.externalAppsFlashStart) || !Number.isFinite(fw.externalAppsFlashEnd)) {
+      throw new Error('Zone des apps externes inconnue.');
     }
+    etat.installees = await F.listerAppsInstallees(
+      (adresse, taille) => dfu.upload(adresse, taille),
+      fw.externalAppsFlashStart, fw.externalAppsFlashEnd);
+    afficherInstallees();
+    majEspaceLibre();
+  }
+
+  function afficherInstallees() {
+    const bloc = $('bloc-installees');
+    const liste = $('liste-installees');
+    if (!etat.infos) { bloc.hidden = true; return; }
+    bloc.hidden = false;
+    liste.textContent = '';
+    const apps = etat.installees || [];
+    let utilise = 0;
+    apps.forEach((a, i) => {
+      const li = document.createElement('li');
+      const indice = document.createElement('span');
+      indice.className = 'indice'; indice.textContent = String(i + 1).padStart(2, '0');
+      const nom = document.createElement('span');
+      nom.className = 'nom'; nom.textContent = a.nom || '(sans nom)';
+      const taille = document.createElement('span');
+      taille.className = 'taille'; taille.textContent = octets(a.taille) + ' @ ' + hex(a.adresse);
+      li.appendChild(indice); li.appendChild(nom); li.appendChild(taille);
+      liste.appendChild(li);
+      utilise += Math.max(65536, Math.ceil(a.taille / 65536) * 65536);
+    });
+    if (!apps.length) {
+      const li = document.createElement('li');
+      li.className = 'vide';
+      li.textContent = 'aucune app externe installée';
+      liste.appendChild(li);
+    }
+    $('etat-installees').textContent = apps.length + ' app(s) · ' + octets(utilise) + ' utilisés';
+    $('btn-effacer-apps').disabled = !apps.length || etat.occupe;
+    $('btn-relire-apps').disabled = etat.occupe;
+  }
+
+  async function effacerInstallees() {
+    if (!etat.installees || !etat.installees.length) return;
+    if (!window.confirm('Supprimer toutes les applications externes installées ?')) return;
+    await occupe(async () => {
+      const fw = etat.infos.firmware;
+      const debut = fw.externalAppsFlashStart;
+      let fin = debut;
+      for (const a of etat.installees) fin = Math.max(fin, a.adresse + Math.max(65536, Math.ceil(a.taille / 65536) * 65536));
+      const pages = F.pagesToErase(etat.infos.memoryLayout, debut, fin - debut);
+      journal('Suppression de ' + etat.installees.length + ' app(s) : effacement de ' + pages.length + ' page(s)…');
+      for (let i = 0; i < pages.length; i++) {
+        await etat.dfu.eraseSegment(pages[i]);
+        progression(0.8 * ((i + 1) / pages.length), 'Suppression');
+      }
+      await etat.dfu.download(debut, new Uint8Array(65536).fill(0xFF), (p) => progression(0.8 + 0.2 * p, 'Suppression'));
+      journal('Applications externes supprimées.', 'ok');
+      await lireInstallees();
+    });
   }
 
   /* ───────────────────────── dump mémoire ───────────────────────── */
@@ -423,8 +601,6 @@
         try { section('RAM (slot info)', infos.model.RAMAddressStart, await dfu.upload(infos.model.RAMAddressStart, 64, undefined, 1)); }
         catch (e) { lignes.push('=== RAM @ ' + hex(infos.model.RAMAddressStart) + ' : ÉCHEC ' + (e && e.message ? e.message : e)); }
       }
-      // Lectures hors carte (en-têtes canoniques) : disent si le firmware
-      // accepte les adresses non listées dans la carte DFU.
       for (const adresse of [0x90000000, 0x90020000, 0x90420000]) {
         try { section('hors carte', adresse, await dfu.upload(adresse, 64)); }
         catch (e) { lignes.push('=== hors carte @ ' + hex(adresse) + ' : ÉCHEC ' + (e && e.message ? e.message : e)); }
@@ -437,10 +613,32 @@
 
   /* ───────────────────────── installation ───────────────────────── */
 
+  function afficherResultats(items) {
+    const bloc = $('resultats-install');
+    const liste = $('resultats-liste');
+    liste.textContent = '';
+    if (!items.length) { bloc.hidden = true; return; }
+    for (const it of items) {
+      const li = document.createElement('li');
+      li.className = it.ok ? 'ok' : 'ko';
+      li.textContent = (it.ok ? '✓ ' : '✗ ') + it.nom + (it.ok ? ' — installée' : ' — ' + (it.erreur || 'échec'));
+      if (it.ok && it.adresse !== undefined) {
+        const ad = document.createElement('span');
+        ad.className = 'adresse'; ad.textContent = hex(it.adresse) + ' · ' + octets(it.taille);
+        li.appendChild(ad);
+      }
+      liste.appendChild(li);
+    }
+    bloc.hidden = false;
+  }
+
   async function installer() {
-    const app = etat.app, infos = etat.infos, dfu = etat.dfu;
-    if (!app || !infos || !dfu) return;
+    const apps = etat.apps;
+    const infos = etat.infos, dfu = etat.dfu;
+    if (!apps.length || !infos || !dfu) return;
     await occupe(async () => {
+      $('resultats-install').hidden = true;
+      let placements = [];
       try {
         const fw = infos.firmware;
         const layout = {
@@ -455,18 +653,25 @@
         }
 
         const ctx = await assets();
-        journal('Liaison de ' + app.nom + ' pour ' + infos.model.name + ' (' + hex(layout.flashStart) + ')…');
+        journal('Liaison de ' + apps.length + ' app(s) pour ' + infos.model.name + ' (' + hex(layout.flashStart) + ')…');
         progression(0, 'Liaison');
         const image = await F.buildExternalAppsImage(ctx,
-          [{ data: app.data, externalData: app.externalData }], layout,
-          (p) => progression(p * 0.2, 'Liaison'));
+          apps.map((a) => ({ data: a.data, externalData: a.externalData, nom: a.nom })), layout,
+          (p) => progression(p * 0.2, 'Liaison'),
+          (pl) => placements.push(pl));
         if (image.length > layout.flashLength) {
-          throw new Error('L\'app ne tient pas dans la zone des apps externes (' + octets(image.length) + ' > ' + octets(layout.flashLength) + ').');
+          throw new Error('Les apps ne tiennent pas dans la zone des apps externes (' + octets(image.length) + ' > ' + octets(layout.flashLength) + ').');
         }
-        if (app.externalData && !F.contientDonnees(image, app.externalData)) {
-          throw new Error('Les scripts ne seraient pas embarqués : cette app ne lit pas eadk_external_data. Retire-les ou choisis une app qui les lit.');
+        for (const pl of placements) {
+          const app = apps[pl.index];
+          if (app.externalData) {
+            const portion = image.subarray(pl.adresse - layout.flashStart, pl.adresse - layout.flashStart + pl.tailleArrondie);
+            if (!F.contientDonnees(portion, app.externalData)) {
+              throw new Error(pl.nom + ' : les scripts ne seraient pas embarqués (app ne lit pas eadk_external_data).');
+            }
+          }
         }
-        journal('Image prête : ' + octets(image.length) + (app.externalData ? ' (scripts inclus)' : '') + '.', 'ok');
+        journal('Image prête : ' + octets(image.length) + ' pour ' + apps.length + ' app(s).', 'ok');
 
         const pages = F.pagesToErase(infos.memoryLayout, layout.flashStart, image.length);
         journal('Effacement de ' + pages.length + ' page(s)…');
@@ -482,16 +687,22 @@
 
         progression(1, 'Redémarrage');
         journal('Redémarrage de la calculatrice…');
-        await dfu.leave(layout.flashStart);
-        journal('Installation réussie. L\'app est dans le menu d\'accueil de la calculatrice.', 'ok');
+        try { await dfu.leave(layout.flashStart); }
+        catch (e) { journal('Redémarrage incertain (' + e.message + ') : débranche puis rebranche la calculatrice.', 'dim'); }
+
+        afficherResultats(placements.map((pl) => ({ nom: pl.nom, ok: true, adresse: pl.adresse, taille: pl.tailleArrondie })));
+        journal('Installation réussie : ' + placements.map((p) => p.nom).join(', ') + '.', 'ok');
       } catch (e) {
         journal('ÉCHEC : ' + (e && e.message ? e.message : e), 'ko');
         journal('Rien n\'est cassé : tu peux rebrancher la calculatrice et réessayer.', 'dim');
+        afficherResultats(apps.map((a) => ({ nom: a.nom, ok: false, erreur: 'opération interrompue' })));
       } finally {
         try { if (etat.dfu) await etat.dfu.close(); } catch (e) { /* appareil déjà reparti */ }
         etat.dfu = null;
         etat.infos = null;
+        etat.installees = null;
         $('infos-calc').hidden = true;
+        $('bloc-installees').hidden = true;
         $('etat-connect').textContent = 'Non connectée';
         $('etat-connect').className = 'etat-connect';
       }
@@ -501,57 +712,94 @@
   /* ───────────────────────── état des boutons ───────────────────────── */
 
   function rafraichir() {
-    const app = etat.app;
-    const pret = !!(app && app.binaire && etat.dfu && etat.infos && $('chk-compris').checked);
+    const apps = etat.apps;
+    const app = appActive();
+    const pret = !!(apps.length && apps.every((a) => a.binaire) && etat.dfu && etat.infos && $('chk-compris').checked);
+
     $('btn-installer').disabled = !(pret && !etat.occupe);
     $('btn-connecter').disabled = etat.occupe;
-    $('btn-dump').disabled = !(etat.dfu && etat.infos) || etat.occupe;
     $('btn-choisir-app').disabled = etat.occupe;
     $('chk-compris').disabled = etat.occupe;
     $('btn-installer').textContent = etat.occupe && etat.dfu ? 'INSTALLATION EN COURS…' : 'INSTALLER SUR LA CALCULATRICE';
     $('etape-installation').classList.toggle('inactive', !(etat.dfu && etat.infos));
+    $('btn-dump').disabled = !(etat.dfu && etat.infos) || etat.occupe;
+    $('btn-relire-apps').disabled = !(etat.dfu && etat.infos) || etat.occupe;
+    if (etat.installees) $('btn-effacer-apps').disabled = !etat.installees.length || etat.occupe;
 
     $('apercu-app').hidden = !app;
     if (app) {
       $('nom-app').textContent = app.nom;
       $('taille-app').textContent = app.taille ? octets(app.taille) : '—';
       $('meta-app').textContent = app.binaire
-        ? (octets(app.binaire.length) + ' de code lié')
+        ? (octets(app.binaire.length) + ' de code lié' + (app.externalData ? ' · scripts inclus' : ''))
         : (app.besoinDonnees ? 'données externes requises' : 'liaison…');
     }
 
-    // Bloc scripts .rose
+    // File d'apps
+    const liste = $('liste-apps');
+    liste.textContent = '';
+    liste.hidden = !apps.length;
+    apps.forEach((a, i) => {
+      const li = document.createElement('li');
+      if (i === etat.actif) li.className = 'active';
+      const indice = document.createElement('span');
+      indice.className = 'indice'; indice.textContent = String(i + 1).padStart(2, '0');
+      const nom = document.createElement('span');
+      nom.className = 'nom'; nom.textContent = a.nom;
+      li.appendChild(indice); li.appendChild(nom);
+      if (a.externalData) {
+        const drapeau = document.createElement('span');
+        drapeau.className = 'drapeau' + (a.donneesEmbarquees ? ' ok' : '');
+        drapeau.textContent = a.donneesEmbarquees ? 'SCRIPT' : 'SCRIPT NON LU';
+        li.appendChild(drapeau);
+      }
+      const taille = document.createElement('span');
+      taille.className = 'taille'; taille.textContent = a.taille ? octets(a.taille) : '…';
+      li.appendChild(taille);
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.textContent = '×'; btn.title = 'Retirer de la file';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        supprimerApp(i).catch((err) => journal('Erreur : ' + err.message, 'ko'));
+      });
+      li.appendChild(btn);
+      li.addEventListener('click', () => selectionnerApp(i));
+      liste.appendChild(li);
+    });
+
+    // Scripts de l'app active
     const ta = $('editeur-donnees');
     $('fichier-donnees').disabled = !app || etat.occupe;
     $('btn-embarquer').disabled = !(app && !etat.occupe && (ta.value.length || app.scripts.length || app.externalData));
     $('btn-exporter').disabled = !(app && !etat.occupe && (app.externalData || ta.value.length));
     $('btn-retirer').disabled = !(app && !etat.occupe && (app.externalData || app.scripts.length));
 
-    const liste = $('liste-scripts');
-    liste.textContent = '';
+    const listeScripts = $('liste-scripts');
+    listeScripts.textContent = '';
     if (app && app.scripts.length) {
-      liste.hidden = false;
-      app.scripts.forEach((s, i) => {
+      listeScripts.hidden = false;
+      app.scripts.forEach((sc, i) => {
         const li = document.createElement('li');
         if (i === app.scriptActif) li.className = 'active';
         const span = document.createElement('span');
-        span.textContent = s.nom + ' · ' + octets(encodeur.encode(s.texte).length);
+        span.textContent = sc.nom + ' · ' + octets(encodeur.encode(sc.texte).length);
         li.appendChild(span);
         const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = '×';
-        btn.title = 'Retirer ce script';
-        btn.addEventListener('click', (e) => { e.stopPropagation(); supprimerScript(i).catch((err) => journal('Erreur : ' + err.message, 'ko')); });
+        btn.type = 'button'; btn.textContent = '×'; btn.title = 'Retirer ce script';
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          supprimerScript(i).catch((err) => journal('Erreur : ' + err.message, 'ko'));
+        });
         li.appendChild(btn);
         li.addEventListener('click', () => selectionnerScript(i));
-        liste.appendChild(li);
+        listeScripts.appendChild(li);
       });
       const lot = document.createElement('li');
       lot.className = 'lot';
       lot.textContent = app.scripts.length > 1 ? 'LOT ROSE · ' + app.scripts.length + ' SCRIPTS' : 'SCRIPT BRUT';
-      liste.appendChild(lot);
+      listeScripts.appendChild(lot);
     } else {
-      liste.hidden = true;
+      listeScripts.hidden = true;
     }
 
     const etatDonnees = $('etat-donnees');
@@ -568,7 +816,30 @@
       etatDonnees.className = 'donnees-etat';
     }
 
-    for (const puce of document.querySelectorAll('.puce[data-app]')) puce.disabled = etat.occupe;
+    // Récapitulatif avant installation
+    const recap = $('recap-liste');
+    recap.textContent = '';
+    let total = 0;
+    if (!apps.length) {
+      const li = document.createElement('li');
+      li.className = 'vide'; li.textContent = 'Aucune application sélectionnée.';
+      recap.appendChild(li);
+      $('recap-total').textContent = '';
+    } else {
+      apps.forEach((a, i) => {
+        const li = document.createElement('li');
+        li.textContent = (i + 1) + '. ' + a.nom;
+        const det = document.createElement('span');
+        det.className = 'adresse';
+        det.textContent = (a.taille ? octets(a.taille) : '?') + (a.externalData ? ' · scripts' : '');
+        li.appendChild(det);
+        recap.appendChild(li);
+        total += (a.taille || 0);
+      });
+      total += 65536;
+      $('recap-total').textContent = '≈ ' + octets(total) + (etat.installees && etat.installees.length ? ' · remplace ' + etat.installees.length + ' app(s)' : '');
+    }
+    majEspaceLibre();
   }
 
   /* ───────────────────────── branchements ───────────────────────── */
@@ -590,9 +861,9 @@
   function init() {
     $('btn-choisir-app').addEventListener('click', () => $('fichier-app').click());
     $('fichier-app').addEventListener('change', async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      try { await chargerApp(await lireFichier(file), file.name); }
+      const files = e.target.files;
+      if (!files || !files.length) return;
+      try { await chargerAppsFichiers(await lireFichiers(files)); }
       catch (err) { journal('Fichier refusé : ' + err.message, 'ko'); }
       e.target.value = '';
     });
@@ -605,18 +876,12 @@
       zone.addEventListener(evt, (e) => { e.preventDefault(); zone.classList.remove('survol'); });
     }
     zone.addEventListener('drop', async (e) => {
-      const file = e.dataTransfer.files && e.dataTransfer.files[0];
-      if (!file) return;
-      try { await chargerApp(await lireFichier(file), file.name); }
+      const files = e.dataTransfer.files;
+      if (!files || !files.length) return;
+      try { await chargerAppsFichiers(await lireFichiers(files)); }
       catch (err) { journal('Fichier refusé : ' + err.message, 'ko'); }
     });
     zone.addEventListener('click', (e) => { if (e.target === zone) $('fichier-app').click(); });
-
-    for (const puce of document.querySelectorAll('.puce[data-app]')) {
-      puce.addEventListener('click', () => {
-        choisirPreset(puce.dataset.app).catch((e) => journal('Erreur : ' + e.message, 'ko'));
-      });
-    }
 
     $('fichier-donnees').addEventListener('change', async (e) => {
       const files = e.target.files;
@@ -626,7 +891,7 @@
       e.target.value = '';
     });
     $('editeur-donnees').addEventListener('input', () => {
-      const app = etat.app;
+      const app = appActive();
       if (!app || app.donneesBinaire) return;
       if (!app.scripts.length) {
         app.scripts.push({ nom: nomPropre(app.nom + '.rose'), texte: '' });
@@ -644,6 +909,12 @@
     });
 
     $('btn-connecter').addEventListener('click', connecter);
+    $('btn-relire-apps').addEventListener('click', () => {
+      occupe(() => lireInstallees()).catch((e) => journal('Lecture impossible : ' + e.message, 'ko'));
+    });
+    $('btn-effacer-apps').addEventListener('click', () => {
+      effacerInstallees().catch((e) => journal('Suppression impossible : ' + e.message, 'ko'));
+    });
     $('btn-dump').addEventListener('click', () => {
       dumpMemoire().catch((e) => journal('Dump impossible : ' + (e && e.message ? e.message : e), 'ko'));
     });
@@ -655,9 +926,13 @@
         journal('Copie impossible : ' + e.message + ' (sélectionne le texte à la main).', 'ko');
       }
     });
+
     $('chk-compris').addEventListener('change', rafraichir);
     $('btn-installer').addEventListener('click', installer);
     rafraichir();
+    initCatalogue().catch((e) => {
+      $('catalogue-grille').textContent = 'Catalogue indisponible : ' + e.message;
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
