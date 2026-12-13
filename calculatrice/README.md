@@ -10,7 +10,12 @@ sont dans `rose/docs/APP_CALCULATRICE.md` §11.
 | `externes_calc5.rose` | Déclarations des externes `rc_*`/`rv_*` fournies par les runtimes C. |
 | `runtime_app5.c` | Runtime des cadres d'appel, variables, boucles `pour`, arguments. |
 | `runtime_valeurs5.c` | Runtime des valeurs (arène, rationnels, chaînes, listes, dict). |
-| `calculatrice_runtime_graph6.c` | Seule primitive graphique hôte (`rg_rect` → `svc #20`). |
+| `calculatrice_runtime_graph6.c` | Primitives graphiques `rg_*` historiques, désormais branchées sur la HAL (`hal_rect`/`hal_efface`), plus aucun appel EADK. |
+| `hal.h` / `hal.rose` | Contrat matériel (HAL) de Mini Rose en C et en Rose : écran, texte, clavier à codes neutres, stockage en lecture, temps, sortie. |
+| `hal_eadk.c` | Backend HAL NumWorks : le seul fichier de l'app qui inclut `eadk.h`. |
+| `hal_hote.c` | Backend HAL hôte Linux terminal : framebuffer RGB565, rejeu d'événements, journal texte identique à l'EADK simulée. |
+| `hal_extras.rose` | Aides HAL en Rose pour l'hôte (`hal_affiche_texte`, `hal_charge_script`) : primitives non couvertes par l'abaissement ARM. |
+| `tests_hal/` | Banc de parité des deux backends, non-régression des 27 scripts de `tests/` et `.nwa` minimal du backend EADK : voir `tests_hal/README.md`. |
 | `runtime_valeurs.c` | Runtime de valeurs côté hôte (arène statique 16 Kio). |
 | `ui6.c` | Interface Rose Studio (éditeur, menu, exemples, aide, clavier complet, sélection multi-lignes, presse-papier). |
 | `externes_embarques.c` / `.h` | Lecture des scripts `.rose` embarqués dans le `.nwa` par le flasheur (`eadk_external_data`, lot `ROSEPK01` ou script brut) : pointeurs en flash, aucune copie. |
