@@ -1,0 +1,11 @@
+# collisions de noms de fonction hachés : jj et zz partagent l'emplacement 48,
+# aa et x l'emplacement 120 (h = (h * 119 + c) % 128). Chaque fonction doit
+# garder son propre corps.
+fn jj() { retour 11 }
+fn zz() { retour 22 }
+>> jj()
+>> zz()
+fn aa() { retour 33 }
+fn x() { retour 44 }
+>> aa()
+>> x()
