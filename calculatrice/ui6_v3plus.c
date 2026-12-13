@@ -1071,8 +1071,11 @@ static void nouvelle_ligne(void) {
  * de source : 8 188 mots ne laissaient que ~650 octets au script de
  * l'utilisateur (un script de 2 000 o etait tronque). 16 K mots = 64 Kio de
  * .bss, largement couverts par la RAM restante de l'app. */
-static int script[16384];
-#define SCRIPT_MAX 16380
+#ifndef SCRIPT_MOTS
+#define SCRIPT_MOTS 16384   /* mots de 32 bits ; -DSCRIPT_MOTS=12288 pour tester */
+#endif
+static int script[SCRIPT_MOTS];
+#define SCRIPT_MAX (SCRIPT_MOTS - 4)
 
 #include "jardin_inc.h"   /* JARDIN_SOURCE : jardins/graphique.rose embarque */
 
