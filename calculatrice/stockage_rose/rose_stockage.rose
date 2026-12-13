@@ -1,0 +1,33 @@
+# rose_stockage.rose -- logique de l'app de test « Rose Stockage ».
+#
+# App INDEPENDANTE de Rose Studio / Mini Rose : ce fichier est compile par
+# la chaine Rose du depot (fix25.elf rir -> abaissement ARM -> Thumb), et
+# n'appelle que le runtime C de stockage_rose/stockage_runtime.c.
+#
+# Le Rose porte la boucle d'evenements ; le C porte l'UI EADK, la
+# decouverte de notre AppInfo, les gardes de securite et les experiences
+# de stockage (A RAM libre, B zone de donnees, C svc secteur, D diag).
+#
+# Codes rendus par rs_cle :
+#   1 HAUT   2 BAS   3 GAUCHE   4 DROITE   5 OK/EXE   255 BACK (quitter)
+
+@dll("", "") @sym("rs_init")
+fn rs_init() -> entier
+@dll("", "") @sym("rs_cle")
+fn rs_cle() -> entier
+@dll("", "") @sym("rs_action")
+fn rs_action(c: entier) -> entier
+
+fn executer() -> entier {
+  rs_init()
+  $encore = 1
+  tant_que ($encore == 1) {
+    $c = rs_cle()
+    si ($c == 255) {
+      $encore = 0
+    } sinon {
+      rs_action($c)
+    }
+  }
+  retour 0
+}
