@@ -41,7 +41,7 @@ const ctx = {
   eadkObject: fs.readFileSync(path.join(DOSSIER, 'toolchain', 'eadk.o')),
 };
 const MINI = fs.readFileSync(path.join(RACINE, 'docs', 'telechargements', 'Mini-Rose.nwa'));
-const STUDIO = fs.readFileSync(path.join(RACINE, 'docs', 'telechargements', 'Rose-Studio.nwa'));
+const STUDIO = fs.readFileSync(path.join(DOSSIER, 'apps', 'rose-studio.nwa'));
 
 const LAYOUT_DEFAUT = { flashStart: 0x90000000, flashLength: 0x800000, ramStart: 0x20000000, ramLength: 0x40000, trampolineStart: 0x90010030 };
 const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 0x24000000, ramLength: 0x50000, trampolineStart: 0x90400000 };
@@ -146,20 +146,25 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
     patchee.set(Buffer.from('eadk_external_data'), pos);
   }
   ok('détection après renommage du symbole', F.appUsesExternalData(patchee) === true);
-  let echecSansDonnees = '';
-  try { await F.linkApp(ctx, patchee, LAYOUT_DEFAUT); }
-  catch (e) { echecSansDonnees = String(e.message); }
-  ok('lien sans données refusé (comme nwlink)', echecSansDonnees.includes('_eadk_external_data'));
+  // Sans script joint : le lieur fournit tout seul un lot ROSEPK01 vide.
+  const sansScript = await F.linkApp(ctx, patchee, LAYOUT_DEFAUT);
+  ok('lien sans script OK (section minimale automatique)', sansScript.length > 0);
+  ok('section minimale ROSEPK01 présente dans le binaire', F.contientDonnees(sansScript, F.donneesExternesMinimales()));
+  egal('lot minimal = 0 script', F.unpackRoseScripts(F.donneesExternesMinimales()), []);
+  egal('taille du lot minimal', F.donneesExternesMinimales().length, 24);
   const marque = new TextEncoder().encode('MON-SCRIPT-ROSE-42');
   const avecScript = await F.linkApp(ctx, patchee, LAYOUT_DEFAUT, { externalData: marque });
   ok('script présent dans le binaire lié', F.contientDonnees(avecScript, marque));
   ok('détection négative d\'une autre charge', F.contientDonnees(avecScript, new TextEncoder().encode('AUTRE-CHOSE')) === false);
 
-  // Rose Studio (définitive) ne lit pas encore eadk_external_data : le
-  // script est éliminé par --gc-sections, ce qui justifie le refus de la page.
-  ok('Rose Studio ne lit pas eadk_external_data', F.appUsesExternalData(STUDIO) === false);
+  // Rose Studio (définitive) lit eadk_external_data : sans script, le lieur
+  // fournit le lot vide automatiquement ; avec script, il est bien embarqué.
+  ok('Rose Studio lit eadk_external_data', F.appUsesExternalData(STUDIO) === true);
+  const studioSansScript = await F.linkApp(ctx, STUDIO, LAYOUT_DEFAUT);
+  ok('Rose Studio sans script : liaison OK', studioSansScript.length > 0);
+  ok('Rose Studio sans script : lot minimal embarqué', F.contientDonnees(studioSansScript, F.donneesExternesMinimales()));
   const studioAvecScript = await F.linkApp(ctx, STUDIO, LAYOUT_DEFAUT, { externalData: marque });
-  ok('Rose Studio : script éliminé par gc-sections', !F.contientDonnees(studioAvecScript, marque));
+  ok('Rose Studio avec script : script présent', F.contientDonnees(studioAvecScript, marque));
 
   const miniRose = '>> 1+1\n2\n';
   egal('Mini_Rose.rose fait 9 octets', new TextEncoder().encode(miniRose).length, 9);
