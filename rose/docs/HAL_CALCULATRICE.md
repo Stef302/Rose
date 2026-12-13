@@ -227,10 +227,25 @@ nom : Mini Rose HAL
 fichier de données externes). Aucune calculatrice n'est branchée : l'app n'est
 pas exécutée sur matériel.
 
+Le **`.nwa` complet de Rose Studio** (UI portée + moteur + HAL EADK +
+`app_metadata.c`) est aussi produit par `calculatrice/clavier_qemu/build_clavier.sh` :
+
+```
+.nwa complet : Rose Studio
+.nwa 95172 o, .bin 60240 o
+```
+
+validé par `nwlink nwa-name`, `nwa-bin` et `nwa-elf`.
+
 ## 7. Limites et suite
 
-- **UI restante** : `ui6_v3plus.c` (variante V3+) appelle encore l'EADK :
-  fichier d'un autre agent, non touché. Tout le reste est porté.
+- **UI restante** : `ui6_v3plus.c` (variante V3+, redessin différentiel
+  `dl_*`, 1 360+ lignes) appelle encore l'EADK. Fichier d'un autre agent
+  (mtime 13/12 16:40, commité, mais cet agent a encore poussé des variantes
+  ce jour), donc non touché. Son portage suit la même table §7 ; il lui faut
+  en plus son propre banc de captures, car son redessin différentiel change
+  la suite des appels d'écran par rapport à `ui6.c` : le banc 128 touches
+  actuel ne le couvre pas. Tout le reste de l'app est porté.
 - **Portage de l'UI (guide appliqué à `ui6.c`)** : chaque appel matériel avait
   son remplaçant HAL :
 
