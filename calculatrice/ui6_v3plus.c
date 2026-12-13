@@ -1280,7 +1280,7 @@ static int nav_differentielle(eadk_event_t e) {
  */
 #define CONS_LIGNES 24
 #define CONS_HIST 8
-#define CONS_VUES 8              /* lignes de sortie visibles */
+#define CONS_VUES 7              /* lignes de sortie visibles */
 /* petite rose VECTORIELLE (rectangles) : aucun glyphe de police, donc
  * toujours lisible a 320x240 - la police bitmap de la calculatrice n'a ni
  * emoji ni fleur (verifie dans sa table de points de code). */
@@ -1502,18 +1502,19 @@ static int cons_cellules(const char *s, int fin) {
 }
 
 static void dessiner_console(void) {
-  int k, y = 50, debut;
+  int k, y = 72, debut;
   char m[MAXC + 1];
   bandeau("CONSOLE", "Mini Rose");
   /* interface compacte : logo Rose + variable ans (dernier resultat) */
   dessiner_rose_mini(X0, 20);
+  texte("ROSE", X0 + 18, 26, LIME, NOIR);   /* la marque, a cote de la rose */
   scopy(m, "ans = ");
   if (cons_ans_pret) scatch(m, cons_ans);
   else scatch(m, "-");
-  texte(m, X0 + 18, 26, LIME, NOIR);
+  texte(m, X0, 40, LIME, NOIR);             /* ans sur sa ligne dediee */
   scopy(m, "derniere: ");
   scatch(m, cons_journal);
-  texte(m, X0, 48, GRIS, NOIR);
+  texte(m, X0, 56, GRIS, NOIR);
   debut = cons_n > CONS_VUES ? cons_n - CONS_VUES : 0;
   for (k = debut; k < cons_n; k++, y += LH) {
     eadk_color_t c = cons_coul[k] == 2 ? ROUGE : cons_coul[k] == 1 ? GRIS : LIME;
