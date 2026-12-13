@@ -91,9 +91,76 @@
   }
 
   /* Vrai si la carte mémoire contient la flash interne (0x08000000) :
-   * c'est le critère qui identifie l'interface DFU « flash » de la calculatrice. */
+   * conservé pour les tests, mais la sélection d'interface utilise le
+   * recouvrement avec TOUTES les fenêtres de flash (interne + QSPI). */
   function contientFlashInterne(layout) {
     return (layout || []).some((s) => s.address < 0x09000000 && s.lastAddress >= 0x08000000);
+  }
+
+  function hex32(v) { return '0x' + (v >>> 0).toString(16).padStart(8, '0'); }
+
+  /* Fenêtres de flash connues du modèle : interne (0x08000000…) et
+   * externe QSPI/OctoSPI (0x90000000…). Si le modèle est inconnu, on prend
+   * les deux fenêtres standard. */
+  function fenetresFlash(modele) {
+    const fenetres = [];
+    if (modele) {
+      if (modele.InternalFlashStart >= 0) fenetres.push({ debut: modele.InternalFlashStart, fin: modele.InternalFlashEnd });
+      if (modele.ExternalFlashStart >= 0) fenetres.push({ debut: modele.ExternalFlashStart, fin: modele.ExternalFlashEnd });
+    }
+    if (!fenetres.length) {
+      fenetres.push({ debut: 0x08000000, fin: 0x09000000 }); // flash interne STM32
+      fenetres.push({ debut: 0x90000000, fin: 0x90800000 }); // QSPI/OctoSPI 8 Mio
+    }
+    return fenetres;
+  }
+
+  /* Octets de la carte mémoire qui recouvrent une fenêtre de flash. */
+  function scoreLayoutFlash(layout, fenetres) {
+    let score = 0;
+    for (const s of layout || []) {
+      for (const f of fenetres) {
+        const a = Math.max(s.address, f.debut);
+        const b = Math.min(s.lastAddress + 1, f.fin);
+        if (b > a) score += b - a;
+      }
+    }
+    return score;
+  }
+
+  function decrireLayout(layout) {
+    return (layout || []).map((s) => hex32(s.address) + ' + ' + hex32(s.size) + ' (' + s.nbPage + '×' + s.pageSize + ' o)').join(', ') || '(vide)';
+  }
+
+  /* Vrai si toute la zone des apps externes est couverte par la carte
+   * mémoire DFU (les segments peuvent être contigus ou non). */
+  function zoneAppsCouverte(layout, firmware) {
+    if (!firmware || !Number.isFinite(firmware.externalAppsFlashStart) || !Number.isFinite(firmware.externalAppsFlashEnd)) return false;
+    const debut = firmware.externalAppsFlashStart;
+    const fin = firmware.externalAppsFlashEnd;
+    if (fin <= debut) return false;
+    const segs = (layout || [])
+      .filter((s) => s.lastAddress >= debut && s.address < fin)
+      .sort((a, b) => a.address - b.address);
+    let pos = debut;
+    for (const s of segs) {
+      if (s.address > pos) break;
+      pos = Math.max(pos, s.lastAddress + 1);
+      if (pos >= fin) return true;
+    }
+    return pos >= fin;
+  }
+
+  /* Modèle d'après le produit USB + bcdDevice (sans carte mémoire). */
+  function modeleDepuisProduit(productName, bcdDevice) {
+    if (productName !== 'NumWorks Calculator' && productName !== 'NumWorks Scientific Calculator') return null;
+    switch (bcdDevice) {
+      case 512: return MODELS.N0200;
+      case 288: return MODELS.N0120;
+      case 277: return MODELS.N0115;
+      case 272: return MODELS.N0110;
+      default: return null;
+    }
   }
 
   /* ---------- erreurs WebUSB (diagnostic lisible) ---------- */
@@ -280,24 +347,14 @@
   }
 
   function detectModel(productName, bcdDevice, memoryLayout, serialNumber) {
-    let model = null;
     const isCalc = productName === 'NumWorks Calculator';
     const isSci = productName === 'NumWorks Scientific Calculator';
     const isBoot = productName === 'STM32  BOOTLOADER';
     if (!isCalc && !isSci && !isBoot) {
       throw new Error('Modèle non reconnu (produit USB : ' + JSON.stringify(productName) + ').');
     }
-    if (isCalc || isSci) {
-      switch (bcdDevice) {
-        case 512: model = MODELS.N0200; break;
-        case 288: model = MODELS.N0120; break;
-        case 277: model = MODELS.N0115; break;
-        case 272: model = MODELS.N0110; break;
-        case 256: break;
-        default: throw new Error('Modèle inconnu (bcdDevice ' + bcdDevice + ').');
-      }
-    }
-    if (!model) {
+    let model = modeleDepuisProduit(productName, bcdDevice);
+    if (!model && memoryLayout && memoryLayout.length) {
       const last = memoryLayout[memoryLayout.length - 1].lastAddress;
       model = (last > 135135232 && last < 2415919104) ? MODELS.N0100 : MODELS.N0110;
     }
@@ -325,7 +382,7 @@
     /* Ouvre le sélecteur WebUSB (doit être appelé depuis un clic). */
     static async request(pids) {
       if (!navigator.usb) {
-        throw new Error('WebUSB n\'est pas disponible : le navigateur ne l\'expose pas sur cette page. Il faut Chrome/Edge/Opera, en HTTPS ou sur http://localhost (une adresse http://192.168… ou http://100.x n\'est pas un contexte sécurisé), et pas d\'iframe sans allow="usb".');
+        throw new Error('WebUSB n\'est pas disponible dans ce navigateur (Chrome/Edge/Opera requis ; pas d\'iframe sans allow="usb").');
       }
       const list = pids || [PID.EPSILON, PID.SCANDIUM, PID.ST_DFU];
       try {
@@ -344,16 +401,33 @@
      * à la flash interne. Chaque tentative est consignée dans .diagnostic. */
     async open() {
       const d = this.device;
-      const hex = (v) => '0x' + Number(v).toString(16);
+      const etiquette = (c) => 'interface ' + c.interfaceNumber + ' alt ' + c.alternateSetting +
+        ' (classe ' + hex32(c.interfaceClass) + '/' + c.interfaceSubclass + '/' + c.interfaceProtocol + ')';
+
       if (!d.opened) {
         try {
           await d.open();
-          this.note('Appareil ouvert : ' + (d.productName || '?') + ' (' + hex(d.vendorId) + ':' + hex(d.productId) + ', série ' + (d.serialNumber || '?') + ').');
+          this.note('Appareil ouvert : ' + (d.productName || '?') + ' (' + hex32(d.vendorId) + ':' + hex32(d.productId) + ', série ' + (d.serialNumber || '?') + ').');
         } catch (e) {
           const info = usbErrorInfo(e);
           throw new Error('Impossible d\'ouvrir l\'appareil (' + info.name + ') : ' + info.message + (info.hint ? '\n→ ' + info.hint : ''));
         }
       }
+
+      // Identité et fenêtres de flash : le bcdDevice suffit le plus souvent,
+      // sinon on se rabattra sur la carte mémoire.
+      let modele = null;
+      let bcdDevice = 0;
+      try {
+        const desc = await this.getDeviceDescriptor();
+        bcdDevice = (desc[13] << 8) + desc[12];
+        modele = modeleDepuisProduit(d.productName, bcdDevice);
+        this.note('bcdDevice=' + bcdDevice + (modele ? ' → ' + modele.name : ' (modèle à déduire de la carte mémoire)') + '.');
+      } catch (e) {
+        this.note('Descripteur d\'appareil illisible : ' + ((e && e.name) || 'Error') + ' ' + (e && e.message ? e.message : e));
+      }
+      const fenetres = fenetresFlash(modele);
+      this.note('Fenêtres de flash prises en compte : ' + fenetres.map((f) => hex32(f.debut) + '→' + hex32(f.fin)).join(', ') + '.');
 
       // WebUSB n'autorise selectConfiguration que si l'appareil n'est pas
       // déjà configuré : ne jamais l'appeler à l'aveugle (InvalidStateError).
@@ -375,14 +449,11 @@
 
       const candidats = listerCandidatsDfu(d.configuration ? [d.configuration] : d.configurations);
       this.note(candidats.length + ' interface(s)/alternate(s) à essayer.');
-      if (!candidats.length) {
-        throw new Error('Aucune interface USB exposée par la calculatrice.');
-      }
+      if (!candidats.length) throw new Error('Aucune interface USB exposée par la calculatrice.');
 
+      const essais = [];
       const erreurs = [];
       for (const c of candidats) {
-        const etiquette = 'interface ' + c.interfaceNumber + ' alt ' + c.alternateSetting +
-          ' (classe ' + hex(c.interfaceClass) + '/' + c.interfaceSubclass + '/' + c.interfaceProtocol + ')';
         try {
           const itf = d.configuration.interfaces.find((i) => i.interfaceNumber === c.interfaceNumber);
           if (!itf) throw new Error('interface absente de la configuration active');
@@ -392,26 +463,55 @@
           this.alternateSetting = c.alternateSetting;
 
           const layout = await this.getMemoryLayout();
-          const flash = contientFlashInterne(layout);
-          this.note(etiquette + ' : carte mémoire lue (' + layout.length + ' segments), flash interne : ' + (flash ? 'oui' : 'non') + '.');
-          if (flash) {
-            const fd = this.lastConfigDescriptor
-              ? parseDfuFunctionalDescriptor(this.lastConfigDescriptor, c.interfaceNumber, c.alternateSetting)
-              : null;
-            if (fd) this.note('Descripteur DFU : wTransferSize=' + fd.wTransferSize + ', bcdDFUVersion=0x' + fd.bcdDFUVersion.toString(16) + '.');
-            this.memoryLayout = layout;
-            this.note('Interface DFU de flash retenue : ' + etiquette + '.');
-            return this;
+          const configDescriptor = this.lastConfigDescriptor;
+          const score = scoreLayoutFlash(layout, fenetres);
+          this.note(etiquette(c) + ' : segments ' + decrireLayout(layout) + ' ; recouvrement flash ' + score + ' octet(s).');
+
+          let appsCouverte = null;
+          let firmware = null;
+          if (score > 0) {
+            let modeleEssai = modele;
+            if (!modeleEssai) {
+              try { modeleEssai = detectModel(d.productName, bcdDevice, layout, d.serialNumber); } catch (e) { /* inconnu */ }
+            }
+            if (modeleEssai) {
+              try {
+                firmware = await this.uploadHeader(layout, modeleEssai);
+                appsCouverte = zoneAppsCouverte(layout, firmware);
+                this.note('  en-têtes lus : firmware ' + firmware.version + ', zone apps ' +
+                  (Number.isFinite(firmware.externalAppsFlashStart) ? hex32(firmware.externalAppsFlashStart) + '→' + hex32(firmware.externalAppsFlashEnd) : 'inconnue') +
+                  ' ; ' + (appsCouverte ? 'couverte par cette interface' : 'NON couverte') + '.');
+              } catch (e) {
+                this.note('  lecture des en-têtes impossible : ' + ((e && e.name) || 'Error') + ' ' + (e && e.message ? e.message : e));
+              }
+            }
           }
-          // Pas l'interface de flash : on la relâche pour laisser la place.
-          try { await d.releaseInterface(c.interfaceNumber); } catch (e) { /* tant pis */ }
+          essais.push({ c, layout, score, appsCouverte, firmware, configDescriptor });
         } catch (e) {
           const info = usbErrorInfo(e);
-          erreurs.push(etiquette + ' : ' + info.name + ' - ' + info.message);
-          this.note(etiquette + ' : ÉCHEC ' + info.name + ' - ' + info.message);
+          erreurs.push(etiquette(c) + ' : ' + info.name + ' - ' + info.message);
+          this.note(etiquette(c) + ' : ÉCHEC ' + info.name + ' - ' + info.message);
         }
       }
-      throw new Error('Aucune interface DFU de flash utilisable.\n' + erreurs.join('\n'));
+
+      // Priorité à l'interface qui couvre réellement la zone des apps
+      // externes, puis au plus grand recouvrement avec la flash.
+      essais.sort((a, b) => ((b.appsCouverte ? 1 : 0) - (a.appsCouverte ? 1 : 0)) || (b.score - a.score));
+      const meilleur = essais[0];
+      if (!meilleur || (meilleur.score <= 0 && meilleur.appsCouverte !== true)) {
+        throw new Error('Aucune interface DFU ne donne accès à la flash de la calculatrice.' + (erreurs.length ? '\n' + erreurs.join('\n') : ''));
+      }
+      this.interfaceNumber = meilleur.c.interfaceNumber;
+      this.alternateSetting = meilleur.c.alternateSetting;
+      await d.selectAlternateInterface(this.interfaceNumber, this.alternateSetting);
+      this.memoryLayout = meilleur.layout;
+      this.firmwarePreLu = meilleur.firmware;
+      const fd = meilleur.configDescriptor
+        ? parseDfuFunctionalDescriptor(meilleur.configDescriptor, this.interfaceNumber, this.alternateSetting)
+        : null;
+      if (fd) this.note('Descripteur DFU : wTransferSize=' + fd.wTransferSize + ', bcdDFUVersion=0x' + fd.bcdDFUVersion.toString(16) + '.');
+      this.note('Interface DFU retenue : ' + etiquette(meilleur.c) + '.');
+      return this;
     }
 
     async close() {
@@ -496,7 +596,7 @@
 
     async upload(address, length, progress, alt) {
       const altSetting = alt || 0;
-      await this.device.selectAlternateInterface(0, altSetting);
+      await this.device.selectAlternateInterface(this.interfaceNumber, altSetting);
       let state = await this.getState();
       if (state !== STATE.DFU_IDLE) await this.abortToIdle();
       await this.setAddress(address);
@@ -517,13 +617,13 @@
         if (progress) progress(done / length);
       }
       await this.abortToIdle();
-      if (altSetting !== 0) await this.device.selectAlternateInterface(0, 0);
+      if (altSetting !== 0) await this.device.selectAlternateInterface(this.interfaceNumber, 0);
       return out;
     }
 
     async download(address, data, progress, alt) {
       const altSetting = alt || 0;
-      await this.device.selectAlternateInterface(0, altSetting);
+      await this.device.selectAlternateInterface(this.interfaceNumber, altSetting);
       let pos = 0;
       let addr = address;
       if (progress) progress(0);
@@ -536,7 +636,7 @@
         pos += written;
         if (progress) progress(pos / data.length);
       }
-      if (altSetting !== 0) await this.device.selectAlternateInterface(0, 0);
+      if (altSetting !== 0) await this.device.selectAlternateInterface(this.interfaceNumber, 0);
     }
 
     /* Quitte le DFU : adresse de saut puis DNLOAD vide -> MANIFEST. */
@@ -681,9 +781,9 @@
 
     async extractInfos() {
       if (this.infos) return this.infos;
-      const memoryLayout = await this.getMemoryLayout();
+      const memoryLayout = this.memoryLayout || await this.getMemoryLayout();
       const model = await this.detectModel(memoryLayout);
-      const firmware = await this.uploadHeader(memoryLayout, model);
+      const firmware = this.firmwarePreLu || await this.uploadHeader(memoryLayout, model);
       const serialNumber = await this.getSerialNumber(model);
       this.infos = { serialNumber, model, memoryLayout, firmware };
       return this.infos;
@@ -698,5 +798,6 @@
     magic, startsWith, endsWith, cString, toHex, pagesToErase,
     contientFlashInterne, usbErrorInfo, formaterErreurUsb,
     listerCandidatsDfu, parseDfuFunctionalDescriptor,
+    fenetresFlash, scoreLayoutFlash, decrireLayout, zoneAppsCouverte, modeleDepuisProduit,
   });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

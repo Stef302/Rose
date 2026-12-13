@@ -208,6 +208,104 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
     ok('descripteur DFU : mauvais alt = absent', F.parseDfuFunctionalDescriptor(desc, 0, 1) === null);
   }
 
+  console.log('── sélection de l\'interface : flash interne + QSPI ──');
+  {
+    const fenN0120 = F.fenetresFlash(F.MODELS.N0120);
+    egal('N0120 : 2 fenêtres (interne + externe)', fenN0120.length, 2);
+    const qspi = F.parseMemoryLayout('External Flash/0x90000000/63*64Kg,1*64Kg');
+    const ram = F.parseMemoryLayout('RAM/0x24000000/8*64Ka');
+    ok('QSPI recouvre la flash', F.scoreLayoutFlash(qspi, fenN0120) > 0);
+    egal('RAM ne recouvre pas la flash', F.scoreLayoutFlash(ram, fenN0120), 0);
+    ok('flash interne recouvre aussi', F.scoreLayoutFlash(F.parseMemoryLayout('Internal Flash/0x08000000/8*64Kg'), fenN0120) > 0);
+    ok('zone apps 0x90000000→0x903f0000 couverte', F.zoneAppsCouverte(qspi, { externalAppsFlashStart: 0x90000000, externalAppsFlashEnd: 0x903F0000 }));
+    ok('zone apps 0x90400000→0x90800000 non couverte', !F.zoneAppsCouverte(qspi, { externalAppsFlashStart: 0x90400000, externalAppsFlashEnd: 0x90800000 }));
+    egal('N0120 par produit/bcdDevice', F.modeleDepuisProduit('NumWorks Calculator', 288), F.MODELS.N0120);
+    egal('inconnu -> null', F.modeleDepuisProduit('NumWorks Calculator', 999), null);
+    ok('description des segments', F.decrireLayout(qspi).includes('0x90000000') && F.decrireLayout(qspi).includes('0x903f0000'));
+
+    // Appareil WebUSB simulé : une interface 0, plusieurs alternates, chacun
+    // avec sa chaîne de carte mémoire. Reproduit la N0120 de l'utilisateur :
+    // la flash interne 0x08000000 n'apparaît PAS dans la carte mémoire.
+    function fauxAppareil(layoutsParAlt) {
+      const alternates = Object.keys(layoutsParAlt).map((alt) => ({
+        alternateSetting: Number(alt), interfaceClass: 0xFE, interfaceSubclass: 1,
+        interfaceProtocol: 2, iInterface: 4 + Number(alt),
+      }));
+      const itf = { interfaceNumber: 0, alternates, alternate: alternates[0], claimed: false };
+      const config = { configurationValue: 1, interfaces: [itf] };
+      const altCourant = () => (itf.alternate ? itf.alternate.alternateSetting : 0);
+      const descConfig = (() => {
+        const out = [9, 2, 0, 0, 1, 1, 0, 0x80, 50];
+        for (const alt of alternates) {
+          out.push(9, 4, 0, alt.alternateSetting, 0, 0xFE, 1, 2, alt.iInterface);
+          out.push(9, 0x21, 0x0B, 0x40, 0x00, 0x00, 0x08, 0x1A, 0x01);
+        }
+        out[2] = out.length & 0xFF; out[3] = out.length >> 8;
+        return out;
+      })();
+      const descAppareil = [18, 1, 0x00, 0x02, 0, 0, 0, 64, 0x83, 0x04, 0x91, 0xA2, 0x20, 0x01, 0, 0, 0, 1];
+      const chaine = (str) => {
+        const u = new Uint8Array(2 + 2 * str.length);
+        u[0] = u.length; u[1] = 3;
+        for (let i = 0; i < str.length; i++) { u[2 + 2 * i] = str.charCodeAt(i) & 0xFF; u[3 + 2 * i] = str.charCodeAt(i) >> 8; }
+        return u;
+      };
+      const device = {
+        opened: false, productName: 'NumWorks Calculator', vendorId: 0x0483, productId: 0xA291,
+        serialNumber: '0123456789ABCDEF', configurations: [config], configuration: config,
+        async open() { this.opened = true; },
+        async selectConfiguration() { this.configuration = config; },
+        async claimInterface() { itf.claimed = true; },
+        async selectAlternateInterface(n, alt) { itf.alternate = alternates.find((a) => a.alternateSetting === alt); },
+        async controlTransferIn(setup, length) {
+          let data = [];
+          if (setup.request === 6 && setup.value === 0x0100) data = descAppareil;
+          else if (setup.request === 6 && setup.value === 0x0200) data = descConfig;
+          else if (setup.request === 6 && (setup.value >> 8) === 3) {
+            const idx = setup.value & 0xFF;
+            const str = layoutsParAlt[idx - 4] !== undefined ? layoutsParAlt[idx - 4] : '';
+            data = Array.from(chaine(str));
+          } else if (setup.request === 8) data = [1];
+          else if (setup.request === 10) data = [altCourant()];
+          else data = [];
+          const u = Uint8Array.from(data.slice(0, length));
+          return { status: 'ok', data: new DataView(u.buffer, 0, u.length) };
+        },
+      };
+      return device;
+    }
+
+    // Scénario 1 : alt 0 = QSPI (2 segments), alt 1 = RAM (1 segment) -
+    // exactement le journal de la N0120 de l'utilisateur.
+    {
+      const dev = fauxAppareil({ 0: 'External Flash/0x90000000/63*64Kg,1*64Kg', 1: 'RAM/0x24000000/8*64Ka' });
+      const dfu = new F.DfuDevice(dev);
+      dfu.uploadHeader = async (layout) => ({
+        version: '26.4.2', externalAppsFlashStart: 0x90000000, externalAppsFlashEnd: 0x903F0000,
+      });
+      await dfu.open();
+      egal('N0120 sans flash interne : interface retenue', [dfu.interfaceNumber, dfu.alternateSetting], [0, 0]);
+      egal('premier segment = QSPI', dfu.memoryLayout[0].address, 0x90000000);
+      ok('journal des segments présent', dfu.diagnostic.some((m) => m.includes('0x90000000') && m.includes('recouvrement flash')));
+    }
+    // Scénario 2 : la QSPI est sur l'alternate 1 - doit être choisie quand même.
+    {
+      const dev = fauxAppareil({ 0: 'RAM/0x24000000/8*64Ka', 1: 'External Flash/0x90000000/63*64Kg,1*64Kg' });
+      const dfu = new F.DfuDevice(dev);
+      dfu.uploadHeader = async () => ({ version: '26.4.2', externalAppsFlashStart: 0x90000000, externalAppsFlashEnd: 0x903F0000 });
+      await dfu.open();
+      egal('QSPI en alt 1 : alternate retenu', [dfu.interfaceNumber, dfu.alternateSetting], [0, 1]);
+    }
+    // Scénario 3 : aucun segment de flash - échec explicite.
+    {
+      const dev = fauxAppareil({ 0: 'RAM/0x24000000/8*64Ka', 1: 'Option RAM/0x24010000/1*64Ka' });
+      const dfu = new F.DfuDevice(dev);
+      let msg = '';
+      try { await dfu.open(); } catch (e) { msg = e.message; }
+      ok('aucune interface de flash -> erreur claire', msg.includes('Aucune interface DFU'));
+    }
+  }
+
   console.log('── détection de modèle ──');
   egal('N0120 par bcdDevice', F.detectModel('NumWorks Calculator', 288, mem, ''), F.MODELS.N0120);
   egal('N0110 par bcdDevice', F.detectModel('NumWorks Calculator', 272, mem, ''), F.MODELS.N0110);
