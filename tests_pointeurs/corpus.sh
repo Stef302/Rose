@@ -17,7 +17,7 @@ printf 'input SH9\n' > "$FIXED/input.txt"
 printf 'fonction principale : test SH9\n' > "$FIXED/critique_entree.txt"
 
 printf 'nom\trc\tmd5_stdout\n' > "$SORTIE"
-for prog in "$ROOT"/tests_selfhost/t*.rose "$ROOT"/jardins/tests/*.rose; do
+for prog in "$ROOT"/tests_selfhost/*.rose "$ROOT"/jardins/tests/*.rose; do
   [ -e "$prog" ] || continue
   nom="$(basename "$prog" .rose)"
   if [ -n "$FILTRE" ] && [[ "$nom" != *"$FILTRE"* ]]; then continue; fi
