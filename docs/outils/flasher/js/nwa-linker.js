@@ -220,8 +220,11 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
       const name = new TextDecoder().decode(strtab.subarray(nameOff, end));
       sections.push({
         name,
+        type: dv.getUint32(sh + 4, true),
+        link: dv.getUint32(sh + 24, true),
         offset: dv.getUint32(sh + 16, true),
         size: dv.getUint32(sh + 20, true),
+        entsize: dv.getUint32(sh + 36, true),
       });
     }
     return sections;
@@ -279,6 +282,44 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
     return dst.subarray(0, d);
   }
 
+  /* Vrai si le .nwa référence eadk_external_data / eadk_external_data_size
+   * (donc s'il lira les données externes une fois installé). */
+  function appUsesExternalData(data) {
+    const sections = elfSections(data);
+    const symtab = sections.find((s) => s.name === '.symtab');
+    if (!symtab || symtab.link >= sections.length) return false;
+    const strSec = sections[symtab.link];
+    const strtab = data.subarray(strSec.offset, strSec.offset + strSec.size);
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const entree = symtab.entsize || 16;
+    for (let off = symtab.offset; off + entree <= symtab.offset + symtab.size; off += entree) {
+      const nomOff = dv.getUint32(off, true);
+      if (!nomOff) continue;
+      let end = nomOff;
+      while (strtab[end]) end++;
+      const nom = new TextDecoder().decode(strtab.subarray(nomOff, end));
+      if (nom === 'eadk_external_data' || nom === 'eadk_external_data_size') return true;
+    }
+    return false;
+  }
+
+  /* Vrai si les données apparaissent telles quelles dans le binaire lié
+   * (preuve que la section .rodata.eadk_external_data n'a pas été éliminée). */
+  function contientDonnees(binaire, donnees) {
+    if (!donnees || !donnees.length) return false;
+    const n = donnees.length;
+    let i = 0;
+    while (i + n <= binaire.length) {
+      i = binaire.indexOf(donnees[0], i);
+      if (i < 0 || i + n > binaire.length) return false;
+      let j = 1;
+      while (j < n && binaire[i + j] === donnees[j]) j++;
+      if (j === n) return true;
+      i++;
+    }
+    return false;
+  }
+
   root.RoseFlasher = root.RoseFlasher || {};
   root.RoseFlasher.AppSectorSize = AppSectorSize;
   root.RoseFlasher.linkerScript = linkerScript;
@@ -287,5 +328,7 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
   root.RoseFlasher.elfSections = elfSections;
   root.RoseFlasher.appName = appName;
   root.RoseFlasher.appIcon = appIcon;
+  root.RoseFlasher.appUsesExternalData = appUsesExternalData;
+  root.RoseFlasher.contientDonnees = contientDonnees;
   root.RoseFlasher.lz4Decompress = lz4Decompress;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

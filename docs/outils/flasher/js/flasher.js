@@ -1,5 +1,6 @@
-/* Rose Flasheur - logique de la page (sélection d'app, connexion WebUSB,
- * liaison .nwa puis effacement/écriture de la zone des apps externes). */
+/* Rose Flasheur - logique de la page (sélection d'app, script .rose embarqué,
+ * connexion WebUSB, liaison .nwa puis effacement/écriture de la zone des
+ * apps externes). */
 (function () {
   'use strict';
 
@@ -21,7 +22,7 @@
 
   const etat = {
     assets: null,
-    app: null,      // { data, nom, icone, externalData, binaire, taille }
+    app: null,      // { data, nom, icone, externalData, donneesNom, binaire, taille }
     dfu: null,
     infos: null,
     occupe: false,
@@ -82,6 +83,14 @@
   }
   function hex(v) { return '0x' + (v >>> 0).toString(16).padStart(8, '0'); }
 
+  function nouvelleApp(bytes, nom, icone) {
+    return {
+      data: bytes, nom, icone,
+      externalData: null, donneesNom: null, donneesTexte: null, donneesBinaire: false,
+      binaire: null, taille: 0, besoinDonnees: false, donneesEmbarquees: false,
+    };
+  }
+
   async function chargerApp(data, source) {
     await occupe(async () => {
       journalVide();
@@ -92,7 +101,43 @@
       let nom = null, icone = null;
       try { nom = F.appName(bytes); } catch (e) { /* nom optionnel */ }
       try { icone = F.appIcon(bytes); } catch (e) { /* icône optionnelle */ }
-      etat.app = { data: bytes, nom: nom || source || 'Application', icone, externalData: null, binaire: null, taille: 0 };
+      const ancienne = etat.app;
+      etat.app = nouvelleApp(bytes, nom || source || 'Application', icone);
+      reprendreDonnees(ancienne);
+      dessinerIcone(icone);
+      journal('Application chargée : ' + etat.app.nom + ' (' + octets(bytes) + ').');
+      await lierApercu();
+    });
+    rafraichir();
+  }
+
+  /* Le script choisi appartient à l'utilisateur, pas au .nwa : on le garde
+   * quand on change d'application. */
+  function reprendreDonnees(ancienne) {
+    if (!ancienne || !ancienne.externalData) return;
+    etat.app.externalData = ancienne.externalData;
+    etat.app.donneesNom = ancienne.donneesNom;
+    etat.app.donneesTexte = ancienne.donneesTexte;
+    etat.app.donneesBinaire = ancienne.donneesBinaire;
+    $('editeur-donnees').value = ancienne.donneesTexte || '';
+    $('editeur-donnees').disabled = ancienne.donneesBinaire;
+  }
+
+  async function choisirPreset(nom) {
+    const preset = PRESETS[nom];
+    if (!preset) return;
+    await occupe(async () => {
+      journalVide();
+      journal('Téléchargement de ' + preset.nom + '…');
+      const r = await fetch(preset.url);
+      if (!r.ok) throw new Error('Fichier ' + preset.url + ' introuvable (' + r.status + ').');
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      let nomReel = null, icone = null;
+      try { nomReel = F.appName(bytes); } catch (e) { /* ignore */ }
+      try { icone = F.appIcon(bytes); } catch (e) { /* ignore */ }
+      const ancienne = etat.app;
+      etat.app = nouvelleApp(bytes, nomReel || preset.nom, icone);
+      reprendreDonnees(ancienne);
       dessinerIcone(icone);
       journal('Application chargée : ' + etat.app.nom + ' (' + octets(bytes) + ').');
       await lierApercu();
@@ -105,17 +150,26 @@
     if (!app) return;
     const ctx = await assets();
     journal('Liaison d\'essai (layout par défaut)…');
+    app.donneesEmbarquees = false;
     try {
       app.binaire = await F.linkApp(ctx, app.data, LAYOUT_ESTIMATION, { externalData: app.externalData });
       const rem = app.binaire.length % F.AppSectorSize;
       app.taille = app.binaire.length + (rem ? F.AppSectorSize - rem : F.AppSectorSize);
       app.besoinDonnees = false;
       journal('Liaison OK : ' + octets(app.binaire.length) + ' de code, ' + octets(app.taille) + ' sur la flash (secteur de 64 Kio).', 'ok');
+      if (app.externalData) {
+        app.donneesEmbarquees = F.contientDonnees(app.binaire, app.externalData);
+        if (app.donneesEmbarquees) {
+          journal('Script embarqué dans le binaire (' + octets(app.externalData.length) + ').', 'ok');
+        } else {
+          journal('ATTENTION : cette app ne lit pas eadk_external_data, le script ne serait pas embarqué.', 'ko');
+        }
+      }
     } catch (e) {
       if (String(e && e.message).includes('_eadk_external_data')) {
         app.binaire = null;
         app.besoinDonnees = true;
-        journal('Cette app a besoin de données externes (.bin) : ajoute le fichier ci-dessous.', 'ko');
+        journal('Cette app a besoin de données externes : charge un script .rose ci-dessous.', 'ko');
       } else {
         app.binaire = null;
         throw e;
@@ -137,25 +191,92 @@
     ctx.drawImage(tmp, 0, 0, canvas.width, canvas.height);
   }
 
-  async function choisirPreset(nom) {
-    const preset = PRESETS[nom];
-    if (!preset) return;
+  /* ───────────────────────── script .rose embarqué ───────────────────────── */
+
+  function estTexte(nom, bytes) {
+    if (/\.(rose|txt|md|json|csv|xml)$/i.test(nom || '')) return true;
+    if (bytes.includes(0)) return false;
+    try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); return true; }
+    catch (e) { return false; }
+  }
+
+  function nomPropre(nom) {
+    return String(nom || 'script.rose').replace(/[^A-Za-z0-9._-]/g, '_');
+  }
+
+  async function chargerDonnees(bytes, nom) {
+    const app = etat.app;
+    if (!app) { journal('Choisis d\'abord une application .nwa.', 'ko'); return; }
     await occupe(async () => {
-      journalVide();
-      journal('Téléchargement de ' + preset.nom + '…');
-      const r = await fetch(preset.url);
-      if (!r.ok) throw new Error('Fichier ' + preset.url + ' introuvable (' + r.status + ').');
-      const data = new Uint8Array(await r.arrayBuffer());
-      const bytes = data;
-      let nomReel = null, icone = null;
-      try { nomReel = F.appName(bytes); } catch (e) { /* ignore */ }
-      try { icone = F.appIcon(bytes); } catch (e) { /* ignore */ }
-      etat.app = { data: bytes, nom: nomReel || preset.nom, icone, externalData: null, binaire: null, taille: 0 };
-      dessinerIcone(icone);
-      journal('Application chargée : ' + etat.app.nom + ' (' + octets(bytes) + ').');
+      app.externalData = bytes;
+      app.donneesNom = nom || 'donnees.bin';
+      app.donneesBinaire = !estTexte(nom, bytes);
+      const editeur = $('editeur-donnees');
+      if (app.donneesBinaire) {
+        app.donneesTexte = null;
+        editeur.value = '';
+        editeur.disabled = true;
+        editeur.placeholder = 'Fichier binaire de ' + octets(bytes.length) + ' : pas d\'édition texte.';
+        journal('Données externes binaires chargées (' + octets(bytes.length) + ').');
+      } else {
+        app.donneesTexte = new TextDecoder().decode(bytes);
+        editeur.value = app.donneesTexte;
+        editeur.disabled = false;
+        journal('Script chargé (' + octets(bytes.length) + ', ' + nom + ').');
+      }
       await lierApercu();
     });
-    rafraichir();
+  }
+
+  async function embarquerTexte() {
+    const app = etat.app;
+    if (!app || app.donneesBinaire) return;
+    const texte = $('editeur-donnees').value;
+    if (!texte.length) { journal('Le script est vide.', 'ko'); return; }
+    await occupe(async () => {
+      app.externalData = new TextEncoder().encode(texte);
+      app.donneesTexte = texte;
+      app.donneesNom = app.donneesNom || nomPropre(app.nom + '.rose');
+      journal('Script prêt à embarquer (' + octets(app.externalData.length) + '), nouvelle liaison…');
+      await lierApercu();
+    });
+  }
+
+  function exporterDonnees() {
+    const app = etat.app;
+    if (!app) return;
+    const contenu = app.donneesBinaire
+      ? (app.externalData || new Uint8Array(0))
+      : new TextEncoder().encode($('editeur-donnees').value);
+    if (!contenu.length) { journal('Rien à exporter.', 'ko'); return; }
+    const blob = new Blob([contenu], { type: app.donneesBinaire ? 'application/octet-stream' : 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nomPropre(app.donneesNom || app.nom + '.rose');
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    journal('Exporté : ' + a.download + ' (' + octets(contenu.length) + ').', 'ok');
+  }
+
+  async function retirerDonnees() {
+    const app = etat.app;
+    if (!app) return;
+    await occupe(async () => {
+      app.externalData = null;
+      app.donneesNom = null;
+      app.donneesTexte = null;
+      app.donneesBinaire = false;
+      app.donneesEmbarquees = false;
+      const editeur = $('editeur-donnees');
+      editeur.value = '';
+      editeur.disabled = false;
+      editeur.placeholder = '… ou colle ici un script Rose, puis EMBARQUER';
+      journal('Script retiré.');
+      await lierApercu();
+    });
   }
 
   /* ───────────────────────── calculatrice ───────────────────────── */
@@ -242,7 +363,10 @@
         if (image.length > layout.flashLength) {
           throw new Error('L\'app ne tient pas dans la zone des apps externes (' + octets(image.length) + ' > ' + octets(layout.flashLength) + ').');
         }
-        journal('Image prête : ' + octets(image.length) + '.', 'ok');
+        if (app.externalData && !F.contientDonnees(image, app.externalData)) {
+          throw new Error('Le script ne serait pas embarqué : cette app ne lit pas eadk_external_data. Retire le script ou choisis une app qui le lit.');
+        }
+        journal('Image prête : ' + octets(image.length) + (app.externalData ? ' (script inclus)' : '') + '.', 'ok');
 
         const pages = F.pagesToErase(infos.memoryLayout, layout.flashStart, image.length);
         journal('Effacement de ' + pages.length + ' page(s)…');
@@ -293,11 +417,28 @@
       $('meta-app').textContent = app.binaire
         ? (octets(app.binaire.length) + ' de code lié')
         : (app.besoinDonnees ? 'données externes requises' : 'liaison…');
-      $('champ-donnees').hidden = !app.besoinDonnees || !!app.externalData;
-    } else {
-      $('champ-donnees').hidden = true;
     }
-    for (const puce of document.querySelectorAll('.puce')) puce.disabled = etat.occupe;
+
+    // Bloc script .rose
+    const editeur = $('editeur-donnees');
+    $('btn-embarquer').disabled = !(app && !app.donneesBinaire && editeur.value.length && !etat.occupe);
+    $('btn-exporter').disabled = !(app && (app.externalData || editeur.value.length) && !etat.occupe);
+    $('btn-retirer').disabled = !(app && app.externalData && !etat.occupe);
+    $('fichier-donnees').disabled = !app || etat.occupe;
+    editeur.disabled = !app || app.donneesBinaire || etat.occupe;
+
+    const etatDonnees = $('etat-donnees');
+    if (app && app.externalData) {
+      etatDonnees.textContent = (app.donneesNom || 'données') + ' · ' + octets(app.externalData.length) +
+        (app.donneesEmbarquees ? ' · embarqué' : ' · NON lu par l\'app');
+      etatDonnees.className = 'donnees-etat ' + (app.donneesEmbarquees ? 'ok' : 'ko');
+    } else if (app && app.besoinDonnees) {
+      etatDonnees.textContent = 'requis par cette app';
+      etatDonnees.className = 'donnees-etat ko';
+    } else {
+      etatDonnees.textContent = 'aucun script';
+      etatDonnees.className = 'donnees-etat';
+    }
   }
 
   /* ───────────────────────── branchements ───────────────────────── */
@@ -336,7 +477,7 @@
     });
     zone.addEventListener('click', (e) => { if (e.target === zone) $('fichier-app').click(); });
 
-    for (const puce of document.querySelectorAll('.puce')) {
+    for (const puce of document.querySelectorAll('.puce[data-app]')) {
       puce.addEventListener('click', () => {
         choisirPreset(puce.dataset.app).catch((e) => journal('Erreur : ' + e.message, 'ko'));
       });
@@ -344,14 +485,19 @@
 
     $('fichier-donnees').addEventListener('change', async (e) => {
       const file = e.target.files && e.target.files[0];
-      if (!file || !etat.app) return;
-      await occupe(async () => {
-        etat.app.externalData = await lireFichier(file);
-        journal('Données externes chargées (' + octets(etat.app.externalData) + '), nouvelle liaison…');
-        await lierApercu();
-      });
-      rafraichir();
+      if (!file) return;
+      try { await chargerDonnees(await lireFichier(file), file.name); }
+      catch (err) { journal('Script refusé : ' + err.message, 'ko'); }
+      e.target.value = '';
     });
+    $('btn-embarquer').addEventListener('click', () => {
+      embarquerTexte().catch((e) => journal('Erreur : ' + e.message, 'ko'));
+    });
+    $('btn-exporter').addEventListener('click', exporterDonnees);
+    $('btn-retirer').addEventListener('click', () => {
+      retirerDonnees().catch((e) => journal('Erreur : ' + e.message, 'ko'));
+    });
+    $('editeur-donnees').addEventListener('input', rafraichir);
 
     $('btn-connecter').addEventListener('click', connecter);
     $('chk-compris').addEventListener('change', rafraichir);
