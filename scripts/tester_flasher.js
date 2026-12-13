@@ -382,9 +382,11 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
   console.log('── catalogue ──');
   {
     const cat = F.CATALOGUE || [];
+    const variantes = F.VARIANTES || [];
     ok('au moins 2 apps', cat.length >= 2);
+    ok('7 variantes d\'icônes', variantes.length === 7);
     const versionSite = fs.readFileSync(path.join(RACINE, 'docs', 'telechargements', 'VERSION'), 'utf8').trim();
-    for (const entree of cat) {
+    for (const entree of cat.concat(variantes)) {
       const fichier = path.join(DOSSIER, entree.fichier);
       ok(entree.id + ' : fichier présent', fs.existsSync(fichier));
       if (!fs.existsSync(fichier)) continue;
@@ -397,6 +399,12 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
     const studio = cat.find((e) => e.id === 'rose-studio');
     ok('Mini Rose = moteur seul', mini && /moteur/i.test(mini.surtitre));
     ok('Rose Studio = app complète', studio && /APP/i.test(studio.surtitre));
+    ok('Rose Studio sert la version définitive v3plus_noire', studio && studio.fichier.endsWith('v3plus_noire.nwa'));
+    egal('Rose Studio : SHA-256 définitif', studio && studio.sha256, 'a60327641606f472d93eb8c16c5b4e6b8017534080454a2431e4e31b668585ce');
+    const nomsVariantes = variantes.map((v) => v.nom);
+    for (const attendu of ['Rose Rouge', 'Rose Noire', 'Rose Rouge B', 'Rose Ancienne', 'Rose Mini', 'V3+ Rouge', 'Rose Studio']) {
+      ok('variante ' + attendu + ' présente', nomsVariantes.includes(attendu));
+    }
   }
 
   console.log('── dump hexadécimal ──');

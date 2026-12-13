@@ -380,7 +380,7 @@
     const p = document.createElement('p');
     p.textContent = entree.description;
     const ul = document.createElement('ul');
-    for (const point of entree.points) {
+    for (const point of entree.points || []) {
       const li = document.createElement('li');
       li.textContent = point;
       ul.appendChild(li);
@@ -406,13 +406,14 @@
     btnAjouter.addEventListener('click', () => {
       const data = etat.catalogue.get(entree.id);
       if (!data) return;
-      if (etat.apps.some((a) => a.catalogueId === entree.id)) {
+      if (etat.apps.some((a) => a.catalogueFichier === entree.fichier)) {
         journal(entree.nom + ' est déjà dans la file.', 'dim');
         return;
       }
       occupe(async () => {
         const app = nouvelleApp(data.bytes, data.nom, data.icone, 'catalogue');
         app.catalogueId = entree.id;
+        app.catalogueFichier = entree.fichier;
         ajouterApp(app);
         journal('App ajoutée depuis le catalogue : ' + app.nom + ' (' + octets(data.bytes.length) + ').');
         dessinerIconeSur($('icone-app'), app.icone);
@@ -424,11 +425,11 @@
     return { carte, canvas, version, btnAjouter };
   }
 
-  async function initCatalogue() {
-    const grille = $('catalogue-grille');
+  async function remplirGalerie(grille, entrees, classe) {
     grille.textContent = '';
-    for (const entree of F.CATALOGUE || []) {
+    for (const entree of entrees) {
       const ui = carteCatalogue(entree);
+      if (classe) ui.carte.classList.add(classe);
       grille.appendChild(ui.carte);
       try {
         const r = await fetch(entree.fichier);
@@ -446,6 +447,11 @@
         ui.btnAjouter.disabled = true;
       }
     }
+  }
+
+  async function initCatalogue() {
+    await remplirGalerie($('catalogue-grille'), F.CATALOGUE || []);
+    await remplirGalerie($('variantes-grille'), F.VARIANTES || [], 'variante');
   }
 
   /* ───────────────────────── calculatrice ───────────────────────── */
