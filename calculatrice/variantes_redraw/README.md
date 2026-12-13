@@ -27,3 +27,21 @@ Lien raw : [apps/rose-studio.nwa](https://raw.githubusercontent.com/Stef302/Rose
   scénarios × 5 méthodes), ON_OFF compris.
 - Validé `nwlink nwa-name` (« Rose Studio »), `nwa-bin -d script.bin` et
   `nwa-bin -d lot_vide.bin` (script optionnel : lot `ROSEPK01` vide).
+
+## Variante de test « Rose Studio - tas »
+
+Même code, **tampon de script réduit à 12 288 mots** (`-DSCRIPT_MOTS=12288`),
+pour essayer sur la N0120 l'hypothèse d'un manque de tas EADK au lancement.
+
+| | Rose Studio (officielle) | Rose Studio - tas |
+|---|---|---|
+| tampon de script | 16 384 mots | 12 288 mots |
+| `.bss` (elf lié) | 115 480 o | **99 096 o** |
+| `.heap` EADK (vue 256 Kio) | 146 644 o | **163 028 o** |
+| `.nwa` | 99 772 o | 99 780 o |
+| SHA-256 | `8f202674…` | `065618fe98763c70a4d5471daf3dc2899e4f5bce7aa1a38934ad88824e6e0376` |
+
+Un script de 2 000 o tient toujours (jardin ~7,5 K + 2 000 = 9,5 K < 12 284).
+Sous qemu, ouverture sans script et console (`ans`, logo) donnent des trames
+identiques à l'officielle. Lien raw :
+https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_tas.nwa
