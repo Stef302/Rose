@@ -153,6 +153,8 @@ fn rv_dict_valeurs(d: entier) -> entier
 fn rv_dict_supprime(d: entier, cle: entier) -> entier
 @dll("", "") @sym("rc_pour_entree")
 fn rc_pour_entree(c: entier, a: entier, corps: entier) -> entier
+@dll("", "") @sym("rc_pour_dict_entree")
+fn rc_pour_dict_entree(c: entier, d: entier, corps: entier) -> entier
 @dll("", "") @sym("rc_pour_borne")
 fn rc_pour_borne(b: entier) -> entier
 @dll("", "") @sym("rc_pour_sortie")

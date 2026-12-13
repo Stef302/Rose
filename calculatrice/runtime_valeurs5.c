@@ -479,6 +479,19 @@ int rv_dict_supprime(int d, int cle) {
   if (g_fin > g_pic_mots) g_pic_mots = g_fin;
   return poignee(ix);
 }
+/* Itération de dict (pour k dans d) : nombre de paires, -1 si d n'est pas un
+ * dict ; i-eme cle (0 hors bornes : une cle est une chaine, jamais 0). */
+int rv_dict_paires(int d) {
+  if (!est_dict(d)) return -1;
+  return g_len[indice(d)] / 2;
+}
+int rv_dict_cle(int d, int i) {
+  int id;
+  if (!est_dict(d)) return 0;
+  id = indice(d);
+  if (i < 0 || i * 2 >= g_len[id]) return 0;
+  return g_arene[g_off[id] + i * 2];
+}
 
 int rv_index(int t, int ix) {
   int it, i;
@@ -594,7 +607,7 @@ int rv_texte(int v, char *buf, int max) {
  * dans l'ordre des anciens indices (destination <= source, donc copie sure),
  * traduction des poignees contenues dans les tables et dans les racines.
  */
-#define RV_RACINES 58
+#define RV_RACINES 66   /* 26 variables + 32 sorties + 8 dicts de boucle */
 
 static int g_vivant[RV_OBJMAX];
 static int g_file[RV_OBJMAX];
