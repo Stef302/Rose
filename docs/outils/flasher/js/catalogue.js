@@ -8,16 +8,6 @@
 
   const CATALOGUE = [
     {
-      id: 'mini-rose',
-      nom: 'Mini Rose',
-      surtitre: 'LE MOTEUR SEUL',
-      fichier: 'apps/mini-rose.nwa',
-      versionRose: '0.1.98',
-      sha256: '8dd726f44ad2205ecee058dcb811e2f44653c93810b3191f3647eb597f4e652e',
-      description: 'La variante minimale du langage : le moteur Rose réduit à l\'essentiel, sans menus ni éditeur. Sur l\'écran de la calculatrice, tu lances, tu calcules, tu quittes.',
-      points: ['moteur Rose minimal', 'sans reset : retour à l\'accueil à l\'allumage', 'la plus petite des deux'],
-    },
-    {
       id: 'rose-studio',
       nom: 'Rose Studio',
       surtitre: 'TOUTE L\'APP AUTOUR',

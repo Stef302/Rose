@@ -382,7 +382,7 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
   console.log('── catalogue ──');
   {
     const cat = F.CATALOGUE || [];
-    ok('au moins 2 apps', cat.length >= 2);
+    ok('au moins une app', cat.length >= 1);
     const versionSite = fs.readFileSync(path.join(RACINE, 'docs', 'telechargements', 'VERSION'), 'utf8').trim();
     for (const entree of cat) {
       const fichier = path.join(DOSSIER, entree.fichier);
@@ -393,9 +393,7 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
       egal(entree.id + ' : SHA-256', crypto.createHash('sha256').update(bytes).digest('hex'), entree.sha256);
       egal(entree.id + ' : version = VERSION du site', entree.versionRose, versionSite);
     }
-    const mini = cat.find((e) => e.id === 'mini-rose');
     const studio = cat.find((e) => e.id === 'rose-studio');
-    ok('Mini Rose = moteur seul', mini && /moteur/i.test(mini.surtitre));
     ok('Rose Studio = app complète', studio && /APP/i.test(studio.surtitre));
     ok('Rose Studio sert la version définitive v3plus_noire', studio && studio.fichier === 'apps/rose-studio.nwa');
     egal('Rose Studio : SHA-256 définitif', studio && studio.sha256, 'a60327641606f472d93eb8c16c5b4e6b8017534080454a2431e4e31b668585ce');
