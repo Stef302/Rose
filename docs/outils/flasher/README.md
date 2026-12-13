@@ -94,6 +94,10 @@ passe à la liaison comme `--external-data` de `nwlink` :
   section : les données ne sont **pas** installées. La page le détecte
   (`contientDonnees`) et refuse l'installation plutôt que de laisser croire
   que le script est embarqué.
+- **Aucun script n'est obligatoire** : si l'app référence l'API et que rien
+  n'est joint, le lieur fournit automatiquement un lot `ROSEPK01` v1 vide
+  (24 octets, 0 script). La liaison réussit et l'app n'affiche aucune entrée
+  Scripts.
 - **Rose Studio lit les données externes** : `externes_embarques.c` (dans
   `calculatrice/`) lit `eadk_external_data` / `eadk_external_data_size` au
   démarrage, détecte le lot `ROSEPK01` (ou un script unique brut), et ajoute
@@ -101,9 +105,8 @@ passe à la liaison comme `--external-data` de `nwlink` :
   affiche nom et taille ; OK ouvre le script dans l'éditeur en **lecture
   seule** (la copie vit en RAM, la flash n'est jamais réécrite). Sans donnée
   externe, l'app est inchangée (même menu, mêmes captures).
-  Conséquence de `nwlink` : une app qui référence l'API des données externes
-  doit être installée avec des données (sinon « Missing external data ») ;
-  fournir au moins un script à Rose Studio lors de l'installation.
+  Le flasheur fournit automatiquement ce minimum, donc aucun script n'est
+  requis pour installer Rose Studio.
 - Parcours : bouton stylé AJOUTER UN SCRIPT .ROSE (sélecteur natif masqué),
   un ou plusieurs fichiers, liste des scripts, éditeur, EMBARQUER / EXPORTER
   / RETIRER.
