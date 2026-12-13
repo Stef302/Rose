@@ -140,6 +140,18 @@ h1 .point{color:var(--vert)}
 .donnees-aide code{color:var(--vert)}
 .donnees-ligne{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .donnees-ligne input[type=file]{flex:1 1 220px;min-width:0;color:var(--gris);font-family:inherit;font-size:.72rem}
+.liste-scripts{list-style:none;display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.liste-scripts[hidden]{display:none}
+.liste-scripts li{
+  display:flex;align-items:center;gap:8px;border:1px solid var(--ligne);
+  background:var(--noir);padding:5px 9px;font-size:.7rem;color:var(--sub);cursor:pointer;
+}
+.liste-scripts li.active{border-color:var(--vert);color:var(--vert)}
+.liste-scripts li button{
+  background:none;border:none;color:var(--rouge-vif);cursor:pointer;
+  font-family:inherit;font-size:.85rem;line-height:1;padding:0;
+}
+.liste-scripts li button:hover{color:#fff}
 #editeur-donnees{
   width:100%;min-height:130px;resize:vertical;background:var(--noir);
   border:1px solid var(--ligne);color:#d9d9d9;padding:10px 12px;

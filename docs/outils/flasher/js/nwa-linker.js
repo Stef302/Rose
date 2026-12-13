@@ -320,6 +320,82 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
     return false;
   }
 
+  /* ---------- lot multi-scripts .rose ----------
+   *
+   * Format « ROSE » (petit-boutiste), fait pour être parsé en C sur la
+   * calculatrice :
+   *   0    8   magie "ROSEPK01"
+   *   8    2   version (1)
+   *   10   2   nombre de scripts
+   *   12   4   longueur totale du lot (magie de fin comprise)
+   *   puis, par script :
+   *        2   longueur du nom
+   *        2   longueur de la source
+   *        n   nom UTF-8 (sans NUL)
+   *        s   source .rose UTF-8
+   *   fin  8   magie "ROSEPK01"
+   */
+  const ROSE_PACK_MAGIC = 'ROSEPK01';
+  const ROSE_PACK_VERSION = 1;
+
+  function packRoseScripts(scripts) {
+    const enc = new TextEncoder();
+    const entrees = scripts.map((s) => ({ nom: enc.encode(s.nom), source: enc.encode(s.source) }));
+    let total = 16 + 8;
+    for (const e of entrees) total += 4 + e.nom.length + e.source.length;
+    const out = new Uint8Array(total);
+    const dv = new DataView(out.buffer);
+    out.set(enc.encode(ROSE_PACK_MAGIC), 0);
+    dv.setUint16(8, ROSE_PACK_VERSION, true);
+    dv.setUint16(10, entrees.length, true);
+    dv.setUint32(12, total, true);
+    let p = 16;
+    for (const e of entrees) {
+      dv.setUint16(p, e.nom.length, true); p += 2;
+      dv.setUint16(p, e.source.length, true); p += 2;
+      out.set(e.nom, p); p += e.nom.length;
+      out.set(e.source, p); p += e.source.length;
+    }
+    out.set(enc.encode(ROSE_PACK_MAGIC), p);
+    return out;
+  }
+
+  /* Renvoie [{ nom, source }] ou null si ce n'est pas un lot ROSE valide. */
+  function unpackRoseScripts(bytes) {
+    const dec = new TextDecoder();
+    const magie = new TextEncoder().encode(ROSE_PACK_MAGIC);
+    if (!bytes || bytes.length < 24 || !startsWithBytes(bytes, magie) || !endsWithBytes(bytes, magie)) return null;
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (dv.getUint16(8, true) !== ROSE_PACK_VERSION) return null;
+    if (dv.getUint32(12, true) !== bytes.length) return null;
+    const count = dv.getUint16(10, true);
+    const out = [];
+    let p = 16;
+    const fin = bytes.length - 8;
+    for (let i = 0; i < count; i++) {
+      if (p + 4 > fin) return null;
+      const nomLen = dv.getUint16(p, true); p += 2;
+      const srcLen = dv.getUint16(p, true); p += 2;
+      if (p + nomLen + srcLen > fin) return null;
+      out.push({
+        nom: dec.decode(bytes.subarray(p, p + nomLen)),
+        source: dec.decode(bytes.subarray(p + nomLen, p + nomLen + srcLen)),
+      });
+      p += nomLen + srcLen;
+    }
+    if (p !== bytes.length - 8) return null;
+    return out;
+  }
+
+  function startsWithBytes(data, m) {
+    if (data.length < m.length) return false;
+    for (let i = 0; i < m.length; i++) if (data[i] !== m[i]) return false;
+    return true;
+  }
+  function endsWithBytes(data, m) {
+    return data.length >= m.length && startsWithBytes(data.subarray(data.length - m.length), m);
+  }
+
   root.RoseFlasher = root.RoseFlasher || {};
   root.RoseFlasher.AppSectorSize = AppSectorSize;
   root.RoseFlasher.linkerScript = linkerScript;
@@ -329,6 +405,9 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
   root.RoseFlasher.appName = appName;
   root.RoseFlasher.appIcon = appIcon;
   root.RoseFlasher.appUsesExternalData = appUsesExternalData;
+  root.RoseFlasher.ROSE_PACK_MAGIC = ROSE_PACK_MAGIC;
+  root.RoseFlasher.packRoseScripts = packRoseScripts;
+  root.RoseFlasher.unpackRoseScripts = unpackRoseScripts;
   root.RoseFlasher.contientDonnees = contientDonnees;
   root.RoseFlasher.lz4Decompress = lz4Decompress;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
