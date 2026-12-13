@@ -45,3 +45,18 @@ Un script de 2 000 o tient toujours (jardin ~7,5 K + 2 000 = 9,5 K < 12 284).
 Sous qemu, ouverture sans script et console (`ans`, logo) donnent des trames
 identiques à l'officielle. Lien raw :
 https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_tas.nwa
+
+## Variante de test « Rose Studio - journal »
+
+Instrumentation visible pour le reset « au bout d'un moment » : la console
+affiche la dernière action (`derniere: ...`) et une rose **vectorielle** en
+rectangles (aucun glyphe de police, donc jamais de carré) avec `ans`.
+
+- `.nwa` : 99 964 o, SHA-256
+  `01bc0b414e55c390ec71cc303ee56e58e844a318bd0bb128ee68ed2adabd9ae5`
+- Lien raw :
+  https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_journal.nwa
+- Piste chien de garde : le runtime appelle `rc_yield_app()` tous les 8192
+  tours (`rc_tick`) et l'UI le definit en `eadk_timing_msleep(1)` ; l'attente
+  d'événement est elle-même un `svc`. Rien ne prouve encore que le chien de
+  garde est la cause.

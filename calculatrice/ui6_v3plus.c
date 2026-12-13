@@ -1281,13 +1281,20 @@ static int nav_differentielle(eadk_event_t e) {
 #define CONS_LIGNES 24
 #define CONS_HIST 8
 #define CONS_VUES 8              /* lignes de sortie visibles */
-/* petit logo Rose (ASCII, extrait compact de l'art officiel fourni par
- * l'utilisateur : ascii-art.ans), a cote de la valeur de ans */
-static const char *const cons_logo[] = {
-  "-?-l'Ii:^I<>ll:!i<!:i",
-  "<}|t?_,^+?---_->^\"-?\"`",
-  " \\|{??l~?_~<i>>li??i`]i"
-};
+/* petite rose VECTORIELLE (rectangles) : aucun glyphe de police, donc
+ * toujours lisible a 320x240 - la police bitmap de la calculatrice n'a ni
+ * emoji ni fleur (verifie dans sa table de points de code). */
+static void dessiner_rose_mini(int x, int y) {
+  plein(x + 5, y, 4, 4, ROUGE);            /* bouton */
+  plein(x + 3, y + 3, 8, 4, ROUGE);        /* coeur */
+  plein(x + 1, y + 5, 4, 4, ROUGE_SOMBRE); /* petale gauche */
+  plein(x + 9, y + 5, 4, 4, ROUGE_SOMBRE); /* petale droite */
+  plein(x + 4, y + 7, 6, 3, LIME);         /* calice */
+  plein(x + 6, y + 10, 2, 7, LIME);        /* tige */
+  plein(x + 2, y + 12, 4, 2, LIME);        /* feuille gauche */
+  plein(x + 8, y + 13, 4, 2, LIME);        /* feuille droite */
+}
+static char cons_journal[28] = "demarrage";
 #define Y_ENTREE 180            /* sous les 8 lignes de sortie (50..169) */
 static char cons_out[CONS_LIGNES][MAXC + 1];
 static unsigned char cons_coul[CONS_LIGNES];
@@ -1432,6 +1439,7 @@ static void cons_execute(void) {
     for (k = 0; k <= cons_len; k++) cons_hist[CONS_HIST - 1][k] = ligne[k];
   }
   cons_hix = cons_hn;
+  scopy(cons_journal, "commande");
   cons_len = 0; cons_col = 0; cons_in[0] = 0;
 }
 
@@ -1497,13 +1505,14 @@ static void dessiner_console(void) {
   char m[MAXC + 1];
   bandeau("CONSOLE", "Mini Rose");
   /* interface compacte : logo Rose + variable ans (dernier resultat) */
-  texte(cons_logo[0], X0, 20, LIME, NOIR);
-  texte(cons_logo[1], X0, 34, LIME, NOIR);
-  texte(cons_logo[2], X0, 48, LIME, NOIR);
+  dessiner_rose_mini(X0, 20);
   scopy(m, "ans = ");
   if (cons_ans_pret) scatch(m, cons_ans);
   else scatch(m, "-");
-  texte(m, X0, 64, LIME, NOIR);
+  texte(m, X0 + 18, 26, LIME, NOIR);
+  scopy(m, "derniere: ");
+  scatch(m, cons_journal);
+  texte(m, X0, 48, GRIS, NOIR);
   debut = cons_n > CONS_VUES ? cons_n - CONS_VUES : 0;
   for (k = debut; k < cons_n; k++, y += LH) {
     eadk_color_t c = cons_coul[k] == 2 ? ROUGE : cons_coul[k] == 1 ? GRIS : LIME;
@@ -1604,6 +1613,7 @@ void main(void) {
     if (ecran == ECRAN_CONSOLE) {
       if (e == eadk_event_back) ecran = ECRAN_MENU;
       else if (e == eadk_event_exe) cons_execute();
+      else if (e == eadk_event_up || e == eadk_event_down) scopy(cons_journal, "historique");
       else if (e == eadk_event_backspace) cons_efface();
       else if (e == eadk_event_left) cons_gauche();
       else if (e == eadk_event_right) cons_droite();
