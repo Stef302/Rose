@@ -103,7 +103,7 @@ static int execute;
 static int dessin_actif;   /* un script graphique a dessine : garder l'ecran */
 
 /* ---- ecrans ---- */
-enum { ECRAN_MENU, ECRAN_EDIT, ECRAN_EXEMPLES, ECRAN_AIDE, ECRAN_APROPOS };
+enum { ECRAN_MENU, ECRAN_EDIT, ECRAN_EXEMPLES, ECRAN_AIDE, ECRAN_APROPOS, ECRAN_SYMBOLES };
 static int ecran = ECRAN_MENU;
 static int menu_sel;
 static int ex_sel;
@@ -286,6 +286,47 @@ static int sel_fin(void) {
 }
 static int a_selection(void) { return sel_ancre >= 0 && sel_ancre != col; }
 
+/* ---- UTF-8 : les symboles de la palette font 1 a 3 octets ---- */
+/* longueur de la sequence qui commence par cet octet (1 si isole) */
+static int utf8_len(unsigned char c) {
+  if (c < 0x80) return 1;
+  if ((c & 0xE0) == 0xC0) return 2;
+  if ((c & 0xF0) == 0xE0) return 3;
+  return 1;
+}
+/* nombre de glyphes dans [0, fin) : chaque sequence compte pour une cellule */
+static int cellules(int l, int fin) {
+  int k = 0, n = 0;
+  while (k < fin && k < llen[l]) { k += utf8_len((unsigned char)lignes[l][k]); n++; }
+  return n;
+}
+/* debut de la sequence qui precede k (k > 0) */
+static int debut_precedent(int l, int k) {
+  k--;
+  while (k > 0 && ((unsigned char)lignes[l][k] & 0xC0) == 0x80) k--;
+  return k;
+}
+/* fin de la sequence qui commence a k */
+static int fin_suivante(int l, int k) {
+  int n = utf8_len((unsigned char)lignes[l][k]);
+  if (k + n > llen[l]) n = llen[l] - k;
+  return k + n;
+}
+/* ramene k sur une frontiere de sequence (au plus llen) */
+static int borne(int l, int k) {
+  if (k > llen[l]) k = llen[l];
+  while (k > 0 && k < llen[l] && ((unsigned char)lignes[l][k] & 0xC0) == 0x80) k--;
+  return k;
+}
+/* copie la sequence de k dans g (au plus 3 octets + NUL), rend sa longueur */
+static int glyphe(int l, int k, char *g) {
+  int n = utf8_len((unsigned char)lignes[l][k]), j;
+  if (k + n > llen[l]) n = llen[l] - k;
+  for (j = 0; j < n; j++) g[j] = lignes[l][k + j];
+  g[n] = 0;
+  return n;
+}
+
 /* ---- editeur de texte ---- */
 static void sauvegarder_script(void) {
   int l, k;
@@ -329,7 +370,7 @@ static void charger_exemple(int q) {
 
 static void dessiner_editeur(void) {
   eadk_color_t coul[MAXC];
-  char un[2] = {0, 0};
+  char g[4];
   char titre[16];
   int l;
   scopy(titre, "ligne ");
@@ -344,17 +385,18 @@ static void dessiner_editeur(void) {
     if (src >= nlig) break;
     colorer(src, coul);
     x = X0;
-    for (k = 0; k < llen[src]; k++) {
+    for (k = 0; k < llen[src]; ) {
+      int n = glyphe(src, k, g);
       eadk_color_t fg = coul[k], bg = NOIR;
-      if (src == lig && a_selection() && k >= sel_debut() && k < sel_fin()) {
+      if (src == lig && a_selection() && k < sel_fin() && k + n > sel_debut()) {
         fg = NOIR; bg = LIME;
       }
-      un[0] = lignes[src][k];
-      texte(un, x, y, fg, bg);
+      texte(g, x, y, fg, bg);
       x += CH;
+      k += n;
     }
     if (src == lig && curseur_on && !a_selection()) {
-      int cx = X0 + col * CH;
+      int cx = X0 + cellules(lig, col) * CH;
       plein(cx, y, 2, 13, LIME);
     }
   }
@@ -395,11 +437,11 @@ static void dessiner_resultats(void) {
  * redessiner tout l'ecran (le reste ne change pas). */
 static void dessiner_curseur(void) {
   eadk_color_t coul[MAXC];
-  char un[2] = {0, 0};
+  char g[4];
   int ly = lig - haut, y, x;
   if (ly < 0 || ly >= NLI || lig >= nlig) return;
   y = Y_ED + ly * LH;
-  x = X0 + col * CH;
+  x = X0 + cellules(lig, col) * CH;
   if (curseur_on && !a_selection()) {
     /* allume : la cellule est deja correcte, seuls les 2 px du curseur changent */
     plein(x, y, 2, 13, LIME);
@@ -409,8 +451,8 @@ static void dessiner_curseur(void) {
   plein(x, y, CH, 13, NOIR);
   if (col < llen[lig]) {
     colorer(lig, coul);
-    un[0] = lignes[lig][col];
-    texte(un, x, y, coul[col], NOIR);
+    glyphe(lig, col, g);
+    texte(g, x, y, coul[col], NOIR);
   }
 }
 
@@ -496,6 +538,37 @@ static void dessiner_apropos(void) {
   pied("BACK:menu");
 }
 
+/* ---- palette de symboles (menu Symboles ou TOOLBOX dans l'editeur) ---- */
+/* Points de code Unicode que Rose accepte et que le clavier n'a pas ou
+ * difficilement (cf. exemples/symboles.rose) ; ^ et ! sont ASCII. */
+#define NSYM 14
+static const char *const sym_code[NSYM] = {
+  "√", "π", "≤", "≥", "≠", "×", "÷",
+  "^", "!", "∞", "±", "≈", "∈", "→"
+};
+static const char *const sym_nom[NSYM] = {
+  "racine carree", "pi", "inferieur ou egal", "superieur ou egal",
+  "different", "multiplication", "division",
+  "puissance", "factorielle", "infini", "plus ou moins",
+  "environ egal", "appartient", "fleche"
+};
+static int sym_sel;
+
+static void dessiner_symboles(void) {
+  int k;
+  bandeau("SYMBOLES", NULL);
+  for (k = 0; k < NSYM; k++) {
+    int cx = 10 + (k % 7) * 44;
+    int cy = 44 + (k / 7) * 46;
+    if (k == sym_sel) plein(cx - 4, cy - 6, 36, 30, LIME);
+    texte(sym_code[k], cx + 8, cy, k == sym_sel ? NOIR : BLANC,
+          k == sym_sel ? LIME : NOIR);
+  }
+  texte(sym_nom[sym_sel], 10, 150, LIME, NOIR);
+  texte("FLECHES:choisir", 10, 180, GRIS, NOIR);
+  texte("OK:inserer  BACK:annuler", 10, 196, GRIS, NOIR);
+}
+
 static void dessiner_ecran(void) {
   plein(0, 0, ECRAN_L, ECRAN_H, NOIR);
   switch (ecran) {
@@ -504,6 +577,7 @@ static void dessiner_ecran(void) {
     case ECRAN_EXEMPLES: dessiner_exemples(); break;
     case ECRAN_AIDE: dessiner_aide(); break;
     case ECRAN_APROPOS: dessiner_apropos(); break;
+    case ECRAN_SYMBOLES: dessiner_symboles(); break;
   }
 }
 
@@ -523,6 +597,14 @@ static void inserer(char c) {
   llen[lig]++;
   col++;
   lignes[lig][llen[lig]] = 0;
+}
+
+/* insere une chaine UTF-8 entiere a la position du curseur (palette) */
+static void inserer_chaine(const char *s) {
+  int n = 0, k;
+  while (s[n]) n++;
+  if (llen[lig] + n > MAXC) return;  /* pas de place : rien n'est insere */
+  for (k = 0; k < n; k++) inserer(s[k]);
 }
 
 static void effacer_arriere(void) {
@@ -548,9 +630,12 @@ static void effacer_arriere(void) {
     col = prec;
     return;
   }
-  for (k = col - 1; k < llen[lig]; k++) lignes[lig][k] = lignes[lig][k + 1];
-  llen[lig]--;
-  col--;
+  {
+    int d = debut_precedent(lig, col);   /* toute la sequence UTF-8 */
+    for (k = d; k + (col - d) <= llen[lig]; k++) lignes[lig][k] = lignes[lig][k + (col - d)];
+    llen[lig] -= col - d;
+    col = d;
+  }
 }
 
 static void nouvelle_ligne(void) {
@@ -747,6 +832,20 @@ void main(void) {
       if (e == eadk_event_back) { ecran = ECRAN_MENU; dessiner_ecran(); }
       continue;
     }
+    if (ecran == ECRAN_SYMBOLES) {
+      if (e == eadk_event_back) { ecran = ECRAN_EDIT; change = 1; }
+      else if (e == eadk_event_left) { sym_sel = (sym_sel + NSYM - 1) % NSYM; change = 1; }
+      else if (e == eadk_event_right) { sym_sel = (sym_sel + 1) % NSYM; change = 1; }
+      else if (e == eadk_event_up) { if (sym_sel >= 7) { sym_sel -= 7; change = 1; } }
+      else if (e == eadk_event_down) { if (sym_sel + 7 < NSYM) { sym_sel += 7; change = 1; } }
+      else if (e == eadk_event_ok || e == eadk_event_exe) {
+        inserer_chaine(sym_code[sym_sel]);
+        ecran = ECRAN_EDIT;
+        change = 1;
+      }
+      if (change) dessiner_ecran();
+      continue;
+    }
     /* ECRAN_EDIT */
     /* un dessin reste a l'ecran tant qu'aucune touche reelle n'est pressee
      * (l'evenement d'attente du clignotement n'est pas une touche) */
@@ -759,17 +858,18 @@ void main(void) {
     else if (e == eadk_event_exe) { executer_script(); sauvegarder_script(); change = !dessin_actif; }
     else if (e == eadk_event_ok) { nouvelle_ligne(); change = 1; }
     else if (e == eadk_event_backspace) { effacer_arriere(); change = 1; }
-    else if (e == eadk_event_left) { if (col > 0) col--; sel_ancre = -1; change = 1; }
-    else if (e == eadk_event_right) { if (col < llen[lig]) col++; sel_ancre = -1; change = 1; }
-    else if (e == eadk_event_up) { if (lig > 0) { lig--; if (col > llen[lig]) col = llen[lig]; } sel_ancre = -1; change = 1; }
-    else if (e == eadk_event_down) { if (lig + 1 < nlig) { lig++; if (col > llen[lig]) col = llen[lig]; } sel_ancre = -1; change = 1; }
+    else if (e == eadk_event_toolbox) { ecran = ECRAN_SYMBOLES; change = 1; }
+    else if (e == eadk_event_left) { if (col > 0) col = debut_precedent(lig, col); sel_ancre = -1; change = 1; }
+    else if (e == eadk_event_right) { if (col < llen[lig]) col = fin_suivante(lig, col); sel_ancre = -1; change = 1; }
+    else if (e == eadk_event_up) { if (lig > 0) { lig--; col = borne(lig, col); } sel_ancre = -1; change = 1; }
+    else if (e == eadk_event_down) { if (lig + 1 < nlig) { lig++; col = borne(lig, col); } sel_ancre = -1; change = 1; }
     else if (e == eadk_event_shift_left) {
       if (sel_ancre < 0) sel_ancre = col;
-      if (col > 0) col--;
+      if (col > 0) col = debut_precedent(lig, col);
       change = 1;
     } else if (e == eadk_event_shift_right) {
       if (sel_ancre < 0) sel_ancre = col;
-      if (col < llen[lig]) col++;
+      if (col < llen[lig]) col = fin_suivante(lig, col);
       change = 1;
     } else {
       int c = event_vers_caractere(e);
