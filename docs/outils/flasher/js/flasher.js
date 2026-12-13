@@ -272,6 +272,7 @@
       }
       majDonnees(app);
       afficherScriptActif();
+      $('editeur-donnees').focus();
       await lierApercu();
     });
   }
@@ -774,7 +775,11 @@
 
     // Scripts de l'app active
     const ta = $('editeur-donnees');
+    $('btn-choisir-script').disabled = !app || etat.occupe;
     $('fichier-donnees').disabled = !app || etat.occupe;
+    let litDonnees = false;
+    if (app) { try { litDonnees = F.appUsesExternalData(app.data); } catch (e) { litDonnees = false; } }
+    $('donnees-limite').hidden = !app || litDonnees;
     $('btn-embarquer').disabled = !(app && !etat.occupe && (ta.value.length || app.scripts.length || app.externalData));
     $('btn-exporter').disabled = !(app && !etat.occupe && (app.externalData || ta.value.length));
     $('btn-retirer').disabled = !(app && !etat.occupe && (app.externalData || app.scripts.length));
@@ -888,6 +893,10 @@
     });
     zone.addEventListener('click', (e) => { if (e.target === zone) $('fichier-app').click(); });
 
+    $('btn-choisir-script').addEventListener('click', () => {
+      if (!appActive()) { journal('Choisis d\'abord une application .nwa.', 'ko'); return; }
+      $('fichier-donnees').click();
+    });
     $('fichier-donnees').addEventListener('change', async (e) => {
       const files = e.target.files;
       if (!files || !files.length) return;
