@@ -120,12 +120,25 @@ ld.lld -Ttext=0x10000 -e _start crt_test.o harnais_tests.o rose_app5.o \
   runtime_app5.o runtime_valeurs5.o hal_hote.o replay_hote.o \
   -o tests_apres.elf
 qemu-arm-static ./tests_apres.elf < /dev/null > journal_tests_apres.txt
-echo "   avant : $(grep -c 'erreur=0' journal_tests_avant.txt)/$(wc -l < journal_tests_avant.txt) sans erreur"
-echo "   apres : $(grep -c 'erreur=0' journal_tests_apres.txt)/$(wc -l < journal_tests_apres.txt) sans erreur"
+# meme moteur, mais backend EADK : le journal doit etre identique a l'ANCIEN
+# chemin direct (captures UI identiques, y compris les lignes R de l'EADK).
+ld.lld -Ttext=0x10000 -e _start crt_test.o harnais_tests.o rose_app5.o \
+  runtime_app5.o runtime_valeurs5.o hal_eadk.o stub_eadk_hal.o replay_eadk.o \
+  -o tests_apres_eadk.elf
+qemu-arm-static ./tests_apres_eadk.elf > journal_tests_apres_eadk.txt
+echo "   avant     : $(grep -c 'erreur=0' journal_tests_avant.txt)/$(wc -l < journal_tests_avant.txt) sans erreur"
+echo "   apres     : $(grep -c 'erreur=0' journal_tests_apres.txt)/$(wc -l < journal_tests_apres.txt) sans erreur"
+echo "   apres EADK: $(grep -c 'erreur=0' journal_tests_apres_eadk.txt)/$(wc -l < journal_tests_apres_eadk.txt) sans erreur"
 if diff -u journal_tests_avant.txt journal_tests_apres.txt; then
   echo "NON-REGRESSION OK : les $(wc -l < journal_tests_apres.txt) tests rendent exactement pareil"
 else
   echo "NON-REGRESSION ECHOUEE" >&2
+  exit 1
+fi
+if diff -u journal_tests_avant.txt journal_tests_apres_eadk.txt; then
+  echo "CAPTURES EADK OK : ancien chemin direct et nouveau chemin HAL identiques"
+else
+  echo "CAPTURES EADK DIFFERENTES" >&2
   exit 1
 fi
 

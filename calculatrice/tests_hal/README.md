@@ -29,10 +29,11 @@ NWL=/tmp/opencode/nwa/nwlink/bin/nwlink \
 Résultats attendus (mesurés le 13/12/2026) :
 
 ```
-PARITE OK : journaux identiques (b282b5c9423567b3bea44d9596153ab8)
-NON-REGRESSION OK : les 27 tests rendent exactement pareil
+PARITE OK : journaux identiques (e9473cce571865f38b7e8812b62a2e0c)
+NON-REGRESSION OK : les 36 tests rendent exactement pareil
+CAPTURES EADK OK : ancien chemin direct et nouveau chemin HAL identiques
 nom : Mini Rose HAL
-.nwa 62492 o, .bin 38840 o
+.nwa 62764 o, .bin 38884 o
 ```
 
 ## Fichiers

@@ -84,6 +84,10 @@ valable pour `a` dans `[-512, 511]` et `b` dans `[0, 1023]`, ce qui couvre un
 écran 320×240 avec des coordonnées négatives (rognage). Deux couleurs tiennent
 dans un entier : `fg + bg * 65536`.
 
+La HAL ne reçoit que des entiers ORDINAIRES : le moteur désétiquette ses
+valeurs avant l'appel avec `rc_brut(v) = v >> 1` (`runtime_app5.c`), car
+l'encodage étiqueté est une affaire de runtime, pas de matériel.
+
 Le côté C de confort (`hal_rect`, `hal_glyphe`, `hal_texte`) n'est pas appelable
 depuis Rose (4 ou 5 arguments) ; il est réservé aux fichiers C (`ui6.c`, runtimes).
 
@@ -150,10 +154,10 @@ Le pilote exerce :
 Résultat mesuré :
 
 ```
-PARITE OK : journaux identiques (b282b5c9423567b3bea44d9596153ab8)
+PARITE OK : journaux identiques (e9473cce571865f38b7e8812b62a2e0c)
 ```
 
-211 lignes de journal, identiques à l'octet près.
+217 lignes de journal, identiques à l'octet près.
 
 ### Non-régression des tests de référence
 
@@ -172,6 +176,19 @@ volontairement : `boucle_infinie` (budget, erreur 4), `eval_profonde`
 (profondeur, 7), `non_div` (division par zéro, 2), `recursion` (16 cadres, 5).
 Ils rendent la même erreur avant et après.
 
+Le banc rejoue aussi deux scripts de dessin et lie le moteur d'après à
+`hal_eadk.c` + EADK simulée, pour comparer les **captures EADK** de l'ancien
+chemin direct (`rg_rect` → EADK) et du nouveau (`hal_rect3` → `hal_eadk.c` →
+EADK) :
+
+```
+CAPTURES EADK OK : ancien chemin direct et nouveau chemin HAL identiques
+```
+
+C'est la preuve « captures UI identiques » au niveau des primitives que
+`ui6.c` utilise (rectangles et texte) ; l'écran de l'UI elle-même n'est pas
+rejoué ici puisque `ui6.c` n'est pas porté (§7).
+
 ### `.nwa` NumWorks du backend EADK
 
 Le banc construit une app réelle `Mini Rose HAL` :
@@ -180,7 +197,7 @@ hal_eadk_device.o + icon.o`, liée par `nwlink` contre la **vraie** EADK.
 
 ```
 nom : Mini Rose HAL
-.nwa 62492 o, .bin 38840 o
+.nwa 62764 o, .bin 38884 o
 ```
 
 `nwlink nwa-name`, `nwa-bin` et `nwa-elf` passent : le format est valide, avec

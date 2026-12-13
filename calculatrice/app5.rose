@@ -907,5 +907,7 @@ fn paquet(x: entier, y: entier) -> entier {
 }
 
 fn dessine_rect(x: entier, y: entier, largeur: entier, hauteur: entier, couleur: entier) -> entier {
-  retour hal_rect3(paquet(x, y), paquet(largeur, hauteur), couleur)
+  # rc_brut : la HAL ne recoit que des entiers ordinaires (elle ignore tout
+  # de l'encodage etiquete du moteur).
+  retour hal_rect3(rc_brut(paquet(x, y)), rc_brut(paquet(largeur, hauteur)), rc_brut(couleur))
 }
