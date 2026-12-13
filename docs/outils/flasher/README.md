@@ -94,6 +94,14 @@ passe à la liaison comme `--external-data` de `nwlink` :
   section : les données ne sont **pas** installées. La page le détecte
   (`contientDonnees`) et refuse l'installation plutôt que de laisser croire
   que le script est embarqué.
+- **Rose Studio ne lit pas encore `eadk_external_data`** : un script peut être
+  chargé/édité/exporté dans la page, mais il est éliminé à la liaison et la
+  page l'affiche clairement (et refuse l'installation avec un message). Il
+  deviendra utile quand l'app lira `eadk_external_data` /
+  `eadk_external_data_size`.
+- Parcours : bouton stylé AJOUTER UN SCRIPT .ROSE (sélecteur natif masqué),
+  un ou plusieurs fichiers, liste des scripts, éditeur, EMBARQUER / EXPORTER
+  / RETIRER.
 
 ## Lot multi-scripts (`ROSEPK01`)
 
