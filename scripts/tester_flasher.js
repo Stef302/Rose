@@ -19,6 +19,7 @@ const DOSSIER = path.join(RACINE, 'docs', 'outils', 'flasher');
 require(path.join(DOSSIER, 'js', 'wasm-toolchain.js'));
 require(path.join(DOSSIER, 'js', 'nwa-linker.js'));
 require(path.join(DOSSIER, 'js', 'dfu.js'));
+require(path.join(DOSSIER, 'js', 'catalogue.js'));
 const F = globalThis.RoseFlasher;
 
 let echecs = 0;
@@ -343,6 +344,59 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
       try { await dfu.open(); } catch (e) { msg = e.message; }
       ok('aucune interface de flash -> erreur claire', msg.includes('Aucune interface DFU'));
     }
+  }
+
+  console.log('── multi-apps et apps installées ──');
+  {
+    const placements = [];
+    const image = await F.buildExternalAppsImage(ctx,
+      [{ data: MINI, nom: 'Mini Rose' }, { data: STUDIO, nom: 'Rose Studio' }],
+      LAYOUT_DEFAUT, null, (pl) => placements.push(pl));
+    egal('2 placements rapportés', placements.length, 2);
+    egal('1re app à la base', [placements[0].nom, placements[0].adresse], ['Mini Rose', 0x90000000]);
+    egal('2e app après arrondi 64 K', [placements[1].nom, placements[1].adresse], ['Rose Studio', 0x90000000 + 65536]);
+    ok('tailles arrondies au secteur', placements.every((p) => p.tailleArrondie % 65536 === 0));
+
+    const lireImage = async (adresse, taille) => image.subarray(adresse - 0x90000000, adresse - 0x90000000 + taille);
+    const lues = await F.listerAppsInstallees(lireImage, 0x90000000, 0x90000000 + LAYOUT_DEFAUT.flashLength);
+    egal('apps relues dans l\'ordre', lues.map((a) => a.nom), ['Mini Rose', 'Rose Studio']);
+    // La taille relue est celle de l'en-tête d'app (.eadk_app_end), pas la
+    // longueur arrondie du binaire : on la compare aux en-têtes des binaires liés.
+    const studioLie = await F.linkApp(ctx, STUDIO, { ...LAYOUT_DEFAUT, flashStart: 0x90000000 + 65536, flashLength: LAYOUT_DEFAUT.flashLength - 65536 });
+    const tailleInfo = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(24, true);
+    egal('tailles relues = taille d\'en-tête', lues.map((a) => a.taille), [tailleInfo(await F.linkApp(ctx, MINI, LAYOUT_DEFAUT)), tailleInfo(studioLie)]);
+    egal('adresses relues', lues.map((a) => a.adresse), [placements[0].adresse, placements[1].adresse]);
+
+    const vide = await F.listerAppsInstallees(
+      async (adresse, taille) => new Uint8Array(taille).fill(0xFF), 0x90000000, 0x90000000 + 0x100000);
+    egal('région vide -> aucune app', vide, []);
+
+    const faux = new Uint8Array(32).fill(0);
+    faux.set([0xBA, 0xBE, 0xC0, 0xDE], 0);
+    faux.set([0xBA, 0xBE, 0xC0, 0xDE], 28);
+    new DataView(faux.buffer).setUint32(24, 0xFFFFFFF0, true);
+    const borne = await F.listerAppsInstallees(async (a, t) => (a === 0x90000000 ? faux : new Uint8Array(t)), 0x90000000, 0x90000000 + 0x100000);
+    egal('taille aberrante ignorée', borne, []);
+  }
+
+  console.log('── catalogue ──');
+  {
+    const cat = F.CATALOGUE || [];
+    ok('au moins 2 apps', cat.length >= 2);
+    const versionSite = fs.readFileSync(path.join(RACINE, 'docs', 'telechargements', 'VERSION'), 'utf8').trim();
+    for (const entree of cat) {
+      const fichier = path.join(DOSSIER, entree.fichier);
+      ok(entree.id + ' : fichier présent', fs.existsSync(fichier));
+      if (!fs.existsSync(fichier)) continue;
+      const bytes = fs.readFileSync(fichier);
+      egal(entree.id + ' : nom du .nwa = catalogue', F.appName(bytes), entree.nom);
+      egal(entree.id + ' : SHA-256', crypto.createHash('sha256').update(bytes).digest('hex'), entree.sha256);
+      egal(entree.id + ' : version = VERSION du site', entree.versionRose, versionSite);
+    }
+    const mini = cat.find((e) => e.id === 'mini-rose');
+    const studio = cat.find((e) => e.id === 'rose-studio');
+    ok('Mini Rose = moteur seul', mini && /moteur/i.test(mini.surtitre));
+    ok('Rose Studio = app complète', studio && /APP/i.test(studio.surtitre));
   }
 
   console.log('── dump hexadécimal ──');

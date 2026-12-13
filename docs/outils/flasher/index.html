@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Flasheur Rose — installer une app sur NumWorks</title>
-<meta name="description" content="Installe une application .nwa sur une calculatrice NumWorks depuis le navigateur, par WebUSB. Outil Rose, sans dépendance propriétaire.">
+<title>Flasheur Rose — installer des apps sur NumWorks</title>
+<meta name="description" content="Installe une ou plusieurs applications .nwa sur une calculatrice NumWorks depuis le navigateur, par WebUSB. Outil Rose, sans dépendance propriétaire.">
 <link rel="icon" type="image/svg+xml" href="../../assets/img/logorose.svg">
 <link rel="stylesheet" href="flasher.css">
 </head>
@@ -22,35 +22,49 @@
     <p class="overline">Outil · WebUSB · 100 % local</p>
     <h1>FLASHEUR<span class="point">.</span></h1>
     <p class="lead">
-      Installe une application <code>.nwa</code> sur ta calculatrice NumWorks directement
-      depuis le navigateur. Le fichier est lié et transféré sur ta machine : rien n'est
-      envoyé à un serveur. Aucune installation, aucun pilote.
+      Installe une ou plusieurs applications <code>.nwa</code> sur ta calculatrice
+      NumWorks directement depuis le navigateur. Les fichiers sont liés et
+      transférés sur ta machine : rien n'est envoyé à un serveur.
     </p>
     <ul class="badges">
-      <li class="badge">MINI ROSE INCLUS</li>
+      <li class="badge">CATALOGUE ROSE</li>
+      <li class="badge">MULTI-APPS</li>
       <li class="badge">DFU STM32</li>
       <li class="badge">CHROME / EDGE</li>
     </ul>
   </section>
 
-  <!-- 01 ─ choisir l'app -->
+  <!-- ── CATALOGUE ── -->
+  <section class="etape catalogue" id="etape-catalogue">
+    <div class="etape-tete">
+      <span class="etape-num">★</span>
+      <h2>Applications Rose</h2>
+      <span class="sous-titre">catalogue · installation directe</span>
+    </div>
+    <p class="catalogue-intro">
+      Deux façons d'emporter Rose sur la calculatrice : le moteur seul, ou toute
+      l'application autour. Ajoute-les à la file d'installation en un clic.
+    </p>
+    <div class="catalogue-grille" id="catalogue-grille">
+      <div class="carte-app chargement">Chargement du catalogue…</div>
+    </div>
+  </section>
+
+  <!-- 01 ─ choisir les apps -->
   <section class="etape" id="etape-app">
     <div class="etape-tete">
       <span class="etape-num">01</span>
-      <h2>Choisir l'application</h2>
-      <span class="sous-titre">fichier .nwa</span>
+      <h2>Choisir les applications</h2>
+      <span class="sous-titre">fichiers .nwa · plusieurs possibles</span>
     </div>
 
     <div class="zone-depot" id="zone-depot">
-      <button class="btn btn-rouge" id="btn-choisir-app" type="button">CHOISIR UN .NWA</button>
-      <p>ou dépose le fichier ici</p>
-      <input type="file" id="fichier-app" accept=".nwa,application/octet-stream" hidden>
+      <button class="btn btn-rouge" id="btn-choisir-app" type="button">AJOUTER DES .NWA</button>
+      <p>ou dépose les fichiers ici · plusieurs fichiers acceptés</p>
+      <input type="file" id="fichier-app" accept=".nwa,application/octet-stream" multiple hidden>
     </div>
 
-    <div class="apps-rapides">
-      <button class="puce" type="button" data-app="mini-rose" title="Mini Rose 8dd726f4 : à l'allumage, retour à l'accueil">MINI ROSE · sans reset</button>
-      <button class="puce" type="button" data-app="rose-studio">ROSE STUDIO</button>
-    </div>
+    <ul class="liste-apps" id="liste-apps" hidden></ul>
 
     <div class="apercu" id="apercu-app" hidden>
       <canvas id="icone-app" width="55" height="56"></canvas>
@@ -63,7 +77,7 @@
 
     <div class="donnees-app" id="bloc-donnees">
       <div class="donnees-tete">
-        <span class="donnees-titre">SCRIPTS .ROSE À EMBARQUER <span class="dim">(optionnel)</span></span>
+        <span class="donnees-titre">SCRIPTS .ROSE POUR <span class="vert" id="nom-app-scripts">CETTE APP</span> <span class="dim">(optionnel)</span></span>
         <span class="donnees-etat" id="etat-donnees">aucun script</span>
       </div>
       <p class="donnees-aide">
@@ -101,7 +115,19 @@
       <div class="info"><span>Firmware</span><b id="info-firmware">…</b></div>
       <div class="info"><span>Numéro de série</span><b id="info-serie">…</b></div>
       <div class="info"><span>Zone des apps externes</span><b id="info-zone">…</b></div>
-      <div class="info"><span>Espace libre</span><b class="vert" id="info-libre">…</b></div>
+      <div class="info"><span>Espace restant</span><b class="vert" id="info-libre">…</b></div>
+    </div>
+
+    <div class="installees" id="bloc-installees" hidden>
+      <div class="donnees-tete">
+        <span class="donnees-titre">APPS DÉJÀ INSTALLÉES</span>
+        <span class="donnees-etat" id="etat-installees"></span>
+      </div>
+      <ul class="liste-apps" id="liste-installees"></ul>
+      <div class="donnees-ligne">
+        <button class="puce" type="button" id="btn-relire-apps">RELIRE</button>
+        <button class="puce" type="button" id="btn-effacer-apps">SUPPRIMER TOUTES LES APPS</button>
+      </div>
     </div>
 
     <div class="dump-actions">
@@ -134,11 +160,15 @@
       <span class="sous-titre">écriture flash</span>
     </div>
 
+    <div class="recap" id="recap-install">
+      <div class="recap-tete">APPS À INSTALLER <span id="recap-total"></span></div>
+      <ul id="recap-liste"><li class="vide">Aucune application sélectionnée.</li></ul>
+    </div>
+
     <div class="avertissement">
-      <b>ATTENTION.</b> Cette opération <b>efface et remplace toutes les applications
-      externes</b> déjà installées sur la calculatrice (Mini Rose, Rose Studio, autres…).
-      Elle n'efface ni le firmware NumWorks ni tes données. Ne débranche pas la
-      calculatrice pendant le transfert.
+      <b>ATTENTION.</b> L'installation <b>efface et remplace toutes les applications
+      externes</b> déjà présentes sur la calculatrice. Elle n'efface ni le firmware
+      NumWorks ni tes données. Ne débranche pas la calculatrice pendant le transfert.
     </div>
 
     <label class="confirmation" for="chk-compris">
@@ -150,6 +180,11 @@
 
     <div class="progression"><div class="barre" id="barre"></div></div>
     <div class="progression-texte"><span id="etape-progression">En attente</span><span id="pct-progression">0 %</span></div>
+
+    <div class="recap" id="resultats-install" hidden>
+      <div class="recap-tete">RÉSULTAT</div>
+      <ul id="resultats-liste"></ul>
+    </div>
 
     <div class="terminal">
       <div class="term-bar"><span class="dot rouge"></span><span class="dot vert"></span><span class="dot blanc"></span><span>JOURNAL</span></div>
@@ -163,10 +198,10 @@
       <h3>Mode d'emploi</h3>
       <ul>
         <li>Branche la calculatrice en USB, allumée, écran « CALCULATOR IS CONNECTED ».</li>
-        <li>Choisis un <code>.nwa</code> (ou la puce Mini Rose).</li>
+        <li>Ajoute une ou plusieurs apps (catalogue, fichiers, glisser-déposer).</li>
         <li>Clique « Connecter », sélectionne la calculatrice dans la fenêtre du navigateur.</li>
         <li>Coche la confirmation, puis « Installer ».</li>
-        <li>Attends 100 % : l'app apparaît dans le menu d'accueil de la calculatrice.</li>
+        <li>Attends 100 % : les apps apparaissent dans le menu d'accueil.</li>
       </ul>
     </div>
     <div class="note">
@@ -185,18 +220,18 @@
             externes sont <code>const</code> en flash et l'app tourne en userland non
             privilégié. Les scripts ne sont écrits en flash que par ce flasheur à
             l'installation (brut, ou lot <code>ROSEPK01</code> multi-scripts) ; l'app
-            peut les <b>lister et les ouvrir en lecture seule</b> dans son éditeur, et
-            une modification ne tient qu'en RAM, perdue à la sortie.</li>
+            peut les <b>lister et les ouvrir en lecture seule</b>, une modification ne
+            tient qu'en RAM, perdue à la sortie.</li>
       </ul>
     </div>
     <div class="note">
       <h3>Comment ça marche</h3>
       <p>
-        Le <code>.nwa</code> est un ELF ARM relogeable. La page le lie avec le runtime EADK
-        et un script de link à la taille de la mémoire de ta calculatrice
-        (<code>ld.wasm</code>), puis le convertit en binaire plat (<code>objcopy.wasm</code>).
-        Le tout tourne dans ton navigateur ; le transfert passe par le protocole DFU
-        du firmware NumWorks.
+        Chaque <code>.nwa</code> est un ELF ARM relogeable. La page le lie avec le runtime
+        EADK et un script de link à la taille de la mémoire de ta calculatrice
+        (<code>ld.wasm</code>), puis convertit l'ensemble en binaire plat
+        (<code>objcopy.wasm</code>). Le tout tourne dans ton navigateur ; le transfert
+        passe par le protocole DFU du firmware NumWorks.
       </p>
     </div>
     <div class="note">
@@ -219,6 +254,7 @@
 <script src="js/wasm-toolchain.js"></script>
 <script src="js/nwa-linker.js"></script>
 <script src="js/dfu.js"></script>
+<script src="js/catalogue.js"></script>
 <script src="js/flasher.js"></script>
 </body>
 </html>
