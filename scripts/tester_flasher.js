@@ -394,6 +394,35 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
     egal('taille aberrante ignorée', borne, []);
   }
 
+  console.log('── liaisons indépendantes : même base RAM, pas d\'accumulation ──');
+  {
+    const layoutN0120 = {
+      flashStart: 0x90180000, flashLength: 0x270000,
+      ramStart: 0x240118a4, ramLength: 0x2575c, trampolineStart: 0x90020038,
+    };
+    const sorties = [];
+    for (let i = 0; i < 4; i++) sorties.push(await F.linkApp(ctx, STUDIO, layoutN0120));
+    egal('4 liaisons successives réussies', sorties.length, 4);
+    ok('4 binaires identiques (même base RAM pour chacune)',
+      sorties.every((b) => sha(b) === sha(sorties[0])));
+
+    const placements4 = [];
+    const image4 = await F.buildExternalAppsImage(ctx,
+      Array.from({ length: 4 }, (_, i) => ({ data: STUDIO, nom: 'Rose Studio ' + (i + 1) })),
+      layoutN0120, null, (pl) => placements4.push(pl));
+    egal('4 apps placées dans l\'ordre', placements4.map((p) => p.nom),
+      ['Rose Studio 1', 'Rose Studio 2', 'Rose Studio 3', 'Rose Studio 4']);
+    egal('image = 4 apps alignées + secteur de fin', image4.length,
+      4 * placements4[0].tailleArrondie + 65536);
+
+    // L'app dépasse la RAM : message clair au lieu de l'erreur brute de ld.
+    let message = '';
+    try { await F.linkApp(ctx, STUDIO, { ...layoutN0120, ramLength: 4096 }); }
+    catch (e) { message = e.message; }
+    ok('dépassement de RAM expliqué', message.includes('RAM réservée aux apps externes'));
+    ok('message plus lisible que ld', !message.includes('cannot move location counter'));
+  }
+
   console.log('── catalogue ──');
   {
     const cat = F.CATALOGUE || [];

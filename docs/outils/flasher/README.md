@@ -39,6 +39,9 @@ le navigateur.
 - La file accepte plusieurs `.nwa` (sélection multiple, glisser-déposer,
   catalogue). Chaque app a son propre script `.rose` optionnel, édité quand
   elle est sélectionnée dans la file.
+- Chaque app est liée **indépendamment** avec la même base RAM (aucune
+  accumulation d'une app à l'autre) ; si une app dépasse la RAM réservée aux
+  apps externes, l'erreur le dit clairement au lieu de l'erreur brute de `ld`.
 - L'installation écrit les apps à la suite dans la zone externe, dans l'ordre
   de la file. Comme `nwlink install-nwa a.nwa b.nwa`, elle **remplace** les
   apps installées : l'image commence à `externalAppsFlashStart` et un secteur
