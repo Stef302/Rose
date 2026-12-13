@@ -1,0 +1,11 @@
+structure Point {
+  x: entier,
+  y: entier
+}
+
+$p = Point { x: 3, y: 4 }
+>> $p.x
+>> $p.y
+$p.x = 10
+>> $p.x
+>> $p.y

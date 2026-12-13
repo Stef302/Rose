@@ -1,0 +1,12 @@
+# API tas_* directe (unsafe) : aucune syntaxe nouvelle, seulement les
+# primitives mémoire.
+$p = tas_allouer(4)
+tas_case_ecrire($p, 0, 11)
+tas_case_ecrire($p, 1, 22)
+>> tas_case_lire($p, 0)
+>> tas_case_lire($p, 1)
+tas_ecrire($p, 33)
+>> tas_lire($p)
+>> $p == $p
+>> $p + 1 == $p
+>> tas_lire(tas_allouer(1))

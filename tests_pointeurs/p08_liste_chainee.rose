@@ -1,0 +1,12 @@
+structure Noeud {
+  valeur: entier,
+  suivant: pointeur<Noeud>
+}
+
+$n2 = Noeud { valeur: 2, suivant: 0 }
+$n1 = Noeud { valeur: 1, suivant: $n2 }
+>> $n1.valeur
+>> $n1.suivant.valeur
+$n1.suivant.valeur = 20
+>> $n2.valeur
+>> $n1.suivant == $n2

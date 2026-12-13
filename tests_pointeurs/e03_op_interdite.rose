@@ -1,0 +1,6 @@
+structure Point {
+  x: entier
+}
+
+$p = Point { x: 1 }
+>> $p * 2

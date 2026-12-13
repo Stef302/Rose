@@ -1,0 +1,21 @@
+# tableau de structures dans un bloc alloué à la main
+structure Point {
+  x: entier,
+  y: entier
+}
+
+fn essai($bloc: pointeur<Point>) -> entier {
+  $p = $bloc
+  $p.x = 1
+  $p.y = 2
+  $q = $p + 1
+  $q.x = 3
+  $q.y = 4
+  >> $p.x
+  >> $q.x
+  >> $q - $p
+  >> tas_case_lire($bloc, 2)
+  retour 0
+}
+
+essai(tas_allouer(4))
