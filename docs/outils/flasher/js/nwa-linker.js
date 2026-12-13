@@ -164,20 +164,27 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
   /* Image complète de la zone « apps externes » : apps liées à la suite,
    * chacune alignée sur 64 Kio et remplie de 0xFF, puis un secteur vide de
    * plus (marqueur de fin) - comportement identique à nwlink. */
-  async function buildExternalAppsImage(ctx, apps, layout, onProgress) {
+  async function buildExternalAppsImage(ctx, apps, layout, onProgress, onApp) {
     let image = new Uint8Array(0);
     let cursor = layout.flashStart;
     const end = layout.flashStart + layout.flashLength;
     for (let i = 0; i < apps.length; i++) {
       const app = apps[i];
-      if (cursor >= end) throw new Error('La zone des apps externes est pleine.');
-      const bin = await linkApp(ctx, app.data, {
-        flashStart: cursor,
-        flashLength: end - cursor,
-        ramStart: layout.ramStart,
-        ramLength: layout.ramLength,
-        trampolineStart: layout.trampolineStart,
-      }, { externalData: app.externalData });
+      const nom = app.nom || ('app ' + (i + 1));
+      if (cursor >= end) throw new Error('La zone des apps externes est pleine avant ' + nom + '.');
+      let bin;
+      try {
+        bin = await linkApp(ctx, app.data, {
+          flashStart: cursor,
+          flashLength: end - cursor,
+          ramStart: layout.ramStart,
+          ramLength: layout.ramLength,
+          trampolineStart: layout.trampolineStart,
+        }, { externalData: app.externalData });
+      } catch (e) {
+        throw new Error(nom + ' : ' + (e && e.message ? e.message : e));
+      }
+      const adresse = cursor;
       image = concat(image, bin);
       cursor += bin.length;
       const rem = bin.length % AppSectorSize;
@@ -186,10 +193,44 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
         image = concat(image, pad);
         cursor += pad.length;
       }
+      if (onApp) onApp({ index: i, nom, adresse, taille: bin.length, tailleArrondie: cursor - adresse });
       if (onProgress) onProgress((i + 1) / apps.length);
     }
     if (cursor < end) image = concat(image, new Uint8Array(AppSectorSize).fill(0xFF));
     return image;
+  }
+
+  /* Lit la liste des apps installées à partir d'un lecteur de flash
+   * `lire(adresse, taille) -> Uint8Array`. Format de l'en-tête d'app
+   * (script de link, 8 × uint32) :
+   *   0 magie 0xDEC0BEBA | 4 niveau API | 8 offset nom | 12 taille icône
+   *   16 offset icône | 20 offset entrée | 24 taille app | 28 magie
+   */
+  const APP_INFO_MAGIC = new Uint8Array([0xBA, 0xBE, 0xC0, 0xDE]);
+
+  async function listerAppsInstallees(lire, debut, fin) {
+    const apps = [];
+    let cursor = debut;
+    while (cursor + 32 <= fin && apps.length < 64) {
+      let entete;
+      try { entete = await lire(cursor, 32); } catch (e) { break; }
+      if (!entete || entete.length < 32) break;
+      if (!startsWithBytes(entete, APP_INFO_MAGIC) || !endsWithBytes(entete, APP_INFO_MAGIC)) break;
+      const dv = new DataView(entete.buffer, entete.byteOffset, entete.byteLength);
+      const nomOff = dv.getUint32(8, true);
+      const appSize = dv.getUint32(24, true);
+      if (!appSize || appSize > fin - cursor) break;
+      let nom = '';
+      try {
+        const brut = await lire(cursor + nomOff, 64);
+        let end = 0;
+        while (end < brut.length && brut[end]) end++;
+        nom = new TextDecoder().decode(brut.subarray(0, end));
+      } catch (e) { /* nom optionnel */ }
+      apps.push({ adresse: cursor, nom, taille: appSize });
+      cursor += Math.max(AppSectorSize, Math.ceil(appSize / AppSectorSize) * AppSectorSize);
+    }
+    return apps;
   }
 
   function concat(a, b) {
@@ -401,6 +442,7 @@ ASSERT(SIZEOF(.rodata.eadk_app_icon) > 0, "Missing app icon. Please define a .ro
   root.RoseFlasher.linkerScript = linkerScript;
   root.RoseFlasher.linkApp = linkApp;
   root.RoseFlasher.buildExternalAppsImage = buildExternalAppsImage;
+  root.RoseFlasher.listerAppsInstallees = listerAppsInstallees;
   root.RoseFlasher.elfSections = elfSections;
   root.RoseFlasher.appName = appName;
   root.RoseFlasher.appIcon = appIcon;
