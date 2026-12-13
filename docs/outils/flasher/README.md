@@ -9,7 +9,8 @@ le navigateur.
 - Binaires : `toolchain/` (binutils wasm + runtime EADK, licences dans
   `toolchain/LICENCES.md`)
 - App proposée en un clic : `apps/rose-studio.nwa` (Rose Studio définitive,
-  copie de `calculatrice/icones/v3plus_noire.nwa`, SHA-256 `a6032764…`)
+  base V3+ reconstruite depuis `calculatrice/ui6_v3plus.c` avec la lecture des
+  scripts embarqués, icône tuile noire, SHA-256 `195b0f37…`)
 
 ## Ce que fait la page
 
@@ -48,11 +49,10 @@ le navigateur.
 
 ## Catalogue
 
-Les entrées sont dans `js/catalogue.js` : `CATALOGUE` (Mini Rose et Rose
-Studio, cette dernière pointant sur la version définitive
-`apps/variantes/v3plus_noire.nwa`) et `VARIANTES` (les 7 variantes d'icônes,
-même app complète, affichées dans une galerie séparée). Chaque entrée porte
-nom, surtitre, description, fichier `.nwa`, version Rose et SHA-256. La page charge chaque `.nwa` pour
+Les entrées sont dans `js/catalogue.js` : `CATALOGUE` (Rose Studio, la
+version définitive ci-dessus : base V3+, icône tuile noire, lecture des
+scripts embarqués). Chaque entrée porte nom, surtitre, description, fichier
+`.nwa`, version Rose et SHA-256. La page charge chaque `.nwa` pour
 afficher son icône réelle et sa taille. Les versions affichées sont la version
 Rose du site (`docs/telechargements/VERSION`) et les 8 premiers caractères du
 SHA-256 ; les tests Node vérifient que fichiers, noms et empreintes
