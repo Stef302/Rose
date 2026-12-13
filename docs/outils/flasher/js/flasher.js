@@ -403,6 +403,38 @@
     }
   }
 
+  /* ───────────────────────── dump mémoire ───────────────────────── */
+
+  async function dumpMemoire() {
+    const infos = etat.infos, dfu = etat.dfu;
+    if (!infos || !dfu) return;
+    await occupe(async () => {
+      const lignes = [];
+      const section = (titre, base, data) => {
+        lignes.push('=== ' + titre + ' @ ' + hex(base) + ' (' + data.length + ' o)');
+        lignes.push(...F.hexdump(base, data));
+      };
+      for (const seg of infos.memoryLayout) {
+        const n = Math.min(128, seg.size);
+        try { section('segment DFU', seg.address, await dfu.upload(seg.address, n)); }
+        catch (e) { lignes.push('=== segment @ ' + hex(seg.address) + ' : ÉCHEC ' + (e && e.message ? e.message : e)); }
+      }
+      if (infos.model.RAMAddressStart >= 0) {
+        try { section('RAM (slot info)', infos.model.RAMAddressStart, await dfu.upload(infos.model.RAMAddressStart, 64, undefined, 1)); }
+        catch (e) { lignes.push('=== RAM @ ' + hex(infos.model.RAMAddressStart) + ' : ÉCHEC ' + (e && e.message ? e.message : e)); }
+      }
+      // Lectures hors carte (en-têtes canoniques) : disent si le firmware
+      // accepte les adresses non listées dans la carte DFU.
+      for (const adresse of [0x90000000, 0x90020000, 0x90420000]) {
+        try { section('hors carte', adresse, await dfu.upload(adresse, 64)); }
+        catch (e) { lignes.push('=== hors carte @ ' + hex(adresse) + ' : ÉCHEC ' + (e && e.message ? e.message : e)); }
+      }
+      $('dump').textContent = lignes.join('\n');
+      $('bloc-dump').hidden = false;
+      journal('Dump mémoire prêt : ' + lignes.length + ' lignes. Copie-le et envoie-le.', 'ok');
+    });
+  }
+
   /* ───────────────────────── installation ───────────────────────── */
 
   async function installer() {
@@ -473,6 +505,7 @@
     const pret = !!(app && app.binaire && etat.dfu && etat.infos && $('chk-compris').checked);
     $('btn-installer').disabled = !(pret && !etat.occupe);
     $('btn-connecter').disabled = etat.occupe;
+    $('btn-dump').disabled = !(etat.dfu && etat.infos) || etat.occupe;
     $('btn-choisir-app').disabled = etat.occupe;
     $('chk-compris').disabled = etat.occupe;
     $('btn-installer').textContent = etat.occupe && etat.dfu ? 'INSTALLATION EN COURS…' : 'INSTALLER SUR LA CALCULATRICE';
@@ -611,6 +644,17 @@
     });
 
     $('btn-connecter').addEventListener('click', connecter);
+    $('btn-dump').addEventListener('click', () => {
+      dumpMemoire().catch((e) => journal('Dump impossible : ' + (e && e.message ? e.message : e), 'ko'));
+    });
+    $('btn-copier-dump').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText($('dump').textContent);
+        journal('Dump copié dans le presse-papier.', 'ok');
+      } catch (e) {
+        journal('Copie impossible : ' + e.message + ' (sélectionne le texte à la main).', 'ko');
+      }
+    });
     $('chk-compris').addEventListener('change', rafraichir);
     $('btn-installer').addEventListener('click', installer);
     rafraichir();

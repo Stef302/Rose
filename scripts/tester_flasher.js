@@ -60,10 +60,10 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
 
   console.log('── slot info / en-tête userland ──');
   const slot = new Uint8Array(16);
-  slot.set(F.magic('BADD0BEE'), 0);
+  slot.set(F.magic('BADBEEEF'), 0);
   new DataView(slot.buffer).setUint32(4, 0x08020000, true);
   new DataView(slot.buffer).setUint32(8, 0x08030000, true);
-  slot.set(F.magic('BADD0BEE'), 12);
+  slot.set(F.magic('BADBEEEF'), 12);
   egal('slot info', F.parseSlotInfo(slot), { kernelHeaderAddress: 0x08020000, userlandHeaderAddress: 0x08030000 });
   ok('slot info corrompue refusée', F.parseSlotInfo(slot.subarray(0, 15)) === null);
 
@@ -86,6 +86,45 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
   egal('région apps flash', [info.externalAppsFlashStart, info.externalAppsFlashEnd], [0x90000000, 0x90800000]);
   egal('région apps RAM', [info.externalAppsRamStart, info.externalAppsRamEnd], [0x24020000, 0x24040000]);
   egal('trampoline = base + 44 + 4 + 8', 0x08030000 + p + 4 + 8, 0x08030038);
+
+  console.log('── en-têtes réels du firmware 26.4.2 (N0120, extraits du .dfu) ──');
+  {
+    const slotReel = new Uint8Array(16);
+    slotReel.set(F.magic('BADBEEEF'), 0);
+    new DataView(slotReel.buffer).setUint32(4, 0x90000008, true);
+    new DataView(slotReel.buffer).setUint32(8, 0x90020000, true);
+    slotReel.set(F.magic('BADBEEEF'), 12);
+    egal('slot info 26.4.2', F.parseSlotInfo(slotReel), { kernelHeaderAddress: 0x90000008, userlandHeaderAddress: 0x90020000 });
+
+    const KERNEL_26_4_2 = new Uint8Array([
+      0xf0, 0x0d, 0xc0, 0xde, 0x32, 0x36, 0x2e, 0x34, 0x2e, 0x32, 0x00, 0x00,
+      0x65, 0x34, 0x38, 0x36, 0x39, 0x65, 0x63, 0x00, 0xf0, 0x0d, 0xc0, 0xde,
+    ]);
+    const USERLAND_26_4_2 = new Uint8Array([
+      0xfe, 0xed, 0xc0, 0xde, 0x32, 0x36, 0x2e, 0x34, 0x2e, 0x32, 0x00, 0x00,
+      0x7c, 0x65, 0x00, 0x24, 0x00, 0xa8, 0x00, 0x00, 0x00, 0x00, 0x18, 0x90,
+      0x00, 0x00, 0x3f, 0x90, 0xa4, 0x18, 0x01, 0x24, 0x00, 0x70, 0x03, 0x24,
+      0x00, 0x00, 0x3f, 0x90, 0x00, 0x04, 0x3f, 0x90, 0xfe, 0xed, 0xc0, 0xde,
+    ]);
+    // Carte mémoire exacte du journal utilisateur : QSPI puis slot B.
+    const layoutN0120 = F.parseMemoryLayout('External Flash/0x90030000/61*64Kg,64*64Kg');
+    const dfu = new F.DfuDevice({});
+    dfu.interfaceNumber = 0;
+    dfu.alternateSetting = 0;
+    dfu.upload = async (adresse, taille) => {
+      if (adresse === 0x24000000) return slotReel;
+      if (adresse === 0x90000008) return KERNEL_26_4_2;
+      if (adresse === 0x90020000) return USERLAND_26_4_2;
+      return new Uint8Array(taille).fill(0xFF);
+    };
+    const fw = await dfu.uploadHeader(layoutN0120, F.MODELS.N0120);
+    egal('version lue', fw.version, '26.4.2');
+    egal('zone apps flash', [fw.externalAppsFlashStart, fw.externalAppsFlashEnd], [0x90180000, 0x903F0000]);
+    egal('zone apps RAM', [fw.externalAppsRamStart, fw.externalAppsRamEnd], [0x240118a4, 0x24037000]);
+    egal('trampoline = en-tête + 56', fw.trampolineAddress, 0x90020038);
+    ok('zone apps couverte par le segment QSPI', F.zoneAppsCouverte(layoutN0120, fw));
+    ok('1er segment = slot actif (apps 0x90180000 < 0x90400000)', fw.externalAppsFlashStart < 0x90400000);
+  }
 
   console.log('── nom et icône de l\'app (.nwa) ──');
   egal('nom Mini Rose', F.appName(MINI), 'Mini Rose');
@@ -304,6 +343,15 @@ const LAYOUT_N0120 = { flashStart: 0x903F0000, flashLength: 0x400000, ramStart: 
       try { await dfu.open(); } catch (e) { msg = e.message; }
       ok('aucune interface de flash -> erreur claire', msg.includes('Aucune interface DFU'));
     }
+  }
+
+  console.log('── dump hexadécimal ──');
+  {
+    const d = F.hexdump(0x90030000, new Uint8Array([0xfe, 0xed, 0xc0, 0xde, 0x41, 0x42]));
+    egal('une ligne pour 6 octets', d.length, 1);
+    ok('adresse en tête', d[0].startsWith('0x90030000  fe ed c0 de 41 42'));
+    ok('ascii en fin de ligne', d[0].endsWith('..AB'));
+    egal('deux lignes pour 17 octets', F.hexdump(0, new Uint8Array(17)).length, 2);
   }
 
   console.log('── détection de modèle ──');
