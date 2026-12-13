@@ -140,4 +140,13 @@ eadk_event_arcsine     142
 eadk_event_arccosine   143
 eadk_event_arctangent  144
 
-# sentinelles : la fin du flux est traitee par le backend (255).
+# accueil / marche-arret (valeurs de l'enumeration eadk_key_t, aussi
+# utilisees comme evenements par le noyau : ui6.c les traite)
+eadk_key_home    16
+eadk_key_on_off  17
+
+# delai expire (EV_IDLE de ui6.c) : aucun evenement
+223  0
+
+# fin de scenario de rejeu : toujours EN DERNIER (la boucle s'y arrete)
+0xFFFC  255

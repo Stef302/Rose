@@ -29,7 +29,7 @@ NWL=/tmp/opencode/nwa/nwlink/bin/nwlink \
 Résultats attendus (mesurés le 13/12/2026) :
 
 ```
-PARITE OK : journaux identiques (e9473cce571865f38b7e8812b62a2e0c)
+PARITE OK : journaux identiques (ff63be2b53035bfe0062e1298993d3d6)
 NON-REGRESSION OK : les 36 tests rendent exactement pareil
 CAPTURES EADK OK : ancien chemin direct et nouveau chemin HAL identiques
 nom : Mini Rose HAL
@@ -45,7 +45,7 @@ nom : Mini Rose HAL
 | `stub_eadk_hal.c` | EADK simulée sous qemu (capture `R`/`S`, temps, données externes) |
 | `nwa_main.c` | `main` d'une app `.nwa` minimale qui exerce la HAL sur l'appareil |
 | `crt_test.c` | entrée Linux minimale pour `qemu-arm-static` |
-| `outils/evenements.txt` | table unique des 124 événements (EADK ↔ code neutre) |
+| `outils/evenements.txt` | table unique des 128 événements (EADK ↔ code neutre) |
 | `outils/gen_replay.py` | en tire `replay_eadk.c` et `replay_hote.c` |
 | `outils/gen_tests.py` | embarque les scripts de tests en en-tête C |
 | `outils/rir_litteral.py`, `outils/gen_s.py`, `outils/pilote_arm.rose` | chaîne RIR → Thumb → objet ARM |
