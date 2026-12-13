@@ -23,8 +23,8 @@
       nom: 'Rose Studio',
       fichier: 'apps/rose-studio.nwa',
       versionRose: '0.1.98',
-      sha256: '8ed82d04e34eb46f39e4cd1495099f96fab684fcb3ebde4303876e9439a0d1a7',
-      taille: 99636,
+      sha256: '046fc6e62f4952e801b256c936634ae14e963394d5d6f2938a17e31828ebc4b3',
+      taille: 101144,
     },
     // CATALOGUE:FIN
   ];
