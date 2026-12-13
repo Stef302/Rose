@@ -3,8 +3,8 @@
 Seule la variante définitive est conservée : `v3plus_noire.nwa`, qui s'affiche
 sous le nom **Rose Studio** (tuile noire + rose officielle, base V3+).
 
-- taille : 87 516 o
-- sha256 : `195b0f3782f9fe279d5b0fc607ffa99c80ef839b5ba7d77016479040c548e5b9`
+- taille : 87 496 o
+- sha256 : `e2637522dd7ecf5020aeb510b882785b12941ea265b6d473eb904a767faf9bc0`
 - icône : tuile noire, rose officielle (`docs/assets/img/logorose.svg`)
 - contenu : base V3+ (`calculatrice/ui6_v3plus.c`) reconstruite avec la
   lecture des scripts embarqués (`eadk_external_data`, lot `ROSEPK01`)
