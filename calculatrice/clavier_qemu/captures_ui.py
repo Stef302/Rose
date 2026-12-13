@@ -19,10 +19,12 @@ R = os.path.abspath(os.path.join(ICI, '..', '..'))
 S = '/tmp/opencode/studio_final'
 CRT = '/tmp/opencode/phase2/crt_cap.o'
 EADK = '/tmp/opencode/nwa/epsilon/epsilon/eadk/include/eadk'
-BASE = subprocess.run(['git', '-C', R, 'rev-parse',
-                       subprocess.run(['git', '-C', R, 'log', '--format=%H', '-1', '--',
-                                       'calculatrice/hal.rose'],
-                                      capture_output=True, text=True).stdout.strip() + '^'],
+# reference = commit qui precede l'INTRODUCTION de hal.rose (premier commit
+# qui l'a touche) : stable meme quand d'autres commits HAL arrivent.
+_PREMIER = subprocess.run(['git', '-C', R, 'log', '--reverse', '--format=%H', '--',
+                           'calculatrice/hal.rose'],
+                          capture_output=True, text=True).stdout.split()[0]
+BASE = subprocess.run(['git', '-C', R, 'rev-parse', _PREMIER + '^'],
                       capture_output=True, text=True).stdout.strip()
 
 from test_clavier import NOM  # table eadk_event_* -> code
