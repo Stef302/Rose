@@ -29,6 +29,8 @@ extern const int k_nreplay;
  * d'ou le facteur 2 sur les paquets et les couleurs. */
 int rg_efface(int c);
 int rg_rect(int a, int b, int c);
+int rg_cercle(int a, int r, int c);
+int rg_ligne(int a, int b, int c);
 
 #ifdef HAL_HOTE
 void hal_hote_pose_donnees(const unsigned char *d, int n);
@@ -107,6 +109,8 @@ void main(void) {
   hal_glyphe(7, 15, 'A', 0x07E0, 0x0000);
   rg_efface(0);
   rg_rect(2 * hal_paquet(50, 60), 2 * hal_paquet(4, 6), 2 * 0x07E0);
+  rg_cercle(2 * hal_paquet(100, 100), 2 * 10, 2 * 0xF800);
+  rg_ligne(2 * hal_paquet(0, 0), 2 * hal_paquet(50, 30), 2 * 0x001F);
 
   /* --- clavier : tout le rejeu, jusqu'a la sentinelle 255 -------------- */
   for (;;) {

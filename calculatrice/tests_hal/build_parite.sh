@@ -95,9 +95,13 @@ echo "== 7. non-regression : les tests de reference (calculatrice/tests/*.rose)"
 python3 "$OUTILS/gen_tests.py" "$R/calculatrice/tests" tests_sources.h
 clang $CF -I. -c "$R/calculatrice/tests_hal/harnais_tests.c" -o harnais_tests.o
 mkdir -p avant
-git -C "$R" show HEAD:calculatrice/app5.rose > avant/app5.rose
-git -C "$R" show HEAD:calculatrice/externes_calc5.rose > avant/externes_calc5.rose
-git -C "$R" show HEAD:calculatrice/calculatrice_runtime_graph6.c > avant/graph6.c
+# reference AVANT la HAL : le commit qui precede l'introduction de hal.rose
+# (stable meme si d'autres commits arrivent ensuite).
+BASE=$(git -C "$R" rev-parse "$(git -C "$R" log --format=%H -1 -- calculatrice/hal.rose)^")
+echo "   reference : $BASE"
+git -C "$R" show "$BASE:calculatrice/app5.rose" > avant/app5.rose
+git -C "$R" show "$BASE:calculatrice/externes_calc5.rose" > avant/externes_calc5.rose
+git -C "$R" show "$BASE:calculatrice/calculatrice_runtime_graph6.c" > avant/graph6.c
 cat avant/app5.rose avant/externes_calc5.rose > avant/moteur.rose
 "$FIX" rir avant/moteur.rose > avant/moteur.rir
 python3 "$OUTILS/rir_litteral.py" avant/moteur.rir avant/moteur_rir.rose
@@ -123,4 +127,36 @@ if diff -u journal_tests_avant.txt journal_tests_apres.txt; then
 else
   echo "NON-REGRESSION ECHOUEE" >&2
   exit 1
+fi
+
+echo "== 8. .nwa NumWorks du backend EADK (format valide par nwlink)"
+NWL=${NWL:-/tmp/opencode/nwa/nwlink/bin/nwlink}
+if [ -e "$NWL" ] && command -v node >/dev/null 2>&1; then
+  # icone 55x56 generee (aucun binaire dans le depot)
+  python3 - "$W/icon.png" <<'PY'
+import struct, sys, zlib
+w, h = 55, 56
+raw = b"".join(b"\x00" + bytes([200, 30, 60]) * w for _ in range(h))
+def bloc(t, d):
+    c = struct.pack(">I", len(d)) + t + d
+    return c + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+png = (b"\x89PNG\r\n\x1a\n" + bloc(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+       + bloc(b"IDAT", zlib.compress(raw)) + bloc(b"IEND", b""))
+open(sys.argv[1], "wb").write(png)
+PY
+  # PLATFORM_DEVICE=1 : la vraie EADK (eadk_timing_millis est une fonction)
+  clang $CF -DPLATFORM_DEVICE=1 -I"$EADK_INC" -c "$R/calculatrice/tests_hal/nwa_main.c" -o nwa_main.o
+  clang $CF -DPLATFORM_DEVICE=1 -I"$EADK_INC" -c "$R/calculatrice/hal_eadk.c" -o hal_eadk_device.o
+  node "$NWL" png-icon-o icon.png icon.o
+  ld.lld -r nwa_main.o rose_app5.o runtime_app5.o runtime_valeurs5.o hal_eadk_device.o icon.o \
+    -o mini_rose_hal.nwa
+  echo "   nom : $(node "$NWL" nwa-name mini_rose_hal.nwa)"
+  # donnees externes : le backend EADK expose eadk_external_data (stockage
+  # en lecture du contrat HAL) ; nwlink exige donc un fichier de donnees.
+  printf 'HAL!' > donnees.bin
+  node "$NWL" nwa-bin mini_rose_hal.nwa mini_rose_hal.bin --external-data donnees.bin
+  node "$NWL" nwa-elf mini_rose_hal.nwa mini_rose_hal.elf --external-data donnees.bin
+  echo "   .nwa $(stat -c%s mini_rose_hal.nwa) o, .bin $(stat -c%s mini_rose_hal.bin) o"
+else
+  echo "   nwlink ou node absent : .nwa non construit (parite et tests deja prouves)"
 fi
