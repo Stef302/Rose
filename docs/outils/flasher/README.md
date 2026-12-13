@@ -10,7 +10,8 @@ le navigateur.
   `toolchain/LICENCES.md`)
 - App proposée en un clic : `apps/rose-studio.nwa` (Rose Studio définitive,
   base V3+ reconstruite depuis `calculatrice/ui6_v3plus.c` avec la lecture des
-  scripts embarqués, icône tuile noire, SHA-256 `e2637522…`)
+  scripts embarqués et le redessin différentiel (méthode A), icône tuile noire,
+  SHA-256 `31dbe93d…`)
 
 ## Ce que fait la page
 
