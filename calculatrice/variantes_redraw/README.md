@@ -60,3 +60,19 @@ rectangles (aucun glyphe de police, donc jamais de carré) avec `ans`.
   tours (`rc_tick`) et l'UI le definit en `eadk_timing_msleep(1)` ; l'attente
   d'événement est elle-même un `svc`. Rien ne prouve encore que le chien de
   garde est la cause.
+
+## Variante de test « Rose Studio - premier »
+
+Pour le reset UNIQUE du premier lancement après installation : tout l'état
+mutable est initialisé explicitement au début de `main` (écran, sélections,
+scripts embarqués, console, `ans`, historique, curseur, résultats), et le
+journal affiche `lancement 1` (compteur RAM).
+
+- `.nwa` : 101 068 o, SHA-256
+  `c763e5af7a2e75ca4ad22fbf897b3ab5ceacd2e829299967c2a7fedb0411eca5`
+- Lien raw :
+  https://raw.githubusercontent.com/Stef302/Rose/fork/rose-0198-release/calculatrice/variantes_redraw/rose_studio_premier.nwa
+- À observer sur la N0120 : si l'écran/journal `lancement 1` s'affiche AVANT
+  le reset, celui-ci se produit après le démarrage de l'app ; s'il ne
+  s'affiche jamais, le reset est dans le chemin de premier lancement du
+  firmware (clearance level / marqueur d'app installée), pas dans l'app.

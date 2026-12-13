@@ -1295,6 +1295,7 @@ static void dessiner_rose_mini(int x, int y) {
   plein(x + 8, y + 13, 4, 2, LIME);        /* feuille droite */
 }
 static char cons_journal[28] = "demarrage";
+static int cons_lancements;      /* compteur de lancements (RAM) */
 #define Y_ENTREE 180            /* sous les 8 lignes de sortie (50..169) */
 static char cons_out[CONS_LIGNES][MAXC + 1];
 static unsigned char cons_coul[CONS_LIGNES];
@@ -1530,6 +1531,17 @@ static void dessiner_console(void) {
 void main(void) {
   int k;
   rc_plancher_pose();   /* borne la pile userland avant tout empilement */
+  /* PREMIER LANCEMENT : tout l'etat mutable est pose explicitement (aucune
+   * confiance dans le zero de .bss ni dans l'ordre des initialisations). */
+  ecran = ECRAN_MENU; menu_sel = 0; ex_sel = 0; sym_sel = 0;
+  emb_nb = 0; emb_genre = 0; emb_sel = 0; emb_haut = 0;
+  lecture_seule = 0; retour_liste = 0; statut = 0;
+  curseur_on = 1; dessin_actif = 0; execute = 0; nsorties = 0; err = 0;
+  cons_n = 0; cons_len = 0; cons_col = 0; cons_in[0] = 0;
+  cons_ans[0] = 0; cons_ans_pret = 0; cons_hn = 0; cons_hix = 0; cons_pret = 0;
+  cons_lancements++;
+  scopy(cons_journal, cons_lancements == 1 ? "lancement 1" : "lancement +");
+  sauv_nlig = 0;
   for (k = 0; k < MAXL; k++) { lignes[k][0] = 0; llen[k] = 0; }
   lig = 0; col = 0;
   emb_genre = emb_charger(emb_liste, EMB_MAX, &emb_nb);
