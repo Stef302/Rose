@@ -1278,8 +1278,13 @@ static int nav_differentielle(eadk_event_t e) {
 #define CONS_LIGNES 24
 #define CONS_HIST 8
 #define CONS_VUES 8              /* lignes de sortie visibles */
-/* petit logo Rose (ASCII), a cote de la valeur de ans */
-static const char *const cons_logo[] = { " ,( ).", "( @ )" };
+/* petit logo Rose (ASCII, extrait compact de l'art officiel fourni par
+ * l'utilisateur : ascii-art.ans), a cote de la valeur de ans */
+static const char *const cons_logo[] = {
+  "-?-l'Ii:^I<>ll:!i<!:i",
+  "<}|t?_,^+?---_->^\"-?\"`",
+  " \\|{??l~?_~<i>>li??i`]i"
+};
 #define Y_ENTREE 180            /* sous les 8 lignes de sortie (50..169) */
 static char cons_out[CONS_LIGNES][MAXC + 1];
 static unsigned char cons_coul[CONS_LIGNES];
@@ -1491,10 +1496,11 @@ static void dessiner_console(void) {
   /* interface compacte : logo Rose + variable ans (dernier resultat) */
   texte(cons_logo[0], X0, 20, LIME, NOIR);
   texte(cons_logo[1], X0, 34, LIME, NOIR);
+  texte(cons_logo[2], X0, 48, LIME, NOIR);
   scopy(m, "ans = ");
   if (cons_ans_pret) scatch(m, cons_ans);
   else scatch(m, "-");
-  texte(m, 50, 34, LIME, NOIR);
+  texte(m, X0, 64, LIME, NOIR);
   debut = cons_n > CONS_VUES ? cons_n - CONS_VUES : 0;
   for (k = debut; k < cons_n; k++, y += LH) {
     eadk_color_t c = cons_coul[k] == 2 ? ROUGE : cons_coul[k] == 1 ? GRIS : LIME;
