@@ -36,31 +36,10 @@ for f in "$FIX" "$EADK_INC/eadk.h"; do
 done
 
 rm -rf "$W"
-mkdir -p "$W"
+"$R/calculatrice/tests_hal/construire_moteur.sh" "$W"
 cd "$W"
 
-echo "== 1. rejeu d'evenements (une seule table, deux encodages)"
-python3 "$OUTILS/gen_replay.py" "$OUTILS/evenements.txt" .
-
-echo "== 2. moteur Rose -> RIR -> Thumb"
-cat "$R/calculatrice/app5.rose" "$R/calculatrice/hal.rose" \
-    "$R/calculatrice/externes_calc5.rose" > moteur_hal.rose
-"$FIX" rir moteur_hal.rose > moteur_hal.rir
-python3 "$OUTILS/rir_litteral.py" moteur_hal.rir moteur_rir.rose
-cat "$R/compilateur/emetteur_thumb_arm.rose" \
-    "$R/compilateur/abaissement_rir_arm.rose" \
-    moteur_rir.rose "$OUTILS/pilote_arm.rose" > prog.rose
-$SCOPE "$FIX" aot prog.rose -o prog_aot
-./prog_aot > manifeste.txt
-grep -E '^DIAG|^TAILLE|^ENTRY' manifeste.txt
-python3 "$OUTILS/gen_s.py" < manifeste.txt
-llvm-mc --triple=thumbv7 -filetype=obj rose_app.s -o rose_app5.o
-
-echo "== 3. objets C communs (moteur + runtime + graphique)"
-clang $CF -c "$R/calculatrice/runtime_app5.c" -o runtime_app5.o
-clang $CF -c "$R/calculatrice/runtime_valeurs5.c" -o runtime_valeurs5.o
-clang $CF -c "$R/calculatrice/calculatrice_runtime_graph6.c" -o graph6.o
-clang $CF -c "$R/calculatrice/tests_hal/crt_test.c" -o crt_test.o
+echo "== 3. harnais C du banc"
 clang $CF -c "$R/calculatrice/tests_hal/harnais_hal.c" -o harnais_hal_eadk.o
 clang $CF -DHAL_HOTE -c "$R/calculatrice/tests_hal/harnais_hal.c" -o harnais_hal_hote.o
 

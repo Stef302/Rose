@@ -1,3 +1,5 @@
 clavier.elf
 *.o
 __pycache__/
+exemples_inc.h
+jardin_inc.h
