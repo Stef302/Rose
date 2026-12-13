@@ -16,7 +16,7 @@ fn hal_affiche_texte(x: entier, y: entier, s: chaine, fg: entier, bg: entier) ->
 }
 
 fn hal_affiche_entier(x: entier, y: entier, v: entier, fg: entier, bg: entier) -> entier {
-  retour hal_affiche_texte(x, y, chaine(v), $fg, $bg)
+  retour hal_affiche_texte(x, y, chaine(v), fg, bg)
 }
 
 # Le script installe avec l'app (donnees externes sur NumWorks, fichier ou
