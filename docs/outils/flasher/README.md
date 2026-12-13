@@ -8,8 +8,8 @@ le navigateur.
 - JavaScript : `js/wasm-toolchain.js`, `js/nwa-linker.js`, `js/dfu.js`, `js/flasher.js`
 - Binaires : `toolchain/` (binutils wasm + runtime EADK, licences dans
   `toolchain/LICENCES.md`)
-- Apps proposées en un clic : `apps/mini-rose.nwa` (Mini Rose, version gardée,
-  SHA-256 `8dd726f4…`) et `../../telechargements/Rose-Studio.nwa`
+- App proposée en un clic : `apps/rose-studio.nwa` (Rose Studio définitive,
+  copie de `calculatrice/icones/v3plus_noire.nwa`, SHA-256 `a6032764…`)
 
 ## Ce que fait la page
 
