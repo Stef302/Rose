@@ -104,6 +104,17 @@
       <div class="info"><span>Espace libre</span><b class="vert" id="info-libre">…</b></div>
     </div>
 
+    <div class="dump-actions">
+      <button class="btn btn-fantome" id="btn-dump" type="button" disabled>DUMP MÉMOIRE (HEXADÉCIMAL)</button>
+    </div>
+    <div class="donnees-app" id="bloc-dump" hidden>
+      <div class="donnees-tete">
+        <span class="donnees-titre">PREMIERS OCTETS DE CHAQUE SEGMENT</span>
+        <button class="puce" type="button" id="btn-copier-dump">COPIER</button>
+      </div>
+      <pre class="dump" id="dump"></pre>
+    </div>
+
     <p class="aide">
       Branche la calculatrice en USB et laisse-la sur l'écran
       <b>« CALCULATOR IS CONNECTED »</b> (pas besoin du mode DFU reset+6 : il est
