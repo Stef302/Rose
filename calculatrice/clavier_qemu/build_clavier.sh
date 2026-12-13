@@ -32,3 +32,30 @@ ld.lld -Ttext=0x10000 -e _start "$W/crt_test.o" ui_kb.o externes_embarques.o \
   "$W/rose_app5.o" "$W/runtime_app5.o" "$W/runtime_valeurs5.o" "$W/graph6.o" \
   hal_eadk_clavier.o stub_clavier.o -o clavier.elf
 echo "clavier.elf construit ($(stat -c%s clavier.elf) o)"
+
+# 4. .nwa COMPLET de Rose Studio (UI portee + moteur + HAL EADK), valide par
+#    nwlink : c'est l'artefact de l'appareil, produit hors du depot.
+NWL=${NWL:-/tmp/opencode/nwa/nwlink/bin/nwlink}
+if [ -e "$NWL" ] && command -v node >/dev/null 2>&1; then
+  python3 - "$W/icon.png" <<'PY'
+import struct, sys, zlib
+w, h = 55, 56
+raw = b"".join(b"\x00" + bytes([200, 30, 60]) * w for _ in range(h))
+def bloc(t, d):
+    c = struct.pack(">I", len(d)) + t + d
+    return c + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+png = (b"\x89PNG\r\n\x1a\n" + bloc(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+       + bloc(b"IDAT", zlib.compress(raw)) + bloc(b"IEND", b""))
+open(sys.argv[1], "wb").write(png)
+PY
+  node "$NWL" png-icon-o "$W/icon.png" "$W/icon.o"
+  clang $CF -I"$W" -I. -c "$R/calculatrice/app_metadata.c" -o app_metadata.o
+  ld.lld -r ui_kb.o externes_embarques.o app_metadata.o "$W/rose_app5.o" \
+    "$W/runtime_app5.o" "$W/runtime_valeurs5.o" "$W/graph6.o" \
+    hal_eadk_clavier.o "$W/icon.o" -o "$W/rose_studio_hal.nwa"
+  echo "   .nwa complet : $(node "$NWL" nwa-name "$W/rose_studio_hal.nwa")"
+  printf 'HAL!' > "$W/donnees.bin"
+  node "$NWL" nwa-bin "$W/rose_studio_hal.nwa" "$W/rose_studio_hal.bin" --external-data "$W/donnees.bin"
+  node "$NWL" nwa-elf "$W/rose_studio_hal.nwa" "$W/rose_studio_hal.elf" --external-data "$W/donnees.bin"
+  echo "   .nwa $(stat -c%s "$W/rose_studio_hal.nwa") o, .bin $(stat -c%s "$W/rose_studio_hal.bin") o"
+fi
