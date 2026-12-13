@@ -39,6 +39,9 @@
 #           `nwlink png-nwi` sur la rose officielle, fond noir, coins blancs).
 # Sorties : /tmp/opencode/mini_rose/{mini_rose,mini_rose_touche,mini_svc,
 #           mini_hote,mini_test,mini_police,mini_trace,mini_trace_hote}.nwa
+#           et /tmp/opencode/mini_rose_tr/{mini_rose_tr,mini_rose_trd,
+#           mini_rose_trq}.nwa (variante trampoline, section 1c ; le dossier
+#           doit exister : mkdir -p /tmp/opencode/mini_rose_tr).
 #
 # Variantes émises à partir du MÊME générateur :
 #   1. mini_rose.nwa : l'app livrée, dessine par svc #20, puis boucle sur
@@ -281,6 +284,177 @@ fn mr_ecran_police($mode: entier) -> liste<entier> {
   $c = mr_texte($c, [96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126], 8, 40, 1, 65535, $mode)
   $c = mr_texte($c, [77, 105, 110, 105, 32, 82, 111, 115, 101], 8, 60, 2, 65535, $mode)
   retour $c
+}
+
+# ── Variante trampoline : draw_string par la table userland ───────────────
+# Sur N0120 firmware 26.4.2, la table trampoline de l'EADK est à 0x90020038 :
+# en-tête userland (0x90020000) + 48 o d'en-tête + 8 o de vecteur d'init.
+# [0x90020038] = 0x900f45a9 = draw_string (pointeur Thumb, lu dans le .dfu
+# stable.dfu) ; [0x90010030] = 0, l'adresse codée en dur par nwlink 1.0.0 :
+# ldr r6,[0x90010030] donne 0, orrs #1 donne 1, blx 1 -> défaut -> reset.
+#
+# $mode :
+#   0 = adresse FIXE 0x90020038 (slot A du firmware 26.4.2) ;
+#   1 = adresse LUE à l'exécution : le slot est déduit du PC (les apps du
+#       slot A vivent sous 0x90400000, celles du slot B au-dessus), l'en-tête
+#       userland (0x90020000 ou 0x90420000) est validé par sa magie
+#       FEEDC0DE, la table vaut en-tête + 56 ; repli 0x90010030 si la magie
+#       ne correspond pas (RISQUE assumé : sur 26.4.2 ce repli reset) ;
+#   2 = harnais qemu : le mot du pool est la SENTINELLE 0x0EADBEEF, à
+#       reloger contre un stub (même convention que le traceur).
+# Déréférencement, celui de l'EADK (eadk/src/trampoline.cpp) :
+#   ldr r6,[pc,#..] ; ldr r6,[r6] ; orrs r6,#1 ; blx r6
+# (en mode 1, le premier ldr est remplacé par le calcul de l'adresse ; le
+# second ldr, le orrs et le blx sont communs aux trois modes).
+#
+# draw_string(const char* texte, eadk_point_t point, bool grande_police,
+#             eadk_color_t couleur_texte, eadk_color_t couleur_fond) :
+#   r0 = texte, r1 = x|y<<16, r2 = grande_police, r3 = couleur_texte,
+#   [sp] = couleur_fond (5e argument, AAPCS).
+# r0-r3 et lr sont volatils à travers blx : le cadre sauve r4 et lr et ne
+# suppose aucun registre conservé.
+fn mr_appel_draw($mode: entier, $texte: liste<entier>, $x: entier, $y: entier, $grand: entier, $coul: entier, $fond: entier) -> liste<entier> {
+  $c = [0]
+  $ps = [0]
+  $t = at_cat($c, at_push(16, 1)); $c = $t         # push {r4, lr}
+  $t = at_cat($c, at_sub_sp(8)); $c = $t           # 5e argument + alignement
+  $p = at_pos($c)
+  $t = at_cat($c, at_adr(0, 0)); $c = $t           # adr r0, texte (corrigé)
+  joindre($ps, at_patch(3, 1, $p, 0))
+  $t = at_cat($c, at_mov_imm32(1, $x + $y * 65536)); $c = $t
+  $t = at_cat($c, at_movs_imm(2, $grand)); $c = $t
+  $t = at_cat($c, at_mov_imm32(3, $coul)); $c = $t
+  $t = at_cat($c, at_mov_imm32(4, $fond)); $c = $t
+  $t = at_cat($c, at_str_sp(4, 0)); $c = $t
+  si ($mode == 1) {
+    # Bloc autonome : ses branches sont corrigées localement, en fin de bloc.
+    $b = [0]
+    $p_adr = 0
+    $t = at_cat($b, at_adr(0, 0)); $b = $t          # r0 = adresse de ici
+    $t = at_cat($b, at_mov_imm32(1, 2420113408)); $b = $t  # 0x90400000
+    $t = at_cat($b, at_cmp(0, 1)); $b = $t
+    $p_bcc = at_pos($b)
+    $t = at_cat($b, at_bcc(0)); $b = $t
+    $t = at_cat($b, at_mov_imm32(6, 2420244480)); $b = $t  # 0x90420000 (slot B)
+    $p_b = at_pos($b)
+    $t = at_cat($b, at_b(0)); $b = $t
+    $p_a = at_pos($b)
+    $t = at_cat($b, at_mov_imm32(6, 2416050176)); $b = $t  # 0x90020000 (slot A)
+    $p_saute = at_pos($b)
+    $t = at_cat($b, at_ldr_imm(0, 6, 0)); $b = $t   # magie de l'en-tête
+    $t = at_cat($b, at_mov_imm32(1, 3737185790)); $b = $t # 0xDEC0EDFE
+    $t = at_cat($b, at_cmp(0, 1)); $b = $t
+    $p_beq = at_pos($b)
+    $t = at_cat($b, at_beq(0)); $b = $t
+    $t = at_cat($b, at_mov_imm32(6, 2415984688)); $b = $t # repli 0x90010030
+    $p_bfin = at_pos($b)
+    $t = at_cat($b, at_b(0)); $b = $t
+    $p_ok = at_pos($b)
+    $t = at_cat($b, at_adds_imm(6, 6, 56)); $b = $t # table = en-tête + 56
+    $p_fin = at_pos($b)
+    $t = at_ecrit_hw($b, $p_adr, at_val_hw(at_adr(0, $p_fin - (($p_adr + 4) - ($p_adr + 4) % 4)))); $b = $t
+    $t = at_ecrit_hw($b, $p_bcc, at_val_hw(at_bcond(3, $p_a - ($p_bcc + 4)))); $b = $t
+    $t = at_ecrit_hw($b, $p_b, at_val_hw(at_b($p_saute - ($p_b + 4)))); $b = $t
+    $t = at_ecrit_hw($b, $p_beq, at_val_hw(at_beq($p_ok - ($p_beq + 4)))); $b = $t
+    $t = at_ecrit_hw($b, $p_bfin, at_val_hw(at_b($p_fin - ($p_bfin + 4)))); $b = $t
+    $t = at_cat($c, $b); $c = $t
+  } sinon {
+    $p = at_pos($c)
+    $t = at_cat($c, at_ldr_pc(6, 0)); $c = $t       # ldr r6, [pc, #pool]
+    joindre($ps, at_patch(4, 2, $p, 6))
+  }
+  $t = at_cat($c, at_ldr_imm(6, 6, 0)); $c = $t     # ldr r6, [r6]
+  $t = at_cat($c, at_movs_imm(7, 1)); $c = $t
+  $t = at_cat($c, at_orrs(6, 7)); $c = $t           # bit Thumb
+  $t = at_cat($c, at_blx(6)); $c = $t
+  $t = at_cat($c, at_add_sp(8)); $c = $t
+  $t = at_cat($c, at_pop(16, 1)); $c = $t           # pop {r4, pc}
+  # Texte NUL-final, aligné sur 4 : adr ne transporte qu'un décalage multiple
+  # de 4 (imm8*4 depuis PC aligné).
+  $t = at_align($c, 4); $c = $t
+  $etq = at_etiq([0], at_pos($c))
+  $k = 0
+  tant_que ($k < longueur($texte)) { joindre($c, $texte[$k]); $k = $k + 1 }
+  joindre($c, 0)
+  $t = at_align($c, 4); $c = $t
+  $etq = at_etiq($etq, at_pos($c))
+  si ($mode == 2) {
+    $t = at_cat($c, at_mot32(246267631)); $c = $t   # sentinelle 0x0EADBEEF
+  } sinon {
+    $t = at_cat($c, at_mot32(2416050232)); $c = $t  # 0x90020038
+  }
+  retour at_patchs($c, $etq, $ps)
+}
+
+# Deux lignes de texte par draw_string : le titre en grande police, le
+# sous-titre en police normale (couleurs EADK RGB565 : blanc, lime).
+fn mr_tr_dessin($mode: entier) -> liste<entier> {
+  $titre = [77, 105, 110, 105, 32, 82, 111, 115, 101, 32, 84, 82]       # « Mini Rose TR »
+  $sous = [118, 105, 97, 32, 48, 120, 57, 48, 48, 50, 48, 48, 51, 56]   # « via 0x90020038 »
+  si ($mode == 1) {
+    $sous = [118, 105, 97, 32, 101, 110, 45, 116, 101, 116, 101]        # « via en-tete »
+  }
+  $c = [0]
+  $t = at_cat($c, mr_appel_draw($mode, $titre, 8, 8, 1, 65535, 0)); $c = $t
+  $t = at_cat($c, mr_appel_draw($mode, $sous, 8, 40, 0, 2016, 0)); $c = $t
+  retour $c
+}
+
+# App trampoline : dessine par draw_string, puis boucle d'événements.
+# Politique 0 du fichier : ON_OFF (8), HOME (6) et BACK (5) rendent la main.
+# sub sp, #12 : après push de 5 registres (20 o) sp est à 4 modulo 8, le
+# cadre le réaligne sur 8 pour l'appel AAPCS à draw_string.
+fn mr_corps_tr($mode: entier) -> liste<entier> {
+  $c = at_push(240, 1)                             # push {r4-r7, lr}
+  $t = at_cat($c, at_sub_sp(12)); $c = $t
+  $t = at_cat($c, mr_tr_dessin($mode)); $c = $t
+  $debut = at_pos($c)
+  $t = at_cat($c, at_movw(0, 1000)); $c = $t       # timeout = 1000 ms
+  $t = at_cat($c, at_str_sp(0, 0)); $c = $t
+  $t = at_cat($c, at_add_sp_imm(0, 0)); $c = $t    # r0 = &timeout
+  $t = at_cat($c, at_svc(23)); $c = $t             # eadk_event_get
+  $t = at_cat($c, at_lsl_imm(0, 0, 24)); $c = $t
+  $t = at_cat($c, at_lsr_imm(0, 0, 24)); $c = $t   # zéro-extension
+  $t = at_cat($c, at_cmp_imm(0, 8)); $c = $t
+  $t = at_cat($c, at_beq(8)); $c = $t              # ON_OFF -> arret
+  $t = at_cat($c, at_cmp_imm(0, 6)); $c = $t
+  $t = at_cat($c, at_beq(4)); $c = $t              # HOME -> arret
+  $t = at_cat($c, at_cmp_imm(0, 5)); $c = $t
+  $t = at_cat($c, at_beq(0)); $c = $t              # BACK -> arret
+  $ici = at_pos($c)
+  $t = at_cat($c, at_b($debut - ($ici + 4))); $c = $t
+  $t = at_cat($c, at_add_sp(12)); $c = $t
+  $t = at_cat($c, at_pop(240, 1)); $c = $t         # pop {r4-r7, pc}
+  retour $c
+}
+
+# Harnais qemu : UN appel draw_string (stub relogé ; mr_elf_nwa ne porte
+# qu'UNE relocation, donc une seule sentinelle) puis exit(0).
+# Le point d'entrée n'a pas d'adresse de retour (lr = 0) : lr est posé sur
+# `suite` par adr+mov avant l'appel, sinon le pop {r4, pc} du fragment
+# sauterait à 0.
+fn mr_corps_trq() -> liste<entier> {
+  $c = at_push(240, 1)
+  $t = at_cat($c, at_sub_sp(4)); $c = $t           # aligne sp sur 8
+  $p = at_pos($c)
+  $t = at_cat($c, at_adr(0, 0)); $c = $t           # adr r0, suite (corrigé)
+  $t = at_cat($c, at_adds_imm(0, 0, 1)); $c = $t   # bit Thumb pour le pop {pc}
+  $t = at_cat($c, at_mov_rr(14, 0)); $c = $t       # mov lr, r0
+  # Le fragment ci-dessous calcule ses décalages adr/ldr depuis PC aligné
+  # sur 4 : il doit donc commencer à un multiple de 4 (sinon le PC réel et
+  # le PC relatif au fragment ne s'alignent pas de la même façon).
+  $t = at_align($c, 4); $c = $t
+  $t = at_cat($c, mr_appel_draw(2, [77, 105, 110, 105, 32, 82, 111, 115, 101, 32, 84, 82], 8, 8, 1, 65535, 0)); $c = $t
+  $t = at_align($c, 4); $c = $t                    # adr n'atteint qu'un multiple de 4
+  $etq = at_etiq([0], at_pos($c))                  # suite :
+  $t = at_cat($c, at_movs_imm(0, 0)); $c = $t
+  $t = at_cat($c, at_movs_imm(7, 1)); $c = $t
+  $t = at_cat($c, at_svc(0)); $c = $t
+  $t = at_cat($c, at_add_sp(4)); $c = $t
+  $t = at_cat($c, at_pop(240, 1)); $c = $t
+  $ps = [0]
+  joindre($ps, at_patch(3, 1, $p, 0))
+  retour at_patchs($c, $etq, $ps)
 }
 
 # ── Corps de l'app : dessin, boucle d'événements, veille ──────────────────
@@ -683,6 +857,24 @@ $n = mr_elf_nwa($sortie + "mini_rose.nwa", $cf, [77, 105, 110, 105, 32, 82, 111,
 $cf2 = mr_corps_app(2)
 $n = mr_elf_nwa($sortie + "mini_rose_touche.nwa", $cf2, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $icone, -1, [0])
 >> "nwa (touche) : " + chaine($n) + " octets, code " + chaine(longueur($cf2) - 1) + " octets"
+
+# ── 1c. Variante trampoline : draw_string par 0x90020038 (13/12/2026) ─────
+# TR  = adresse fixe 0x90020038 (slot A, 26.4.2) ;
+# TRD = adresse lue à l'exécution dans l'en-tête userland (repli 0x90010030) ;
+# TRQ = harnais qemu, pool relogé contre stub_draw_table (un seul symbole externe).
+$sortie_tr = "/tmp/opencode/mini_rose_tr/"
+$ctr = mr_corps_tr(0)
+$n = mr_elf_nwa($sortie_tr + "mini_rose_tr.nwa", $ctr, [77, 105, 110, 105, 32, 82, 111, 115, 101, 32, 84, 82], 0, $icone, -1, [0])
+>> "nwa (TR)   : " + chaine($n) + " octets, code " + chaine(longueur($ctr) - 1) + " octets"
+$ctrd = mr_corps_tr(1)
+$n = mr_elf_nwa($sortie_tr + "mini_rose_trd.nwa", $ctrd, [77, 105, 110, 105, 32, 82, 111, 115, 101, 32, 84, 82, 68], 0, $icone, -1, [0])
+>> "nwa (TRD)  : " + chaine($n) + " octets, code " + chaine(longueur($ctrd) - 1) + " octets"
+$ctrq = mr_corps_trq()
+$pos_rel = mr_t_trouve($ctrq, 239, 190, 173, 14)   # sentinelle 0x0EADBEEF
+$ctrq = mr_t_zero($ctrq, $pos_rel)
+>> "TR qemu : relocalisation stub_draw a l'octet " + chaine($pos_rel)
+$n = mr_elf_nwa($sortie_tr + "mini_rose_trq.nwa", $ctrq, [77, 105, 110, 105], 0, $icone, $pos_rel, [115, 116, 117, 98, 95, 100, 114, 97, 119, 95, 116, 97, 98, 108, 101])
+>> "nwa (TRQ)  : " + chaine($n) + " octets, code " + chaine(longueur($ctrq) - 1) + " octets"
 
 # ── 2. qemu : même dessin par svc #20, puis sortie propre ─────────────────
 $cq = at_push(112, 1)
