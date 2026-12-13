@@ -6,17 +6,27 @@
 (function (root) {
   'use strict';
 
+  /* Contenu éditorial (non régénéré par le script de synchronisation). */
+  const ROSE_STUDIO = {
+    surtitre: 'TOUTE L\'APP AUTOUR',
+    description: 'Le moteur Rose avec l\'application complète autour : éditeur de code, menus, palette de symboles, écrans de réglages et interface de la calculatrice. Version définitive, icône tuile noire + rose.',
+    points: ['éditeur + menus + UI', 'palette de symboles', 'version définitive (tuile noire)'],
+  };
+
+  /* Bloc CATALOGUE régénéré par scripts/sync_catalogue_flasher.sh : nom,
+   * version, SHA-256 et taille sont lus dans le .nwa officiel. */
   const CATALOGUE = [
+    // CATALOGUE:DEBUT (généré par scripts/sync_catalogue_flasher.sh)
     {
+      ...ROSE_STUDIO,
       id: 'rose-studio',
       nom: 'Rose Studio',
-      surtitre: 'TOUTE L\'APP AUTOUR',
       fichier: 'apps/rose-studio.nwa',
       versionRose: '0.1.98',
-      sha256: '97ac871b8dbabfaafd6f1cbb569061c8abb8f234b30567b69d69d6fff332946f',
-      description: 'Le moteur Rose avec l\'application complète autour : éditeur de code, menus, palette de symboles, écrans de réglages et interface de la calculatrice. Version définitive, icône tuile noire + rose.',
-      points: ['éditeur + menus + UI', 'palette de symboles', 'version définitive (tuile noire)'],
+      sha256: '8ed82d04e34eb46f39e4cd1495099f96fab684fcb3ebde4303876e9439a0d1a7',
+      taille: 99636,
     },
+    // CATALOGUE:FIN
   ];
 
   /* Captures réelles de l'UI Rose Studio (rejouées depuis les traces qemu
