@@ -30,6 +30,25 @@
 
 #include "externes_embarques.h"
 
+/* Methode de redessin (variantes « Rose Studio - A/B/C/D ») :
+ *   0 = Rose V3+ d'origine : tout l'ecran a chaque evenement (reference) ;
+ *   1 = A : redessin differentiel par lignes / rectangles modifies ;
+ *   2 = B : aucun redessin sur Idle/None, seulement sur un evenement reel ;
+ *   3 = C : zone de contenu seule (barre de titre gardee si inchangee) ;
+ *   4 = D : double tampon complet de la liste d'affichage (rects + textes),
+ *           seules les operations absentes de la trame precedente sont
+ *           rejouees ; trame identique = zero appel graphique.
+ * Aucune variante ne touche au traitement ON_OFF de la V3+ : sur
+ * l'evenement 8, tout est redessine (et le tampon de D est invalide). */
+#ifndef ROSE_REDRAW
+#define ROSE_REDRAW 0
+#endif
+
+/* 1 si l'evenement n'est pas une touche : Idle 223, None 216, Timeout 225. */
+static int est_repos(eadk_event_t e) {
+  return e == 223 || e == 216 || e == 225;
+}
+
 /* Metadonnees exigees par le format .nwa. */
 /* Nom de l'app : redefinissable a la compilation pour le catalogue du
  * flasheur et ses variantes (-DROSE_APP_NOM='"Rose Studio"'). */
@@ -77,6 +96,183 @@ static void i32str(int32_t x, char *out) {
   if (x < 0) { *out++ = '-'; u32str((uint32_t)(-(int64_t)x), out); }
   else u32str((uint32_t)x, out);
 }
+
+#if ROSE_REDRAW == 4
+/* ---- D : double tampon de la liste d'affichage ----------------------------
+ * Chaque primitive (plein, texte) est enregistree au lieu d'etre envoyee.
+ * En fin de trame, la nouvelle liste est comparee a la precedente :
+ *  - rectangles : un rectangle identique reste a l'ecran ; un rectangle
+ *    disparu est efface (noir) ; un rectangle nouveau est dessine ;
+ *  - textes : un texte identique a la meme position et non recouvert par un
+ *    rectangle modifie n'est pas redessine ;
+ *  - ordre d'emission : effacements, rectangles normaux, textes, puis
+ *    rectangles « post » (curseur, separateur : dessines apres le texte dans
+ *    la reference, ils le restent ici).
+ * Trame identique (repos) = aucun appel graphique.
+ */
+#define DL_RMAX 256      /* rectangles par trame (UI : < 40) */
+#define DL_TMAX 1024     /* textes par trame (editeur plein : ~320) */
+#define DL_ARENE 6144    /* octets de texte par trame */
+
+typedef struct { int x, y, w, h; eadk_color_t c; int post; } dl_rect;
+typedef struct { int x, y; eadk_color_t fg, bg; int off, len; int sale; } dl_txt;
+
+static dl_rect dlr[DL_RMAX], dlr_prec[DL_RMAX];
+static int dlr_n, dlr_prec_n;
+static dl_txt dlt[DL_TMAX], dlt_prec[DL_TMAX];
+static int dlt_n, dlt_prec_n;
+static char dla[DL_ARENE], dla_prec[DL_ARENE];
+static int dla_n, dla_prec_n;
+static int dl_post;       /* 1 : les prochains plein sont des rectangles post */
+static int dl_deborde;    /* liste pleine : la suite est dessinee directement */
+static int dl_invalide;   /* tout rejouer (ON_OFF, dessin, depassement) */
+static int dl_emis;       /* nombre d'appels graphiques emis (mesure) */
+
+static void dl_plein(int x, int y, int w, int h, eadk_color_t c) {
+  if (dl_deborde || dlr_n >= DL_RMAX) { dl_deborde = 1; return; }
+  dlr[dlr_n].x = x; dlr[dlr_n].y = y; dlr[dlr_n].w = w; dlr[dlr_n].h = h;
+  dlr[dlr_n].c = c; dlr[dlr_n].post = dl_post;
+  dlr_n++;
+}
+
+static void dl_texte(const char *s, int x, int y, eadk_color_t fg, eadk_color_t bg) {
+  int n = 0;
+  while (s[n]) n++;
+  if (dl_deborde || dlt_n >= DL_TMAX || dla_n + n + 1 > DL_ARENE) { dl_deborde = 1; return; }
+  dlt[dlt_n].x = x; dlt[dlt_n].y = y;
+  dlt[dlt_n].fg = fg; dlt[dlt_n].bg = bg;
+  dlt[dlt_n].off = dla_n;
+  dlt[dlt_n].len = n;
+  dlt[dlt_n].sale = 0;
+  { int k; for (k = 0; k < n; k++) dla[dla_n++] = s[k]; }
+  dla[dla_n++] = 0;
+  dlt_n++;
+}
+
+static int dl_croise(const dl_rect *r, const dl_txt *t) {
+  int tw = 7 * t->len, th = 14;
+  return t->x < r->x + r->w && t->x + tw > r->x &&
+         t->y < r->y + r->h && t->y + th > r->y;
+}
+
+static void dl_emis_rect(int x, int y, int w, int h, eadk_color_t c) {
+  eadk_display_push_rect_uniform((eadk_rect_t){(uint16_t)x, (uint16_t)y,
+                                               (uint16_t)w, (uint16_t)h}, c);
+  dl_emis++;
+}
+
+static void dl_emis_texte(const dl_txt *t) {
+  eadk_display_draw_string(dla + t->off,
+                           (eadk_point_t){(uint16_t)t->x, (uint16_t)t->y},
+                           false, t->fg, t->bg);
+  dl_emis++;
+}
+
+/* couleur de fond de la trame courante a (x, y) : dernier rectangle qui
+ * couvre le point, sinon noir (le plein(0,0,320,240,NOIR) est toujours la). */
+static eadk_color_t dl_fond(int x, int y) {
+  int i;
+  for (i = dlr_n - 1; i >= 0; i--)
+    if (x >= dlr[i].x && x < dlr[i].x + dlr[i].w &&
+        y >= dlr[i].y && y < dlr[i].y + dlr[i].h) return dlr[i].c;
+  return 0x0000;
+}
+
+/* vide la trame enregistree vers l'ecran, puis devient la reference */
+static void dl_vider(void) {
+  static char vu_r[DL_RMAX], vu_t[DL_TMAX];
+  int i, j;
+
+  if (dl_deborde) dl_invalide = 1;
+
+  if (dl_invalide) {
+    /* tout rejouer, dans l'ordre d'origine de la reference */
+    for (i = 0; i < dlr_n; i++) if (!dlr[i].post) dl_emis_rect(dlr[i].x, dlr[i].y, dlr[i].w, dlr[i].h, dlr[i].c);
+    for (i = 0; i < dlt_n; i++) dl_emis_texte(&dlt[i]);
+    for (i = 0; i < dlr_n; i++) if (dlr[i].post) dl_emis_rect(dlr[i].x, dlr[i].y, dlr[i].w, dlr[i].h, dlr[i].c);
+  } else {
+    for (i = 0; i < dlr_prec_n; i++) vu_r[i] = 0;
+    for (i = 0; i < dlt_prec_n; i++) vu_t[i] = 0;
+
+    /* 1. rectangles effaces : presents avant, absents maintenant */
+    for (j = 0; j < dlr_prec_n; j++) {
+      int trouve = 0;
+      for (i = 0; i < dlr_n; i++) {
+        if (vu_r[i]) continue;
+        if (dlr[i].x == dlr_prec[j].x && dlr[i].y == dlr_prec[j].y &&
+            dlr[i].w == dlr_prec[j].w && dlr[i].h == dlr_prec[j].h &&
+            dlr[i].c == dlr_prec[j].c && dlr[i].post == dlr_prec[j].post) {
+          vu_r[i] = 1; trouve = 1; break;
+        }
+      }
+      if (!trouve) {
+        dl_emis_rect(dlr_prec[j].x, dlr_prec[j].y, dlr_prec[j].w, dlr_prec[j].h,
+                     dl_fond(dlr_prec[j].x, dlr_prec[j].y));
+        for (i = 0; i < dlt_n; i++) if (dl_croise(&dlr_prec[j], &dlt[i])) dlt[i].sale = 1;
+      }
+    }
+    /* 2. rectangles nouveaux (hors post) */
+    for (i = 0; i < dlr_n; i++) {
+      if (dlr[i].post) continue;
+      if (!vu_r[i]) {
+        dl_emis_rect(dlr[i].x, dlr[i].y, dlr[i].w, dlr[i].h, dlr[i].c);
+        for (j = 0; j < dlt_n; j++) if (dl_croise(&dlr[i], &dlt[j])) dlt[j].sale = 1;
+      }
+    }
+    /* 3. textes : appariement par position + contenu */
+    for (i = 0; i < dlt_n; i++) {
+      int trouve = 0;
+      if (!dlt[i].sale) {
+        for (j = 0; j < dlt_prec_n; j++) {
+          if (vu_t[j]) continue;
+          if (dlt_prec[j].x == dlt[i].x && dlt_prec[j].y == dlt[i].y &&
+              dlt_prec[j].len == dlt[i].len && dlt_prec[j].fg == dlt[i].fg &&
+              dlt_prec[j].bg == dlt[i].bg) {
+            int k, egal = 1;
+            for (k = 0; k < dlt[i].len; k++)
+              if (dla_prec[dlt_prec[j].off + k] != dla[dlt[i].off + k]) { egal = 0; break; }
+            if (egal) { vu_t[j] = 1; trouve = 1; break; }
+          }
+        }
+      }
+      dlt[i].sale = !trouve;
+    }
+    /* 4. textes precedents non repris : effaces avec le fond courant, sauf si
+     * un texte plus long ou egal est redessine a la meme position (il couvre
+     * deja tout l'ancien avec son propre fond). */
+    for (j = 0; j < dlt_prec_n; j++) {
+      int x, y, w, couvert = 0;
+      if (vu_t[j]) continue;
+      x = dlt_prec[j].x; y = dlt_prec[j].y; w = 7 * dlt_prec[j].len;
+      for (i = 0; i < dlt_n; i++)
+        if (dlt[i].x == x && dlt[i].y == y && dlt[i].len >= dlt_prec[j].len) { couvert = 1; break; }
+      if (couvert) continue;
+      dl_emis_rect(x, y, w, 14, dl_fond(x, y));
+      for (i = 0; i < dlt_n; i++)
+        if (dlt[i].x < x + w && dlt[i].x + 7 * dlt[i].len > x &&
+            dlt[i].y < y + 14 && dlt[i].y + 14 > y) dlt[i].sale = 1;
+    }
+    /* 5. textes nouveaux ou invalides */
+    for (i = 0; i < dlt_n; i++) if (dlt[i].sale) dl_emis_texte(&dlt[i]);
+    /* 6. rectangles post nouveaux (curseur, separateur) */
+    for (i = 0; i < dlr_n; i++) {
+      if (!dlr[i].post || vu_r[i]) continue;
+      dl_emis_rect(dlr[i].x, dlr[i].y, dlr[i].w, dlr[i].h, dlr[i].c);
+    }
+  }
+
+  /* la trame courante devient la reference */
+  dlr_prec_n = dlr_n;
+  for (i = 0; i < dlr_n; i++) dlr_prec[i] = dlr[i];
+  dlt_prec_n = dlt_n;
+  for (i = 0; i < dlt_n; i++) dlt_prec[i] = dlt[i];
+  dla_prec_n = dla_n;
+  for (i = 0; i < dla_n; i++) dla_prec[i] = dla[i];
+  dlr_n = 0; dlt_n = 0; dla_n = 0;
+  dl_deborde = 0;
+  dl_invalide = 0;
+}
+#endif
 
 /* ---- ecran ---- */
 #define ECRAN_L 320
@@ -281,9 +477,14 @@ static void colorer(int l, eadk_color_t *c) {
 }
 
 /* ---- dessin ---- */
+static int saute_bandeau;   /* mode C : la barre de titre reste a l'ecran */
 static void texte(const char *s, int x, int y, eadk_color_t fg, eadk_color_t bg) {
   if (x < 0 || y < 0 || x >= ECRAN_L || y >= ECRAN_H) return;
+#if ROSE_REDRAW == 4
+  dl_texte(s, x, y, fg, bg);
+#else
   eadk_display_draw_string(s, (eadk_point_t){(uint16_t)x, (uint16_t)y}, false, fg, bg);
+#endif
 }
 /* Rectangle TOUJOURS rogne a l'ecran : svc #20 ne recoit jamais de
  * coordonnee negative ni de dimension qui depasse (uint16_t cote noyau). */
@@ -295,9 +496,14 @@ static void plein(int x, int y, int w, int h, eadk_color_t c) {
   if (w > ECRAN_L - x) w = ECRAN_L - x;
   if (h > ECRAN_H - y) h = ECRAN_H - y;
   if (w <= 0 || h <= 0) return;
+#if ROSE_REDRAW == 4
+  dl_plein(x, y, w, h, c);
+#else
   eadk_display_push_rect_uniform((eadk_rect_t){(uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h}, c);
+#endif
 }
 static void bandeau(const char *titre, const char *droite) {
+  if (saute_bandeau) return;
   plein(0, 0, ECRAN_L, 16, ROUGE);
   texte(titre, 4, 1, BLANC, ROUGE);
   if (droite) texte(droite, 244, 1, LIME_CLAIR, ROUGE);
@@ -425,9 +631,64 @@ static int charger_source(const char *s, int n) {
   return tronque;
 }
 
-static void dessiner_editeur(void) {
+/* une ligne de l'editeur a sa place a l'ecran (y compris curseur) */
+static void dessiner_ligne_ed(int src) {
   eadk_color_t coul[MAXC];
   char g[4];
+  int y = Y_ED + (src - haut) * LH;
+  int k, x;
+  if (src < haut || src >= haut + NLI || src >= nlig) return;
+  colorer(src, coul);
+  x = X0;
+  for (k = 0; k < llen[src]; ) {
+    int n = glyphe(src, k, g);
+    eadk_color_t fg = coul[k], bg = NOIR;
+    if (src == lig && a_selection() && k < sel_fin() && k + n > sel_debut()) {
+      fg = NOIR; bg = LIME;
+    }
+    texte(g, x, y, fg, bg);
+    x += CH;
+    k += n;
+  }
+  if (src == lig && curseur_on && !a_selection()) {
+    int cx = X0 + cellules(lig, col) * CH;
+#if ROSE_REDRAW == 4
+    dl_post = 1;
+#endif
+    plein(cx, y, 2, 13, LIME);
+#if ROSE_REDRAW == 4
+    dl_post = 0;
+#endif
+  }
+}
+
+/* Repeint la seule cellule du curseur (clignotement sans redessin). */
+static void dessiner_curseur_ed(void) {
+  eadk_color_t coul[MAXC];
+  char g[4];
+  int ly = lig - haut, y, x;
+  if (ly < 0 || ly >= NLI || lig >= nlig) return;
+  y = Y_ED + ly * LH;
+  x = X0 + cellules(lig, col) * CH;
+  if (curseur_on && !a_selection()) {
+#if ROSE_REDRAW == 4
+    dl_post = 1;
+#endif
+    plein(x, y, 2, 13, LIME);
+#if ROSE_REDRAW == 4
+    dl_post = 0;
+#endif
+    return;
+  }
+  plein(x, y, CH, 13, NOIR);
+  if (col < llen[lig]) {
+    colorer(lig, coul);
+    glyphe(lig, col, g);
+    texte(g, x, y, coul[col], NOIR);
+  }
+}
+
+static void dessiner_editeur(void) {
   char titre[16];
   int l;
   scopy(titre, "ligne ");
@@ -436,29 +697,14 @@ static void dessiner_editeur(void) {
   bandeau("EDITEUR", titre);
   if (lig < haut) haut = lig;
   if (lig >= haut + NLI) haut = lig - NLI + 1;
-  for (l = 0; l < NLI; l++) {
-    int src = haut + l;
-    int y = Y_ED + l * LH;
-    int k, x;
-    if (src >= nlig) break;
-    colorer(src, coul);
-    x = X0;
-    for (k = 0; k < llen[src]; ) {
-      int n = glyphe(src, k, g);
-      eadk_color_t fg = coul[k], bg = NOIR;
-      if (src == lig && a_selection() && k < sel_fin() && k + n > sel_debut()) {
-        fg = NOIR; bg = LIME;
-      }
-      texte(g, x, y, fg, bg);
-      x += CH;
-      k += n;
-    }
-    if (src == lig && curseur_on && !a_selection()) {
-      int cx = X0 + cellules(lig, col) * CH;
-      plein(cx, y, 2, 13, LIME);
-    }
-  }
+  for (l = 0; l < NLI; l++) dessiner_ligne_ed(haut + l);
+#if ROSE_REDRAW == 4
+  dl_post = 1;
+#endif
   plein(0, Y_SORTIE - 3, ECRAN_L, 1, GRIS_FONCE);
+#if ROSE_REDRAW == 4
+  dl_post = 0;
+#endif
 }
 
 static void dessiner_resultats(void) {
@@ -520,6 +766,20 @@ static void dessiner_menu(void) {
   pied("HAUT/BAS:choisir  OK:valider  BACK:quitter");
 }
 
+#if ROSE_REDRAW == 1
+/* A : une seule ligne du menu (navigation differentielle). */
+static void dessiner_menu_ligne(int k) {
+  int y = 84 + k * 26;
+  if (k == menu_sel) {
+    plein(8, y - 2, 304, 20, LIME);
+    texte(menu_item(k), 16, y, NOIR, LIME);
+  } else {
+    plein(8, y - 2, 304, 20, NOIR);
+    texte(menu_item(k), 16, y, BLANC, NOIR);
+  }
+}
+#endif
+
 static void dessiner_exemples(void) {
   int k, y = 36;
   bandeau("EXEMPLES", NULL);
@@ -536,6 +796,22 @@ static void dessiner_exemples(void) {
   }
   pied("HAUT/BAS:choisir  OK:charger  BACK:menu");
 }
+
+#if ROSE_REDRAW == 1
+/* A : une seule ligne de la liste d'exemples. */
+static void dessiner_exemple_ligne(int k) {
+  int y = 36 + k * 22;
+  if (k == ex_sel) {
+    plein(8, y - 2, 304, 20, LIME);
+    texte(nom_exemple(k), 16, y, NOIR, LIME);
+    texte(desc_exemple(k), 120, y, NOIR, LIME);
+  } else {
+    plein(8, y - 2, 304, 20, NOIR);
+    texte(nom_exemple(k), 16, y, BLANC, NOIR);
+    texte(desc_exemple(k), 120, y, GRIS, NOIR);
+  }
+}
+#endif
 
 /* ---- scripts embarques (donnees externes du flasheur) ---- */
 #define NSL 7   /* entrees visibles dans la liste */
@@ -647,8 +923,7 @@ static void dessiner_symboles(void) {
   texte("OK:inserer  BACK:annuler", 10, 224, GRIS, NOIR);
 }
 
-static void dessiner_ecran(void) {
-  plein(0, 0, ECRAN_L, ECRAN_H, NOIR);
+static void dessiner_vue(void) {
   switch (ecran) {
     case ECRAN_MENU: dessiner_menu(); break;
     case ECRAN_EDIT: dessiner_editeur(); dessiner_resultats(); pied("EXE:executer OK:ligne BACK:menu"); break;
@@ -658,6 +933,14 @@ static void dessiner_ecran(void) {
     case ECRAN_SYMBOLES: dessiner_symboles(); break;
     case ECRAN_SCRIPTS: dessiner_scripts(); break;
   }
+}
+
+static void dessiner_ecran(void) {
+  plein(0, 0, ECRAN_L, ECRAN_H, NOIR);
+  dessiner_vue();
+#if ROSE_REDRAW == 4
+  dl_vider();
+#endif
 }
 
 /* ---- tampon ---- */
@@ -861,6 +1144,77 @@ static void executer_script(void) {
   execute = 1;
 }
 
+#if ROSE_REDRAW == 3
+/* ---- C : zone de contenu seule -------------------------------------------
+ * La barre de titre n'est redessinee que quand son texte change (ecran,
+ * numero de ligne, marqueur de lecture seule) ; sinon on efface et on
+ * redessine la seule zone sous le bandeau. */
+static int vu_ecran = -1, vu_lig = -1, vu_ls = -1;
+static void rafraichir(void) {
+  int titre_change = (ecran != vu_ecran) ||
+      (ecran == ECRAN_EDIT && (lig != vu_lig || lecture_seule != vu_ls));
+  if (titre_change) {
+    dessiner_ecran();
+    vu_ecran = ecran; vu_lig = lig; vu_ls = lecture_seule;
+  } else {
+    plein(0, 16, ECRAN_L, ECRAN_H - 16, NOIR);
+    saute_bandeau = 1;
+    dessiner_vue();
+    saute_bandeau = 0;
+  }
+}
+#else
+#define rafraichir() dessiner_ecran()
+#endif
+
+#if ROSE_REDRAW == 1
+/* ---- A : redessin differentiel -------------------------------------------
+ * Seules les zones reellement modifiees sont repeintes : deux lignes du menu,
+ * de la liste d'exemples ou des scripts, une ligne (et le curseur) dans
+ * l'editeur. Rend 1 si la touche a ete traitee ici. */
+static int nav_differentielle(eadk_event_t e) {
+  if (ecran == ECRAN_MENU && (e == eadk_event_up || e == eadk_event_down)) {
+    int a = menu_sel;
+    menu_sel = (menu_sel + (e == eadk_event_up ? nmenu() - 1 : 1)) % nmenu();
+    dessiner_menu_ligne(a);
+    dessiner_menu_ligne(menu_sel);
+    return 1;
+  }
+  if (ecran == ECRAN_EXEMPLES && (e == eadk_event_up || e == eadk_event_down)) {
+    int a = ex_sel;
+    ex_sel = (ex_sel + (e == eadk_event_up ? NEX - 1 : 1)) % NEX;
+    dessiner_exemple_ligne(a);
+    dessiner_exemple_ligne(ex_sel);
+    return 1;
+  }
+  if (ecran == ECRAN_SCRIPTS && (e == eadk_event_up || e == eadk_event_down) && emb_nb > 0) {
+    int a = emb_sel, h = emb_haut;
+    emb_sel = (emb_sel + (e == eadk_event_up ? emb_nb - 1 : 1)) % emb_nb;
+    if (emb_sel < emb_haut) emb_haut = emb_sel;
+    if (emb_sel >= emb_haut + NSL) emb_haut = emb_sel - NSL + 1;
+    if (h != emb_haut) dessiner_ecran();
+    else { dessiner_script_ligne(a); dessiner_script_ligne(emb_sel); }
+    return 1;
+  }
+  if (ecran == ECRAN_EDIT && !dessin_actif &&
+      (e == eadk_event_left || e == eadk_event_right ||
+       e == eadk_event_up || e == eadk_event_down)) {
+    int al = lig, ah = haut;
+    if (e == eadk_event_left) { if (col > 0) col = debut_precedent(lig, col); }
+    else if (e == eadk_event_right) { if (col < llen[lig]) col = fin_suivante(lig, col); }
+    else if (e == eadk_event_up) { if (lig > 0) { lig--; col = borne(lig, col); } }
+    else { if (lig + 1 < nlig) { lig++; col = borne(lig, col); } }
+    sel_ancre = -1;
+    if (lig < haut) haut = lig;
+    if (lig >= haut + NLI) haut = lig - NLI + 1;
+    if (haut != ah) dessiner_ecran();
+    else { dessiner_ligne_ed(al); dessiner_ligne_ed(lig); }
+    return 1;
+  }
+  return 0;
+}
+#endif
+
 /* ---- boucle principale ---- */
 void main(void) {
   int k;
@@ -869,10 +1223,40 @@ void main(void) {
   emb_genre = emb_charger(emb_liste, EMB_MAX, &emb_nb);
   restaurer_script();
   dessiner_ecran();
+#if ROSE_REDRAW == 3
+  vu_ecran = ecran; vu_lig = lig; vu_ls = lecture_seule;
+#endif
   for (;;) {
     int32_t timeout = 400; /* clignotement du curseur */
     eadk_event_t e = eadk_event_get(&timeout);
     if (e == 0xFFFC) break; /* QUIT : fin de scenario (rejeu qemu) */
+#if ROSE_REDRAW != 0
+    /* Repos (Idle/None/Timeout) : aucune trame complete. Seul le
+     * clignotement du curseur change, et seulement dans l'editeur. */
+    if (est_repos(e)) {
+      if (e == 223) {
+        curseur_on = !curseur_on;
+#if ROSE_REDRAW == 4
+        if (!dessin_actif) dessiner_ecran();  /* la trame differee n'emet que le curseur */
+#else
+        if (ecran == ECRAN_EDIT && !dessin_actif && !a_selection()) dessiner_curseur_ed();
+#endif
+      }
+      continue;
+    }
+    /* ON_OFF : comme la V3+, on redessine tout ; en D le tampon est invalide
+     * (l'ecran a pu etre perdu pendant la veille). */
+    if (e == 8) {
+#if ROSE_REDRAW == 4
+      dl_invalide = 1;
+#endif
+      dessiner_ecran();
+      continue;
+    }
+#endif
+#if ROSE_REDRAW == 1
+    if (nav_differentielle(e)) continue;
+#endif
     if (ecran == ECRAN_MENU) {
       if (e == eadk_event_back) break;
       if (e == eadk_event_up) { menu_sel = (menu_sel + nmenu() - 1) % nmenu(); }
@@ -884,7 +1268,7 @@ void main(void) {
         else if (menu_sel == 3) ecran = ECRAN_APROPOS;
         else ecran = ECRAN_SCRIPTS;
       }
-      dessiner_ecran();
+      rafraichir();
       continue;
     }
     if (ecran == ECRAN_SCRIPTS) {
@@ -895,7 +1279,7 @@ void main(void) {
         charger_source(emb_liste[emb_sel].src, emb_liste[emb_sel].src_len);
         ecran = ECRAN_EDIT;
       }
-      dessiner_ecran();
+      rafraichir();
       continue;
     }
     if (ecran == ECRAN_EXEMPLES) {
@@ -907,12 +1291,12 @@ void main(void) {
         sauvegarder_script();
         ecran = ECRAN_EDIT;
       }
-      dessiner_ecran();
+      rafraichir();
       continue;
     }
     if (ecran == ECRAN_AIDE || ecran == ECRAN_APROPOS) {
       if (e == eadk_event_back) ecran = ECRAN_MENU;
-      dessiner_ecran();
+      rafraichir();
       continue;
     }
     if (ecran == ECRAN_SYMBOLES) {
@@ -925,7 +1309,7 @@ void main(void) {
         inserer_chaine(sym_code[sym_sel]);
         ecran = ECRAN_EDIT;
       }
-      dessiner_ecran();
+      rafraichir();
       continue;
     }
     /* ECRAN_EDIT */
@@ -935,7 +1319,12 @@ void main(void) {
                          e == eadk_event_ok || e == eadk_event_backspace ||
                          e == eadk_event_left || e == eadk_event_right ||
                          e == eadk_event_up || e == eadk_event_down ||
-                         event_vers_caractere(e))) dessin_actif = 0;
+                         event_vers_caractere(e))) {
+      dessin_actif = 0;
+#if ROSE_REDRAW == 4
+      dl_invalide = 1;   /* l'ecran montre le dessin, pas la trame precedente */
+#endif
+    }
     if (e == eadk_event_back) { sauvegarder_script(); ecran = ECRAN_MENU; }
     else if (e == eadk_event_exe) { executer_script(); sauvegarder_script(); }
     else if (e == eadk_event_ok) { nouvelle_ligne(); }
@@ -960,6 +1349,6 @@ void main(void) {
       if (c) inserer((char)c);
       else curseur_on = !curseur_on; /* delai d'attente : clignotement */
     }
-    if (!dessin_actif) dessiner_ecran();
+    if (!dessin_actif) rafraichir();
   }
 }
