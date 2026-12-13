@@ -24,15 +24,17 @@ fn ch(script: liste<entier>, ix: entier, n: entier) -> entier {
 }
 
 # Code d'un identifiant minuscule commençant à p : hachage * 32 + longueur.
-# Le hachage (h * 119 + c) % 128 indexe les tables g_fn_* du runtime (128
-# noms) ; la longueur se relit par « % 32 » (pas de division : « / » de Rose
-# est exact, pas entier).
+# Le hachage (h * 119 + c) % 4096 identifie le nom ; la longueur se relit par
+# « % 32 » (pas de division : « / » de Rose est exact, pas entier). Le modulo
+# 4096 (et non 128) fait que deux noms simples comme jj et zz ne partagent
+# plus le même code ; les tables g_fn_* restent à 128 emplacements, avec
+# sondage linéaire sur le code complet.
 fn mot_code(script: liste<entier>, n: entier, p: entier) -> entier {
   $h = 0
   $q = $p
   $c = ch(script, $q, n)
   tant_que ($c >= 97 et $c <= 122 ou $c == 95) {
-    $h = ($h * 119 + $c) % 128
+    $h = ($h * 119 + $c) % 4096
     $q = $q + 1
     $c = ch(script, $q, n)
   }

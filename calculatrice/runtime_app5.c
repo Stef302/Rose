@@ -25,8 +25,12 @@ static int g_arret;                /* 1 = budget d'instructions epuise */
 static int g_appel_rate;           /* 1 = le dernier rc_appel_entree a echoue */
 static int g_eval;                 /* profondeur d'evaluation (bloc + expr_p) */
 
-/* --- fonctions utilisateur : noms hachés sur RC_MAXFONC emplacements --- */
-static int g_fn_existe[RC_MAXFONC];
+/* --- fonctions utilisateur : noms hachés sur RC_MAXFONC emplacements ---
+ * Le code d'un nom est (h119 * 32 + longueur). g_fn_code[k] garde le code
+ * COMPLET + 1 (0 = emplacement libre) : deux noms de même hachage sont
+ * distingués par leur code et placés par sondage linéaire, au lieu de
+ * s'écraser mutuellement (jj/zz partageaient l'emplacement 48, aa/x le 120). */
+static int g_fn_code[RC_MAXFONC];
 static int g_fn_np[RC_MAXFONC];
 static int g_fn_debut[RC_MAXFONC];
 static int g_fn_param[RC_MAXFONC][RC_MAXPARAM];
@@ -241,31 +245,49 @@ void rc_racines_pose(int *buf, int n) {
 }
 
 /* --- fonctions utilisateur (étape 3) --- */
+/* Sondage lineaire sur g_fn_code : le nom est identifie par son code COMPLET,
+ * pas seulement par son hachage (128 emplacements). */
+static int fn_slot(int code) {
+  int h = code / 32, i, k;
+  for (i = 0; i < RC_MAXFONC; i++) {
+    k = (h + i) % RC_MAXFONC;
+    if (g_fn_code[k] == 0) return -1;
+    if (g_fn_code[k] == code + 1) return k;
+  }
+  return -1;
+}
+static int fn_place(int code) {
+  int h = code / 32, i, k;
+  for (i = 0; i < RC_MAXFONC; i++) {
+    k = (h + i) % RC_MAXFONC;
+    if (g_fn_code[k] == 0) { g_fn_code[k] = code + 1; return k; }
+    if (g_fn_code[k] == code + 1) return k;
+  }
+  return -1;
+}
 int rc_fn_def(int code, int debut, int np) {
-  int k, nom = code / 32;
-  if (nom < 0 || nom >= RC_MAXFONC) return 0;
+  int k = fn_place(code);
+  if (k < 0) return 0;
   if (np < 0 || np > RC_MAXPARAM) np = RC_MAXPARAM;
-  g_fn_existe[nom] = 1;
-  g_fn_np[nom] = np;
-  g_fn_debut[nom] = debut;
-  for (k = 0; k < RC_MAXPARAM; k++) g_fn_param[nom][k] = 0;
+  g_fn_np[k] = np;
+  g_fn_debut[k] = debut;
+  { int j; for (j = 0; j < RC_MAXPARAM; j++) g_fn_param[k][j] = 0; }
   return 1;
 }
 /* Lettre du k-ième paramètre (après rc_fn_def, pendant la définition). */
 int rc_fn_param(int code, int k, int c) {
-  int nom = code / 32;
-  if (nom >= 0 && nom < RC_MAXFONC && k >= 0 && k < RC_MAXPARAM) g_fn_param[nom][k] = c;
+  int nom = fn_slot(code);
+  if (nom >= 0 && k >= 0 && k < RC_MAXPARAM) g_fn_param[nom][k] = c;
   return c;
 }
 int rc_fn_existe(int code) {
-  int nom = code / 32;
-  return (nom >= 0 && nom < RC_MAXFONC) ? g_fn_existe[nom] : 0;
+  return fn_slot(code) >= 0 ? 1 : 0;
 }
-int rc_fn_np(int code) { int nom = code / 32; return (nom >= 0 && nom < RC_MAXFONC) ? g_fn_np[nom] : 0; }
+int rc_fn_np(int code) { int nom = fn_slot(code); return nom >= 0 ? g_fn_np[nom] : 0; }
 int rc_fn_debut(int code) {
-  int nom = code / 32;
+  int nom = fn_slot(code);
   if (g_appel_rate) return 0x7FFFFFFF;   /* aucun corps a executer */
-  return (nom >= 0 && nom < RC_MAXFONC) ? g_fn_debut[nom] : 0;
+  return nom >= 0 ? g_fn_debut[nom] : 0;
 }
 
 int rc_arg_pose(int k, int v) { if (k >= 0 && k < 8) g_args[k] = v; return v; }
@@ -300,7 +322,7 @@ int rc_appel_entree(int code) {
   if (g_prof + 1 >= RC_MAXCADRES) { g_err = 5; g_appel_rate = 1; return 0; }
   for (k = 0; k < 26; k++) g_cadres[g_prof + 1][k] = g_cadres[g_prof][k];
   g_prof++;
-  g_fn_courant = code / 32;
+  g_fn_courant = fn_slot(code);
   g_appel_rate = 0;
   return 1;
 }
