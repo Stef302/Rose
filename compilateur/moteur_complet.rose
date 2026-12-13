@@ -829,6 +829,23 @@ fn lsrc_eclate_nom($t: chaine) -> chaine {
   retour sous_chaine($t, $k + 1, $n)
 }
 
+# Nom porté par un type de référence de fonction « n|nom|0 » (2e champ).
+fn lsrc_fnref_nom($t: chaine) -> chaine {
+  $n = longueur($t)
+  $i = 0
+  $a = -1
+  $bb = -1
+  tant_que ($i < $n) {
+    si (ordre($t[$i]) == 124) {
+      si ($a < 0) { $a = $i } sinon si ($bb < 0) { $bb = $i }
+    }
+    $i = $i + 1
+  }
+  si ($a < 0) { retour $t }
+  si ($bb < 0) { retour sous_chaine($t, $a + 1, $n) }
+  retour sous_chaine($t, $a + 1, $bb)
+}
+
 # ══════════════════ types et noms (parseur) ══════════════════
 
 fn lsrc_nomid($g: liste<chaine>, $x: liste<chaine>, $p: entier) -> chaine {
@@ -964,7 +981,9 @@ fn lsrc_atom($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entie
     $i = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "app", $mod + ";" + $nom, "", -1, -1, longueur($al), 0, $l)
     retour chaine($p + 3) + "|" + chaine($i)
   }
-  $i = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "v", lsrc_VX0($x, $p), "", -1, -1, 0, 0, $l)
+  $vmf = ""
+  si ($t == "var") { $vmf = "i" }
+  $i = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "v", lsrc_VX0($x, $p), $vmf, -1, -1, 0, 0, $l)
   retour chaine($p + 1) + "|" + chaine($i)
 }
 
@@ -1108,7 +1127,14 @@ fn lsrc_post($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: entie
         joindre($al, $col[$u])
         $u = $u + 1
       }
-      $e = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "app", $mod + ";" + $nom, "", -1, -1, $sa, $nc, $lp)
+      si ($mod == "" et $k[$e] == "v" et $tf[$e] == "i") {
+        # Appel d'une valeur : `$f(...)` / `$fn(...)`. Le marqueur « $ » en tx
+        # et l'indice du calleur en b distinguent cet appel d'un appel de
+        # fonction nommée ; le RIR l'écrit `(app (v f) args…)`.
+        $e = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "app", "$", "", -1, $e, $sa, $nc, $lp)
+      } sinon {
+        $e = lsrc_noeud8($k, $tx, $tf, $a, $b, $as, $ac, $lg, "app", $mod + ";" + $nom, "", -1, -1, $sa, $nc, $lp)
+      }
     }
     sinon si ($t == "[") {
       $lb = lsrc_GL0($gl, $q)
@@ -1532,7 +1558,7 @@ fn lsrc_instruction($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p
     $i = lsrc_inoeud7($ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg, "retour", "", entier(lsrc_NOD($r)), -1, "", "", $l)
     retour chaine(lsrc_SEPR($r)) + "|" + chaine($i)
   }
-  si (($t == "ident" ou $t == "mot") et lsrc_T1($g, $p) == "=") {
+  si (($t == "ident" ou $t == "mot" ou $t == "var") et lsrc_T1($g, $p) == "=") {
     $rn = lsrc_nomid($g, $x, $p)
     $q = lsrc_SEPR($rn)
     si (lsrc_T0($g, $q) == "=") { $q = $q + 1 }
@@ -1618,16 +1644,11 @@ fn lsrc_def_fn($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, $p: ent
   $rn = lsrc_nomid($g, $x, $q)
   $q = lsrc_SEPR($rn)
   $nom = lsrc_NOD($rn)
-  # PARITÉ RUST — front.rs refuse une seconde définition du même nom
-  # (« Fonction 'f' définie deux fois ») : le lecteur doit faire de même.
-  # Écriture directe sur stderr (jamais sur stdout) pour rendre la sortie
-  # octet pour octet identique à `ROSE_SANS_JIT=1 rose/rose`.
-  $du = 1
-  tant_que ($du < longueur($fnoms) et $fnoms[$du] != $nom) { $du = $du + 1 }
-  si ($du < longueur($fnoms)) {
-    ecrire_bytes("/dev/stderr", "Rose : erreur — [Ligne " + chaine($lf) + ", Colonne 0] Fonction '" + $nom + "' définie deux fois\n")
-    quitter(1)
-  }
+  # SURCHARGE (extension self-host) : plusieurs fonctions peuvent porter le
+  # même nom ; elles se distinguent par l'arité puis par les types des
+  # paramètres. Le RIR les émet toutes et l'exécuteur choisit l'appelable le
+  # plus précis (find_fn_sig). L'oracle Rust, lui, refuse les doublons : ce
+  # banc est volontairement plus permissif que lui.
   si (lsrc_T0($g, $q) == "(") { $q = $q + 1 }
   $params = ""
   $un = 1
@@ -2109,12 +2130,12 @@ fn lsrc_ce_raw($i: entier,
     }
     si (longueur($err) > 1) { retour "vide|vide" }
     si (lsrc_BASE($t_elt) == "liste") {
-      # Listes de listes acceptées : forme identique aux autres listes (base
-      # "liste", sous-type = élément interne en index 2), pour coller à l'oracle.
-      $pos2 = 1
-      tant_que ($pos2 < longueur($t_elt) et ordre($t_elt[$pos2]) != 124) { $pos2 = $pos2 + 1 }
-      $sous = sous_chaine($t_elt, $pos2 + 1, longueur($t_elt))
-      retour "liste|" + $sous
+      # Liste de listes : l'encodage « base|elt » ne sait pas imbriquer un
+      # type complet. On note l'élément comme une LISTE au type inconnu
+      # (« liste|? ») : l'index rend « liste|? », un second index rend un
+      # type dynamique, et la valeur réelle reste la sous-liste portée par
+      # la représentation longueur-préfixée (jamais du texte aplati).
+      retour "liste|liste"
     }
     retour "liste|" + lsrc_BASE($t_elt)
   }
@@ -2153,7 +2174,12 @@ fn lsrc_ce_raw($i: entier,
       retour "vide|vide"
     }
     si ($bb == "chaine") { retour "chaine|vide" }
-    retour lsrc_ELTT($tb) + "|vide"
+    $elt = lsrc_ELTT($tb)
+    # Liste de listes : le sous-type d'une liste indexée est lui-même une
+    # liste de type inconnu, puis un type dynamique au 2e index.
+    si ($elt == "liste") { retour "liste|?" }
+    si ($elt == "?") { retour "?|vide" }
+    retour $elt + "|vide"
   }
   si ($kd == "uni") {
     $t = lsrc_check_expr($a[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
@@ -2527,6 +2553,42 @@ fn lsrc_check_appel($i: entier,
                $tri: liste<entier>, $trt: liste<chaine>) -> chaine {
   $lg0 = $lg[$i]
   $tx0 = $tx[$i]
+  # Appel d'une VALEUR (HOF) : tx = « $ » et b[i] = nœud calleur.
+  si ($tx0 == "$") {
+    $tc = lsrc_check_expr($b[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                     $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret,
+                     $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+    $sa = $as[$i]
+    $j = 0
+    tant_que ($j < $ac[$i]) {
+      lsrc_check_expr($al[$sa + $j], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
+                 $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret,
+                 $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
+      $j = $j + 1
+    }
+    $bb = lsrc_BASE($tc)
+    si ($bb == "n") {
+      $fname = lsrc_fnref_nom($tc)
+      $sel = 0
+      $u = 1
+      tant_que ($u < longueur($fnoms)) {
+        si ($sel == 0 et $fnoms[$u] == $fname) {
+          si (lsrc_nb_pieces($fparams[$u], 59) == $ac[$i]) { $sel = $u }
+        }
+        $u = $u + 1
+      }
+      $u = 1
+      tant_que ($u < longueur($fnoms) et $sel == 0) {
+        si ($fnoms[$u] == $fname) { $sel = $u }
+        $u = $u + 1
+      }
+      si ($sel > 0) { retour $fret[$sel] }
+      retour "?|vide"
+    }
+    si ($bb == "?") { retour "?|vide" }
+    lsrc_signaler($lg0, "Appel d'une valeur qui n'est pas une fonction (" + lsrc_nomty($tc) + ")", $err)
+    retour "vide|vide"
+  }
   $mod = lsrc_eclate_mod($tx0)
   $nom = lsrc_eclate_nom($tx0)
   # — dynamique:: —
@@ -2566,6 +2628,7 @@ fn lsrc_check_appel($i: entier,
   }
   # — fonctions de l'utilisateur (externes comprises) —
   $cands = [0]
+  $choix = 0
   $u = 1
   $nf = longueur($fnoms)
   tant_que ($u < $nf) {
@@ -2849,6 +2912,9 @@ fn lsrc_check_instr($i: entier,
       # fonction sans type de retour déclaré : le moteur met le retour en
       # Dyn (« ? ») et accepte n'importe quel type de valeur.
       si (lsrc_BASE($ra) == "?") { $bad = 0 }
+      # valeur DYNAMIQUE (paramètre non annoté, appel de valeur…) : le type
+      # réel n'est connu qu'à l'exécution, on ne peut pas le prouver ici.
+      sinon si (lsrc_BASE($t) == "?") { $bad = 0 }
       sinon si ($t != $ra) {
         si (non(lsrc_estnum($t) et lsrc_estnum($ra) et lsrc_promote($t, $ra) == $ra)) { $bad = 1 }
       }
@@ -3250,6 +3316,18 @@ fn lsrc_em_ast_expr($i: entier,
     retour $e + ")"
   }
   si ($kd == "app") {
+    si ($txt == "$") {
+      # Appel d'une valeur : `(app (v f) args…)` ; b[i] = nœud calleur.
+      $ed = "(app " + lsrc_em_ast_expr($b[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+      $sa = $as[$i]
+      $nb = $ac[$i]
+      $j = 0
+      tant_que ($j < $nb) {
+        $ed = $ed + " " + lsrc_em_ast_expr($al[$sa + $j], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
+        $j = $j + 1
+      }
+      retour $ed + ")"
+    }
     $mod = lsrc_eclate_mod($txt)
     $nom = lsrc_eclate_nom($txt)
     $e = "(app "
@@ -3332,6 +3410,7 @@ fn lsrc_em_abstrait($i: entier,
   }
   # Appel → appel_rir si fonction connue, args non vides et tous des Var
   si ($kd == "app") {
+    si ($txt == "$") { retour "" }
     $nom = lsrc_eclate_nom($tx[$i])
     $connu = 0
     $u = 1
@@ -4537,7 +4616,7 @@ tant_que ($i < $N) {
         }
         sinon { $ok = 0 }
       }
-      joindre($gen, "ident"); joindre($x, $nu); joindre($gl, $lnr); $dernier = "ident"
+      joindre($gen, "var"); joindre($x, $nu); joindre($gl, $lnr); $dernier = "ident"
     }
   }
   sinon si (lsrc_est_lettre($c)) {
@@ -4943,6 +5022,7 @@ $fn_first = [0]
 $fn_nops = [0]
 $fn_nslots = [0]
 $fn_pn = [0]
+$fn_pt = [""]          # types des paramètres par fonction, joints par « ; »
 $fn_soff = [0]
 $slot_nom = [""]
 $glob_nom = [""]
@@ -4956,6 +5036,8 @@ $cache_t = table()
 # Fenêtre BORNÉE de la mémoïsation : on n'ajoute plus d'entrée au-delà de
 # $cache_cap (aucune éviction : une clé absente est un défaut de cache).
 $cache_cap = 1024      # nombre max d'appels mémoïsés (borne du RSS du cache)
+# Identité de liste (voir lst_new_id) : compteur global des ids.
+$lst_seq = [""]
 
 fn io_wr_trouver($p: chaine) -> entier {
   $k = longueur($io_wr_cache) - 2
@@ -5621,19 +5703,45 @@ fn tv_join($mor: liste<chaine>) -> chaine {
 }
 
 fn item_enc($v: chaine) -> chaine { retour chaine(longueur($v)) + ":" + $v + "|" }
-fn lst_empty() -> chaine { retour "l:0|" }
+# Identité de liste : un compteur monotone marque chaque liste/tab créée
+# (« l:<n>#<id>|… »). Deux listes de contenu ÉGAL mais créées séparément ont
+# des ids différents ; les ALIAS (même valeur, même id) restent égaux. C'est
+# ce que la mise à jour des alias après `joindre` doit comparer.
+# Le compteur est une liste globale mutée par joindre (seule mutation d'état
+# autorisée depuis une fonction sous G5). Déclaré ici, avant tout usage.
+fn lst_new_id() -> chaine {
+  joindre($lst_seq, "")
+  retour chaine(longueur($lst_seq) - 1)
+}
+fn lst_empty() -> chaine { retour "l:0#" + lst_new_id() + "|" }
 fn body_off($p: chaine) -> entier {
-  # $p est le PAYLOAD, déjà sans l'étiquette « l: »/« t: » (voir vpay) : le
-  # préfixe est « <n>| » — les chiffres du compte puis le « | » séparateur.
+  # $p est le PAYLOAD, déjà sans l'étiquette « l: »/« t: » (voir vpay) :
+  # préfixe « <n>[#<id>]| » — les chiffres du compte, un id optionnel, puis
+  # le « | » séparateur. Rend l'indice du « | ».
   $i = 0
   $n = longueur($p)
   tant_que ($i < $n et ordre($p[$i]) >= 48 et ordre($p[$i]) <= 57) { $i = $i + 1 }
+  si ($i < $n et ordre($p[$i]) == 35) {
+    tant_que ($i < $n et ordre($p[$i]) != 124) { $i = $i + 1 }
+  }
   retour $i
 }
+# Premier octet des items d'une liste/table (après « x:<n>[#id]| »), lu
+# directement sur la valeur étiquetée (pas de copie du payload).
+fn lst_items($v: chaine) -> entier {
+  $i = 2
+  $n = longueur($v)
+  tant_que ($i < $n et ordre($v[$i]) >= 48 et ordre($v[$i]) <= 57) { $i = $i + 1 }
+  si ($i < $n et ordre($v[$i]) == 35) {
+    tant_que ($i < $n et ordre($v[$i]) != 124) { $i = $i + 1 }
+  }
+  retour $i + 1
+}
 fn lst_len($l: chaine) -> entier {
-  $p = vpay($l)
-  $i = body_off($p)
-  retour entier(sous_chaine($p, 0, $i))
+  $i = 2
+  $n = longueur($l)
+  tant_que ($i < $n et ordre($l[$i]) >= 48 et ordre($l[$i]) <= 57) { $i = $i + 1 }
+  retour entier(sous_chaine($l, 2, $i))
 }
 fn lst_body($l: chaine) -> chaine {
   $p = vpay($l)
@@ -5642,14 +5750,17 @@ fn lst_body($l: chaine) -> chaine {
 }
 fn lst_append($l: chaine, $v: chaine) -> chaine {
   $p = vpay($l)
-  $i = body_off($p)
-  retour "l:" + chaine(entier(sous_chaine($p, 0, $i)) + 1) + "|" + sous_chaine($p, $i + 1, longueur($p)) + item_enc($v)
+  # Incrémente le compte en gardant l'en-tête « #<id>|… » intact : l'identité
+  # de la liste survit à la mutation (les alias gardent le même id).
+  $i = 0
+  tant_que ($i < longueur($p) et ordre($p[$i]) >= 48 et ordre($p[$i]) <= 57) { $i = $i + 1 }
+  retour "l:" + chaine(entier(sous_chaine($p, 0, $i)) + 1) + sous_chaine($p, $i, longueur($p)) + item_enc($v)
 }
 fn lst_get($l: chaine, $ix: entier) -> chaine {
   $N = longueur($l)
   $n = num_at($l, 2)
   si ($n < 0) { retour "v:" }
-  $p = 2 + longueur(chaine($n)) + 1
+  $p = lst_items($l)
   $k = 0
   tant_que ($p < $N) {
     $fin = $p + 64
@@ -5696,7 +5807,7 @@ fn tab_get($t: chaine, $k: chaine) -> chaine {
   $N = longueur($t)
   $n = num_at($t, 2)
   si ($n < 0) { retour "v:" }
-  $p = 2 + longueur(chaine($n)) + 1
+  $p = lst_items($t)
   $lk = longueur($k)
   tant_que ($p < $N) {
     $fin = $p + 64
@@ -5764,7 +5875,7 @@ fn tab_has($t: chaine, $k: chaine) -> booleen {
   $N = longueur($t)
   $n = num_at($t, 2)
   si ($n < 0) { retour faux }
-  $p = 2 + longueur(chaine($n)) + 1
+  $p = lst_items($t)
   $lk = longueur($k)
   tant_que ($p < $N) {
     $fin = $p + 64
@@ -5818,7 +5929,7 @@ fn tab_cle_at($t: chaine, $ix: entier) -> chaine {
   $N = longueur($t)
   $n = num_at($t, 2)
   si ($n < 0 ou $ix < 0 ou $ix >= $n) { retour "v:" }
-  $p = 2 + longueur(chaine($n)) + 1
+  $p = lst_items($t)
   $k = 0
   tant_que ($k < $ix) {
     $lk = num_at($t, $p)
@@ -5839,7 +5950,7 @@ fn tab_set($t: chaine, $k: chaine, $v: chaine) -> chaine {
   $N = longueur($t)
   $n = num_at($t, 2)
   si ($n < 0) { retour $t }
-  $q = 2 + longueur(chaine($n)) + 1
+  $q = lst_items($t)
   $mor = [""]
   $cnt = $n
   $lk = longueur($k)
@@ -5915,7 +6026,7 @@ fn tab_del($t: chaine, $k: chaine) -> chaine {
   $N = longueur($t)
   $n = num_at($t, 2)
   si ($n < 0) { retour $t }
-  $q = 2 + longueur(chaine($n)) + 1
+  $q = lst_items($t)
   $mor = [""]
   $cnt = $n
   $lk = longueur($k)
@@ -6154,6 +6265,37 @@ fn val_cmp($a: chaine, $b: chaine) -> entier {
   retour 0
 }
 fn val_eq($a: chaine, $b: chaine) -> booleen { retour val_cmp($a, $b) == 0 }
+# L'arithmétique exacte du moteur passe par les rationnels : si l'un des
+# opérandes était un FLOTTANT, l'oracle garde l'étiquette flottante sur le
+# résultat (2.5 + 0 → 2.5 flottant, pas 5/2 rationnel). On ré-étiquette donc
+# le rationnel exact en flottant.
+fn val_garde_f($res: chaine, $ta: chaine, $tb: chaine) -> chaine {
+  si ($ta == "f" ou $tb == "f") {
+    si (vtag($res) == "r") { retour "f:" + rat_num($res) + "/" + rat_den($res) }
+    si (vtag($res) == "i") { retour "f:" + vpay($res) + "/1" }
+  }
+  retour $res
+}
+# Rang numérique d'une valeur (0 = non numérique) et promotion vers un rang :
+# 1 entier, 2 rationnel, 3 flottant. Miroir de la règle de min/max de l'oracle.
+fn val_rang($v: chaine) -> entier {
+  $t = vtag($v)
+  si ($t == "f") { retour 3 }
+  si ($t == "r") { retour 2 }
+  si ($t == "i" ou $t == "g") { retour 1 }
+  retour 0
+}
+fn val_promouvoir($v: chaine, $rang: entier) -> chaine {
+  $t = vtag($v)
+  si ($rang >= 3 et $t != "f") {
+    si ($t == "i" ou $t == "g") { retour "f:" + vpay($v) + "/1" }
+    si ($t == "r") { retour "f:" + rat_num($v) + "/" + rat_den($v) }
+  }
+  si ($rang == 2 et $t != "r") {
+    si ($t == "i" ou $t == "g") { retour "r:" + vpay($v) + "/1" }
+  }
+  retour $v
+}
 fn val_add($a: chaine, $b: chaine) -> chaine {
   $ta = vtag($a); $tb = vtag($b)
   si ($ta == "c" ou $tb == "c") { retour cx_add($a, $b) }
@@ -6168,7 +6310,7 @@ fn val_add($a: chaine, $b: chaine) -> chaine {
   $ra = $a; $rb = $b
   si ($ta == "i") { $ra = rat_make(vpay($a), "1") }
   si ($tb == "i") { $rb = rat_make(vpay($b), "1") }
-  retour rat_add($ra, $rb)
+  retour val_garde_f(rat_add($ra, $rb), $ta, $tb)
 }
 fn val_sub($a: chaine, $b: chaine) -> chaine {
   si (vtag($a) == "c" ou vtag($b) == "c") { retour cx_sub($a, $b) }
@@ -6178,7 +6320,7 @@ fn val_sub($a: chaine, $b: chaine) -> chaine {
   $ra = $a; $rb = $b
   si (vtag($a) == "i") { $ra = rat_make(vpay($a), "1") }
   si (vtag($b) == "i") { $rb = rat_make(vpay($b), "1") }
-  retour rat_sub($ra, $rb)
+  retour val_garde_f(rat_sub($ra, $rb), vtag($a), vtag($b))
 }
 fn val_mul($a: chaine, $b: chaine) -> chaine {
   si (vtag($a) == "c" ou vtag($b) == "c") { retour cx_mul($a, $b) }
@@ -6190,7 +6332,7 @@ fn val_mul($a: chaine, $b: chaine) -> chaine {
   $ra = $a; $rb = $b
   si (vtag($a) == "i") { $ra = rat_make(vpay($a), "1") }
   si (vtag($b) == "i") { $rb = rat_make(vpay($b), "1") }
-  retour rat_mul($ra, $rb)
+  retour val_garde_f(rat_mul($ra, $rb), vtag($a), vtag($b))
 }
 fn val_div($a: chaine, $b: chaine) -> chaine {
   si (vtag($a) == "c" ou vtag($b) == "c") { retour cx_div($a, $b) }
@@ -6202,7 +6344,7 @@ fn val_div($a: chaine, $b: chaine) -> chaine {
   $ra = $a; $rb = $b
   si (vtag($a) == "i") { $ra = rat_make(vpay($a), "1") }
   si (vtag($b) == "i") { $rb = rat_make(vpay($b), "1") }
-  retour rat_div($ra, $rb)
+  retour val_garde_f(rat_div($ra, $rb), vtag($a), vtag($b))
 }
 fn val_div_ent($a: chaine, $b: chaine) -> chaine {
   # CORR12 — `div` sur deux ENTIERS = quotient PLANCHER (oracle Rust :
@@ -6318,12 +6460,16 @@ fn val_neg($a: chaine) -> chaine {
   si ($t == "c") { retour cx_neg($a) }
   si ($t == "q") { retour "i:0" }
   si ($t == "i") { retour vi(bneg(vpay($a))) }
-  si ($t == "r" ou $t == "f") { retour "r:" + bneg(rat_num($a)) + "/" + rat_den($a) }
+  si ($t == "r") { retour "r:" + bneg(rat_num($a)) + "/" + rat_den($a) }
+  si ($t == "f") { retour "f:" + bneg(rat_num($a)) + "/" + rat_den($a) }
   retour $a
 }
 fn val_abs($a: chaine) -> chaine {
   si (vtag($a) == "i") { retour vi(babs(vpay($a))) }
-  si (vtag($a) == "r" ou vtag($a) == "f") { retour "r:" + babs(rat_num($a)) + "/" + rat_den($a) }
+  # RATIONNEL et FLOTTANT : l'oracle rend un FLOTTANT (mesuré : abs(-9/2) =
+  # 4.5 flottant), jamais la fraction 9/2.
+  si (vtag($a) == "r") { retour "f:" + babs(rat_num($a)) + "/" + rat_den($a) }
+  si (vtag($a) == "f") { retour "f:" + babs(rat_num($a)) + "/" + rat_den($a) }
   retour $a
 }
 
@@ -6754,6 +6900,7 @@ fn parse_rir($txt: chaine) -> entier {
   $nfn = 0
   $nsl = 0
   $pn = 0
+  $ptypes = ""
   $soff = 1
   $gcount = 0
   tant_que ($li < longueur($lines)) {
@@ -6777,6 +6924,7 @@ fn parse_rir($txt: chaine) -> entier {
           joindre($fn_nops, longueur($op_start) - 1 - $fn_first[$nfn])
           joindre($fn_nslots, $nsl)
           joindre($fn_pn, $pn)
+          joindre($fn_pt, $ptypes)
         }
         $nfn = $nfn + 1
         joindre($fn_nom, $tok[$p + 1])
@@ -6785,9 +6933,14 @@ fn parse_rir($txt: chaine) -> entier {
         $en_fn = vrai
         $nsl = 0
         $pn = 0
+        $ptypes = ""
         $soff = longueur($slot_nom)
       }
-      si ($en_fn et $h == "param") { $pn = $pn + 1 }
+      si ($en_fn et $h == "param") {
+        $pn = $pn + 1
+        si ($ptypes != "") { $ptypes = $ptypes + ";" }
+        $ptypes = $ptypes + $tok[$p + 2]
+      }
       si ($en_fn et $h == "n_slots") { $nsl = entier($tok[$p + 1]) }
       si ($en_fn et $h == "noms") { $q = parse_noms($p, $tend) }
       si ($en_fn et $h == "globaux") {
@@ -6806,6 +6959,7 @@ fn parse_rir($txt: chaine) -> entier {
     joindre($fn_nops, longueur($op_start) - 1 - $fn_first[$nfn])
     joindre($fn_nslots, $nsl)
     joindre($fn_pn, $pn)
+    joindre($fn_pt, $ptypes)
   }
   retour 0
 }
@@ -6813,6 +6967,61 @@ fn nfn_index($l: liste<entier>) -> entier { retour longueur($l) - 1 }
 
 # ── Accès aux métadonnées ─────────────────────────────────────────────
 fn find_fn($name: chaine) -> entier {
+  $i = 1
+  tant_que ($i < longueur($fn_nom)) {
+    si ($fn_nom[$i] == $name) { retour $i }
+    $i = $i + 1
+  }
+  retour -1
+}
+# Score d'un argument face à un type de paramètre : 2 = même base,
+# 1 = promotion numérique possible, 0 = dynamique (accepte tout), -1 = refus.
+fn fn_arg_score($tag: chaine, $pt: chaine) -> entier {
+  si ($pt == "?" ou $pt == "" ou $pt == "dynamique" ou $pt == "valeur") { retour 0 }
+  si ($pt == "entier") { si ($tag == "i" ou $tag == "g") { retour 2 } }
+  si ($pt == "rationnel") {
+    si ($tag == "r") { retour 2 }
+    si ($tag == "i" ou $tag == "g") { retour 1 }
+  }
+  si ($pt == "flottant") {
+    si ($tag == "f") { retour 2 }
+    si ($tag == "r" ou $tag == "i" ou $tag == "g") { retour 1 }
+  }
+  si ($pt == "chaine") { si ($tag == "s") { retour 2 } }
+  si ($pt == "booleen") { si ($tag == "b") { retour 2 } }
+  si ($pt == "liste" ou sous_chaine($pt, 0, 6) == "liste<") { si ($tag == "l") { retour 2 } }
+  si ($pt == "table") { si ($tag == "t") { retour 2 } }
+  si ($pt == "complexe") { si ($tag == "c") { retour 2 } }
+  si ($pt == "irrationnel") { si ($tag == "q") { retour 2 } }
+  si ($pt == "fonction") { si ($tag == "n") { retour 2 } }
+  retour -1
+}
+# Surcharge : parmi les fonctions du nom, celle de bonne arité dont les
+# paramètres collent le mieux aux arguments ; repli sur la première du nom.
+fn find_fn_sig($name: chaine, $args: liste<chaine>) -> entier {
+  $na = longueur($args) - 1
+  $meilleur = -1
+  $mscore = 0
+  $i = 1
+  tant_que ($i < longueur($fn_nom)) {
+    si ($fn_nom[$i] == $name et $fn_pn[$i] == $na) {
+      $score = 0
+      $ok = 1
+      $j = 1
+      tant_que ($j <= $na) {
+        $sc = fn_arg_score(vtag($args[$j]), lsrc_piece($fn_pt[$i], 59, $j))
+        si ($sc < 0) { $ok = 0 }
+        $score = $score + $sc
+        $j = $j + 1
+      }
+      si ($ok == 1 et ($meilleur < 0 ou $score > $mscore)) {
+        $mscore = $score
+        $meilleur = $i
+      }
+    }
+    $i = $i + 1
+  }
+  si ($meilleur > 0) { retour $meilleur }
   $i = 1
   tant_que ($i < longueur($fn_nom)) {
     si ($fn_nom[$i] == $name) { retour $i }
@@ -6954,6 +7163,152 @@ fn big_sci($s: chaine) -> chaine {
 }
 
 # ── Primitives (pures) ────────────────────────────────────────────────
+fn prim_math_extra($name: chaine, $a: liste<chaine>) -> chaine {
+  # Extrait de call_prim (min/max + primitives délocalisées) : regroupe ici
+  # pour ne pas faire grossir call_prim (fragilite de mise en page,
+  # BUGS_MOTEUR section T). Rend "@@<valeur>" si traite, "@@" sinon.
+  $n = longueur($a) - 1
+  si ($name == "min" ou $name == "max") {
+    si ($n < 2) { retour "@@" + vi("0") }
+    # L'oracle convertit les DEUX valeurs au rang numérique le plus élevé
+    # avant de comparer (min(0.5, 3) rend le flottant 0.5, max(3, 0.5) le
+    # flottant 3) : le résultat est promu, pas l'argument d'origine.
+    # On ne promeut que vers FLOTTANT : un rationnel de dénominateur 1
+    # (« r:3/1 ») n'est pas représentable en Rose pur, et le promouvoir
+    # rendrait min/max incomparables au jardin pour rien.
+    $xz_rang = val_rang($a[1])
+    si (val_rang($a[2]) > $xz_rang) { $xz_rang = val_rang($a[2]) }
+    $xz_xa = $a[1]
+    $xz_xb = $a[2]
+    si ($xz_rang >= 3) {
+      $xz_xa = val_promouvoir($a[1], $xz_rang)
+      $xz_xb = val_promouvoir($a[2], $xz_rang)
+    }
+    $c = val_cmp($xz_xa, $xz_xb)
+    si ($name == "min") { si ($c <= 0) { retour "@@" + $xz_xa }; retour "@@" + $xz_xb }
+    si ($c >= 0) { retour "@@" + $xz_xa }
+    retour "@@" + $xz_xb
+  }
+  # ── primitives arithmétiques délocalisées dans jardins/math.rose ──────
+  # Le jardin écrit la version Rose pure ; le moteur doit rendre la MÊME
+  # valeur par ses bigints exacts (base 10, jamais de troncature i64).
+  si ($name == "factorielle_rapide" ou $name == "factorial_rapide" ou $name == "rapide") {
+    si ($n < 1) { retour "@@" + vi("1") }
+    retour "@@" + vi(fact_big(entier(val_str($a[1]))))
+  }
+  si ($name == "primorielle") {
+    si ($n < 1) { retour "@@" + vi("1") }
+    $xz_prl = entier(val_str($a[1]))
+    $xz_pr = "1"
+    $xz_prk = 2
+    tant_que ($xz_prk <= $xz_prl) {
+      si (est_premier_jardin($xz_prk)) { $xz_pr = bmul($xz_pr, chaine($xz_prk)) }
+      $xz_prk = $xz_prk + 1
+    }
+    retour "@@" + vi($xz_pr)
+  }
+  si ($name == "termial" ou $name == "triangulaire" ou $name == "termial_classique") {
+    si ($n < 1) { retour "@@" + vi("0") }
+    $xz_tes = bnorm(val_str($a[1]))
+    retour "@@" + vi(bdiv(bmul($xz_tes, badd($xz_tes, "1")), "2"))
+  }
+  si ($name == "terminal" ou $name == "termial_kurepa" ou $name == "kurepa") {
+    si ($n < 1) { retour "@@" + vi("1") }
+    $xz_kul = entier(val_str($a[1]))
+    $xz_kus = "1"
+    $xz_kuf = "1"
+    $xz_kuk = 1
+    tant_que ($xz_kuk <= $xz_kul) {
+      $xz_kuf = bmul($xz_kuf, chaine($xz_kuk))
+      $xz_kus = badd($xz_kus, $xz_kuf)
+      $xz_kuk = $xz_kuk + 1
+    }
+    retour "@@" + vi($xz_kus)
+  }
+  si ($name == "super_factorielle") {
+    si ($n < 1) { retour "@@" + vi("1") }
+    $xz_sfl = entier(val_str($a[1]))
+    $xz_sf = "1"
+    $xz_sff = "1"
+    $xz_sfk = 1
+    tant_que ($xz_sfk <= $xz_sfl) {
+      $xz_sff = bmul($xz_sff, chaine($xz_sfk))
+      $xz_sf = bmul($xz_sf, $xz_sff)
+      $xz_sfk = $xz_sfk + 1
+    }
+    retour "@@" + vi($xz_sf)
+  }
+  si ($name == "sous_factorielle" ou $name == "derangement" ou $name == "sous_factorial") {
+    si ($n < 1) { retour "@@" + vi("1") }
+    $xz_sdl = entier(val_str($a[1]))
+    $xz_sd = "1"
+    $xz_sdsg = -1
+    $xz_sdk = 1
+    tant_que ($xz_sdk <= $xz_sdl) {
+      $xz_sd = badd(bmul(chaine($xz_sdk), $xz_sd), chaine($xz_sdsg))
+      $xz_sdsg = 0 - $xz_sdsg
+      $xz_sdk = $xz_sdk + 1
+    }
+    retour "@@" + vi($xz_sd)
+  }
+  si ($name == "multifactorielle" ou $name == "multifactoriel") {
+    si ($n < 2) { retour "@@" + vi("1") }
+    $xz_mfp = entier(val_str($a[2]))
+    si ($xz_mfp < 1) { $xz_mfp = 1 }
+    si ($xz_mfp > 255) { $xz_mfp = 255 }
+    $xz_mfn = entier(val_str($a[1]))
+    si ($xz_mfn <= 0) { retour "@@" + vi("1") }
+    $xz_mf = "1"
+    $xz_mfm = $xz_mfn
+    tant_que ($xz_mfm > 0) {
+      $xz_mf = bmul($xz_mf, chaine($xz_mfm))
+      $xz_mfm = $xz_mfm - $xz_mfp
+    }
+    retour "@@" + vi($xz_mf)
+  }
+  si ($name == "compter_premiers") {
+    si ($n < 1) { retour "@@" + vi("0") }
+    $xz_cpl = entier(val_str($a[1]))
+    $xz_cp = 0
+    $xz_cpk = 2
+    tant_que ($xz_cpk <= $xz_cpl) {
+      si (est_premier_jardin($xz_cpk)) { $xz_cp = $xz_cp + 1 }
+      $xz_cpk = $xz_cpk + 1
+    }
+    retour "@@" + vi(chaine($xz_cp))
+  }
+  si ($name == "duree") {
+    si ($n < 1) { retour "@@" + vs("0 ns") }
+    $xz_dns = entier(val_str($a[1]))
+    $xz_dech = [1, 1000, 1000000, 1000000000, 60000000000, 3600000000000]
+    $xz_duni = [" ns", " µs", " ms", " s", " min", " h"]
+    $xz_du = 0
+    $xz_di = 1
+    tant_que ($xz_di <= 5) {
+      si ($xz_dns >= $xz_dech[$xz_di]) { $xz_du = $xz_di }
+      $xz_di = $xz_di + 1
+    }
+    $xz_ddiv = $xz_dech[$xz_du]
+    $xz_dpart = $xz_dns div $xz_ddiv
+    $xz_dreste = $xz_dns % $xz_ddiv
+    si ($xz_du == 0 ou $xz_dreste == 0) { retour "@@" + vs(chaine($xz_dpart) + $xz_duni[$xz_du]) }
+    $xz_dfrac = ($xz_dreste * 1000) div $xz_ddiv
+    $xz_dfs = ""
+    $xz_dt = $xz_dfrac
+    $xz_dj = 0
+    tant_que ($xz_dj < 3) { $xz_dfs = chaine($xz_dt % 10) + $xz_dfs; $xz_dt = $xz_dt div 10; $xz_dj = $xz_dj + 1 }
+    tant_que (longueur($xz_dfs) > 1 et sous_chaine($xz_dfs, longueur($xz_dfs) - 1, longueur($xz_dfs)) == "0") {
+      $xz_dfs = sous_chaine($xz_dfs, 0, longueur($xz_dfs) - 1)
+    }
+    retour "@@" + vs(chaine($xz_dpart) + "." + $xz_dfs + $xz_duni[$xz_du])
+  }
+  si ($name == "fraction") {
+    si ($n < 2) { retour "@@" + vi("0") }
+    retour "@@" + rat_make(val_str($a[1]), val_str($a[2]))
+  }
+  retour "@@"
+}
+
 fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
   # ── RÉVERSIBILITÉ : refus EXPLICITE (rc=3, cause exacte) ──────────────
   $rev_nb = longueur($a) - 1
@@ -7088,13 +7443,13 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
     si ($rt == "q") { retour $a[1] }
     retour vi("0")
   }
-  si ($name == "min" ou $name == "max") {
-    si ($n < 2) { retour vi("0") }
-    $c = val_cmp($a[1], $a[2])
-    si ($name == "min") { si ($c <= 0) { retour $a[1] }; retour $a[2] }
-    si ($c >= 0) { retour $a[1] }
-    retour $a[2]
-  }
+  $xz_r = prim_math_extra($name, $a)
+  # « @@ » seul = non traité (on continue) ; « @@<valeur> » = traité.
+  # Découpé en variables : une expression trop profonde écrase l'adresse de
+  # retour du cadre G5 (16 blocs, commit 0062866).
+  $xz_mq = sous_chaine($xz_r, 0, 2)
+  $xz_ln = longueur($xz_r)
+  si ($xz_mq == "@@" et $xz_ln > 2) { retour sous_chaine($xz_r, 2, $xz_ln) }
   si ($name == "pgcd" ou $name == "gcd") { si ($n < 2) { retour vi("0") }; retour vi(bgcd(vpay($a[1]), vpay($a[2]))) }
   si ($name == "ppcm" ou $name == "lcm") {
     si ($n < 2) { retour vi("0") }
@@ -7329,7 +7684,15 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> entier {
     $pr = call_fn($m, $sel, $sargs)
     retour rc_rend($q + 1, $pr[1])
   }
-  si ($h == "v") { retour rc_rend($p + 4, read_var($m, $base, $fi, $tok[$p + 2])) }
+  si ($h == "v") {
+    $rv = read_var($m, $base, $fi, $tok[$p + 2])
+    # Nom de fonction employé comme VALEUR : aucune variable de ce nom, donc
+    # c'est une référence de fonction « n:nom » (HOF : passer `carre`).
+    si (vtag($rv) == "v" et longueur(vpay($rv)) == 0) {
+      si (find_fn($tok[$p + 2]) > 0) { retour rc_rend($p + 4, "n:" + $tok[$p + 2]) }
+    }
+    retour rc_rend($p + 4, $rv)
+  }
   si ($h == "bin" ou $h == "binaire") {
     $op = $tok[$p + 2]
     $q1 = eval_expr($p + 3, $m, $base, $fi)
@@ -7485,7 +7848,7 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> entier {
       $approx_txt = sous_chaine($m6, 0, $lm - 6) + "." + sous_chaine($m6, $lm - 6, $lm) + "e" + chaine($expo)
       retour rc_rend($q + 1, vs($approx_txt))
     }
-    $ff = find_fn($name)
+    $ff = find_fn_sig($name, $args)
     si ($ff > 0) {
       $pr = call_fn($m, $name, $args)
       retour rc_rend($q + 1, $pr[1])
@@ -7965,19 +8328,12 @@ fn inv_additionner($v: chaine, $k: chaine) -> chaine {
 fn inv_liste_vide() -> chaine { retour "l:0|" }
 
 fn inv_liste_longueur($l: chaine) -> entier {
-  $p = inv_pay($l)
-  $i = 0
-  tant_que ($i < longueur($p) et sous_chaine($p, $i, $i + 1) != "|") { $i = $i + 1 }
-  si ($i < longueur($p)) { retour entier(sous_chaine($p, 0, $i)) }
-  retour 0
+  # Même en-tête que les listes du moteur (l:<n>[#id]|…) : on délègue.
+  retour lst_len($l)
 }
 
 fn inv_liste_corps($l: chaine) -> chaine {
-  $p = inv_pay($l)
-  $i = 0
-  tant_que ($i < longueur($p) et sous_chaine($p, $i, $i + 1) != "|") { $i = $i + 1 }
-  si ($i < longueur($p)) { retour sous_chaine($p, $i + 1, longueur($p)) }
-  retour ""
+  retour lst_body($l)
 }
 
 fn inv_liste_items($l: chaine) -> liste<chaine> {
@@ -8753,7 +9109,16 @@ fn calculer_purete() -> liste<entier> {
                 ou $t == "surcharge" ou $t == "appel_surcharge") { $imp = 1 }
             si (($t == "app" ou $t == "appel" ou $t == "appel_rir") et $j < $en) {
               $ff = find_fn($tok[$j + 1])
-              si ($ff < 1) { $imp = 1 } sinon { si ($pure[$ff] == 0) { $imp = 1 } }
+              si ($ff < 1) { $imp = 1 } sinon {
+                # SURCHARGE : le nom peut désigner plusieurs corps ; la
+                # fonction n'est pure que si TOUS le sont (sinon mémoïser
+                # un appel impur rendrait un résultat faux).
+                $ff2 = 1
+                tant_que ($ff2 < longueur($fn_nom)) {
+                  si ($fn_nom[$ff2] == $tok[$j + 1] et $pure[$ff2] == 0) { $imp = 1 }
+                  $ff2 = $ff2 + 1
+                }
+              }
             }
             si ($t == "v" et $j < $en) {
               si (glob_idx($tok[$j + 1]) > 0) { $imp = 1 }
@@ -9032,7 +9397,7 @@ fn calculer_acc() -> liste<entier> {
   retour $r
 }
 fn call_fn($m: table, $name: chaine, $args: liste<chaine>) -> liste<chaine> {
-  $fi = find_fn($name)
+  $fi = find_fn_sig($name, $args)
   si ($fi < 1) { retour pack_ret("v:", $m) }
   # Récurrence fib prouvée : boucle décimale exacte, sans table de cache RIR.
   si ($fi < longueur($fn_fib) et $fn_fib[$fi] == 1 et longueur($args) >= 2) {
@@ -19803,7 +20168,15 @@ fn g5_mark($l: entier) -> entier {
   # vers une fonction utilisateur atterrissaient sur 0x4000ac (= base - 4)
   # au lieu de 0x4000b0, et le binaire plantait en SIGILL dès le premier bl.
   $p = longueur($g5_code)
-  si ($l >= 0) { inserer($g5_lbtabs[$l % 256], $l, $p) }
+  si ($l >= 0) {
+    # Deux marques du MÊME label = corruption silencieuse (une branche
+    # viserait la mauvaise) : on garde la première et on échoue bruyamment.
+    si (cle_existe($g5_lbtabs[$l % 256], $l)) {
+      g5_fail("étiquette marquée deux fois : " + chaine($l))
+    } sinon {
+      inserer($g5_lbtabs[$l % 256], $l, $p)
+    }
+  }
   retour $p
 }
 
@@ -20138,6 +20511,14 @@ fn g5_patch() -> liste<entier> {
       $kind = g4_entier_ou_zero(g5_sub($m, $bar + 1, longueur($m)))
       $t = g5_labelidx($l)
       $off = $t - $i
+      # Portée des encodages : B imm26 (±2^25 mots), B.cond/CBZ imm19
+      # (±2^18 mots). Un dépassement était silencieusement replié par
+      # g5_wrap (saut vers une adresse arbitraire) : on échoue bruyamment.
+      si ($kind <= 1) {
+        si ($off < -33554432 ou $off > 33554431) { g5_fail("branche B hors portée : " + chaine($off)) }
+      } sinon {
+        si ($off < -262144 ou $off > 262143) { g5_fail("branche conditionnelle hors portée : " + chaine($off)) }
+      }
       si ($kind == 0) { joindre($out, 335544320 + g5_wrap($off, 67108864))
       } sinon si ($kind == 1) { joindre($out, 2483027968 + g5_wrap($off, 67108864))
       } sinon { joindre($out, 1409286144 + g5_wrap($off, 524288) * 32 + ($kind - 100)) }
@@ -20709,8 +21090,9 @@ g5_mark($exitl)
 g5_emit(movz(0, 0))
 g5_emit(movz(8, 93))
 g5_emit(SVC_I())
+  $g5_patche = g5_patch()
   si (longueur($g5_err) > 0) { retour "ERR|" + $g5_err[0] }
-  retour "OK|" + g5_elf(g5_patch())
+  retour "OK|" + g5_elf($g5_patche)
 }
 
 # `chmod` est une primitive interceptée par le backend G5 (syscall

@@ -1,1 +1,9 @@
+# t82_argument_hors.rose — argument(0) sans argument : ERREUR VOULUE.
+#
+# Les DEUX moteurs refusent, avec le même diagnostic sur stderr :
+#   Rose : erreur — index hors des limites des arguments
+# et rc=1 (mesuré le 13/12/2026 : oracle Rust rc=1, moteur auto-hébergé
+# rc=1). Ce test n'est donc PAS un échec du moteur : un harnais qui classe
+# « rc≠0 » en échec doit le compter comme refus attendu (XFAIL), jamais
+# l'« arranger » en avalant l'erreur.
 >> argument(0)
