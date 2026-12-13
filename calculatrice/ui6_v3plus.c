@@ -782,7 +782,7 @@ static const char *menu_item(int k) { return k < NMENU_BASE ? menu_items[k] : "S
 
 static void dessiner_menu(void) {
   int k, y;
-  bandeau("ROSE STUDIO", "v2");
+  bandeau("ROSE STUDIO", "v3");
   texte("ROSE STUDIO", 4, 34, ROUGE, NOIR);
   texte("atelier de scripts Rose", 4, 50, GRIS, NOIR);
   plein(4, 66, 312, 2, LIME);
@@ -901,13 +901,15 @@ static void dessiner_aide(void) {
 
 static void dessiner_apropos(void) {
   static const char *const l[] = {
-    "ROSE STUDIO v2",
+    "ROSE STUDIO v3",
     "Editeur de scripts Rose",
     "pour NumWorks",
-    "",
+    "Tourne sous Mini Rose,",
+    "version reduite du moteur",
+    "Rose : l'equivalent portable",
+    "de MicroPython.",
     "Palette : rouge vif + lime,",
     "aucun bleu.",
-    "",
     "Interpreteur ecrit en Rose,",
     "abaisse en Thumb par",
     "l'emetteur ARM de Rose."
@@ -921,14 +923,24 @@ static void dessiner_apropos(void) {
 
 /* ---- palette de symboles (menu Symboles ou TOOLBOX dans l'editeur) ---- */
 /* Tout ce que Rose accepte (cf. exemples/symboles.rose et les alias Unicode
- * du lexeur : × ⋅ · ÷ ≤ ≥ ≠ ≈ ← → √ π ² ³ φ) plus les classiques du clavier
- * mathématique (+ - parenthèses, infini, etc.). ^ et ! sont ASCII.
- * 35 symboles = 5 rangees de 7, toutes visibles d'un coup. */
+ * du lexeur) plus les classiques du clavier mathématique.
+ * 35 symboles = 5 rangees de 7, toutes visibles d'un coup.
+ *
+ * LA POLICE DE L'EDITEUR EST CELLE DU SYSTEME (EADK, SmallFont 7x14) : une app
+ * externe ne peut pas y ajouter de glyphe. Sa table de points de code
+ * (kandinsky/fonts/codepoint_to_glyph_index.cpp) n'a AUCUN glyphe pour
+ * ≠ U+2260, ² U+00B2, ³ U+00B3, φ U+03C6 et ← U+2190 : ils s'affichaient en
+ * tofu (U+FFFD, carre). La palette insere donc leur forme ASCII, que la
+ * police rend partout (editeur, palette, resultats) :
+ *   ≠ -> "!="   (different)     ² -> "^2"  (carre)
+ *   ³ -> "^3"   (cube)          φ -> "phi" (nombre d'or)
+ *   ← -> "<-"   (fleche gauche)
+ * Table complete verifiee dans calculatrice/PALETTE_SYMBOLES.md. */
 #define NSYM 35
 static const char *const sym_code[NSYM] = {
   "+", "-", "×", "÷", "^", "%", "!",
-  "=", "≠", "<", ">", "≤", "≥", "≈",
-  "√", "π", "²", "³", "φ", "→", "←",
+  "=", "!=", "<", ">", "≤", "≥", "≈",
+  "√", "π", "^2", "^3", "phi", "→", "<-",
   "(", ")", "[", "]", "{", "}", "±",
   ",", ".", ":", ";", "\"", "_", "∞"
 };
