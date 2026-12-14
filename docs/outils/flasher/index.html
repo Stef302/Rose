@@ -60,6 +60,7 @@
         </div>
         <div class="fiche-actions">
           <button class="btn btn-vert" id="btn-fiche-installer" type="button" disabled>INSTALLER</button>
+          <button class="btn btn-fantome" id="btn-fiche-tester" type="button" disabled>TESTER EN LIGNE</button>
           <a class="btn btn-fantome" id="fiche-telecharger" href="apps/rose-studio.nwa" download>TÉLÉCHARGER</a>
         </div>
       </div>
@@ -111,6 +112,34 @@
     </div>
 
   </section>
+
+  <!-- ── ÉMULATEUR : test en ligne de l'app ── -->
+  <div class="emulateur" id="emulateur" role="dialog" aria-modal="true" aria-labelledby="emu-titre" hidden>
+    <div class="emu-boite">
+      <div class="emu-tete">
+        <div class="emu-titres">
+          <div class="surtitre">TEST EN LIGNE · ÉMULATEUR THUMB DANS LE NAVIGATEUR</div>
+          <h3 id="emu-titre">Rose Studio</h3>
+          <div class="version" id="emu-sous-titre"></div>
+        </div>
+        <div class="emu-actions">
+          <button class="puce" id="emu-relancer" type="button">RELANCER</button>
+          <button class="emu-fermer" id="emu-fermer" type="button" aria-label="Fermer l'émulateur">×</button>
+        </div>
+      </div>
+      <div class="emu-corps">
+        <div class="emu-cadre">
+          <div class="emu-cadre-haut"><span class="cadre-marque">NumWorks</span><span class="cadre-modele">Émulateur</span></div>
+          <canvas id="emu-canvas" width="320" height="240" aria-label="Écran émulé de la calculatrice"></canvas>
+          <div class="emu-etat-ligne">
+            <span id="emu-etat">prêt</span>
+            <span class="dim">flèches · Entrée = OK · Ctrl+Entrée = EXE · Échap = BACK</span>
+          </div>
+        </div>
+        <div class="emu-clavier" id="emu-clavier" aria-label="Clavier de la calculatrice"></div>
+      </div>
+    </div>
+  </div>
 
   <!-- 01 ─ choisir les apps -->
   <section class="etape" id="etape-app">
@@ -320,6 +349,9 @@
 <script src="js/wasm-toolchain.js"></script>
 <script src="js/nwa-linker.js"></script>
 <script src="js/dfu.js"></script>
+<script src="js/emulateur.js"></script>
+<script src="js/eadk-sim.js"></script>
+<script src="js/emulateur-ui.js"></script>
 <script src="js/catalogue.js"></script>
 <script src="js/flasher.js"></script>
 </body>
