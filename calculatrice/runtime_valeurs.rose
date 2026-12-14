@@ -1,0 +1,870 @@
+# runtime_valeurs.rose -- runtime de VALEURS de l'interpreteur Rose sur G5,
+# portage de calculatrice/runtime_valeurs5.c sur les primitives memoire du
+# langage (tas_allouer / tas_case_lire / tas_case_ecrire).
+#
+# Encodage d'une valeur dans UN entier (comme en C) :
+#   bit 0 = 0  -> PETIT ENTIER : valeur = v >> 1 (plancher), plage
+#                 [-2^30, 2^30-1] ;
+#   bit 0 = 1  -> POIGNEE d'objet : index = v >> 1 dans la table des tags.
+#
+# Objets : 1 chaine, 2 table, 3 rationnel (2 mots), 4 dict (paires cle/valeur).
+#
+# L'etat (arene, descripteurs, marquage) vit dans UN bloc alloue une fois
+# (`$rv_etat`), jamais dans des globales affectees : chaque case est lue ou
+# ecrite par tas_case_lire / tas_case_ecrire.
+
+# ── decalages du bloc d'etat (miroir des statiques de runtime_valeurs5.c) ─
+fn V_TAG() -> entier { retour 0 }          # 128
+fn V_OFF() -> entier { retour 128 }        # 128
+fn V_LEN() -> entier { retour 256 }        # 128
+fn V_NOBJ() -> entier { retour 384 }
+fn V_ARENE() -> entier { retour 385 }      # 4096
+fn V_FIN() -> entier { retour 4481 }
+fn V_ERR() -> entier { retour 4482 }
+fn V_PIC_MOTS() -> entier { retour 4483 }
+fn V_PIC_OBJ() -> entier { retour 4484 }
+fn V_RECLAMS() -> entier { retour 4485 }
+fn V_STAGE() -> entier { retour 4486 }     # 4096
+fn V_NSTAGE() -> entier { retour 8582 }
+fn V_VIVANT() -> entier { retour 8583 }    # 128
+fn V_FILE() -> entier { retour 8711 }      # 128
+fn V_NOUVEL() -> entier { retour 8839 }    # 128
+fn V_NOFF() -> entier { retour 8967 }      # 128
+fn V_RAC() -> entier { retour 9095 }       # 66
+fn V_HANDLE_INV() -> entier { retour 9161 }
+fn V_HANDLE_OU() -> entier { retour 9162 }
+fn V_TAILLE() -> entier { retour 9200 }
+
+fn RV_MOTS() -> entier { retour 4096 }
+fn RV_OBJMAX() -> entier { retour 128 }
+fn RV_LIMITE() -> entier { retour 1073741824 }
+fn RV_RACINES() -> entier { retour 66 }
+
+$rv_etat = tas_allouer(V_TAILLE())
+
+fn vl(ix: entier) -> entier { retour tas_case_lire($rv_etat, ix) }
+fn vp(ix: entier, v: entier) -> entier { tas_case_ecrire($rv_etat, ix, v); retour v }
+
+# ── interrogation (mesure) ─────────────────────────────────────────────
+fn rv_mots_utilises() -> entier { retour vl(V_FIN()) }
+fn rv_objets() -> entier { retour vl(V_NOBJ()) }
+fn rv_pic_mots() -> entier { retour vl(V_PIC_MOTS()) }
+fn rv_pic_objets() -> entier { retour vl(V_PIC_OBJ()) }
+fn rv_erreur() -> entier { retour vl(V_ERR()) }
+fn rv_reset() -> entier {
+  vp(V_NOBJ(), 0)
+  vp(V_FIN(), 0)
+  vp(V_ERR(), 0)
+  vp(V_PIC_MOTS(), 0)
+  vp(V_PIC_OBJ(), 0)
+  vp(V_RECLAMS(), 0)
+  vp(V_NSTAGE(), 0)
+  retour 0
+}
+fn rv_handle_invalide_lire() -> entier { retour vl(V_HANDLE_INV()) }
+fn rv_handle_ou_lire() -> entier { retour vl(V_HANDLE_OU()) }
+
+# ── encodage ───────────────────────────────────────────────────────────
+# Les prédicats rendent 0/1 EN TANT QU'ENTIERS : `==`/`!=` produisent un
+# booleen, que le verifieur refuse dans une fonction `-> entier` (le cast
+# entier() rejette aussi le booleen). On branche donc sur la comparaison et
+# on rend le littéral 1 ou 0.
+fn est_int(v: entier) -> entier { si (v % 2 == 0) { retour 1 } retour 0 }
+fn brut(v: entier) -> entier { retour v ÷ 2 }
+fn encode(n: entier) -> entier { retour n * 2 }
+fn poignee(ix: entier) -> entier { retour ix * 2 + 1 }
+fn indice(v: entier) -> entier { retour v ÷ 2 }
+
+# Garde de poignee : une valeur impaire n'est un indice sur que si elle
+# designe un objet existant.
+fn poignee_valide(v: entier) -> entier {
+  si (est_int(v) != 0) { retour 0 }
+  $ix = indice(v)
+  si ($ix >= 0 et $ix < vl(V_NOBJ())) { retour 1 }
+  retour 0
+}
+
+# type d'une valeur : -1 = entier, sinon l'etiquette de l'objet.
+fn type_de(v: entier) -> entier {
+  si (est_int(v) != 0) { retour -1 }
+  $ix = indice(v)
+  si ($ix < 0 ou $ix >= vl(V_NOBJ())) { retour -1 }
+  retour vl(V_TAG() + $ix)
+}
+fn est_chaine(v: entier) -> entier { si (type_de(v) == 1) { retour 1 } retour 0 }
+fn est_table(v: entier) -> entier { si (type_de(v) == 2) { retour 1 } retour 0 }
+fn est_ratio(v: entier) -> entier { si (type_de(v) == 3) { retour 1 } retour 0 }
+fn est_dict(v: entier) -> entier { si (type_de(v) == 4) { retour 1 } retour 0 }
+
+fn faute(code: entier) -> entier {
+  vp(V_ERR(), code)
+  rc_err(code)
+  retour 0
+}
+
+fn nouvel_objet(tag: entier, off: entier, len: entier) -> entier {
+  si (vl(V_NOBJ()) >= RV_OBJMAX()) { retour faute(4) }
+  $ix = vl(V_NOBJ())
+  vp(V_NOBJ(), $ix + 1)
+  vp(V_TAG() + $ix, tag)
+  vp(V_OFF() + $ix, off)
+  vp(V_LEN() + $ix, len)
+  si (vl(V_NOBJ()) > vl(V_PIC_OBJ())) { vp(V_PIC_OBJ(), vl(V_NOBJ())) }
+  retour $ix
+}
+
+# ── constructeurs ──────────────────────────────────────────────────────
+fn rv_int(n: entier) -> entier { retour encode(n) }
+fn rv_est_int(v: entier) -> entier { retour est_int(v) }
+
+# arithmetique bornee, debordement SIGNALE (le mur bigint)
+fn borne(x: entier) -> entier {
+  si (x >= RV_LIMITE() ou x < 0 - RV_LIMITE()) { retour faute(3) }
+  retour encode(x)
+}
+
+# ── rationnels : decimaux EXACTS (numerateur/denominateur reduits) ──────
+# Rose a l'arithmetique exacte : le pgcd est l'algorithme d'Euclide direct,
+# sans les contorsions 64 bits du C (pas de libgcc ici).
+fn rv_pgcd(a: entier, b: entier) -> entier {
+  $x = a
+  $y = b
+  si ($x < 0) { $x = 0 - $x }
+  si ($y < 0) { $y = 0 - $y }
+  tant_que ($y != 0) {
+    $t = $x % $y
+    $x = $y
+    $y = $t
+  }
+  retour $x
+}
+
+fn creer_ratio(n0: entier, d0: entier) -> entier {
+  $neg = 0
+  $n = n0
+  $d = d0
+  si ($d == 0) { retour faute(2) }
+  si ($d < 0) { $n = 0 - $n; $d = 0 - $d }
+  si ($n < 0) { $neg = 1; $n = 0 - $n }
+  $p = rv_pgcd($n, $d)
+  si ($p > 1) { $n = $n ÷ $p; $d = $d ÷ $p }
+  si ($d == 1) {
+    si ($neg == 1) { retour borne(0 - $n) }
+    retour borne($n)
+  }
+  si ($n >= RV_LIMITE() ou $d >= RV_LIMITE()) { retour faute(3) }
+  $off = vl(V_FIN())
+  si ($off + 2 > RV_MOTS()) { retour faute(4) }
+  si ($neg == 1) { vp(V_ARENE() + $off, encode(0 - $n)) }
+  sinon { vp(V_ARENE() + $off, encode($n)) }
+  vp(V_ARENE() + $off + 1, encode($d))
+  vp(V_FIN(), $off + 2)
+  $ix = nouvel_objet(3, $off, 2)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour poignee($ix)
+}
+fn rv_ratio(num: entier, den: entier) -> entier { retour creer_ratio(num, den) }
+
+fn ratio_num(v: entier) -> entier { retour brut(vl(V_ARENE() + vl(V_OFF() + indice(v)))) }
+fn ratio_den(v: entier) -> entier { retour brut(vl(V_ARENE() + vl(V_OFF() + indice(v)) + 1)) }
+
+fn est_nombre(v: entier) -> entier {
+  si (est_int(v) != 0) { retour 1 }
+  si (est_ratio(v) != 0) { retour 1 }
+  retour 0
+}
+fn num_de(v: entier) -> entier {
+  si (est_int(v) != 0) { retour brut(v) }
+  retour ratio_num(v)
+}
+fn den_de(v: entier) -> entier {
+  si (est_int(v) != 0) { retour 1 }
+  retour ratio_den(v)
+}
+
+# op : 0 = +, 1 = -, 2 = *, 3 = / (exact)
+fn arith(a: entier, b: entier, op: entier) -> entier {
+  si (est_nombre(a) == 0 ou est_nombre(b) == 0) { retour faute(1) }
+  $na = num_de(a)
+  $da = den_de(a)
+  $nb = num_de(b)
+  $db = den_de(b)
+  si (op == 0) { retour creer_ratio($na * $db + $nb * $da, $da * $db) }
+  si (op == 1) { retour creer_ratio($na * $db - $nb * $da, $da * $db) }
+  si (op == 2) { retour creer_ratio($na * $nb, $da * $db) }
+  si ($nb == 0) { retour faute(2) }
+  retour creer_ratio($na * $db, $da * $nb)
+}
+
+fn rv_add(a: entier, b: entier) -> entier {
+  si (est_int(a) != 0 et est_int(b) != 0) { retour borne(brut(a) + brut(b)) }
+  si (est_chaine(a) != 0 et est_chaine(b) != 0) {
+    $ia = indice(a)
+    $ib = indice(b)
+    $off = vl(V_FIN())
+    si ($off + vl(V_LEN() + $ia) + vl(V_LEN() + $ib) > RV_MOTS()) { retour faute(4) }
+    $k = 0
+    tant_que ($k < vl(V_LEN() + $ia)) {
+      vp(V_ARENE() + vl(V_FIN()), vl(V_ARENE() + vl(V_OFF() + $ia) + $k))
+      vp(V_FIN(), vl(V_FIN()) + 1)
+      $k = $k + 1
+    }
+    $k = 0
+    tant_que ($k < vl(V_LEN() + $ib)) {
+      vp(V_ARENE() + vl(V_FIN()), vl(V_ARENE() + vl(V_OFF() + $ib) + $k))
+      vp(V_FIN(), vl(V_FIN()) + 1)
+      $k = $k + 1
+    }
+    $ix = nouvel_objet(1, $off, vl(V_LEN() + $ia) + vl(V_LEN() + $ib))
+    si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+    retour poignee($ix)
+  }
+  si (est_nombre(a) != 0 et est_nombre(b) != 0) { retour arith(a, b, 0) }
+  retour faute(1)
+}
+
+fn rv_sub(a: entier, b: entier) -> entier {
+  si (est_int(a) != 0 et est_int(b) != 0) { retour borne(brut(a) - brut(b)) }
+  si (est_nombre(a) != 0 et est_nombre(b) != 0) { retour arith(a, b, 1) }
+  retour faute(1)
+}
+
+fn rv_mul(a: entier, b: entier) -> entier {
+  si (est_int(a) != 0 et est_int(b) != 0) { retour borne(brut(a) * brut(b)) }
+  si (est_nombre(a) != 0 et est_nombre(b) != 0) { retour arith(a, b, 2) }
+  retour faute(1)
+}
+
+fn rv_div(a: entier, b: entier) -> entier {
+  si (est_nombre(a) == 0 ou est_nombre(b) == 0) { retour faute(1) }
+  retour arith(a, b, 3)            # division EXACTE (2.5 pour 10/4)
+}
+
+# « div » de Rose : quotient PLANCHER (floor). ATTENTION : le backend G5 AOT
+# compile `÷` en division MACHINE TRONQUEE vers zero, alors que l'interpretateur
+# la planche — la convention de `÷` n'est donc PAS fiable pour des operandes de
+# signes differents. On calcule le quotient par troncature EXPLICITE (valeur
+# absolue, ou `÷` est sans ambiguite), puis on ajuste au plancher comme le fait
+# runtime_valeurs5.c : q = tronc(a,b); si le reste est non nul et que les signes
+# de a et b different, q decrementé d'un.
+fn div_tronc(a: entier, b: entier) -> entier {
+  $sa = 1
+  $sb = 1
+  $x = a
+  $y = b
+  si ($x < 0) { $sa = 0 - 1; $x = 0 - $x }
+  si ($y < 0) { $sb = 0 - 1; $y = 0 - $y }
+  $q = $x ÷ $y              # operandes positifs : troncature = plancher
+  si ($sa != $sb) { retour 0 - $q }
+  retour $q
+}
+
+fn rv_div_ent(a: entier, b: entier) -> entier {
+  si (est_int(a) == 0 ou est_int(b) == 0) { retour faute(1) }
+  si (brut(b) == 0) { retour faute(2) }
+  $x = brut(a)
+  $y = brut(b)
+  $q = div_tronc($x, $y)
+  $r = $x - $q * $y          # reste de la troncature
+  si ($r != 0 et ($r < 0) != ($y < 0)) { $q = $q - 1 }   # ajuste au plancher
+  retour encode($q)
+}
+
+# modulo EUCLIDIEN de Rose : le reste suit le signe du diviseur.
+# Meme raison que rv_div_ent : `÷`/`%` ne sont pas fiables en AOT pour des
+# signes differents, on reconstruit le reste via div_tronc puis on ajuste comme
+# runtime_valeurs5.c : r = reste de troncature; si r != 0 et que les signes de
+# r et b different, r += b.
+fn rv_mod(a: entier, b: entier) -> entier {
+  si (est_int(a) == 0 ou est_int(b) == 0) { retour faute(1) }
+  si (brut(b) == 0) { retour faute(2) }
+  $x = brut(a)
+  $y = brut(b)
+  $r = $x - div_tronc($x, $y) * $y
+  si ($r != 0 et ($r < 0) != ($y < 0)) { $r = $r + $y }
+  retour encode($r)
+}
+
+fn rv_est_zero(v: entier) -> entier {
+  si (est_nombre(v) != 0) { si (num_de(v) == 0) { retour 1 } retour 0 }
+  retour 0
+}
+
+# puissance : entier^entier >= 0, exacte aussi pour un exposant negatif
+fn rv_pow(a0: entier, b: entier) -> entier {
+  si (est_int(b) == 0) { retour faute(1) }
+  $a = a0
+  si (brut(b) < 0) { retour rv_div(rv_int(1), rv_pow($a, encode(0 - brut(b)))) }
+  $e = brut(b)
+  $r = rv_int(1)
+  tant_que ($e > 0) {
+    si ($e % 2 == 1) { $r = rv_mul($r, $a) }
+    $a = rv_mul($a, $a)
+    $e = $e ÷ 2
+  }
+  retour $r
+}
+
+# ── comparaisons : nombres, ou chaines (ordre lexicographique) ──────────
+fn cmp(a: entier, b: entier) -> entier {
+  si (est_int(a) != 0 et est_int(b) != 0) {
+    $x = brut(a)
+    $y = brut(b)
+    si ($x < $y) { retour -1 }
+    si ($x > $y) { retour 1 }
+    retour 0
+  }
+  si (est_chaine(a) != 0 et est_chaine(b) != 0) {
+    $ia = indice(a)
+    $ib = indice(b)
+    $m = vl(V_LEN() + $ia)
+    si (vl(V_LEN() + $ib) < $m) { $m = vl(V_LEN() + $ib) }
+    $k = 0
+    tant_que ($k < $m) {
+      $x = vl(V_ARENE() + vl(V_OFF() + $ia) + $k)
+      $y = vl(V_ARENE() + vl(V_OFF() + $ib) + $k)
+      si ($x != $y) {
+        si ($x < $y) { retour -1 }
+        retour 1
+      }
+      $k = $k + 1
+    }
+    si (vl(V_LEN() + $ia) < vl(V_LEN() + $ib)) { retour -1 }
+    si (vl(V_LEN() + $ia) > vl(V_LEN() + $ib)) { retour 1 }
+    retour 0
+  }
+  si (est_nombre(a) != 0 et est_nombre(b) != 0) {
+    $g = num_de(a) * den_de(b)
+    $h = num_de(b) * den_de(a)
+    si ($g < $h) { retour -1 }
+    si ($g > $h) { retour 1 }
+    retour 0
+  }
+  faute(1)
+  retour 0
+}
+fn rv_lt(a: entier, b: entier) -> entier { si (cmp(a, b) < 0) { retour encode(1) } retour encode(0) }
+fn rv_le(a: entier, b: entier) -> entier { si (cmp(a, b) <= 0) { retour encode(1) } retour encode(0) }
+fn rv_gt(a: entier, b: entier) -> entier { si (cmp(a, b) > 0) { retour encode(1) } retour encode(0) }
+fn rv_ge(a: entier, b: entier) -> entier { si (cmp(a, b) >= 0) { retour encode(1) } retour encode(0) }
+fn rv_eq(a: entier, b: entier) -> entier { si (cmp(a, b) == 0) { retour encode(1) } retour encode(0) }
+fn rv_ne(a: entier, b: entier) -> entier { si (cmp(a, b) != 0) { retour encode(1) } retour encode(0) }
+
+# 0/1 BRUT pour les conditions de l'interpreteur (si, tant_que, et, ou).
+fn rv_truth(v: entier) -> entier {
+  si (est_nombre(v) != 0) {
+    si (num_de(v) != 0) { retour 1 }
+    retour 0
+  }
+  si (poignee_valide(v) == 0) { retour 0 }
+  si (vl(V_LEN() + indice(v)) != 0) { retour 1 }
+  retour 0
+}
+
+# ── chaines courtes ────────────────────────────────────────────────────
+fn rv_str_debut() -> entier { retour vl(V_FIN()) }
+fn rv_str_ajoute(c: entier) -> entier {
+  si (vl(V_FIN()) >= RV_MOTS()) { retour faute(4) }
+  vp(V_ARENE() + vl(V_FIN()), c % 256)
+  vp(V_FIN(), vl(V_FIN()) + 1)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour c
+}
+fn rv_str_cree(debut: entier, len: entier) -> entier {
+  $ix = nouvel_objet(1, debut, len)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour poignee($ix)
+}
+
+fn rv_longueur(v: entier) -> entier {
+  si (est_int(v) != 0) { retour encode(0) }
+  $ix = indice(v)
+  si ($ix < 0 ou $ix >= vl(V_NOBJ())) { retour encode(0) }
+  si (vl(V_TAG() + $ix) == 4) { retour encode(vl(V_LEN() + $ix) ÷ 2) }
+  retour encode(vl(V_LEN() + $ix))
+}
+
+# ── tables a capacite fixe ─────────────────────────────────────────────
+# Les elements sont d'abord EMPILES dans une zone de transit : un element
+# qui alloue ne peut plus ecraser les mots deja ecrits pour la table en
+# cours. La zone de transit est une pile.
+fn rv_tab_debut() -> entier { retour vl(V_NSTAGE()) }
+fn rv_tab_ajoute(v: entier) -> entier {
+  si (vl(V_NSTAGE()) >= RV_MOTS()) { retour faute(4) }
+  vp(V_STAGE() + vl(V_NSTAGE()), v)
+  vp(V_NSTAGE(), vl(V_NSTAGE()) + 1)
+  retour v
+}
+fn rv_tab_cree(debut: entier, len: entier) -> entier {
+  $off = vl(V_FIN())
+  si ($off + len > RV_MOTS()) { retour faute(4) }
+  $k = 0
+  tant_que ($k < len) {
+    vp(V_ARENE() + vl(V_FIN()), vl(V_STAGE() + debut + $k))
+    vp(V_FIN(), vl(V_FIN()) + 1)
+    $k = $k + 1
+  }
+  vp(V_NSTAGE(), debut)          # depile les elements de cette table
+  $ix = nouvel_objet(2, $off, len)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour poignee($ix)
+}
+
+# ── chaines : indexation, tranche, concatenation ───────────────────────
+fn chaine_egale(a: entier, b: entier) -> entier {
+  si (est_chaine(a) == 0 ou est_chaine(b) == 0) { retour 0 }
+  $ia = indice(a)
+  $ib = indice(b)
+  si (vl(V_LEN() + $ia) != vl(V_LEN() + $ib)) { retour 0 }
+  $k = 0
+  tant_que ($k < vl(V_LEN() + $ia)) {
+    si (vl(V_ARENE() + vl(V_OFF() + $ia) + $k) != vl(V_ARENE() + vl(V_OFF() + $ib) + $k)) { retour 0 }
+    $k = $k + 1
+  }
+  retour 1
+}
+fn chaine_copie(off: entier, len: entier) -> entier {
+  $debut = vl(V_FIN())
+  si ($debut + len > RV_MOTS()) { retour faute(4) }
+  $k = 0
+  tant_que ($k < len) {
+    vp(V_ARENE() + vl(V_FIN()), vl(V_ARENE() + off + $k))
+    vp(V_FIN(), vl(V_FIN()) + 1)
+    $k = $k + 1
+  }
+  $ix = nouvel_objet(1, $debut, len)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour poignee($ix)
+}
+# sous_chaine(s, debut, fin) : indices 0-based, fin EXCLUE, bornes rognees.
+fn rv_sous_chaine(s: entier, debut: entier, fin: entier) -> entier {
+  si (est_chaine(s) == 0) { retour faute(1) }
+  si (est_int(debut) == 0 ou est_int(fin) == 0) { retour faute(1) }
+  $i = brut(debut)
+  $j = brut(fin)
+  si ($i < 0) { $i = 0 }
+  si ($j > vl(V_LEN() + indice(s))) { $j = vl(V_LEN() + indice(s)) }
+  si ($j < $i) { $j = $i }
+  retour chaine_copie(vl(V_OFF() + indice(s)) + $i, $j - $i)
+}
+fn rv_ordre(s: entier) -> entier {
+  si (est_chaine(s) == 0) { retour faute(1) }
+  si (vl(V_LEN() + indice(s)) == 0) { retour faute(1) }
+  retour encode(vl(V_ARENE() + vl(V_OFF() + indice(s))))
+}
+fn rv_caractere(c: entier) -> entier {
+  si (est_int(c) == 0) { retour faute(1) }
+  $debut = vl(V_FIN())
+  si ($debut + 1 > RV_MOTS()) { retour faute(4) }
+  vp(V_ARENE() + vl(V_FIN()), brut(c) % 256)
+  vp(V_FIN(), vl(V_FIN()) + 1)
+  $ix = nouvel_objet(1, $debut, 1)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour poignee($ix)
+}
+# concatener(liste) : joint toutes les chaines de la liste.
+fn rv_concatener(t: entier) -> entier {
+  si (est_chaine(t) != 0) { retour t }
+  si (est_table(t) == 0) { retour faute(1) }
+  $it = indice(t)
+  $total = 0
+  $k = 0
+  tant_que ($k < vl(V_LEN() + $it)) {
+    $e = vl(V_ARENE() + vl(V_OFF() + $it) + $k)
+    si (est_chaine($e) == 0) { retour faute(1) }
+    $total = $total + vl(V_LEN() + indice($e))
+    $k = $k + 1
+  }
+  si (vl(V_FIN()) + $total > RV_MOTS()) { retour faute(4) }
+  $debut = vl(V_FIN())
+  $k = 0
+  tant_que ($k < vl(V_LEN() + $it)) {
+    $e = vl(V_ARENE() + vl(V_OFF() + $it) + $k)
+    $ie = indice($e)
+    $j = 0
+    tant_que ($j < vl(V_LEN() + $ie)) {
+      vp(V_ARENE() + vl(V_FIN()), vl(V_ARENE() + vl(V_OFF() + $ie) + $j))
+      vp(V_FIN(), vl(V_FIN()) + 1)
+      $j = $j + 1
+    }
+    $k = $k + 1
+  }
+  $ix = nouvel_objet(1, $debut, $total)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour poignee($ix)
+}
+
+# ── listes dynamiques : joindre(l, x) rend une table copiee + x ─────────
+fn rv_joindre(t: entier, v: entier) -> entier {
+  si (est_table(t) == 0) { retour faute(1) }
+  $it = indice(t)
+  si (vl(V_FIN()) + vl(V_LEN() + $it) + 1 > RV_MOTS()) { retour faute(4) }
+  $off = vl(V_FIN())
+  $k = 0
+  tant_que ($k < vl(V_LEN() + $it)) {
+    vp(V_ARENE() + vl(V_FIN()), vl(V_ARENE() + vl(V_OFF() + $it) + $k))
+    vp(V_FIN(), vl(V_FIN()) + 1)
+    $k = $k + 1
+  }
+  vp(V_ARENE() + vl(V_FIN()), v)
+  vp(V_FIN(), vl(V_FIN()) + 1)
+  $ix = nouvel_objet(2, $off, vl(V_LEN() + $it) + 1)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour poignee($ix)
+}
+
+# ── tables associatives (dict) : paires [cle chaine, valeur] ───────────
+fn rv_dict_cree() -> entier {
+  $ix = nouvel_objet(4, vl(V_FIN()), 0)
+  retour poignee($ix)
+}
+fn dict_trouve(it: entier, cle: entier) -> entier {
+  $k = 0
+  tant_que ($k < vl(V_LEN() + $it)) {
+    si (chaine_egale(vl(V_ARENE() + vl(V_OFF() + $it) + $k), cle) == 1) { retour $k }
+    $k = $k + 2
+  }
+  retour -1
+}
+fn rv_dict_set(d: entier, cle: entier, v: entier) -> entier {
+  si (est_dict(d) == 0 ou est_chaine(cle) == 0) { retour faute(1) }
+  $id = indice(d)
+  $trouve = dict_trouve($id, cle)
+  $nlen = vl(V_LEN() + $id) + 2
+  si ($trouve >= 0) { $nlen = vl(V_LEN() + $id) }
+  si (vl(V_FIN()) + $nlen > RV_MOTS()) { retour faute(4) }
+  $off = vl(V_FIN())
+  $k = 0
+  tant_que ($k < vl(V_LEN() + $id)) {
+    vp(V_ARENE() + vl(V_FIN()), vl(V_ARENE() + vl(V_OFF() + $id) + $k))
+    vp(V_FIN(), vl(V_FIN()) + 1)
+    $k = $k + 1
+  }
+  si ($trouve >= 0) { vp(V_ARENE() + $off + $trouve + 1, v) }
+  sinon {
+    vp(V_ARENE() + $off + vl(V_LEN() + $id), cle)
+    vp(V_ARENE() + $off + vl(V_LEN() + $id) + 1, v)
+  }
+  vp(V_FIN(), $off + $nlen)       # la paire ajoutee occupe 2 mots
+  $ix = nouvel_objet(4, $off, $nlen)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour poignee($ix)
+}
+fn rv_dict_existe(d: entier, cle: entier) -> entier {
+  si (est_dict(d) == 0 ou est_chaine(cle) == 0) { retour faute(1) }
+  si (dict_trouve(indice(d), cle) >= 0) { retour encode(1) }
+  retour encode(0)
+}
+fn rv_dict_cles(d: entier) -> entier {
+  si (est_dict(d) == 0) { retour faute(1) }
+  $id = indice(d)
+  si (vl(V_FIN()) + vl(V_LEN() + $id) ÷ 2 > RV_MOTS()) { retour faute(4) }
+  $off = vl(V_FIN())
+  $k = 0
+  tant_que ($k < vl(V_LEN() + $id)) {
+    vp(V_ARENE() + vl(V_FIN()), vl(V_ARENE() + vl(V_OFF() + $id) + $k))
+    vp(V_FIN(), vl(V_FIN()) + 1)
+    $k = $k + 2
+  }
+  $ix = nouvel_objet(2, $off, vl(V_LEN() + $id) ÷ 2)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour poignee($ix)
+}
+fn rv_dict_valeurs(d: entier) -> entier {
+  si (est_dict(d) == 0) { retour faute(1) }
+  $id = indice(d)
+  si (vl(V_FIN()) + vl(V_LEN() + $id) ÷ 2 > RV_MOTS()) { retour faute(4) }
+  $off = vl(V_FIN())
+  $k = 1
+  tant_que ($k < vl(V_LEN() + $id)) {
+    vp(V_ARENE() + vl(V_FIN()), vl(V_ARENE() + vl(V_OFF() + $id) + $k))
+    vp(V_FIN(), vl(V_FIN()) + 1)
+    $k = $k + 2
+  }
+  $ix = nouvel_objet(2, $off, vl(V_LEN() + $id) ÷ 2)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour poignee($ix)
+}
+fn rv_dict_supprime(d: entier, cle: entier) -> entier {
+  si (est_dict(d) == 0 ou est_chaine(cle) == 0) { retour faute(1) }
+  $id = indice(d)
+  si (vl(V_FIN()) + vl(V_LEN() + $id) > RV_MOTS()) { retour faute(4) }
+  $off = vl(V_FIN())
+  $n = 0
+  $k = 0
+  tant_que ($k < vl(V_LEN() + $id)) {
+    si (chaine_egale(vl(V_ARENE() + vl(V_OFF() + $id) + $k), cle) == 0) {
+      vp(V_ARENE() + vl(V_FIN()), vl(V_ARENE() + vl(V_OFF() + $id) + $k))
+      vp(V_FIN(), vl(V_FIN()) + 1)
+      vp(V_ARENE() + vl(V_FIN()), vl(V_ARENE() + vl(V_OFF() + $id) + $k + 1))
+      vp(V_FIN(), vl(V_FIN()) + 1)
+      $n = $n + 2
+    }
+    $k = $k + 2
+  }
+  $ix = nouvel_objet(4, $off, $n)
+  si (vl(V_FIN()) > vl(V_PIC_MOTS())) { vp(V_PIC_MOTS(), vl(V_FIN())) }
+  retour poignee($ix)
+}
+# Iteration de dict : nombre de paires (-1 si ce n'est pas un dict),
+# i-eme cle (0 hors bornes : une cle est une chaine, jamais 0).
+fn rv_dict_paires(d: entier) -> entier {
+  si (est_dict(d) == 0) { retour -1 }
+  retour vl(V_LEN() + indice(d)) ÷ 2
+}
+fn rv_dict_cle(d: entier, ix: entier) -> entier {
+  si (est_dict(d) == 0) { retour 0 }
+  $id = indice(d)
+  si (ix < 0 ou ix * 2 >= vl(V_LEN() + $id)) { retour 0 }
+  retour vl(V_ARENE() + vl(V_OFF() + $id) + ix * 2)
+}
+
+fn rv_index(t: entier, ix: entier) -> entier {
+  si (est_int(t) != 0) { retour faute(1) }
+  $it = indice(t)
+  si ($it < 0 ou $it >= vl(V_NOBJ())) { retour faute(1) }
+  si (vl(V_TAG() + $it) == 2) {          # table : indice entier
+    si (est_int(ix) == 0) { retour faute(1) }
+    $i = brut(ix)
+    si ($i < 0 ou $i >= vl(V_LEN() + $it)) { retour faute(1) }
+    retour vl(V_ARENE() + vl(V_OFF() + $it) + $i)
+  }
+  si (vl(V_TAG() + $it) == 1) {          # chaine : un caractere
+    si (est_int(ix) == 0) { retour faute(1) }
+    $i = brut(ix)
+    si ($i < 0 ou $i >= vl(V_LEN() + $it)) { retour faute(1) }
+    retour chaine_copie(vl(V_OFF() + $it) + $i, 1)
+  }
+  si (vl(V_TAG() + $it) == 4) {          # dict : cle chaine
+    si (est_chaine(ix) == 0) { retour faute(1) }
+    $k = dict_trouve($it, ix)
+    si ($k < 0) { retour faute(1) }
+    retour vl(V_ARENE() + vl(V_OFF() + $it) + $k + 1)
+  }
+  retour faute(1)
+}
+
+# ── texte ─────────────────────────────────────────────────────────────
+# Ajoute t a s sans depasser mx caracteres au total.
+fn txt_ajoute(s: chaine, t: chaine, mx: entier) -> chaine {
+  $reste = mx - longueur(s)
+  si ($reste <= 0) { retour s }
+  si (longueur(t) <= $reste) { retour s + t }
+  retour s + sous_chaine(t, 0, $reste)
+}
+
+# rationnel -> decimal EXACT : 1/3 s'ecrit 0.[3], 1/8 s'ecrit 0.125
+fn txt_ratio(v: entier, mx: entier) -> chaine {
+  $n = ratio_num(v)
+  $d = ratio_den(v)
+  $s = ""
+  si ($n < 0) { $s = "-"; $n = 0 - $n }
+  $ip = $n ÷ $d
+  $r = $n % $d
+  $s = txt_ajoute($s, chaine($ip), mx)
+  si ($r == 0) { retour $s }
+  $s = txt_ajoute($s, ".", mx)
+  # vus[0] et chiffres[0] = sentinelles : la k-ieme valeur reelle est a k+1.
+  $vus = [0]
+  $chiffres = [0]
+  $nvus = 0
+  $nc = 0
+  $sorti = 0
+  tant_que ($r != 0 et $nc < 32 et $sorti == 0) {
+    $deja = -1
+    $j = 0
+    tant_que ($j < $nvus) {
+      si ($vus[$j + 1] == $r) { $deja = $j }
+      $j = $j + 1
+    }
+    si ($deja >= 0) { $sorti = 1 }
+    sinon {
+      joindre($vus, $r)
+      $nvus = $nvus + 1
+      $t = $r * 10
+      $chiffre = 0
+      tant_que ($t >= $d) { $t = $t - $d; $chiffre = $chiffre + 1 }
+      $r = $t
+      joindre($chiffres, $chiffre)
+      $nc = $nc + 1
+    }
+  }
+  $k = 0
+  tant_que ($k < $nvus et $vus[$k + 1] != $r) { $k = $k + 1 }
+  $j = 0
+  tant_que ($j < $nc) {
+    si ($j == $k) { $s = txt_ajoute($s, "[", mx) }
+    $s = txt_ajoute($s, chaine($chiffres[$j + 1]), mx)
+    $j = $j + 1
+  }
+  si ($k < $nc) { $s = txt_ajoute($s, "]", mx) }
+  retour $s
+}
+
+fn rv_texte(v: entier, mx: entier) -> chaine {
+  si (est_int(v) != 0) { retour txt_ajoute("", chaine(brut(v)), mx) }
+  si (est_ratio(v) != 0) { retour txt_ratio(v, mx) }
+  si (est_chaine(v) != 0) {
+    $s = ""
+    $k = 0
+    tant_que ($k < vl(V_LEN() + indice(v)) et longueur($s) < mx) {
+      $s = $s + caractere(vl(V_ARENE() + vl(V_OFF() + indice(v)) + $k))
+      $k = $k + 1
+    }
+    retour $s
+  }
+  si (est_dict(v) != 0) {
+    $id = indice(v)
+    $s = txt_ajoute("", "{", mx)
+    $k = 0
+    tant_que ($k < vl(V_LEN() + $id) et longueur($s) < mx) {
+      si ($k > 0) { $s = txt_ajoute($s, ",", mx) }
+      $s = $s + rv_texte(vl(V_ARENE() + vl(V_OFF() + $id) + $k), mx - longueur($s))
+      $s = txt_ajoute($s, ":", mx)
+      $s = $s + rv_texte(vl(V_ARENE() + vl(V_OFF() + $id) + $k + 1), mx - longueur($s))
+      $k = $k + 2
+    }
+    retour txt_ajoute($s, "}", mx)
+  }
+  si (poignee_valide(v) == 0) { retour txt_ajoute("", "?", mx) }
+  $s = txt_ajoute("", "[", mx)
+  $k = 0
+  tant_que ($k < vl(V_LEN() + indice(v)) et longueur($s) < mx) {
+    si ($k > 0) { $s = txt_ajoute($s, ",", mx) }
+    $s = $s + rv_texte(vl(V_ARENE() + vl(V_OFF() + indice(v)) + $k), mx - longueur($s))
+    $k = $k + 1
+  }
+  retour txt_ajoute($s, "]", mx)
+}
+
+# ── recuperation d'arene ────────────────────────────────────────────────
+# Marquage par pile : la file logique du C (g_file) est une pile LIFO,
+# tenue ici par une liste Rose (indice 0 = sentinelle inutilisee, sommet
+# a $bas).
+fn marquer(v: entier) -> entier {
+  si (est_int(v) != 0) { retour 0 }
+  $ix = indice(v)
+  si ($ix < 0 ou $ix >= vl(V_NOBJ())) { retour 0 }
+  si (vl(V_VIVANT() + $ix) != 0) { retour 0 }
+  vp(V_VIVANT() + $ix, 1)
+  $file = [0]
+  joindre($file, $ix)
+  $bas = 1
+  tant_que ($bas > 0) {
+    $c = $file[$bas]
+    $bas = $bas - 1
+    $o = vl(V_OFF() + $c)
+    $l = vl(V_LEN() + $c)
+    $tag = vl(V_TAG() + $c)
+    si ($tag == 2 ou $tag == 4) {
+      $k = 0
+      tant_que ($k < $l) {
+        $e = vl(V_ARENE() + $o + $k)
+        si (est_int($e) == 0) {
+          $j = indice($e)
+          si ($j >= 0 et $j < vl(V_NOBJ()) et vl(V_VIVANT() + $j) == 0) {
+            vp(V_VIVANT() + $j, 1)
+            si ($bas < RV_OBJMAX()) { joindre($file, $j); $bas = $bas + 1 }
+          }
+        }
+        $k = $k + 1
+      }
+    }
+  }
+  retour 0
+}
+
+fn rv_recupere() -> entier {
+  si (vl(V_ERR()) != 0) { retour 0 }
+  $ancien = vl(V_NOBJ())
+  $nrac = rc_racines($rv_etat + V_RAC(), RV_RACINES())
+  $k = 0
+  tant_que ($k < RV_OBJMAX()) {
+    vp(V_VIVANT() + $k, 0)
+    vp(V_NOUVEL() + $k, -1)
+    $k = $k + 1
+  }
+  $k = 0
+  tant_que ($k < $nrac) { marquer(vl(V_RAC() + $k)); $k = $k + 1 }
+  $n = 0
+  $fin = 0
+  $i = 0
+  tant_que ($i < vl(V_NOBJ())) {
+    si (vl(V_VIVANT() + $i) != 0) {
+      vp(V_NOUVEL() + $i, $n)
+      vp(V_NOFF() + $i, $fin)
+      $fin = $fin + vl(V_LEN() + $i)
+      $n = $n + 1
+    }
+    $i = $i + 1
+  }
+  $i = 0
+  tant_que ($i < vl(V_NOBJ())) {
+    si (vl(V_VIVANT() + $i) != 0) {
+      $o = vl(V_OFF() + $i)
+      $l = vl(V_LEN() + $i)
+      $d = vl(V_NOFF() + $i)
+      $tg = vl(V_TAG() + $i)
+      $j = 0
+      si ($tg == 1) {
+        # chaine : les mots sont des CODES CARACTERES bruts (0..255), pas des
+        # valeurs etiquetees. Copie mot a mot, SANS test est_int : un code
+        # impair (bit0 = 1) serait sinon pris pour une poignee et remplace par
+        # 0. Miroir exact de runtime_valeurs5.c, qui copie g_tag==1 en brut.
+        tant_que ($j < $l) {
+          vp(V_ARENE() + $d + $j, vl(V_ARENE() + $o + $j))
+          $j = $j + 1
+        }
+      } sinon {
+        tant_que ($j < $l) {
+          $e = vl(V_ARENE() + $o + $j)
+          si (est_int($e) != 0) { vp(V_ARENE() + $d + $j, $e) }
+          sinon {
+            $ie = indice($e)
+            si ($ie < 0 ou $ie >= vl(V_NOBJ()) ou vl(V_VIVANT() + $ie) == 0) {
+              vp(V_HANDLE_INV(), $e)
+              vp(V_HANDLE_OU(), 1)
+              vp(V_ARENE() + $d + $j, 0)
+            }
+            sinon { vp(V_ARENE() + $d + $j, poignee(vl(V_NOUVEL() + $ie))) }
+          }
+          $j = $j + 1
+        }
+      }
+    }
+    $i = $i + 1
+  }
+  $m = 0
+  $i = 0
+  tant_que ($i < vl(V_NOBJ())) {
+    si (vl(V_VIVANT() + $i) != 0) {
+      vp(V_TAG() + $m, vl(V_TAG() + $i))
+      vp(V_OFF() + $m, vl(V_NOFF() + $i))
+      vp(V_LEN() + $m, vl(V_LEN() + $i))
+      $m = $m + 1
+    }
+    $i = $i + 1
+  }
+  vp(V_FIN(), $fin)
+  vp(V_RECLAMS(), vl(V_RECLAMS()) + 1)
+  # Les racines sont encore des indices ANCIENS : les valider contre
+  # l'ancien nombre d'objets, sinon un objet vivant d'indice >= au nouveau
+  # nombre etait declare invalide et la racine mise a 0.
+  $k = 0
+  tant_que ($k < $nrac) {
+    si (est_int(vl(V_RAC() + $k)) == 0) {
+      $ik = indice(vl(V_RAC() + $k))
+      si ($ik < 0 ou $ik >= $ancien ou vl(V_VIVANT() + $ik) == 0) {
+        vp(V_HANDLE_INV(), vl(V_RAC() + $k))
+        vp(V_HANDLE_OU(), 2)
+        vp(V_RAC() + $k, 0)
+      }
+      sinon { vp(V_RAC() + $k, poignee(vl(V_NOUVEL() + $ik))) }
+    }
+    $k = $k + 1
+  }
+  vp(V_NOBJ(), $n)
+  rc_racines_pose($rv_etat + V_RAC(), $nrac)
+  retour vl(V_FIN())
+}
+fn rv_reclams() -> entier { retour vl(V_RECLAMS()) }
