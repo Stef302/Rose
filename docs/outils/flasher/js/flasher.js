@@ -394,21 +394,30 @@
     btnAjouter.style.cssText = 'font-size:.68rem;padding:9px 14px';
     btnAjouter.textContent = 'AJOUTER À LA FILE';
     btnAjouter.disabled = true;
+    const btnTester = document.createElement('button');
+    btnTester.type = 'button';
+    btnTester.className = 'btn btn-vert';
+    btnTester.style.cssText = 'font-size:.68rem;padding:9px 14px';
+    btnTester.textContent = 'TESTER EN LIGNE';
+    btnTester.disabled = true;
     const lien = document.createElement('a');
     lien.className = 'btn btn-fantome';
     lien.style.cssText = 'font-size:.68rem;padding:9px 14px';
     lien.href = entree.fichier;
     lien.download = '';
     lien.textContent = 'TÉLÉCHARGER';
-    actions.appendChild(btnAjouter); actions.appendChild(lien);
+    actions.appendChild(btnAjouter); actions.appendChild(btnTester); actions.appendChild(lien);
 
     carte.appendChild(entete); carte.appendChild(p); carte.appendChild(ul); carte.appendChild(actions);
 
     btnAjouter.addEventListener('click', () => {
       ajouterCatalogue(entree).catch((e) => journal('Erreur : ' + e.message, 'ko'));
     });
+    btnTester.addEventListener('click', () => {
+      testerEnLigne(entree).catch((e) => journal('Erreur émulateur : ' + e.message, 'ko'));
+    });
 
-    return { carte, canvas, version, btnAjouter };
+    return { carte, canvas, version, btnAjouter, btnTester };
   }
 
   /* Ajoute une app du catalogue à la file d'installation. */
@@ -449,11 +458,22 @@
         dessinerIconeSur(ui.canvas, icone);
         ui.version.textContent = 'v' + entree.versionRose + ' · ' + entree.sha256.slice(0, 8) + ' · ' + octets(bytes.length);
         ui.btnAjouter.disabled = false;
+        ui.btnTester.disabled = !F.ouvrirEmulateur;
       } catch (e) {
         ui.version.textContent = 'indisponible : ' + e.message;
         ui.btnAjouter.disabled = true;
       }
     }
+  }
+
+  /* Ouvre l'émulateur de la page sur une app du catalogue (mêmes octets que
+   * l'installation : le .nwa brut, lié à la volée dans le navigateur). */
+  async function testerEnLigne(entree) {
+    if (!F.ouvrirEmulateur) throw new Error('émulateur indisponible');
+    const data = etat.catalogue.get(entree.id);
+    if (!data) { journal('Catalogue en cours de chargement…', 'dim'); return; }
+    const outils = await assets();
+    await F.ouvrirEmulateur(entree, data.bytes, outils);
   }
 
   async function initCatalogue() {
@@ -465,6 +485,7 @@
       $('fiche-version').textContent = 'v' + entree.versionRose + ' · ' + entree.sha256.slice(0, 8) +
         ' · ' + octets(data.bytes.length) + ' · éditeur, console, scripts';
       $('btn-fiche-installer').disabled = false;
+      if ($('btn-fiche-tester')) $('btn-fiche-tester').disabled = !F.ouvrirEmulateur;
       $('fiche-telecharger').href = entree.fichier;
     }
     initCarrousel();
@@ -1007,6 +1028,12 @@
     $('btn-fiche-installer').addEventListener('click', () => {
       ajouterCatalogue((F.CATALOGUE || [])[0]).catch((e) => journal('Erreur : ' + e.message, 'ko'));
     });
+    if ($('btn-fiche-tester')) {
+      $('btn-fiche-tester').addEventListener('click', () => {
+        testerEnLigne((F.CATALOGUE || [])[0]).catch((e) => journal('Erreur émulateur : ' + e.message, 'ko'));
+      });
+    }
+    if (F.initialiserEmulateur) F.initialiserEmulateur();
     $('btn-connecter').addEventListener('click', connecter);
     $('btn-relire-apps').addEventListener('click', () => {
       occupe(() => lireInstallees()).catch((e) => journal('Lecture impossible : ' + e.message, 'ko'));
