@@ -20471,6 +20471,31 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_branch_off(0, 25)
         g5_emit_cmp_value($c)
       } sinon si ($op == "+") {
+        si ($g5_run_aot == 1) {
+          # AOT-RUN : + EXACT et étiqueté par des LABELS (jamais de saut à
+          # déplacement constant ici : la variante AOT a une autre longueur).
+          #   grand entier (tag 3)      -> bigadd
+          #   chaîne + chaîne          -> concaténation
+          #   entiers 64 bits          -> add ; sur débordement (b.vs) bigadd
+          $lstA = g5_next(21)
+          $lbigA = g5_next(22)
+          $lfinA = g5_next(23)
+          g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbigA)
+          g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbigA)
+          g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 0)); g5_branch(101, $lstA)
+          g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 0)); g5_branch(101, $lstA)
+          g5_emit(orrr(4, 31, 1)); g5_emit(orrr(5, 31, 0))
+          g5_emit(addsr(0, 1, 0)); g5_branch(106, $lbigA)
+          g5_branch(0, $lfinA)
+          g5_mark($lstA)
+          g5_emit(orrr(2, 31, 0)); g5_emit(orrr(0, 31, 1)); g5_emit(orrr(1, 31, 2))
+          g5_branch(1, $g5_RL[12])
+          g5_branch(0, $lfinA)
+          g5_mark($lbigA)
+          g5_emit(orrr(1, 31, 4)); g5_emit(orrr(0, 31, 5))
+          g5_branch(1, $g5_RL[40])
+          g5_mark($lfinA)
+        } sinon {
         # G5-BIG : si l'un des opérandes porte le tag 3, on promeut l'autre
         # et on dispatch vers l'addition multi-limbes. Les deux opérandes
         # vivent dans x1 (gauche) et x0 (droite) à l'entrée de cette branche.
@@ -20498,9 +20523,30 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_emit(orrr(0, 31, 4)); g5_branch(1, $g5_RL[39]); g5_emit(orrr(4, 31, 0))
         g5_emit(orrr(1, 31, 4)); g5_emit(orrr(0, 31, 5))
         g5_branch(1, $g5_RL[40])
+        }
       } sinon si ($c >= 0) {
         g5_emit_cmp_value($c)
       } sinon si ($op == "-") {
+        si ($g5_run_aot == 1) {
+          # AOT-RUN : - EXACT, par labels. Grand entier -> chemin big ;
+          # entiers 64 bits -> sub ; sur débordement (b.vs) chemin big.
+          $lbigS = g5_next(24)
+          $lfinS = g5_next(25)
+          g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbigS)
+          g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbigS)
+          g5_emit(orrr(4, 31, 1)); g5_emit(orrr(5, 31, 0))
+          g5_emit(subsr(0, 1, 0)); g5_branch(106, $lbigS)
+          g5_branch(0, $lfinS)
+          g5_mark($lbigS)
+          g5_emit(orrr(1, 31, 4)); g5_emit(orrr(0, 31, 5))
+          g5_emit(orrr(12, 31, 1)); g5_emit(orrr(13, 31, 0))
+          g5_emit(orrr(0, 31, 13)); g5_branch(1, $g5_RL[39]); g5_emit(orrr(13, 31, 0))
+          g5_emit(orrr(0, 31, 12)); g5_branch(1, $g5_RL[39]); g5_emit(orrr(12, 31, 0))
+          g5_emit(orrr(0, 31, 13)); g5_branch(1, $g5_RL[41]); g5_emit(orrr(13, 31, 0))
+          g5_emit(orrr(1, 31, 12)); g5_emit(orrr(0, 31, 13))
+          g5_branch(1, $g5_RL[40])
+          g5_mark($lfinS)
+        } sinon {
         # G5-BIG : A - B = A + (-B) dès qu'un opérande porte le tag 3.
         # x1 = gauche taguée, x0 = droite taguée. Les deux sont promus
         # (bigpromote préserve x12/x13), la droite est inversée (bigneg),
@@ -20518,6 +20564,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_branch(1, $g5_RL[40])
         g5_branch_off(0, 2)                         # retour bigadd : enjamber la voie 64 bits
         g5_emit(subr(0, 1, 0))                      # voie 64 bits (petits entiers)
+        }
       # CORRECTIF G5-NEG : les entiers sont tagués n<<3. Le produit de deux
       # tagués vaut (a*b)<<6 ; il faut le RÉTABLIR par un décalage ARITHMÉTIQUE
       # (ASR #3). L'ancien LSR #3 remplissait de zéros les bits de poids fort
