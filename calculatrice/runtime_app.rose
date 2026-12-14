@@ -1,0 +1,405 @@
+# runtime_app.rose -- etat du mini-interpreteur Rose (cote Rose), portage
+# de calculatrice/runtime_app5.c sur les primitives memoire du langage
+# (tas_allouer / tas_case_lire / tas_case_ecrire).
+#
+# Pourquoi un bloc plat et des decalages nommes plutot que des variables
+# globales par champ : sous G5, une globale lue dans une fonction est un
+# emplacement de la page RW, et chaque affectation de globale dans une
+# fonction creerait une LOCALE. L'etat vit donc dans UN bloc alloue une
+# fois (`$rc_etat`) et se modifie par tas_case_ecrire -- aucune affectation
+# de globale apres l'initialisation.
+#
+# Les decalages sont des FONCTIONS (G5 repliait les globales constantes a
+# zero avant SH10) : chaque S_* rend un litteral.
+
+# ── decalages du bloc d'etat (miroir des champs statiques de runtime_app5.c)
+fn S_POS() -> entier { retour 0 }
+fn S_PROF() -> entier { retour 1 }
+fn S_NOUT() -> entier { retour 2 }
+fn S_OUT() -> entier { retour 3 }          # 32 sorties
+fn S_ERR() -> entier { retour 35 }
+fn S_TICKS() -> entier { retour 36 }
+fn S_ARRET() -> entier { retour 37 }
+fn S_APPEL_RATE() -> entier { retour 38 }
+fn S_EVAL() -> entier { retour 39 }
+fn S_CADRES() -> entier { retour 40 }      # 16 x 26
+fn S_FN_CODE() -> entier { retour 456 }    # 128
+fn S_FN_NP() -> entier { retour 584 }
+fn S_FN_DEBUT() -> entier { retour 712 }
+fn S_FN_PARAM() -> entier { retour 840 }   # 128 x 8
+fn S_RETOUR() -> entier { retour 1864 }
+fn S_RETOUR_VAL() -> entier { retour 1865 }
+fn S_ARGS() -> entier { retour 1866 }      # 8
+fn S_ARGS_SAUVE() -> entier { retour 1874 } # 64 x 8
+fn S_NARGS() -> entier { retour 2386 }
+fn S_FN_COURANT() -> entier { retour 2387 }
+fn S_POUR_C() -> entier { retour 2388 }    # 8
+fn S_POUR_CUR() -> entier { retour 2396 }
+fn S_POUR_FIN() -> entier { retour 2404 }
+fn S_POUR_CORPS() -> entier { retour 2412 }
+fn S_POUR_DICT() -> entier { retour 2420 }
+fn S_POUR_IX() -> entier { retour 2428 }
+fn S_NPOUR() -> entier { retour 2436 }
+fn S_POUR_FIN_ATTENTE() -> entier { retour 2437 }
+fn S_TAILLE() -> entier { retour 2500 }
+
+# 16 cadres, 26 variables, 128 fonctions de 8 parametres, 64 sauvegardes.
+fn RC_MAXCADRES() -> entier { retour 16 }
+fn RC_MAXFONC() -> entier { retour 128 }
+fn RC_MAXPARAM() -> entier { retour 8 }
+fn RC_MAXPOUR() -> entier { retour 8 }
+fn RC_MAXARGS() -> entier { retour 64 }
+
+# ── bloc d'etat ─────────────────────────────────────────────────────────
+$rc_etat = tas_allouer(S_TAILLE())
+
+fn lit(ix: entier) -> entier { retour tas_case_lire($rc_etat, ix) }
+fn pose(ix: entier, v: entier) -> entier { tas_case_ecrire($rc_etat, ix, v); retour v }
+
+# ── remise a zero ───────────────────────────────────────────────────────
+fn rc_reset() -> entier {
+  pose(S_POS(), 0)
+  pose(S_NOUT(), 0)
+  pose(S_ERR(), 0)
+  pose(S_TICKS(), 0)
+  pose(S_PROF(), 0)
+  pose(S_RETOUR(), 0)
+  pose(S_RETOUR_VAL(), 0)
+  pose(S_ARRET(), 0)
+  pose(S_APPEL_RATE(), 0)
+  pose(S_EVAL(), 0)
+  pose(S_NARGS(), 0)
+  pose(S_NPOUR(), 0)
+  # les variables globales et les fonctions survivent d'une execution a
+  # l'autre (REPL / preambule de jardin charge avant le script)
+  retour 0
+}
+
+# efface les 26 variables de tous les cadres (tests / nouvelle session)
+fn rc_vars_efface() -> entier {
+  $i = 0
+  tant_que ($i < RC_MAXCADRES() * 26) {
+    pose(S_CADRES() + $i, 0)
+    $i = $i + 1
+  }
+  retour 0
+}
+
+# ── boucles « pour » ────────────────────────────────────────────────────
+# « pour i de a vers b » : borne finale EXCLUSIVE. Valeurs ETIQUETEES
+# (pas de 2). La continuation est reconnue par la position du corps.
+fn rc_pour_borne(b: entier) -> entier {
+  pose(S_POUR_FIN_ATTENTE(), b)
+  retour b
+}
+
+fn rc_pour_entree(c: entier, a: entier, corps: entier) -> entier {
+  $k = 0
+  $np = lit(S_NPOUR())
+  si ($np > 0) {
+    $k = $np - 1
+    si (lit(S_POUR_CORPS() + $k) == corps) {
+      si (lit(S_POUR_DICT() + $k) != 0) {
+        $ix = lit(S_POUR_IX() + $k) + 1
+        pose(S_POUR_IX() + $k, $ix)
+        $cle = rv_dict_cle(lit(S_POUR_DICT() + $k), $ix)
+        si ($cle == 0) { pose(S_NPOUR(), $np - 1); retour 0 }
+        $cc = lit(S_POUR_C() + $k)
+        si ($cc >= 97 et $cc <= 122) {
+          pose(S_CADRES() + lit(S_PROF()) * 26 + $cc - 97, $cle)
+        }
+        retour 1
+      }
+      $cur = lit(S_POUR_CUR() + $k) + 2
+      pose(S_POUR_CUR() + $k, $cur)
+      si ($cur < lit(S_POUR_FIN() + $k)) {
+        $cc = lit(S_POUR_C() + $k)
+        si ($cc >= 97 et $cc <= 122) {
+          pose(S_CADRES() + lit(S_PROF()) * 26 + $cc - 97, $cur)
+        }
+        retour 1
+      }
+      pose(S_NPOUR(), $np - 1)
+      retour 0
+    }
+  }
+  si ($np >= RC_MAXPOUR()) { pose(S_ERR(), 5); retour 0 }
+  $fin = lit(S_POUR_FIN_ATTENTE())
+  si ($a % 2 != 0 ou $fin % 2 != 0) { pose(S_ERR(), 1); retour 0 }
+  # Rose affecte la variable de boucle a la borne initiale meme quand la
+  # boucle ne tourne pas : « pour j de 3 vers 0 » laisse j = 3.
+  si ($c >= 97 et $c <= 122) { pose(S_CADRES() + lit(S_PROF()) * 26 + $c - 97, $a) }
+  si ($a ÷ 2 >= $fin ÷ 2) { retour 0 }
+  pose(S_POUR_C() + $np, $c)
+  pose(S_POUR_CUR() + $np, $a)
+  pose(S_POUR_FIN() + $np, $fin)
+  pose(S_POUR_CORPS() + $np, $corps)
+  pose(S_POUR_DICT() + $np, 0)
+  pose(S_NPOUR(), $np + 1)
+  si ($c >= 97 et $c <= 122) { pose(S_CADRES() + lit(S_PROF()) * 26 + $c - 97, $a) }
+  retour 1
+}
+
+# « pour k dans d » : meme pile, un dict dans S_POUR_DICT.
+fn rc_pour_dict_entree(c: entier, d: entier, corps: entier) -> entier {
+  $np = lit(S_NPOUR())
+  si ($np > 0) {
+    $k = $np - 1
+    si (lit(S_POUR_CORPS() + $k) == corps et lit(S_POUR_DICT() + $k) != 0) {
+      $ix = lit(S_POUR_IX() + $k) + 1
+      pose(S_POUR_IX() + $k, $ix)
+      $cle = rv_dict_cle(lit(S_POUR_DICT() + $k), $ix)
+      si ($cle == 0) { pose(S_NPOUR(), $np - 1); retour 0 }
+      $cc = lit(S_POUR_C() + $k)
+      si ($cc >= 97 et $cc <= 122) {
+        pose(S_CADRES() + lit(S_PROF()) * 26 + $cc - 97, $cle)
+      }
+      retour 1
+    }
+  }
+  si ($np >= RC_MAXPOUR()) { pose(S_ERR(), 5); retour 0 }
+  si (rv_dict_paires(d) < 0) { pose(S_ERR(), 1); retour 0 }
+  $cle = rv_dict_cle(d, 0)
+  si ($cle == 0) { retour 0 }
+  pose(S_POUR_C() + $np, c)
+  pose(S_POUR_CUR() + $np, 0)
+  pose(S_POUR_FIN() + $np, 0)
+  pose(S_POUR_CORPS() + $np, corps)
+  pose(S_POUR_DICT() + $np, d)
+  pose(S_POUR_IX() + $np, 0)
+  pose(S_NPOUR(), $np + 1)
+  si ($c >= 97 et $c <= 122) { pose(S_CADRES() + lit(S_PROF()) * 26 + $c - 97, $cle) }
+  retour 1
+}
+
+fn rc_pour_sortie() -> entier {
+  $np = lit(S_NPOUR())
+  si ($np > 0) { pose(S_NPOUR(), $np - 1) }
+  retour lit(S_NPOUR())
+}
+
+# ── position, variables, sorties ───────────────────────────────────────
+# Valeur Rose etiquetee -> entier brut (bit 0 = etiquette) : la HAL recoit
+# des entiers ordinaires. Equivalent de v >> 1 (plancher).
+fn rc_brut(v: entier) -> entier { retour v ÷ 2 }
+
+fn rc_pos() -> entier { retour lit(S_POS()) }
+fn rc_set(p: entier) -> entier { retour pose(S_POS(), p) }
+fn rc_profondeur() -> entier { retour lit(S_PROF()) }
+
+fn rc_var_get(c: entier) -> entier {
+  si (c >= 97 et c <= 122) { retour lit(S_CADRES() + lit(S_PROF()) * 26 + c - 97) }
+  retour 0
+}
+fn rc_var_set(c: entier, v: entier) -> entier {
+  si (c >= 97 et c <= 122) {
+    tas_case_ecrire($rc_etat, S_CADRES() + lit(S_PROF()) * 26 + c - 97, v)
+  }
+  retour v
+}
+
+fn rc_emit(v: entier) -> entier {
+  $n = lit(S_NOUT())
+  si ($n < 32) { pose(S_OUT() + $n, v); pose(S_NOUT(), $n + 1) }
+  retour v
+}
+fn rc_err(e: entier) -> entier { retour pose(S_ERR(), e) }
+
+# Garde-fou : au-dela du budget, S_ARRET reste pose et l'interpreteur rend
+# « erreur 4 ». rc_yield_app est un point d'extension (no-op ici).
+fn rc_yield_app() -> entier { retour 0 }
+fn rc_tick() -> entier {
+  $t = lit(S_TICKS()) + 1
+  pose(S_TICKS(), $t)
+  si ($t % 8192 == 0) { rc_yield_app() }
+  si ($t > 2000000) { pose(S_ERR(), 4); pose(S_ARRET(), 1); retour 1 }
+  retour 0
+}
+fn rc_arret() -> entier { retour lit(S_ARRET()) }
+
+# ── garde de pile et profondeur d'evaluation ────────────────────────────
+# La garde C lit le registre sp (asm). Rose n'expose pas sp : la garde est
+# INACTIVE ici, les bornes statiques s'appliquent (documente). Le portage
+# garde l'interface pour ne pas changer l'engine.
+fn rc_plancher_pose() -> entier { retour 0 }
+fn rc_entre_eval() -> entier {
+  si (lit(S_EVAL()) >= 16) { pose(S_ERR(), 7); pose(S_ARRET(), 1); retour 0 }
+  pose(S_EVAL(), lit(S_EVAL()) + 1)
+  retour 1
+}
+fn rc_sortie_eval() -> entier {
+  si (lit(S_EVAL()) > 0) { pose(S_EVAL(), lit(S_EVAL()) - 1) }
+  retour lit(S_EVAL())
+}
+
+fn rc_nout() -> entier { retour lit(S_NOUT()) }
+fn rc_out(k: entier) -> entier {
+  si (k >= 0 et k < lit(S_NOUT())) { retour lit(S_OUT() + k) }
+  retour 0
+}
+fn rc_erreur() -> entier { retour lit(S_ERR()) }
+
+# ── racines du recuperateur d'arene ─────────────────────────────────────
+fn rc_racines(buf: pointeur<entier>, max: entier) -> entier {
+  $n = 0
+  $k = 0
+  tant_que ($k < 26 et $n < max) {
+    tas_case_ecrire(buf, $n, lit(S_CADRES() + lit(S_PROF()) * 26 + $k))
+    $n = $n + 1
+    $k = $k + 1
+  }
+  $k = 0
+  tant_que ($k < lit(S_NOUT()) et $n < max) {
+    tas_case_ecrire(buf, $n, lit(S_OUT() + $k))
+    $n = $n + 1
+    $k = $k + 1
+  }
+  $k = 0
+  tant_que ($k < lit(S_NPOUR()) et $n < max) {
+    si (lit(S_POUR_DICT() + $k) != 0) {
+      tas_case_ecrire(buf, $n, lit(S_POUR_DICT() + $k))
+      $n = $n + 1
+    }
+    $k = $k + 1
+  }
+  retour $n
+}
+
+fn rc_racines_pose(buf: pointeur<entier>, n: entier) -> entier {
+  $k = 0
+  $m = 0
+  tant_que ($k < 26 et $m < n) { pose(S_CADRES() + lit(S_PROF()) * 26 + $k, tas_case_lire(buf, $m)); $m = $m + 1; $k = $k + 1 }
+  $k = 0
+  tant_que ($k < lit(S_NOUT()) et $m < n) { pose(S_OUT() + $k, tas_case_lire(buf, $m)); $m = $m + 1; $k = $k + 1 }
+  $k = 0
+  tant_que ($k < lit(S_NPOUR()) et $m < n) {
+    si (lit(S_POUR_DICT() + $k) != 0) { pose(S_POUR_DICT() + $k, tas_case_lire(buf, $m)); $m = $m + 1 }
+    $k = $k + 1
+  }
+  retour 0
+}
+
+# ── fonctions utilisateur ──────────────────────────────────────────────
+# Sondage lineaire sur S_FN_CODE : le nom est identifie par son code
+# COMPLET, pas seulement par son hachage.
+fn fn_slot(code: entier) -> entier {
+  $h = code ÷ 32
+  $i = 0
+  tant_que ($i < RC_MAXFONC()) {
+    $k = ($h + $i) % RC_MAXFONC()
+    $v = lit(S_FN_CODE() + $k)
+    si ($v == 0) { retour -1 }
+    si ($v == code + 1) { retour $k }
+    $i = $i + 1
+  }
+  retour -1
+}
+fn fn_place(code: entier) -> entier {
+  $h = code ÷ 32
+  $i = 0
+  tant_que ($i < RC_MAXFONC()) {
+    $k = ($h + $i) % RC_MAXFONC()
+    $v = lit(S_FN_CODE() + $k)
+    si ($v == 0) { pose(S_FN_CODE() + $k, code + 1); retour $k }
+    si ($v == code + 1) { retour $k }
+    $i = $i + 1
+  }
+  retour -1
+}
+fn rc_fn_def(code: entier, debut: entier, np0: entier) -> entier {
+  $k = fn_place(code)
+  si ($k < 0) { retour 0 }
+  $np = np0
+  si ($np < 0 ou $np > RC_MAXPARAM()) { $np = RC_MAXPARAM() }
+  pose(S_FN_NP() + $k, $np)
+  pose(S_FN_DEBUT() + $k, debut)
+  $j = 0
+  tant_que ($j < RC_MAXPARAM()) { pose(S_FN_PARAM() + $k * 8 + $j, 0); $j = $j + 1 }
+  retour 1
+}
+fn rc_fn_param(code: entier, k: entier, c: entier) -> entier {
+  $nom = fn_slot(code)
+  si ($nom >= 0 et $k >= 0 et $k < RC_MAXPARAM()) { pose(S_FN_PARAM() + $nom * 8 + $k, c) }
+  retour c
+}
+fn rc_fn_existe(code: entier) -> entier {
+  si (fn_slot(code) >= 0) { retour 1 }
+  retour 0
+}
+fn rc_fn_np(code: entier) -> entier {
+  $nom = fn_slot(code)
+  si ($nom >= 0) { retour lit(S_FN_NP() + $nom) }
+  retour 0
+}
+fn rc_fn_debut(code: entier) -> entier {
+  $nom = fn_slot(code)
+  si (lit(S_APPEL_RATE()) != 0) { retour 2147483647 }
+  si ($nom >= 0) { retour lit(S_FN_DEBUT() + $nom) }
+  retour 0
+}
+
+# ── arguments ──────────────────────────────────────────────────────────
+fn rc_arg_pose(k: entier, v: entier) -> entier {
+  si (k >= 0 et k < 8) { pose(S_ARGS() + k, v) }
+  retour v
+}
+fn rc_arg_lire(k: entier) -> entier {
+  si (k >= 0 et k < 8) { retour lit(S_ARGS() + k) }
+  retour 0
+}
+fn rc_arg_entree() -> entier {
+  $n = lit(S_NARGS())
+  si ($n < RC_MAXARGS()) {
+    $k = 0
+    tant_que ($k < 8) { pose(S_ARGS_SAUVE() + $n * 8 + $k, lit(S_ARGS() + $k)); $k = $k + 1 }
+  }
+  pose(S_NARGS(), $n + 1)
+  retour $n + 1
+}
+fn rc_arg_sortie() -> entier {
+  $n = lit(S_NARGS())
+  si ($n > 0) {
+    $n = $n - 1
+    pose(S_NARGS(), $n)
+    si ($n < RC_MAXARGS()) {
+      $k = 0
+      tant_que ($k < 8) { pose(S_ARGS() + $k, lit(S_ARGS_SAUVE() + $n * 8 + $k)); $k = $k + 1 }
+    }
+  }
+  retour $n
+}
+
+# ── appels de fonction ─────────────────────────────────────────────────
+fn rc_appel_entree(code: entier) -> entier {
+  si (lit(S_PROF()) + 1 >= RC_MAXCADRES()) { pose(S_ERR(), 5); pose(S_APPEL_RATE(), 1); retour 0 }
+  $prof = lit(S_PROF())
+  $k = 0
+  tant_que ($k < 26) {
+    pose(S_CADRES() + ($prof + 1) * 26 + $k, lit(S_CADRES() + $prof * 26 + $k))
+    $k = $k + 1
+  }
+  pose(S_PROF(), $prof + 1)
+  pose(S_FN_COURANT(), fn_slot(code))
+  pose(S_APPEL_RATE(), 0)
+  retour 1
+}
+fn rc_appel_param(k: entier, v: entier) -> entier {
+  $nom = lit(S_FN_COURANT())
+  si ($nom >= 0 et $nom < RC_MAXFONC() et $k >= 0 et $k < lit(S_FN_NP() + $nom) et $k < RC_MAXPARAM()) {
+    $c = lit(S_FN_PARAM() + $nom * 8 + $k)
+    si ($c >= 97 et $c <= 122) {
+      tas_case_ecrire($rc_etat, S_CADRES() + lit(S_PROF()) * 26 + $c - 97, $v)
+    }
+  }
+  retour $v
+}
+fn rc_appel_sortie() -> entier {
+  si (lit(S_APPEL_RATE()) != 0) { pose(S_APPEL_RATE(), 0); retour lit(S_PROF()) }
+  si (lit(S_PROF()) > 0) { pose(S_PROF(), lit(S_PROF()) - 1) }
+  retour lit(S_PROF())
+}
+
+fn rc_retour(v: entier) -> entier { pose(S_RETOUR(), 1); pose(S_RETOUR_VAL(), v); retour v }
+fn rc_retour_actif() -> entier { retour lit(S_RETOUR()) }
+fn rc_retour_valeur() -> entier { retour lit(S_RETOUR_VAL()) }
+fn rc_retour_efface() -> entier { pose(S_RETOUR(), 0); pose(S_RETOUR_VAL(), 0); retour 0 }

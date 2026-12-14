@@ -1,0 +1,70 @@
+# harnais_tests.rose -- rejoue les scripts de calculatrice/tests/*.rose par
+# le moteur Mini Rose EN ROSE PUR (runtime_app.rose + runtime_valeurs.rose +
+# hal_hote.rose) et imprime un resultat normalise par script :
+#
+#   T <nom> erreur=<e> sorties=<n> : <valeur> <valeur> ...
+#
+# C'est le miroir exact de calculatrice/tests_hal/harnais_tests.c : les deux
+# journaux doivent etre identiques a l'octet pres.
+#
+# Les scripts sont EMBARQUES (tests_sources.rose, genere par gen_tests_rose.py
+# depuis calculatrice/tests/) et non lus sur disque : lire_texte est interdit
+# par le sous-ensemble AOT natif du moteur (mc_aot_soutenable), comme c'est
+# deja le cote du banc C (tests_sources.h, genere par gen_tests.py).
+#
+# Chaque ligne T est ecrite IMMEDIATEMENT (ecrire_bytes "/dev/stdout"), comme
+# le banc C qui ecrit en syscall write(1) direct. C'est necessaire pour que les
+# lignes R du HAL (ecrites immediatement pendant executer, via hal_rect3 ->
+# hh_ecrit) s'intercalent dans le bon ordre : dans le banc C, les R d'un test
+# de dessin precedent la ligne T de ce meme test. Le moteur G5 AOT a ete
+# corrige pour que ecrire_bytes("/dev/stdout", ...) ecrive vers le fd 1 sans
+# openat/O_TRUNC (sinon chaque ecriture rouvrirait le flux et seule la derniere
+# subsisterait vers un fichier).
+#
+# Usage : ./harnais   (les scripts viennent de tests_sources.rose)
+fn ht_base(s: chaine) -> chaine {
+  $i = longueur(s) - 1
+  tant_que ($i >= 0 et sous_chaine(s, $i, $i + 1) != "/") { $i = $i - 1 }
+  retour sous_chaine(s, $i + 1, longueur(s))
+}
+
+# Rend la ligne de journal d'un script (sans I/O) : l'ecriture se fait en haut
+# niveau, immediatement apres chaque test, pour intercaler les lignes R du HAL.
+fn ht_ligne(nom: chaine, src: chaine) -> chaine {
+  $script = [0]
+  $k = 0
+  tant_que ($k < longueur(src)) {
+    joindre($script, ordre(sous_chaine(src, $k, $k + 1)))
+    $k = $k + 1
+  }
+  rc_reset()
+  rv_reset()
+  executer($script, longueur($script) - 1)
+  $s = "T " + nom + " erreur=" + chaine(rc_erreur()) + " sorties=" + chaine(rc_nout())
+  $k = 0
+  tant_que ($k < rc_nout()) {
+    $s = $s + " " + rv_texte(rc_out($k), 70)
+    $k = $k + 1
+  }
+  retour $s + "\n"
+}
+
+# Ecrit une ligne de journal immediatement (fd 1, sans troncature).
+fn ht_ecrire(s: chaine) -> entier {
+  ecrire_bytes("/dev/stdout", s)
+  retour 0
+}
+
+# Les scripts et leurs noms sont embarques dans tests_sources.rose
+# (ht_tests() / ht_noms(), generes par gen_tests_rose.py).
+$les_scripts = ht_tests()
+$les_noms = ht_noms()
+$k = 1
+tant_que ($k < longueur($les_scripts)) {
+  ht_ecrire(ht_ligne($les_noms[$k], $les_scripts[$k]))
+  $k = $k + 1
+}
+
+# dessin : la seule primitive materielle du moteur, comme harnais_tests.c
+ht_ecrire(ht_ligne("dessin_rects", "dessine_rect(10, 10, 20, 10, ROUGE)\ndessine_rect(0, 0, 319, 239, NOIR)\ndessine_rect(-8, -8, 16, 16, VERT)\n"))
+ht_ecrire(ht_ligne("dessin_boucle", "i = 0\ntant_que i < 4 {\n  dessine_rect(i * 12, i * 7, 10, 6, JAUNE)\n  i = i + 1\n}\n"))
