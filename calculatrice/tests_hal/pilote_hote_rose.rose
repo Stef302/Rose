@@ -1,0 +1,42 @@
+# pilote_hote_rose.rose -- cote Rose du banc de parite du backend hote.
+#
+# Meme sequence d'appels HAL que pilote_hote_c.c ; le journal (R/S/O/X)
+# est produit par hal_hote.rose. Concatenation :
+#   cat calculatrice/hal_hote.rose calculatrice/tests_hal/pilote_hote_rose.rose > prog.rose
+$evts = [5, 32, 128, 255]
+$donnees = [72, 65, 76, 33]
+
+hal_hote_pose_evenements($evts)
+hal_hote_pose_donnees($donnees)
+
+hal_init()
+hal_efface(0)
+hal_rect3(21002, 41502, 63488)
+hal_rect3(-4613, 10762, 2016)
+hal_rect3(236342, 21012, 31)
+hal_rect3(11152, 5637, 65535)
+hal_rect3(10762, 5632, 65535)
+hal_glyphe3(31246, 82, 65535)
+hal_glyphe3(15879, 65, 2016)
+
+$k = 0
+tant_que ($k < longueur($evts)) {
+  hal_sortie(hal_evenement(1))
+  $k = $k + 1
+}
+
+hal_sortie(hal_temps())
+hal_veille(5)
+hal_sortie(hal_temps())
+
+hal_sortie(hal_donnee_taille())
+$k = 0
+tant_que ($k < longueur($donnees)) {
+  hal_sortie(hal_donnee_lit($k))
+  $k = $k + 1
+}
+hal_sortie(hal_donnee_lit(-1))
+hal_sortie(hal_donnee_lit(4))
+
+hal_sortie(42)
+hal_erreur(7)

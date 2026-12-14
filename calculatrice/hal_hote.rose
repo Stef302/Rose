@@ -1,0 +1,195 @@
+# hal_hote.rose -- backend HAL hote (terminal) de Mini Rose, en ROSE PUR.
+#
+# Meme contrat que hal.h / hal.rose, meme journal texte que hal_hote.c
+# (backend hote C) : les lignes R/S/O/X sont produites ICI, par les
+# primitives Rose d'E/S (`ecrire_bytes`), et l'ecran est un tampon de texte
+# garde dans des listes Rose.
+#
+# Ce fichier remplace hal_hote.c sur la cible HOTE (moteur Rose G5/AArch64
+# natif) ; il n'est PAS compile pour la NumWorks, ou le backend EADK
+# (hal_eadk.c, en C, parce que l'EADK elle-meme est une ABI C) reste seul.
+#
+# ETAT MUTABLE : Rose n'a pas d'affectation d'une globale dans une fonction
+# (elle creerait une locale) ni d'affectation par index. L'etat tient donc
+# dans des listes globales MUTEES PAR `joindre` (regle de portabilite du
+# depot) : les compteurs s'empilent et on lit le dernier element, les
+# tampons s'alongent et se lisent par indice. Ce backend suppose UNE
+# initialisation par processus (comme l'etat static du backend C).
+#
+# DIFFERENCES ASSUMEES avec hal_hote.c :
+#   - sans rejeu d'evenements, hal_hote.c lit 2 octets sur stdin ; ici on
+#     rend QUITTER (255) : le moteur Rose G5 n'expose pas de lecture
+#     d'octets bruts sur stdin (lire_texte lit un fichier entier).
+#   - hal_hote_ppm (vue PPM de debogage) reste en C : ecrire_bytes ecrit un
+#     octet par CARACTERE, ce qui ne permet pas un fichier binaire quelconque.
+#   - hal_texte (C) et hal_donnee_adresse (pointeur brut) ne font pas partie
+#     du contrat hal.rose et ne sont pas repris.
+
+# ── etat (listes globales, index 0 = sentinelle) ─────────────────────────
+$hh_ms = [0]            # dernier element = temps courant
+$hh_evts = [0]          # rejeu : evenements a partir de l'indice 1
+$hh_evts_i = [0]        # dernier element = prochain evenement a lire
+$hh_donnees = [0]       # donnees a partir de l'indice 1
+$hh_grille = [0]        # 720 cases de texte (45 x 16), reconstruite a l'ecrit
+
+fn hh_dernier(l: liste<entier>) -> entier { retour l[longueur(l) - 1] }
+# Indexer une liste GLOBALE est refuse par le verifieur : toute lecture
+# passe par ce helper, qui recoit la liste en parametre.
+fn hh_elem(l: liste<entier>, ix: entier) -> entier { retour l[ix] }
+
+# ── sortie texte ─────────────────────────────────────────────────────────
+# `>>` (afficher) est bufferise par le runtime G5 : plusieurs ecritures vers
+# un stdout redirige vers un fichier s'accumulent. ecrire_bytes, lui, ouvre
+# avec O_TRUNC a chaque appel et perdrait tout sauf la derniere ligne.
+fn hh_ecrit(s: chaine) -> entier {
+  >> s
+  retour 0
+}
+fn hh_entier(v: entier) -> chaine { retour chaine(v) }
+
+# ── decodage des paquets (meme contrat que hal.h) ─────────────────────────
+# Le backend G5 compile `÷` en division machine (TRONQUEE) alors que
+# l'interpreteur rend la division PLANCHER : toute division de negatifs
+# passe par ces helpers, qui travaillent sur des operandes positifs et ne
+# dependent donc d'aucune convention.
+fn hh_div_tronque(a: entier, b: entier) -> entier {
+  $aa = a
+  si ($aa < 0) { $aa = 0 - $aa }
+  $bb = b
+  si ($bb < 0) { $bb = 0 - $bb }
+  $q = $aa ÷ $bb
+  si ((a < 0) != (b < 0)) { $q = 0 - $q }
+  retour $q
+}
+# Division PLANCHER et reste euclidien (b > 0 ici).
+fn hh_div_plancher(a: entier, b: entier) -> entier {
+  $q = hh_div_tronque(a, b)
+  $r = a - $q * b
+  si ($r != 0 et (($r < 0) != (b < 0))) { $q = $q - 1 }
+  retour $q
+}
+fn hh_mod(a: entier, b: entier) -> entier { retour a - hh_div_plancher(a, b) * b }
+
+fn hh_dep_a(p: entier) -> entier { retour hh_mod(p, 1024) - 512 }
+fn hh_dep_b(p: entier) -> entier { retour hh_div_plancher(p, 1024) }
+
+# ── ecran ────────────────────────────────────────────────────────────────
+# Grille de texte : la vue canonique de l'ecran (le C tient en plus un
+# framebuffer RGB565 pour la vue PPM, hors contrat et gardee en C).
+# Sans affectation par index, chaque ecriture empile un NOUVEAU cliche de
+# 720 cases ; la grille courante est le dernier cliche.
+fn hh_case(col: entier, lig: entier, c: entier) -> entier {
+  si (lig >= 0 et lig < 16 et col >= 0 et col < 45) {
+    $i = lig * 45 + col
+    $base = longueur($hh_grille) - 720
+    $k = 0
+    tant_que ($k < 720) {
+      si ($k == $i) { joindre($hh_grille, c) }
+      sinon {
+        si ($base >= 0) { joindre($hh_grille, hh_elem($hh_grille, $base + $k)) }
+        sinon { joindre($hh_grille, 0) }
+      }
+      $k = $k + 1
+    }
+  }
+  retour 0
+}
+# case courante de la grille (les 720 dernieres entrees)
+fn hh_grille_lit(ix: entier) -> entier {
+  $base = longueur($hh_grille) - 720
+  si ($base < 0) { retour 0 }
+  retour hh_elem($hh_grille, $base + ix)
+}
+
+# Rectangle rogne a l'ecran, puis ligne R du journal (meme texte que C).
+fn hh_rect(x0: entier, y0: entier, w0: entier, h0: entier, c: entier) -> entier {
+  $x = x0
+  $y = y0
+  $w = w0
+  $h = h0
+  si ($w <= 0 ou $h <= 0) { retour 0 }
+  si ($x < 0) { $w = $w + $x; $x = 0 }
+  si ($y < 0) { $h = $h + $y; $y = 0 }
+  si ($x >= 320 ou $y >= 240) { retour 0 }
+  si ($w > 320 - $x) { $w = 320 - $x }
+  si ($h > 240 - $y) { $h = 240 - $y }
+  si ($w <= 0 ou $h <= 0) { retour 0 }
+  hh_ecrit("R " + hh_entier($x) + " " + hh_entier($y) + " " + hh_entier($w) + " "
+           + hh_entier($h) + " " + hh_entier($c))
+  retour 0
+}
+
+fn hal_init() -> entier {
+  joindre($hh_ms, 0)
+  retour 1
+}
+
+fn hal_efface(couleur: entier) -> entier {
+  retour hh_rect(0, 0, 320, 240, couleur)
+}
+
+fn hal_rect3(xy: entier, lh: entier, couleur: entier) -> entier {
+  retour hh_rect(hh_dep_a(xy), hh_dep_b(xy), hh_dep_a(lh), hh_dep_b(lh), couleur)
+}
+
+fn hal_glyphe3(xy: entier, code: entier, couleurs: entier) -> entier {
+  $x = hh_dep_a(xy)
+  $y = hh_dep_b(xy)
+  $fg = couleurs % 65536
+  $bg = couleurs ÷ 65536
+  hh_ecrit("S " + hh_entier($x) + " " + hh_entier($y) + " 0 " + hh_entier($fg)
+           + " " + hh_entier($bg) + " " + caractere(code))
+  hh_case(hh_div_tronque($x, 7), hh_div_tronque($y, 15), code)
+  retour 0
+}
+
+# ── clavier ─────────────────────────────────────────────────────────────
+# Rejeu d'evenements neutres (meme table que le backend C). Chaque appel
+# consomme un evenement ; au-dela, QUITTER. Le temps avance d'une unite
+# par appel, comme hal_hote.c.
+fn hal_hote_pose_evenements(e: liste<entier>) -> entier {
+  $k = 0
+  tant_que ($k < longueur(e)) { joindre($hh_evts, e[$k]); $k = $k + 1 }
+  joindre($hh_evts_i, 0)
+  retour longueur(e)
+}
+
+fn hal_evenement(attendre: entier) -> entier {
+  $i = hh_dernier($hh_evts_i)
+  $r = 255
+  si ($i + 1 < longueur($hh_evts)) { $r = hh_elem($hh_evts, $i + 1) }
+  joindre($hh_evts_i, $i + 1)
+  joindre($hh_ms, hh_dernier($hh_ms) + 1)
+  retour $r
+}
+
+# ── temps, stockage, sortie ──────────────────────────────────────────────
+fn hal_temps() -> entier { retour hh_dernier($hh_ms) }
+
+fn hal_veille(ms: entier) -> entier {
+  si (ms > 0) { joindre($hh_ms, hh_dernier($hh_ms) + ms) }
+  retour ms
+}
+
+fn hal_hote_pose_donnees(d: liste<entier>) -> entier {
+  $k = 0
+  tant_que ($k < longueur(d)) { joindre($hh_donnees, d[$k]); $k = $k + 1 }
+  retour longueur(d)
+}
+
+fn hal_donnee_taille() -> entier { retour longueur($hh_donnees) - 1 }
+
+fn hal_donnee_lit(index: entier) -> entier {
+  si (index < 0 ou index >= longueur($hh_donnees) - 1) { retour -1 }
+  retour hh_elem($hh_donnees, index + 1)
+}
+
+fn hal_sortie(valeur: entier) -> entier {
+  hh_ecrit("O " + hh_entier(valeur))
+  retour valeur
+}
+
+fn hal_erreur(code: entier) -> entier {
+  hh_ecrit("X " + hh_entier(code))
+  retour code
+}
