@@ -370,3 +370,55 @@ pre.dump{
   .carrousel{grid-template-columns:34px minmax(0,1fr) 34px;gap:6px}
   .carrousel-fleche{width:34px;height:34px;font-size:1.2rem}
 }
+
+/* ── émulateur : « TESTER EN LIGNE » ── */
+.emulateur{
+  position:fixed; inset:0; z-index:40; display:flex; align-items:center; justify-content:center;
+  padding:20px; background:rgba(3,3,3,.82); backdrop-filter:blur(6px);
+}
+.emulateur[hidden]{display:none}
+.emu-boite{
+  width:min(960px,100%); max-height:calc(100vh - 40px); overflow:auto;
+  background:var(--noir3); border:1px solid var(--ligne); box-shadow:0 30px 80px rgba(0,0,0,.7);
+}
+.emu-tete{
+  display:flex; align-items:flex-start; gap:16px; padding:18px 20px;
+  border-bottom:1px solid var(--ligne);
+}
+.emu-titres{flex:1}
+.emu-titres .surtitre{color:var(--vert); font-size:.66rem; letter-spacing:2px}
+.emu-titres h3{font-family:'Kare',system-ui,sans-serif; font-weight:400; font-size:1.7rem; line-height:1.1; margin:4px 0 2px}
+.emu-titres .version{font-size:.72rem; color:var(--sub); letter-spacing:1px}
+.emu-actions{display:flex; align-items:center; gap:8px}
+.emu-fermer{
+  background:none; border:1px solid var(--ligne); color:var(--txt); width:34px; height:34px;
+  font-size:1.2rem; line-height:1; cursor:pointer;
+}
+.emu-fermer:hover{border-color:var(--rouge); color:var(--rouge-vif)}
+.emu-corps{display:flex; flex-wrap:wrap; gap:20px; padding:20px; align-items:flex-start; justify-content:center}
+.emu-cadre{
+  background:var(--noir); border:1px solid var(--ligne); padding:14px;
+  display:flex; flex-direction:column; gap:10px;
+}
+.emu-cadre-haut{display:flex; justify-content:space-between; font-size:.66rem; letter-spacing:2px; color:var(--gris)}
+.emu-cadre-haut .cadre-marque{color:var(--blanc)}
+#emu-canvas{
+  width:min(480px,78vw); height:auto; aspect-ratio:4/3; display:block;
+  border:1px solid var(--ligne); background:#000; image-rendering:pixelated;
+}
+.emu-etat-ligne{display:flex; justify-content:space-between; gap:12px; font-size:.66rem; color:var(--sub); letter-spacing:1px}
+.emu-etat-ligne .dim{color:#5c5c5c; text-align:right}
+.emu-clavier{display:flex; flex-direction:column; gap:10px; width:min(420px,100%)}
+.emu-pad{display:grid; grid-template-columns:repeat(4,1fr); gap:6px}
+.emu-touches{display:grid; grid-template-columns:repeat(5,1fr); gap:6px}
+.emu-touche{
+  font-family:inherit; font-size:.72rem; color:var(--txt); background:var(--noir4);
+  border:1px solid var(--ligne); padding:8px 4px; cursor:pointer; line-height:1.2;
+  min-height:34px; user-select:none;
+}
+.emu-touche:hover{border-color:var(--vert); color:var(--vert)}
+.emu-touche:active{background:var(--vert); color:var(--noir)}
+@media (max-width:720px){
+  .emu-corps{padding:12px}
+  .emu-touche{font-size:.66rem; padding:6px 2px; min-height:30px}
+}

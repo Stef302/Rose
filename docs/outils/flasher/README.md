@@ -330,11 +330,75 @@ La police de la calculatrice est approchée par DejaVu Sans Mono ; les traces
 étant la suite exacte des appels d'affichage, l'agencement et les couleurs sont
 fidèles.
 
+## Tester en ligne : émulateur Thumb dans le navigateur
+
+Chaque app du catalogue a un bouton **TESTER EN LIGNE** (dans la carte et dans
+la fiche) qui ouvre l'application dans un émulateur, sans calculatrice :
+l'écran 320×240 s'affiche sur un canvas, un clavier à l'écran et le clavier
+physique (flèches, Entrée = OK, Ctrl+Entrée = EXE, Échap = BACK) envoient les
+événements. Rien n'est installé, rien n'est envoyé à un serveur.
+
+- `js/emulateur.js` : interpréteur ARMv7-M Thumb (Cortex-M7) en JavaScript,
+  écrit pour ce projet. Mémoire plate à régions, registres et drapeaux APSR,
+  blocs IT, et tout le sous-ensemble d'encodages réellement émis par le
+  compilateur Rose (validé instruction par instruction contre qemu-arm).
+  Une instruction non couverte lève une erreur explicite (adresse + demi-mots),
+  jamais un faux résultat.
+- `js/eadk-sim.js` : l'EADK NumWorks simulée (svc #20 rectangle uniforme,
+  #23 événements, #18 `draw_string` par la table trampoline userland,
+  #48/#49 temps, #45 aléatoire, luminosité sans effet) et l'écran RGB565.
+- `js/emulateur-ui.js` : la fenêtre (canvas, clavier, boucle par tranches), qui
+  suspend l'exécution quand l'app attend un événement.
+
+L'app est liée à la volée avec `ld.wasm` comme pour l'installation : c'est le
+même `.nwa`, à la même adresse (`0x90000000`), avec la trampoline à
+`0x90020038` (celle de l'en-tête userland) et une pile de 32 Kio. Ce n'est pas
+une copie du firmware : seuls les services EADK que l'app appelle sont émulés.
+
+### Pourquoi un interpréteur écrit ici ?
+
+Des briques existent pour émuler de l'ARM dans un navigateur (relevées par
+l'API GitHub du dépôt, la recherche web n'étant pas disponible) :
+
+- Unicorn (moteur de QEMU) compilé en WebAssembly :
+  <https://github.com/petabyt/unicorn-wasm>,
+  <https://github.com/elliott-wen/unicorn.wasm> ;
+- QEMU en WebAssembly (invité Linux complet) :
+  <https://github.com/ktock/qemu-wasm-demo> ;
+- interpréteurs Thumb en JavaScript/TypeScript :
+  <https://github.com/DirtyHairy/thumbulator.ts>,
+  <https://github.com/kaylee-kerin/handyarm>,
+  <https://github.com/xobs/jsthumb>.
+
+Aucun ne fournit l'EADK NumWorks : il faudrait de toute façon simuler les
+`svc`, la trampoline userland et l'écran. Unicorn-WASM est un gros binaire
+opaque (licence GPL) dont l'API JS n'est pas documentée ici, qemu-wasm vise un
+invité Linux complet (des dizaines de Mo), et les interpréteurs Thumb existants
+sont orientés microcontrôleur/console sans le modèle d'événements EADK.
+L'interpréteur de ce dépôt est donc écrit ici : petit, lisible, sans
+dépendance, et son exactitude est prouvée par comparaison à `qemu-arm`
+(trace identique octet pour octet sur de longs scénarios, cf.
+`tests_emulateur/`).
+
 ## Tests sans appareil
 
 ```sh
-node scripts/tester_flasher.js
+node scripts/tester_flasher.js            # flasheur (DFU, lieur, catalogue…)
+node scripts/tester_emulateur_flasher.js  # émulateur Thumb (instructions, app, qemu)
 ```
+
+L'émulateur a ses propres tests (voir `tests_emulateur/README.md`) :
+
+- des séquences machine courtes vérifient les familles d'encodage réellement
+  émises (drapeaux, retenue, débordement, blocs IT, multiplications,
+  décalages, double mot, table de saut, BL/BX, svc, garde de pile) ;
+- le `.nwa` du catalogue est lié comme dans la page puis exécuté : le menu et
+  l'éditeur doivent dessiner les bons rectangles, les bons textes (par la
+  trampoline) et les bons pixels du framebuffer (captures PNG régénérées) ;
+- **parité qemu** : le vrai `.nwa` lié à une EADK simulée
+  (`tests_emulateur/rose-studio-banc.elf`) produit exactement la trace de
+  `reference.txt` (R/S/E), scénario complet menu → éditeur → exemples →
+  console.
 
 Les tests vérifient :
 
