@@ -19578,6 +19578,13 @@ fn g5_emit_plist($lbl: entier) -> entier {
 
 fn g5_emit_print($lbl: entier) -> entier {
   g5_mark($lbl)
+  si ($g5_run_aot == 1) {
+    # AOT-RUN : cette routine n'a PAS de cadre propre (elle travaille dans
+    # celui de l'appelant) et appelle le tampon par BL : le lien est gardé
+    # dans x17 (registre scratch de l'ABI, non utilisé ici) et restauré à la
+    # sortie. [sp] appartient à l'appelant et ne contient pas notre lien.
+    g5_emit(orrr(17, 31, 30))
+  }
   # E/S réelles : write(1, sp+64, len) puis write(1, "\n", 1).
   # Les buffers de conversion VIVENT DANS LE CADRE (sp+64 / sp+128) :
   # la version historique écrivait aux adresses ABSOLUES 16 et 64 (SIGSEGV
@@ -19768,8 +19775,8 @@ fn g5_emit_print($lbl: entier) -> entier {
     g5_emit(addi(0, 31, 64))
     g5_emit(movz(1, 1))
     g5_branch(1, $g5_tamponl)
-    # L'appel ci-dessus a écrasé x30 : on restaure le lien sauvé au prologue.
-    g5_emit(ldroff(30, 31, 0))
+    # L'appel ci-dessus a écrasé x30 : on restaure le lien gardé en x17.
+    g5_emit(orrr(30, 31, 17))
   } sinon {
     g5_emit(movz(0, 1))
     g5_emit(addi(1, 31, 64))
@@ -20480,9 +20487,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_emit(cmpi(2, 0)); g5_branch_off(101, 6)
         g5_emit(g5_tagbits(2, 0))
         g5_emit(cmpi(2, 0)); g5_branch_off(101, 3)
-        si ($g5_run_aot == 1) {
-          g5_emit(addsr(0, 1, 0)); g5_branch(106, $g5_replil)   # b.vs : débordement -> repli
-        } sinon { g5_emit(addr(0, 1, 0)) }
+        g5_emit(addr(0, 1, 0))
         g5_branch_off(0, 17)
         g5_emit(orrr(2, 31, 0)); g5_emit(orrr(0, 31, 1)); g5_emit(orrr(1, 31, 2))
         g5_branch(1, $g5_RL[12])
@@ -20512,11 +20517,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_emit(orrr(1, 31, 12)); g5_emit(orrr(0, 31, 13))
         g5_branch(1, $g5_RL[40])
         g5_branch_off(0, 2)                         # retour bigadd : enjamber la voie 64 bits
-        si ($g5_run_aot == 1) {
-          g5_emit(subsr(0, 1, 0)); g5_branch(106, $g5_replil)  # b.vs : débordement -> repli
-        } sinon {
-          g5_emit(subr(0, 1, 0))                    # voie 64 bits (petits entiers)
-        }
+        g5_emit(subr(0, 1, 0))                      # voie 64 bits (petits entiers)
       # CORRECTIF G5-NEG : les entiers sont tagués n<<3. Le produit de deux
       # tagués vaut (a*b)<<6 ; il faut le RÉTABLIR par un décalage ARITHMÉTIQUE
       # (ASR #3). L'ancien LSR #3 remplissait de zéros les bits de poids fort
@@ -20676,6 +20677,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       si ($nom == "mprotect") { $lbl = $g5_RL[24] }
       si ($nom == "chmod") { $lbl = $g5_RL[25] }
       si ($nom == "execve") { $lbl = $g5_RL[26] }
+      si ($nom == "chemin_moteur") { $lbl = $g5_cheminl }
       # CORR8 : GC branché sur le tas montant. Comme `mmap`, l'interception
       # précède la recherche de fonction utilisateur : les stubs Rose servent
       # uniquement à faire accepter l'appel par le front-end.
@@ -21938,7 +21940,11 @@ $g5_mprotect_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $g5_chmod_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
 $k = 0
 tant_que ($k < 2) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
-# execve : étiquette fixe 990004 (constante déclarée tôt, voir $g5_RL).
+# execve : la séquence garde sa place (l'étiquette est $g5_RL[26], déjà
+# nommée plus haut par $g5_execve_l = $g5_RL[26]).
+$g5_execve_l = $g5_lctr; $g5_lctr = $g5_lctr + 1
+$k = 0
+tant_que ($k < 2) { $g5_lctr = $g5_lctr + 1; $k = $k + 1 }
 $exitl = $g5_lctr; $g5_lctr = $g5_lctr + 1
 # SH7 : une étiquette par routine C0 ; aucune n'utilise de label interne
 # ($lbl+N), donc aucune réservation supplémentaire n'est nécessaire.
@@ -22096,11 +22102,6 @@ fn chmod($chemin: chaine, $mode: entier) -> entier { retour 0 }
 # Intercepté par le backend G5 avant la recherche de fonction utilisateur.
 fn execve($chemin: chaine) -> entier { retour 0 }
 
-# Chemin du moteur (argv[0]) : le backend G5 intercepte l'appel (routine
-# g5_emit_chemin_moteur) ; sous l'interpréteur on ne peut pas le lire, on
-# rend "rose" (le script de repli n'est alors pas utilisable, mais aucun
-# repli natif n'a lieu sous l'interpréteur).
-fn chemin_moteur() -> chaine { retour "rose" }
 
 # ── État ─────────────────────────────────────────────────────────────────
 $js_code   = [0]   # mots machine (index 0 = sentinelle)
@@ -29091,60 +29092,63 @@ fn mc_aot_auto_possible($rir: chaine) -> entier {
             "afficher_erreur", "surcharge", "appel_surcharge", "(fn ", "fn (",
             "puissance", "factorielle", "fibonacci", "est_premier", "pgcd", "temps",
             "millisecondes", "bin /", "bin //", "bin div", "bin ^", "b vraie", "b faux"]
-  $i = 0
-  tant_que ($i < longueur($refus)) {
-    si (g4_pos($rir, $refus[$i]) >= 0) { retour 0 }
-    $i = $i + 1
-  }
-  # Littéraux entiers hors de la plage sûre de l'émetteur (|n| < 2^59 :
-  # au-delà, les valeurs étiquetées n<<3 débordent silencieusement).
-  $p = g4_pos($rir, "entier ")
-  tant_que ($p >= 0) {
-    $q = $p + 7
-    si ($q < $n et sous_chaine($rir, $q, $q + 1) == "-") { $q = $q + 1 }
-    $deb = $q
-    tant_que ($q < $n et ordre(sous_chaine($rir, $q, $q + 1)) >= 48
-           et ordre(sous_chaine($rir, $q, $q + 1)) <= 57) { $q = $q + 1 }
-    si ($q - $deb > 18) { retour 0 }
-    si ($q - $deb == 18) {
-      si (bcmp(sous_chaine($rir, $deb, $q), "576460752303423487") > 0) { retour 0 }
+  # UN seul balayage : les motifs sont LOCAUX à une ligne, on les cherche
+  # donc ligne par ligne (coût O(n), pas 30 balayages O(n²/64) du RIR).
+  $ls = mc_scan_lignes($rir)
+  $i = 1
+  tant_que ($i < longueur($ls)) {
+    $ligne = $ls[$i]
+    $j = 0
+    tant_que ($j < longueur($refus)) {
+      si (g4_pos($ligne, $refus[$j]) >= 0) { retour 0 }
+      $j = $j + 1
     }
-    $p = g4_pos(sous_chaine($rir, $q, $n), "entier ")
-    si ($p >= 0) { $p = $p + $q }
-  }
-  # Affichage d'une COMPARAISON : le natif perd le type booléen (tag 0) et
-  # imprime 1/0 au lieu de vrai/faux -> refus.
-  $l = 0
-  tant_que ($l < $n) {
-    $fin = $l
-    tant_que ($fin < $n et ordre(sous_chaine($rir, $fin, $fin + 1)) != 10) { $fin = $fin + 1 }
-    $ligne = sous_chaine($rir, $l, $fin)
-    $l = $fin + 1
+    # Littéraux entiers hors de la plage sûre de l'émetteur (|n| < 2^59).
+    $q = g4_pos($ligne, "entier ")
+    tant_que ($q >= 0) {
+      $p = $q + 7
+      si ($p < longueur($ligne) et sous_chaine($ligne, $p, $p + 1) == "-") { $p = $p + 1 }
+      $deb = $p
+      tant_que ($p < longueur($ligne) et ordre(sous_chaine($ligne, $p, $p + 1)) >= 48
+             et ordre(sous_chaine($ligne, $p, $p + 1)) <= 57) { $p = $p + 1 }
+      si ($p - $deb > 18) { retour 0 }
+      si ($p - $deb == 18) {
+        si (bcmp(sous_chaine($ligne, $deb, $p), "576460752303423487") > 0) { retour 0 }
+      }
+      $q = g4_pos(sous_chaine($ligne, $p, longueur($ligne)), "entier ")
+      si ($q >= 0) { $q = $q + $p }
+    }
+    # Tête d'op `lire` : stdin serait consommé deux fois (natif puis repli).
     $premier_c = sous_chaine($ligne, 0, 1)
     si (longueur($premier_c) == 1 et ordre($premier_c) >= 48 et ordre($premier_c) <= 57) {
-      # Ligne d'op RIR : "0000 <tête> …" (tête en colonne 5).
       $reste_l = sous_chaine($ligne, 5, longueur($ligne))
       $esp_l = g4_pos($reste_l, " ")
       $tete_l = $reste_l
       si ($esp_l > 0) { $tete_l = sous_chaine($reste_l, 0, $esp_l) }
-      si ($tete_l == "lire") { retour 0 }   # lecture clavier : stdin consommé deux fois
+      si ($tete_l == "lire") { retour 0 }
     }
+    # Affichage d'une COMPARAISON : le natif perd le type booléen (tag 0).
     si (g4_pos($ligne, "afficher") >= 0 ou g4_pos($ligne, "(app chaine") >= 0) {
       si (g4_pos($ligne, " bin <") >= 0 ou g4_pos($ligne, " bin >") >= 0
           ou g4_pos($ligne, " bin ==") >= 0 ou g4_pos($ligne, " bin !=") >= 0
           ou g4_pos($ligne, " et ") >= 0 ou g4_pos($ligne, " ou ") >= 0
           ou g4_pos($ligne, " non ") >= 0) { retour 0 }
     }
+    $i = $i + 1
   }
   retour 1
 }
 
-# Chemin du moteur tel qu'invoqué (argv[0]) : primitive `chemin_moteur`,
-# interceptée par le backend G5 (sous l'interpréteur : "rose").
+# Chemin du moteur tel qu'invoqué (argv[0]) : le backend G5 intercepte
+# `chemin_moteur` (routine g5_emit_chemin_moteur) ; sous l'interpréteur la
+# fonction Rose de repli rend "rose". L'argument témoin empêche le repli de
+# constantes de figer l'appel à la compilation.
+fn chemin_moteur($temoin: chaine) -> chaine {
+  si (longueur($temoin) < 0) { retour "" }
+  retour ""
+}
 fn mc_argv0() -> chaine {
-  $p = chemin_moteur()
-  si (longueur($p) == 0) { retour "rose" }
-  retour $p
+  retour chemin_moteur($mc_sh)
 }
 
 # Guillemet simple pour un script /bin/sh : ' -> '\''
@@ -29404,23 +29408,6 @@ si (longueur($mc_cached) > 4 et sous_chaine($mc_cached, 0, 4) == "rir\n") {
     ecrire_bytes($mc_cache, $mc_rir)
   }
 }
-# NOUVEAU : à l'écriture du cache RIR (et pour les caches déjà créés), on
-# tente le repli complet des programmes droits à valeurs constantes. La
-# sortie est persistée sous sa propre clé ; les lancements suivants ne
-# lisent qu'un fichier. Tout échec retombe sur le chemin interprété d'origine.
-$mc_fold_out = ""
-si ($rev_actif == 0) { $mc_fold_out = mcf_programme($mc_rir) }
-si (longueur($mc_fold_out) > 0) {
-  ecrire_bytes($mc_cfp, $mc_fold_out)
-  >> $mc_fold_out
-  quitter(0)
-}
-$mc_const = ""
-si ($rev_actif == 0) { $mc_const = mc_const_programme($mc_rir) }
-si (longueur($mc_const) > 0) {
-  >> $mc_const;
-  quitter(0)
-}
 # ── AOT automatique : exécute le programme en code machine natif ────────
 # Seulement pour `run`/défaut (jamais `interprete` ni le mode réversible) et
 # sur le sous-ensemble prouvé par mc_aot_auto_possible. La sortie native est
@@ -29446,7 +29433,21 @@ si ($rev_actif == 0 et $mc_cmd != "interprete" et mc_aot_auto_possible($mc_rir) 
   }
   si ($mc_aot_ok == 1) {
     $mc_aot_bail = "/tmp/opencode/aotbail_v1_" + $mc_aot_cle + ".sh"
-    $mc_aot_cmd = "#!/bin/sh\nexec " + mc_shq(mc_argv0()) + " interprete " + mc_shq($mc_chemin)
+    # Chemin du moteur pour le script de repli : argv[0] quand le runtime le
+    # donne ; sinon (bootstrap : C0 ne connaît pas encore la routine) on copie
+    # le moteur depuis /proc/self/exe, lisible sans argv[0].
+    $mc_aot_eng = mc_argv0()
+    si (longueur($mc_aot_eng) == 0) {
+      $mc_aot_eng = "/tmp/opencode/aotmoteur_v1.elf"
+      # Marqueur de 2 octets : vérifier par le contenu du binaire coûterait
+      # la lecture de 5 Mio à CHAQUE lancement.
+      si (lire_texte($mc_aot_eng + ".ok") != "ok") {
+        ecrire_bytes($mc_aot_eng, lire_texte("/proc/self/exe"))
+        chmod($mc_aot_eng, 493)
+        ecrire_bytes($mc_aot_eng + ".ok", "ok")
+      }
+    }
+    $mc_aot_cmd = "#!/bin/sh\nexec " + mc_shq($mc_aot_eng) + " interprete " + mc_shq($mc_chemin)
     $mc_aot_ai = $mc_idx + 1
     tant_que ($mc_aot_ai < nb_arguments()) {
       $mc_aot_cmd = $mc_aot_cmd + " " + mc_shq(argument($mc_aot_ai))
@@ -29456,6 +29457,23 @@ si ($rev_actif == 0 et $mc_cmd != "interprete" et mc_aot_auto_possible($mc_rir) 
     chmod($mc_aot_bail, 493)
     execve($mc_aot_elf_p)
   }
+}
+# NOUVEAU : à l'écriture du cache RIR (et pour les caches déjà créés), on
+# tente le repli complet des programmes droits à valeurs constantes. La
+# sortie est persistée sous sa propre clé ; les lancements suivants ne
+# lisent qu'un fichier. Tout échec retombe sur le chemin interprété d'origine.
+$mc_fold_out = ""
+si ($rev_actif == 0) { $mc_fold_out = mcf_programme($mc_rir) }
+si (longueur($mc_fold_out) > 0) {
+  ecrire_bytes($mc_cfp, $mc_fold_out)
+  >> $mc_fold_out
+  quitter(0)
+}
+$mc_const = ""
+si ($rev_actif == 0) { $mc_const = mc_const_programme($mc_rir) }
+si (longueur($mc_const) > 0) {
+  >> $mc_const;
+  quitter(0)
 }
 # Le RIR est chargé : on peut décider si la sortie est mémorisable. Le
 # tampon ne capture que les programmes dont les entrées sont couvertes par
