@@ -65,3 +65,31 @@ Le natif G5 porte +, −, comparaison et affichage des grands entiers, mais :
 Le mode `run` AOT se REPLIE donc sur l'interpréteur dans ces cas (résultat
 exact, lent) : c'est le plafond mesuré du domaine `exact` et de Levenshtein
 tant que ces trois routines natives n'existent pas.
+
+## 5. Salve finale (moteur `moteur_c2.elf`, 14/12/2026, 6 échantillons entrelacés)
+
+Protocole : taskset cœur 15, sources salées, oracle Rust 0.1.93, charge
+machine ~9 (20 cœurs hétérogènes partagés).
+
+| domaine | Rust | Rose `run` (AOT) | Rose/Rust | RSS Rose |
+|---|---:|---:|---:|---:|
+| boucle | 2,4 ms | 2,6 ms | 1,09 | 10,7 Mio |
+| appel | 3,1 ms | 2,5 ms | **0,81** | 10,7 Mio |
+| liste | 2,6 ms | 3,1 ms | 1,18 | 10,7 Mio |
+| chaîne | 3,4 ms | 15,0 ms | 4,46 | 47,8 Mio |
+| table | 2,5 ms | 3,1 ms | 1,24 | 10,7 Mio |
+| récursif | 2,9 ms | 2,8 ms | **0,96** | 10,7 Mio |
+| fibiter | 2,0 ms | 3,1 ms | 1,51 | 10,7 Mio |
+| exact | 3,2 ms | 130,7 ms | 41,4 | 221,7 Mio |
+| Levenshtein (N=1) | 0,0716 s | 6,11 s | 85,3 | 10 392 Mio |
+| Levenshtein (N=6, moteur S0) | 0,4195 s | 428,6 s | 1022 | 49 550 Mio |
+
+Lecture : les domaines à appels/structures sont à parité ou devant Rust
+(appel 0,81 ; récursif 0,96). Les autres sont dominés par la surcharge fixe
+du moteur (~1,5 ms : démarrage, lecture, hachage, cache RIR, execve) quand Le
+calcul natif ne vaut que 0,1-0,5 ms ; fibiter et boucle sont dans ce cas.
+`chaîne` paie la concaténation O(n²) du runtime natif (copie complète à chaque
+`+`). `exact` et Levenshtein se replient sur l'interpréteur faute de
+multiplication grand entier native. Le Levenshtein interprété est
+SUPERLINÉAIRE en répétitions (6,1 s pour N=1 contre 428 s pour N=6) à cause de
+la mémoire des listes-chaînes retenues.
