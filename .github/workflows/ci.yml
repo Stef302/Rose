@@ -77,6 +77,17 @@ jobs:
           # on fournit donc un lanceur `rose` via ROSE_EXE, sinon
           # trouver_moteur() renvoie None et le shell sort en 1.
           sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          # Le moteur auto-hébergé émet un 2e segment PT_LOAD RW avec
+          # p_memsz = 0x2000000000 (128 Gio de BSS virtuel) : c'est le tas
+          # paresseux de l'auto-compilation G5-BIG (mesuré : ~80 Gio de tas
+          # consommés en fin de compilation de e_final.rir). qemu doit mmap
+          # ces 128 Gio d'adresse virtuelle au chargement. Sur un runner
+          # GitHub (7 Go de RAM, vm.overcommit_memory=0 = heuristique) le
+          # noyau REFUSE une réservation de 128 Gio >> RAM+swap -> ENOMEM ->
+          # « Error mapping bss: Cannot allocate memory ». En local (121 Go)
+          # ça passe. On met donc overcommit=1 (toujours OK) pour que le mmap
+          # virtuel aboutisse ; le RSS reste faible (pages non touchées).
+          sudo sysctl vm.overcommit_memory=1
           curl -fsSL -o /tmp/rose-aarch64 \
             https://github.com/Stef302/Rose/releases/download/v0.1.98-fix6/rose-aarch64-linux-fix6
           chmod +x /tmp/rose-aarch64
@@ -99,6 +110,12 @@ jobs:
         # les utilisateurs téléchargent réellement.
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          # Voir le commentaire du smoke test du shell : le moteur émet un
+          # BSS virtuel de 128 Gio (tas G5-BIG) que qemu doit mmap au
+          # chargement. Sur le runner 7 Go avec overcommit=0 le noyau refuse
+          # (ENOMEM -> « Error mapping bss »). overcommit=1 autorise la
+          # réservation virtuelle ; le RSS reste faible.
+          sudo sysctl vm.overcommit_memory=1
           curl -fsSL -o /tmp/rose-aarch64 \
             https://github.com/Stef302/Rose/releases/download/v0.1.98-fix6/rose-aarch64-linux-fix6
           chmod +x /tmp/rose-aarch64
