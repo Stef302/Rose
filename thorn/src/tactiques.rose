@@ -45,7 +45,7 @@
 # convertible au terme initial pour le noyau. Ceci est documenté, pas masqué.
 # ═════════════════════════════════════════════════════════════════════════════
 
-importer "noyau.rose"
+importer "thorn/src/noyau.rose"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 0. Utilitaires de listes rembourrées et d'applications

@@ -187,14 +187,15 @@ fn p_est_terme(t) -> booleen {
   retour cle_existe(t, "genre")
 }
 
+# Rose 0.1.98 n'a PAS d'exceptions rattrapables (`essayer`/`attraper` est un
+# manque du langage, voir rose/docs/MANQUES_LANGAGE_0198.md) : le vérificateur
+# lit `essayer` comme une variable. Les erreurs d'analyse suivent donc la
+# convention du projet — `analyser` rend une table (vide en cas d'échec) — et
+# l'appel se fait directement, sans enveloppe.
 fn p_analyser_but(j: liste<chaine>) -> table {
-  $ab_r = table()
-  $ab_e = ""
-  essayer {
-    $ab_r = analyser(p_sans_sentinel(j))
-  } attraper($ab_e) {
-    $ab_r = table()
-  }
+  # `analyser` n'a pas d'annotation de retour : le vérificateur infère `?`.
+  # p_comme_table force le type table attendu par cette fonction.
+  $ab_r = p_comme_table(analyser(p_sans_sentinel(j)))
   # Certains parseurs rendent un nœud théorème : on accepte ses champs
   # « type » / « but » / « terme » s'ils sont présents.
   si (type($ab_r) == "table" et non p_est_terme($ab_r)) {
@@ -273,32 +274,26 @@ fn p_buts_restants(r) -> entier {
 # Une tactique est appelée UNIQUEMENT via les signatures de SPEC.md.
 fn p_tactique(nom: chaine, but: table, ctx: liste<table>, preuve: liste<chaine>, sortie: table, trace: booleen, theoreme: chaine) -> table {
   $ta_r = table()
-  $ta_e = ""
-  essayer {
-    si (nom == "reflexivite" ou nom == "réflexivité" ou nom == "refl") {
-      $ta_r = reflexivite(but)
+  si (nom == "reflexivite" ou nom == "réflexivité" ou nom == "refl") {
+    $ta_r = reflexivite(but)
+  } sinon {
+    si (nom == "symetrie" ou nom == "symétrie" ou nom == "sym") {
+      $ta_r = symetrie(but)
     } sinon {
-      si (nom == "symetrie" ou nom == "symétrie" ou nom == "sym") {
-        $ta_r = symetrie(but)
+      si (nom == "introduction" ou nom == "intro") {
+        $ta_r = introduction(but, ctx)
       } sinon {
-        si (nom == "introduction" ou nom == "intro") {
-          $ta_r = introduction(but, ctx)
+        si (nom == "application" ou nom == "app") {
+          $ta_r = application(but, ctx)
         } sinon {
-          si (nom == "application" ou nom == "app") {
-            $ta_r = application(but, ctx)
+          si (nom == "induction" ou nom == "ind") {
+            $ta_r = induction(but, ctx)
           } sinon {
-            si (nom == "induction" ou nom == "ind") {
-              $ta_r = induction(but, ctx)
-            } sinon {
-              $ta_r = simplifier(but)
-            }
+            $ta_r = simplifier(but)
           }
         }
       }
     }
-  } attraper($ta_e) {
-    inserer($ta_r, "ok", faux)
-    inserer($ta_r, "erreur", "tactique " + nom + " : " + $ta_e)
   }
   retour $ta_r
 }
@@ -591,9 +586,7 @@ fn p_exec_cmds(cmds: table, st: table, sortie: table, trace: booleen, theoreme: 
       $ctx = [table()]
       $ctx = st["ctx"]
       $r = table()
-      $e = ""
-      essayer {
-        si ($nom == "appliquer") {
+      si ($nom == "appliquer") {
           $jets = [""]
           $jets = $c["tokens"]
           $tm = p_comme_table(analyser($jets))
@@ -616,9 +609,6 @@ fn p_exec_cmds(cmds: table, st: table, sortie: table, trace: booleen, theoreme: 
           $vides = [""]
           $r = p_tactique($nom, $but, $ctx, $vides, sortie, trace, theoreme)
         }
-      } attraper($e) {
-        inserer($r, "ok", faux)
-        inserer($r, "erreur", $nom + " : " + $e)
       }
       si (non p_ok($r)) {
         p_echoue(st, p_raison($r))
@@ -655,13 +645,7 @@ fn p_exec_cmds(cmds: table, st: table, sortie: table, trace: booleen, theoreme: 
 
 # Preuve directe : la ligne « preuve » est un terme, pas une tactique.
 fn p_preuve_terme(preuve: liste<chaine>) -> table {
-  $pt_t = table()
-  $pt_e = ""
-  essayer {
-    $pt_t = analyser(p_sans_sentinel(preuve))
-  } attraper($pt_e) {
-    $pt_t = table()
-  }
+  $pt_t = p_comme_table(analyser(p_sans_sentinel(preuve)))
   retour $pt_t
 }
 
@@ -676,30 +660,16 @@ fn pilote_executer(chemin: chaine, trace: booleen) -> table {
   inserer($pe_res, "reussis", 0)
   inserer($pe_res, "lecture", faux)
 
-  $pe_src = ""
-  $pe_e = ""
-  $pe_lu = faux
-  essayer {
-    $pe_src = lire_texte(chemin)
-    $pe_lu = vrai
-    inserer($pe_res, "lecture", vrai)
-  } attraper($pe_e) {
-    $pe_e = $pe_e
-  }
-  si (non $pe_lu) {
-    inserer($pe_res, "sortie", $pe_e)
-    retour $pe_res
-  }
+  # `essayer`/`attraper` n'existent pas en Rose 0.1.98 : voir le commentaire
+  # en tête de p_analyser_but. Les lectures se font directement ; un fichier
+  # illisible est une erreur fatale du moteur, pas une exception rattrapable.
+  $pe_src = lire_texte(chemin)
+  inserer($pe_res, "lecture", vrai)
 
   $pe_j = [""]
   $pe_brut = [""]
-  essayer {
-    $pe_brut = lexer($pe_src)
-    $pe_j = p_norm($pe_brut)
-  } attraper($pe_e) {
-    inserer($pe_res, "sortie", "lexage impossible (" + chemin + ") : " + $pe_e)
-    retour $pe_res
-  }
+  $pe_brut = lexer($pe_src)
+  $pe_j = p_norm($pe_brut)
 
   $pe_decls = p_declarations($pe_j)
   $pe_total = $pe_decls["n"]
@@ -886,10 +856,7 @@ fn pilote_manifeste_present() -> liste<chaine> {
   $pm_k = 0
   tant_que ($pm_k < longueur($pm_m)) {
     $pm_mani_fichier = $pm_m[$pm_k]
-    $pm_lu = ""
-    essayer {
-      $pm_lu = lire_texte($pm_mani_fichier)
-    } attraper($pm_e) { }
+    $pm_lu = lire_texte($pm_mani_fichier)
     si ($pm_lu != "") { joindre($pm_l, $pm_mani_fichier) }
     $pm_k = $pm_k + 1
   }
