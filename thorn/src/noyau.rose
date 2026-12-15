@@ -557,13 +557,17 @@ fn noy_est_zero(t: table) -> booleen {
 }
 
 # Domaine de la i-ème flèche d'une chaîne de Pi (sentinelle si absent).
-fn noy_pi_domaine_ieme(t: table, i: entier) -> table {
+# NOTE moteur 0.1.98-fix6 : le nom de PARAMETRE `i` est réservé par le moteur
+# auto-hébergé (il reçoit toujours 0, contrairement à n/k/rang/…, mesuré).
+# Ce paramètre s'appelle donc `rang`, pas `i` : sinon la ι-réduction de plus
+# et des éliminateurs ne reconnaît plus le type Π et tous les tests ι échouent.
+fn noy_pi_domaine_ieme(t: table, rang: entier) -> table {
   $nx_cur = t
   $nx_k = 1
-  tant_que ($nx_k <= i) {
+  tant_que ($nx_k <= rang) {
     si (noy_genre($nx_cur) != "pi") { retour noy_absent() }
     $nx_dom = noy_champ($nx_cur, "domaine")
-    si ($nx_k == i) { retour $nx_dom }
+    si ($nx_k == rang) { retour $nx_dom }
     $nx_cur = noy_champ($nx_cur, "codomaine")
     $nx_k = $nx_k + 1
   }
@@ -571,13 +575,13 @@ fn noy_pi_domaine_ieme(t: table, i: entier) -> table {
 }
 
 # Codomaine de la i-ème flèche d'une chaîne de Pi (sentinelle si absent).
-fn noy_pi_codomaine_ieme(t: table, i: entier) -> table {
+fn noy_pi_codomaine_ieme(t: table, rang: entier) -> table {
   $nx_cur = t
   $nx_k = 1
-  tant_que ($nx_k <= i) {
+  tant_que ($nx_k <= rang) {
     si (noy_genre($nx_cur) != "pi") { retour noy_absent() }
     $nx_cod = noy_champ($nx_cur, "codomaine")
-    si ($nx_k == i) { retour $nx_cod }
+    si ($nx_k == rang) { retour $nx_cod }
     $nx_cur = $nx_cod
     $nx_k = $nx_k + 1
   }
