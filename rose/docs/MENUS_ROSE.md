@@ -79,7 +79,7 @@ repris : Rose a déjà son moteur.
 
 ## 6. API livrée : `jardins/menus.rose`
 
-Préfixe `mn_`, 90 fonctions, toutes pures : même entrée → même sortie.
+Préfixe `mn_`, 113 fonctions, toutes pures : même entrée → même sortie.
 
 ### Rendu et effets
 
@@ -140,7 +140,7 @@ sans choix.
 Deux formes, toutes deux générées par `jardins/tests/menus_demo.rose` :
 
 - `jardins/tests/captures/*.ans` : transcripts ANSI bruts (truecolor),
-  rejouables avec `cat capture.ans` dans un terminal. 9 fichiers :
+  rejouables avec `cat capture.ans` dans un terminal. 12 fichiers :
   `01_accueil`, `02_menu`, `03_selection`, `04_reglages`, `05_info`,
   `06_diagnostic`, `07_transition` (balayage), `08_session_menu` et
   `09_session_reglages` (redessin différentiel, touches rejouées) ;
@@ -202,7 +202,7 @@ Deux formes, toutes deux générées par `jardins/tests/menus_demo.rose` :
   correctif  vérifiez le diviseur avec si ($d != 0) { ... } avant l'opération.
 ```
 
-La page info complète (92 lignes) est dans `05_info.ans` ; elle se réaffiche
+La page info complète (102 lignes) est dans `05_info.ans` ; elle se réaffiche
 en clair avec `menus_demo.rose info` (mode `mono` seulement pour les autres
 écrans).
 

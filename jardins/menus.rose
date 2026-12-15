@@ -345,11 +345,17 @@ fn mn_bandeau($titre: chaine, $t: entier, $sous: chaine, $largeur: entier) -> ch
 fn mn_ticker($t: entier, $largeur: entier, $msg: chaine) -> chaine {
   $n = longueur($msg)
   si ($n == 0) { retour mn_repete(" ", $largeur) }
-  $off = ($t * 3) % $n
+  # Marges de respiration : 3 espaces avant et après le message, pour que le
+  # texte ne touche pas les bords de l'écran (sinon la capture statique ressemble
+  # à du texte coupé = "sale").
+  $marge = "   "
+  $msg_complet = $marge + $msg + $marge
+  $n2 = longueur($msg_complet)
+  $off = ($t * 3) % $n2
   $out = ""
   $i = 0
   tant_que ($i < $largeur) {
-    $ch = $msg[($off + $i) % $n]
+    $ch = $msg_complet[($off + $i) % $n2]
     $col = mn_pal(mn_vague($t, $i, 30))
     si ($ch == "·") { $col = mn_c_rouge() }
     $out = $out + mn_fg($col) + $ch + mn_fin()
