@@ -35,7 +35,30 @@ jobs:
       - name: Installer qemu (moteur aarch64 sur runner x86_64)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-static
+          # `qemu-user-static` est un paquet VIRTUEL depuis Ubuntu 26.04
+          # (resolute) : il n'existe plus de paquet réel portant ce nom, et
+          # `apt-get install qemu-user-static` échoue (« no installation
+          # candidate »). Le binaire statique `/usr/bin/qemu-aarch64-static`
+          # n'est plus livré non plus : le paquet `qemu-user` fournit
+          # `/usr/bin/qemu-aarch64` (non statique, même émulateur). On
+          # installe donc `qemu-user` et on crée la coquille
+          # `qemu-aarch64-static` -> `qemu-aarch64` pour que les lanceurs
+          # existants (ce fichier et tests_regression.sh) continuent de
+          # marcher sans modification. Sur ubuntu-24.04 (noble) le paquet
+          # `qemu-user-static` existe toujours et fournit le vrai binaire
+          # statique : le test ci-dessous gère les deux cas.
+          if apt-cache show qemu-user-static >/dev/null 2>&1 && \
+             apt-get install -y -qq qemu-user-static; then
+            echo "qemu-user-static installé (binaire statique natif)."
+          else
+            sudo apt-get install -y -qq qemu-user
+            sudo ln -sf "$(command -v qemu-aarch64)" /usr/local/bin/qemu-aarch64-static
+            echo "qemu-user installé + coquille qemu-aarch64-static."
+          fi
+          command -v qemu-aarch64-static >/dev/null 2>&1 || {
+            echo "BLOQUÉ : qemu-aarch64-static introuvable après installation" >&2
+            exit 1
+          }
 
       - name: Fournir le moteur Rose publié (self-host aarch64)
         # Le binaire `rose` Rust est ARCHIVÉ : le moteur livré est l'ELF
