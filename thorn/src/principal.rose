@@ -609,7 +609,6 @@ fn p_exec_cmds(cmds: table, st: table, sortie: table, trace: booleen, theoreme: 
           $vides = [""]
           $r = p_tactique($nom, $but, $ctx, $vides, sortie, trace, theoreme)
         }
-      }
       si (non p_ok($r)) {
         p_echoue(st, p_raison($r))
       } sinon {
