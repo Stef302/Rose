@@ -1059,19 +1059,46 @@ fn beta(t: table) -> table {
 
 # ────────────── 6. Alpha-équivalence (environnement de noms) ───────────────
 
+# L'environnement d'alpha-équivalence est une CHAÎNE (et non une liste) :
+# en Rose 0.1.98 toutes les listes créées par « [""] » partagent le même
+# stockage sous-jacent, donc `joindre` sur une copie corrompt les autres
+# environnements (bug documenté dans rose/docs/BUG_LISTES_PARTAGEES_0198.md).
+# Les chaînes sont immuables en Rose : `s + ";" + env` produit une valeur
+# neuve, sans aliasing. Encodage : lieurs empilés séparés par « ; » (un
+# identifiant Rose ne contient jamais « ; »), le lieur LE PLUS RÉCENT en
+# PREMIER (haut de pile). Exemple : lieurs x puis y puis z empilés → "z;y;x".
+
+# Empile un lieur au sommet de l'environnement (chaîne immuable).
+fn noy_push_env(env: chaine, s: chaine) -> chaine {
+  si (longueur(env) == 0) { retour s }
+  retour s + ";" + env
+}
+
 # Indice (de Bruijn) du nom dans l'environnement, 0 = nom libre.
-fn noy_index_env(env: liste<chaine>, s: chaine) -> entier {
+# 1 = lieur au sommet de la pile ; on remonte vers la base. En cas de
+# shadowing (même nom empilé deux fois), c'est la PLUS RÉCENTE occurrence
+# (celle de tête) qui gagne.
+fn noy_index_env(env: chaine, s: chaine) -> entier {
   $nx_n = longueur(env)
-  $nx_k = $nx_n - 1
-  tant_que ($nx_k >= 1) {
-    si (env[$nx_k] == s) { retour $nx_n - $nx_k }
-    $nx_k = $nx_k - 1
+  si ($nx_n == 0) { retour 0 }
+  $nx_pos = 1
+  $nx_i = 0
+  tant_que ($nx_i < $nx_n) {
+    $nx_j = $nx_i
+    $nx_tok = ""
+    tant_que ($nx_j < $nx_n et $env[$nx_j] != ";") {
+      $nx_tok = $nx_tok + $env[$nx_j]
+      $nx_j = $nx_j + 1
+    }
+    si ($nx_tok == s) { retour $nx_pos }
+    $nx_pos = $nx_pos + 1
+    $nx_i = $nx_j + 1
   }
   retour 0
 }
 
 fn noy_alpha_liste(a: liste<table>, b: liste<table>,
-                   ea: liste<chaine>, eb: liste<chaine>) -> booleen {
+                   ea: chaine, eb: chaine) -> booleen {
   $nx_na = longueur(a)
   $nx_nb = longueur(b)
   si ($nx_na != $nx_nb) { retour faux }
@@ -1083,9 +1110,11 @@ fn noy_alpha_liste(a: liste<table>, b: liste<table>,
   retour vrai
 }
 
-# ea / eb : environnements de correspondance (listes de lieurs empilés).
+# ea / eb : environnements de correspondance (CHAÎNES de lieurs empilés,
+# voir noy_push_env / noy_index_env — une liste serait corrompue par le
+# partage de stockage des listes vides en 0.1.98).
 fn noy_alpha(a: table, b: table,
-             ea: liste<chaine>, eb: liste<chaine>) -> booleen {
+             ea: chaine, eb: chaine) -> booleen {
   $nx_ga = noy_genre(a)
   $nx_gb = noy_genre(b)
   si ($nx_ga != $nx_gb) { retour faux }
@@ -1107,10 +1136,8 @@ fn noy_alpha(a: table, b: table,
     si (non noy_alpha(noy_champ(a, "domaine"), noy_champ(b, "domaine"), ea, eb)) {
       retour faux
     }
-    $nx_nea = noy_copie_ch(ea)
-    joindre($nx_nea, noy_nom(a))
-    $nx_neb = noy_copie_ch(eb)
-    joindre($nx_neb, noy_nom(b))
+    $nx_nea = noy_push_env(ea, noy_nom(a))
+    $nx_neb = noy_push_env(eb, noy_nom(b))
     retour noy_alpha(noy_corps(a), noy_corps(b), $nx_nea, $nx_neb)
   }
   si ($nx_ga == "const" ou $nx_ga == "constructeur") {
@@ -1145,8 +1172,8 @@ fn noy_convertible_res_r(a: table, b: table, limite: entier, reg: liste<table>) 
   si (noy_erreur_beta($nx_ra) != "") { $nx_err = noy_erreur_beta($nx_ra) }
   si ($nx_err == "") { $nx_err = noy_erreur_beta($nx_rb) }
   $nx_ok = faux
-  $nx_ea = [""]
-  $nx_eb = [""]
+  $nx_ea = ""
+  $nx_eb = ""
   si ($nx_err == "") {
     $nx_ok = noy_alpha(noy_champ($nx_ra, "terme"),
                        noy_champ($nx_rb, "terme"), $nx_ea, $nx_eb)
@@ -1183,8 +1210,8 @@ fn noy_cumul_res_r(a: table, b: table, limite: entier, reg: liste<table>) -> tab
   si ($nx_err == "") { $nx_err = noy_erreur_beta($nx_rb) }
   $nx_ok = faux
   si ($nx_err == "") {
-    $nx_ea = [""]
-    $nx_eb = [""]
+    $nx_ea = ""
+    $nx_eb = ""
     $nx_ta = noy_champ($nx_ra, "terme")
     $nx_tb = noy_champ($nx_rb, "terme")
     $nx_ok = noy_alpha($nx_ta, $nx_tb, $nx_ea, $nx_eb)
