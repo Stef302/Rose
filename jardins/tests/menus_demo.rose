@@ -106,7 +106,20 @@ si ($mode == "captures") {
   >> "  (choix final : " + $r[2] + ")"
   $rr = mn_jouer_reglages(mn_reglages_defaut(), mn_cles("bas\ndroite\ndroite\nbas\nbas\ndroite\nq\n"), 0, 3, 80, 24)
   ecrire_capture($dossier, "09_session_reglages", $rr[1] + "\n")
-  >> "Terminé : neuf captures ANSI."
+  # écran d'erreur animé : message classique du vérificateur → diagnostic
+  # (code, fichier:ligne:colonne, caret, règle, correctif) en trois images
+  $src_txt = mn_join_lignes(source_division())
+  $ec = mn_ecran_erreur("Rose : erreur — [Ligne 7, Colonne 17] division par zéro",
+    "exemples/division.rose", $src_txt, 6)
+  ecrire_capture($dossier, "10_erreur", $ec)
+  # menu d'aide : deux « bas » puis entrée → rubrique JIT
+  $ra = mn_ecran_aide(mn_cles("bas\nbas\nentree\n"), 0, 80, 24)
+  ecrire_capture($dossier, "11_aide", $ra[1] + "\n")
+  >> "  (rubrique choisie : " + $ra[2] + ")"
+  # écran d'attente de compilation : bandeau, emblème, jauge, gerbe, ticker
+  ecrire_capture($dossier, "12_attente",
+    mn_ecran_attente(6, "moteur_complet.rose", "4 shards · 2 en parallèle", 80))
+  >> "Terminé : douze captures ANSI."
 }
 sinon si ($mode == "mono") {
   montrer("ACCUEIL", mn_rendu_accueil(6, 80, 24))

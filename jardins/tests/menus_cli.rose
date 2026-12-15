@@ -1,0 +1,105 @@
+# jardins/tests/menus_cli.rose — TESTS de l'intégration CLI des menus animés.
+#
+# ⚠ Ce programme IMPORTE le jardin (aucune recopie de corps de fonction).
+#   Chaque vérification est un ✓ ou un ✗ ; le code de sortie est 0 seulement
+#   si toutes passent.
+#
+# Exécution (depuis la racine du dépôt) :
+#   ./rose/target/release/rose jardins/tests/menus_cli.rose
+
+importer "jardins/menus.rose"
+
+$echecs = 0
+
+fn verifier($nom: chaine, $cond: booleen) -> entier {
+  si ($cond) {
+    >> "✓ " + $nom
+    retour 0
+  }
+  >> "✗ " + $nom
+  retour 1
+}
+
+# ── 1. La marque vient de la vraie grille ascii-art ────────────────────
+$mq = mn_marque(4)
+$mq_ok = mn_nb($mq) == 6
+$y = 1
+tant_que ($y <= mn_nb($mq)) {
+  si (mn_largeur($mq[$y]) != 9) { $mq_ok = faux }
+  $y = $y + 1
+}
+$echecs = $echecs + verifier("marque : 6 lignes de 9 colonnes", $mq_ok)
+$plein = mn_rose_plein(2, 100, 80)
+$plein_txt = mn_join_lignes($plein)
+$plein_ok = mn_nb($plein) == mn_rose_hauteur()
+$y = 1
+tant_que ($y <= mn_nb($plein)) {
+  si (mn_largeur($plein[$y]) > 80) { $plein_ok = faux }
+  $y = $y + 1
+}
+$echecs = $echecs + verifier("plein format : 21 lignes, aucune > 80", $plein_ok)
+$echecs = $echecs + verifier("plein format : du contenu visible", mn_largeur($plein_txt) > 100)
+$reduit = mn_rose_plein(2, 100, 24)
+$reduit_ok = vrai
+$y = 1
+tant_que ($y <= mn_nb($reduit)) {
+  si (mn_largeur($reduit[$y]) > 24) { $reduit_ok = faux }
+  $y = $y + 1
+}
+$echecs = $echecs + verifier("marque adaptée à une largeur de 24", $reduit_ok)
+
+# ── 2. Diagnostic : message classique → écran animé ────────────────────
+$d = mn_diag_erreur("Rose : erreur — [Ligne 7, Colonne 17] division par zéro", "exemples/division.rose")
+$echecs = $echecs + verifier("diagnostic : code E102", mn_champ($d, 1) == "E102")
+$echecs = $echecs + verifier("diagnostic : fichier", mn_champ($d, 2) == "exemples/division.rose")
+$echecs = $echecs + verifier("diagnostic : ligne", mn_champ($d, 3) == "7")
+$echecs = $echecs + verifier("diagnostic : colonne", mn_champ($d, 4) == "17")
+$echecs = $echecs + verifier("diagnostic : message", mn_champ($d, 5) == "division par zéro")
+$echecs = $echecs + verifier("diagnostic : règle non vide", longueur(mn_champ($d, 6)) > 10)
+$echecs = $echecs + verifier("diagnostic : correctif non vide", longueur(mn_champ($d, 7)) > 10)
+$d2 = mn_diag_erreur("Rose : erreur — [Ligne 1, Colonne 0] Fonction 'division' inconnue", "x.rose")
+$echecs = $echecs + verifier("diagnostic : code E104", mn_champ($d2, 1) == "E104")
+$d3 = mn_diag_erreur("un message sans position", "x.rose")
+$echecs = $echecs + verifier("diagnostic : sans position = ligne 1, colonne 1",
+  mn_champ($d3, 3) == "1" et mn_champ($d3, 4) == "1")
+$src = ">> division(10, 0)\n"
+$ec = mn_ecran_erreur("Rose : erreur — [Ligne 1, Colonne 13] division par zéro", "ex.rose", $src, 2)
+$echecs = $echecs + verifier("écran d'erreur : code affiché", mn_contient($ec, "E102"))
+$echecs = $echecs + verifier("écran d'erreur : caret affiché", mn_contient($ec, "^"))
+$echecs = $echecs + verifier("écran d'erreur : règle affichée", mn_contient($ec, "règle"))
+$echecs = $echecs + verifier("écran d'erreur : message classique conservé",
+  mn_contient($ec, "division par zéro"))
+
+# ── 3. Page info et menu d'aide ────────────────────────────────────────
+$info = mn_ecran_info(3, 80)
+$echecs = $echecs + verifier("écran info : long et borné",
+  mn_nb(mn_lignes($info)) >= 80 et mn_contient(mn_brut($info), "I N F O"))
+$aide = mn_ecran_aide(mn_cles("bas\nbas\nentree\n"), 0, 80, 24)
+$echecs = $echecs + verifier("menu d'aide : 2 × bas + entrée = jit", $aide[2] == "jit")
+$echecs = $echecs + verifier("menu d'aide : transcript non vide", longueur($aide[1]) > 100)
+$aide2 = mn_ecran_aide(mn_cles("1\n"), 0, 80, 24)
+$echecs = $echecs + verifier("menu d'aide : touche 1 = methode", $aide2[2] == "methode")
+$aide3 = mn_ecran_aide(mn_cles("q\n"), 0, 80, 24)
+$echecs = $echecs + verifier("menu d'aide : q quitte", $aide3[2] == "quit")
+
+# ── 4. Écran d'attente ─────────────────────────────────────────────────
+$att = mn_ecran_attente(2, "moteur_complet.rose", "4 shards · 2 en parallèle", 80)
+$echecs = $echecs + verifier("attente : bandeau et ticker",
+  mn_contient($att, "C O M P I L A T I O N") et mn_contient(mn_brut($att), "shards"))
+$att_ok = vrai
+$al = mn_lignes($att)
+$y = 1
+tant_que ($y <= mn_nb($al)) {
+  si (mn_largeur($al[$y]) > 80) { $att_ok = faux }
+  $y = $y + 1
+}
+$echecs = $echecs + verifier("attente : aucune ligne > 80", $att_ok)
+
+# ── Bilan ─────────────────────────────────────────────────────────────
+>> ""
+si ($echecs == 0) {
+  >> "TOUS LES TESTS PASSENT."
+} sinon {
+  >> chaine($echecs) + " ÉCHEC(S)."
+}
+quitter($echecs)

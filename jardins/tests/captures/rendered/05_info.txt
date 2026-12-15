@@ -1,0 +1,24 @@
+  │ E002  │ analyseur         │ token inattendu · accolade manquante    │
+  │ E101  │ vérifieur         │ variable 'x' utilisée sans valeur       │
+  │ E102  │ exécution         │ division par zéro                       │
+  │ E103  │ exécution         │ index hors bornes : n (liste de m)      │
+  │ E104  │ vérifieur         │ fonction 'f' inconnue                   │
+  │ E105  │ vérifieur         │ n attendus, m reçus                     │
+  │ E106  │ exécution         │ conversion chaine → entier impossible   │
+  │ E107  │ exécution         │ clé absente 'k'                         │
+  │ E901  │ AOT               │ construction refusée en AOT             │
+  │ E902  │ moteur            │ ≈ réservé au moteur installé            │
+  └─────────────────────────────────────────────────────────────────────┘
+
+  ┌─────────────────────────────────────────────────────────────────────────┐
+  │ le chantier, sans filtre                                                │
+  ├─────────────────────────────────────────────────────────────────────────┤
+  │ État                                                                    │
+  │   ✓ front-end Rose : lexer 54 · analyseur 56 · vérif 103 · RIR 104      │
+  │   ✓ l'émetteur (3 000 lignes de Rose) s'émet lui-même                   │
+  │   … traducteur RIR → C++ en Rose                                        │
+  │   … Le Jardin : modules, imports, versions                              │
+  │   … complexes natifs · préfixe de mesure · export polyglotte            │
+  └─────────────────────────────────────────────────────────────────────────┘
+
+             Stef302 · licence MIT · la suite est la spécification

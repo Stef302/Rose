@@ -1,0 +1,24 @@
+  ⢀⣤⣸⣧⣄⡀    R O S E   ·   S T U D I O
+ ⢰⣿⣿⣿⣿⣿⣿⡂   langage compilé en français · exact · sans silence
+⣀ ⢿⣿⣿⣿⣿⣿⠧   v0.1.98 · MIT · #81CE24 ✦ #FE0401
+⠈⣷⣿⣿⣭⡏⣿⣾⡶   ─·─═─·─═─·─═─·─═─·─═─·─═─·─═─·
+ ⠘⠻⠿⢻⡇⠛⠃
+    ⢸⣇⡀
+
+                     ✧✦    ✧      ·             + ✦          +     ✧        ·✦
+
+   ⚙  COMPILER     jetons → arbre → vérif → RIR → 3 voies
+   ✖  ERREURS      le diagnostic, rien que le diagnostic
+   ◆  EXPLIQUER    pourquoi · règle · correctif · test gelé
+ ▶ ✿  RÉGLAGES     logo · animation · rendu · accent
+   ❀  INFO         la rose plein format · moteur · notations
+   ▤  CHARGER      un fichier .rose de votre disque
+   ⚄  HASARD       un cas tiré au sort
+   ⏻  QUITTER      à bientôt dans le jardin
+
+  neuf réglages en direct, avec aperçu et sauvegarde
+
+  ↑↓ déplacer  ⏎ ouvrir  1-8 direct  q retour
+FIER · COMPILER · AUTO-HÉBERGER · ÉMETTRE · RIR · JIT · AOT · 46 DORÉS · 119 PAR
+
+

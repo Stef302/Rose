@@ -1,0 +1,24 @@
+  ⢀⣤⣸⣧⣄⡀    R O S E   ·   A I D E
+ ⢰⣿⣿⣿⣿⣿⣿⡂   une rubrique par ligne : choisissez pour le détail
+⣀ ⢿⣿⣿⣿⣿⣿⠧   v0.1.98 · MIT · #81CE24 ✦ #FE0401
+⠈⣷⣿⣿⣭⡏⣿⣾⡶   ═─·─═─·─═─·─═─·─═─·─═─·─═─·─═─
+ ⠘⠻⠿⢻⡇⠛⠃
+    ⢸⣇⡀
+
+        ✦ +    ✧      ✦*                             · ✦  +✦✦    *    ✦   ✦    ·
+
+   ⚙  MÉTHODE      les six façons d'exécuter
+   ▶  LANCER       exécuter tout de suite
+ ▶ ♨  JIT          accélère les boucles à chaud
+   ↯  INTERPRÉTÉ   démarrage immédiat
+   ▦  COMPILER     exécutable autonome
+   ▲  AOT          binaire natif à l'avance
+   ⇄  TRANSPILER   JS / Python / C / WASM
+   ◈  BYTECODE     snapshot RVM .rosebc
+   ▣  RVM          exécuter un .rosebc
+   ❯  CONSOLE      console interactive
+   ⏻  QUITTER      fermer l'aide
+
+  rose jit prog.rose
+
+  ↑↓ déplacer  ⏎ ouvrir  1-11 direct  q retour

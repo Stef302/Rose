@@ -400,61 +400,323 @@ fn mn_jauge($num: entier, $den: entier, $n: entier, $t: entier) -> chaine {
   retour $out
 }
 
-# ── 5. La marque et l'emblème ─────────────────────────────────────────────
-fn mn_est_petale($ch: chaine) -> booleen {
-  retour $ch == "," ou $ch == "." ou $ch == "`" ou $ch == "/" ou
-         $ch == "\\" ou $ch == "'" ou $ch == "(" ou $ch == ")"
-}
-fn mn_est_tige($ch: chaine) -> booleen {
-  retour $ch == "|" ou $ch == "_"
-}
-fn mn_fleur_car($ch: chaine, $x: entier, $y: entier, $t: entier) -> chaine {
-  si ($ch == " ") { retour " " }
-  si (mn_est_petale($ch)) {
-    retour mn_gras() + mn_fg(mn_pal(mn_vague($t, $x * 3 + $y * 5, 34))) + $ch + mn_fin()
-  }
-  si (mn_est_tige($ch)) {
-    retour mn_fg(mn_lerp(mn_c_vert(), mn_c_vert_fonce(), 50, 100)) + $ch + mn_fin()
-  }
-  retour mn_fg(mn_c_vert_fonce()) + $ch + mn_fin()
+# ── 5. La vraie marque Rose (ascii-art.ans) ───────────────────────────────
+# La marque n'est PAS un dessin inventé : c'est l'ascii-art Rose fourni par
+# l'utilisateur, rogné à l'encre (30 × 21). Deux grilles parallèles :
+#   - les caractères (mn_rose_ascii) ;
+#   - la teinte par case (mn_rose_teinte_source) : "r" pétale/rouge,
+#     "v" tige/feuille/vert (déduite des couleurs ANSI d'origine).
+# Le coin, l'emblème et le plein format sont tous rééchantillonnés depuis ces
+# deux grilles : UNE source, plusieurs tailles.
+fn mn_rose_ascii() -> liste<chaine> {
+  retour [
+    "               ^'             ",
+    "          ;<' [r1-^'`         ",
+    "       ~^<<^>?{x?~_+;<+;      ",
+    "      .-X'I-??i_--<\"l>(-i\"    ",
+    "     << ~?<<?-!-i~I?>>j{I:`   ",
+    "     -?-l'Ii:^I<>ll:!i<!:i    ",
+    "     <}|t?_,^+?---_->^\"-?\"`   ",
+    "      \\|{??l~?_~<i>>li??i`]i  ",
+    "      !;\"`!<;?-+i;\"I_??+`-u?' ",
+    "r!     l-??-<>-?}Cz)???I^,    ",
+    " \\wx: ~]' `;<???/Yj-~!, .'    ",
+    "  )ddpdbbd01.   [X ./mpdddpL] ",
+    "   |ppCQpbbbbp<,Jd )dZv|)u0dJ;",
+    "   \"ZbbZx?>{vmpuLd I]zmddd,.  ",
+    "     |Opbbbdqnl!Ld  ^rfl      ",
+    "        I}~:   \"Yd            ",
+    "               \"Ud            ",
+    "               ^Yd            ",
+    "               ^Yd            ",
+    "               `Yp            ",
+    "              +____+^         "
+  ]
 }
 
-# Marque du coin : 6 lignes de 9 colonnes visibles.
-fn mn_marque($t: entier) -> liste<chaine> {
-  $motif = ["   ,-.   ", "  /   \\  ", " |  .  | ", "  \\   /  ", "   `-|   ", "     |   "]
+fn mn_rose_teinte_source() -> liste<chaine> {
+  retour [
+    "               rr             ",
+    "          rrr rrrrrrr         ",
+    "       rrrrrrrrrrrrrrrrr      ",
+    "      rrrrrrrrrrrrrrrrrrrr    ",
+    "     rr rrrrrrrrrrrrrrrrrrr   ",
+    "     rrrrrrrrrrrrrrrrrrrrr    ",
+    "     rrrrrrrrrrrrrrrrrrrrrr   ",
+    "      rrrrrrrrrrrrrrrrrrrrrr  ",
+    "      rrrrrrrrrrrrrrrrrrrrrrr ",
+    "vv     rrrrrrrrrrvrrrrrrrr    ",
+    " vvvv vvv rrrrrrrrrrrrr rv    ",
+    "  vvvvvvvvvvr   vv rvvvvvvvvv ",
+    "   vvvvvvvvvvvvvvv vvvvvvvvvvv",
+    "   vvvvvvvvvvvvvvv vvvvvvvvv  ",
+    "     vvvvvvvvvvvvv  vvvv      ",
+    "        vvvv   vvv            ",
+    "               vvv            ",
+    "               vvv            ",
+    "               vvv            ",
+    "               vvv            ",
+    "              vvvvvvv         "
+  ]
+}
+
+fn mn_rose_largeur() -> entier { retour 30 }
+fn mn_rose_hauteur() -> entier { retour 21 }
+
+# Accès borné : hors grille = espace.
+fn mn_rose_case($grille: liste<chaine>, $y: entier, $x: entier) -> chaine {
+  si ($y < 0 ou $x < 0 ou $y >= longueur($grille)) { retour " " }
+  $l = $grille[$y]
+  si ($x >= longueur($l)) { retour " " }
+  retour $l[$x]
+}
+
+# Rééchantillonne la marque en $cw × $ch cellules (braille, blocs ou ascii).
+# $t est un compteur d'images : la teinte respire, un balayage blanc parcourt
+# la marque et la teinte suit pétales (rouge) / tige (vert), comme le proto.
+fn mn_rose_rendu($t: entier, $cw: entier, $ch: entier, $rendu: chaine) -> liste<chaine> {
+  $art = mn_rose_ascii()
+  $tei = mn_rose_teinte_source()
+  $W = mn_rose_largeur()
+  $H = mn_rose_hauteur()
+  $px = 2
+  $py = 4
+  si ($rendu == "blocs") { $py = 2 }
+  si ($rendu == "ascii") { $px = 1; $py = 1 }
+  $np = $px * $py
+  $bits_braille = [1, 8, 2, 16, 4, 32, 64, 128]
+  $bits_blocs = [1, 2, 4, 8]
+  $quad = [" ", "▘", "▝", "▀", "▖", "▌", "▚", "▛", "▗", "▞", "▐", "▜", "▄", "▙", "▟", "█"]
+  $dw = $cw * $px
+  $dh = $ch * $py
+  $bal = ($t * 6) % ($cw + $ch + 8)
+  $out = [""]
+  $cy = 0
+  tant_que ($cy < $ch) {
+    $ligne = ""
+    $cx = 0
+    tant_que ($cx < $cw) {
+      $bits = 0
+      $nr = 0
+      $ni = 0
+      $k = 0
+      tant_que ($k < $np) {
+        $dx = $k % $px
+        $dy = $k div $px
+        $sx = ($cx * $px + $dx) * $W div $dw
+        $sy = ($cy * $py + $dy) * $H div $dh
+        # Bornes garanties : sx < W, sy < H, lignes de largeur W.
+        $la = $art[$sy]
+        $car = $la[$sx]
+        si ($car != " ") {
+          $ni = $ni + 1
+          si ($rendu == "braille") { $bits = $bits + $bits_braille[$k] }
+          sinon si ($rendu == "blocs") { $bits = $bits + $bits_blocs[$k] }
+          $lt = $tei[$sy]
+          si ($lt[$sx] == "r") { $nr = $nr + 1 }
+        }
+        $k = $k + 1
+      }
+      $case = " "
+      si ($rendu == "ascii") {
+        $la = $art[$cy * $H div $dh]
+        $case = $la[$cx * $W div $dw]
+      } sinon si ($rendu == "blocs") {
+        si ($bits > 0) { $case = $quad[$bits] }
+      } sinon {
+        si ($bits > 0) { $case = caractere(10240 + $bits) }
+      }
+      si ($case != " ") {
+        # triangle entier de période 34, en place (pas d'appel)
+        $xx = ($t + $cx * 3 + $cy * 5) % 34
+        $dd = $xx * 2
+        si ($dd > 34) { $dd = 68 - $dd }
+        $f = $dd * 23 div 34
+        $col = mn_lerp(mn_c_vert_fonce(), mn_c_vert(), $f, 23)
+        si ($ni > 0 et $nr * 2 >= $ni) { $col = mn_lerp(mn_c_rouge(), mn_c_or(), $f, 23) }
+        si (mn_abs($cx * 10 + $cy * 8 - $bal * 10) < 11) { $col = mn_c_blanc() }
+        $ligne = $ligne + mn_gras() + mn_fg($col) + $case + mn_fin()
+      } sinon {
+        $ligne = $ligne + " "
+      }
+      $cx = $cx + 1
+    }
+    joindre($out, $ligne)
+    $cy = $cy + 1
+  }
+  retour $out
+}
+
+
+# Formes précalculées depuis la MÊME grille (une seule source : ascii-art.ans).
+# Pourquoi précalculer : le moteur alloue à chaque opération arithmétique, et
+# un rééchantillonnage fait à chaque image coûtait ~1,6 s et ~180 Mo par rendu
+# (mesuré : 50 rendus = 81 s / 9,2 Go contre 29 s / 0,3 Go pour l'ancienne
+# marque). La FORME est indépendante de $t : elle est calculée une fois ici,
+# et seule la teinte est animée par image.
+fn mn_coin_bits() -> liste<chaine> {
+  retour [
+    "  ⢀⣤⣸⣧⣄⡀ ",
+    " ⢰⣿⣿⣿⣿⣿⣿⡂",
+    "⣀ ⢿⣿⣿⣿⣿⣿⠧",
+    "⠈⣷⣿⣿⣭⡏⣿⣾⡶",
+    " ⠘⠻⠿⢻⡇⠛⠃ ",
+    "    ⢸⣇⡀  "
+  ]
+}
+
+fn mn_coin_cls() -> liste<chaine> {
+  retour [
+    "  rrrrrr ",
+    " rrrrrrrr",
+    "v rrrrrrr",
+    "vvvvvvvvv",
+    " vvvvvvv ",
+    "    vvv  "
+  ]
+}
+
+fn mn_coin_fin_bits() -> liste<chaine> {
+  retour [
+    " ⢀⣼⣄ ",
+    " ⣿⣿⣿⡇",
+    "⡀⢿⣿⣿⡿",
+    "⢸⣷⣯⢹⣷",
+    " ⠻⢻⠘ ",
+    "  ⢸⡀ "
+  ]
+}
+
+fn mn_coin_fin_cls() -> liste<chaine> {
+  retour [
+    " rrr ",
+    " rrrr",
+    "vrrrr",
+    "vvvvv",
+    " vvv ",
+    "  vv "
+  ]
+}
+
+fn mn_embleme_bits() -> liste<chaine> {
+  retour [
+    "     ⣀⣀⣤⣤⣠⣿⣧⣤⣤⣀⣀    ",
+    "   ⢠⣿⣻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡧  ",
+    "   ⠘⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣤⡀",
+    "⠛⢧⣤⣄⣤⣿⣛⣿⣿⠿⠿⣿⠿⣿⣿⣟⣿⣇⣀⡀",
+    "  ⠿⢿⣿⣿⣿⣿⣿⣿⣿⣿ ⢿⣿⣿⠿⠿⠿⠛",
+    "     ⠘⠛⠛  ⣿⣿        ",
+    "         ⢀⣿⣿⣀⣀      "
+  ]
+}
+
+fn mn_embleme_cls() -> liste<chaine> {
+  retour [
+    "     rrrrrrrrrrr    ",
+    "   rrrrrrrrrrrrrrr  ",
+    "   rrrrrrrrrrrrrrrrr",
+    "vvvvvrrrrrrrrrrrrvvv",
+    "  vvvvvvvvvv vvvvvvv",
+    "     vvv  vv        ",
+    "         vvvvv      "
+  ]
+}
+
+# Anime une forme précalculée : teinte pétales (rouge) / tige (vert), vague
+# entière et balayage blanc, sans rééchantillonnage.
+fn mn_forme_animee($glyphes: liste<chaine>, $classes: liste<chaine>, $t: entier) -> liste<chaine> {
   $out = [""]
   $y = 0
-  tant_que ($y < 6) {
-    $ligne = $motif[$y]
-    $r = ""
+  tant_que ($y < longueur($glyphes)) {
+    $lg = $glyphes[$y]
+    $lc = $classes[$y]
+    $l = ""
     $x = 0
-    tant_que ($x < longueur($ligne)) {
-      $r = $r + mn_fleur_car($ligne[$x], $x, $y, $t)
+    tant_que ($x < longueur($lg)) {
+      $c = $lg[$x]
+      si ($c == " ") {
+        $l = $l + " "
+      } sinon {
+        $xx = ($t + $x * 3 + $y * 5) % 34
+        $dd = $xx * 2
+        si ($dd > 34) { $dd = 68 - $dd }
+        $f = $dd * 23 div 34
+        $col = mn_lerp(mn_c_vert_fonce(), mn_c_vert(), $f, 23)
+        si ($lc[$x] == "r") { $col = mn_lerp(mn_c_rouge(), mn_c_or(), $f, 23) }
+        si (mn_abs($x * 10 + $y * 8 - (($t * 6) % 30) * 10) < 11) { $col = mn_c_blanc() }
+        $l = $l + mn_gras() + mn_fg($col) + $c + mn_fin()
+      }
       $x = $x + 1
     }
-    joindre($out, $r)
+    joindre($out, $l)
     $y = $y + 1
   }
   retour $out
 }
+
+# Marque du coin : 6 lignes de 9 colonnes visibles (API historique gardée).
+fn mn_marque($t: entier) -> liste<chaine> { retour mn_forme_animee(mn_coin_bits(), mn_coin_cls(), $t) }
+# Variante étroite (terminal < 46 colonnes) : 5 colonnes.
+fn mn_marque_fine($t: entier) -> liste<chaine> { retour mn_forme_animee(mn_coin_fin_bits(), mn_coin_fin_cls(), $t) }
 fn mn_marque_largeur() -> entier { retour 9 }
 
-# Emblème (accueil / info) : la rose encadrée, 12 lignes de 46 colonnes.
+# Plein format (page INFO) : la grille source, révélée ligne à ligne
+# ($reveal = 0..100). Si la largeur ne tient pas la grille, on rééchantillonne.
+fn mn_rose_plein($t: entier, $reveal: entier, $largeur: entier) -> liste<chaine> {
+  $out = [""]
+  $W = mn_rose_largeur()
+  si ($largeur - 4 < $W) {
+    $r = mn_marque($t)
+    si ($largeur - 4 < 9) { $r = mn_marque_fine($t) }
+    $y = 1
+    tant_que ($y <= mn_nb($r)) {
+      joindre($out, mn_centrer_ansi($r[$y], $largeur))
+      $y = $y + 1
+    }
+    retour $out
+  }
+  $art = mn_rose_ascii()
+  $tei = mn_rose_teinte_source()
+  $H = mn_rose_hauteur()
+  $nvis = $H * $reveal div 100
+  $y = 0
+  tant_que ($y < $H) {
+    $l = ""
+    si ($y < $nvis) {
+      $ligne_art = $art[$y]
+      $ligne_tei = $tei[$y]
+      $fin = longueur($ligne_art) - 1
+      tant_que ($fin >= 0 et $ligne_art[$fin] == " ") { $fin = $fin - 1 }
+      $x = 0
+      tant_que ($x <= $fin) {
+        $c = $ligne_art[$x]
+        si ($c == " ") {
+          $l = $l + " "
+        } sinon {
+          $base = mn_c_vert()
+          si ($ligne_tei[$x] == "r") { $base = mn_c_rouge() }
+          $f = mn_vague($t, $x * 3 + $y * 5, 34)
+          $col = mn_lerp(mn_c_nuit(), $base, 55 + $f, 100)
+          $l = $l + mn_gras() + mn_fg($col) + $c + mn_fin()
+        }
+        $x = $x + 1
+      }
+    }
+    joindre($out, mn_centrer_ansi($l, $largeur))
+    $y = $y + 1
+  }
+  retour $out
+}
+
+# Emblème (accueil / info) : la vraie marque encadrée, 12 lignes de 46 colonnes.
 fn mn_embleme($t: entier) -> liste<chaine> {
   $bord = mn_fg(mn_c_vert_fonce())
   $out = [""]
   joindre($out, $bord + "╭" + mn_repete("─", 44) + "╮" + mn_fin())
-  $creux = [",-.", "/   \\", "|  .  |", "\\   /", "`-|", "  |", " _|_"]
-  $y = 0
-  tant_que ($y < 7) {
-    $dedans = mn_repete(" ", 20) + $creux[$y]
-    $r = ""
-    $x = 0
-    tant_que ($x < longueur($dedans)) {
-      $r = $r + mn_fleur_car($dedans[$x], $x, $y + 1, $t)
-      $x = $x + 1
-    }
-    joindre($out, $bord + "│" + mn_fin() + mn_completer($r, 44) + $bord + "│" + mn_fin())
+  $mk = mn_forme_animee(mn_embleme_bits(), mn_embleme_cls(), $t)
+  $y = 1
+  tant_que ($y <= 7) {
+    joindre($out, $bord + "│" + mn_fin() + mn_centrer_ansi($mk[$y], 44) + $bord + "│" + mn_fin())
     $y = $y + 1
   }
   joindre($out, $bord + "│" + mn_fin() + mn_repete(" ", 44) + $bord + "│" + mn_fin())
@@ -534,7 +796,7 @@ fn mn_msg_ticker() -> chaine {
 # La clé de chaque item EST le nom de méthode accepté par la CLI.
 fn mn_items_methode() -> liste<chaine> {
   $l = [""]
-  joindre($l, mn_item("interprete", "⚡", "INTERPRÉTÉ",
+  joindre($l, mn_item("interprete", "↯", "INTERPRÉTÉ",
     "démarrage immédiat, RIR mis en cache",
     "aucun échauffement : la forme interne est gardée pour les exécutions suivantes"))
   joindre($l, mn_item("jit", "♨", "JIT",
@@ -556,12 +818,15 @@ fn mn_items_methode() -> liste<chaine> {
 }
 
 # ── 7. Écrans ─────────────────────────────────────────────────────────────
-# En-tête : la marque à gauche, le titre à droite (6 lignes).
+# En-tête : la marque à gauche, le titre à droite (6 lignes). La marque
+# s'adapte à la largeur : 9 colonnes dès 46, réduite à 5 en dessous.
 fn mn_entete($t: entier, $titre: chaine, $sous: chaine, $largeur: entier) -> liste<chaine> {
+  $mw = 9
   $marque = mn_marque($t)
+  si ($largeur < 46) { $mw = 5; $marque = mn_marque_fine($t) }
   $texte = [""]
-  joindre($texte, mn_scintille(mn_tronque($titre, $largeur - 12), $t))
-  joindre($texte, mn_italique() + mn_fg(mn_c_gris()) + mn_tronque($sous, $largeur - 12) + mn_fin())
+  joindre($texte, mn_scintille(mn_tronque($titre, $largeur - $mw - 3), $t))
+  joindre($texte, mn_italique() + mn_fg(mn_c_gris()) + mn_tronque($sous, $largeur - $mw - 3) + mn_fin())
   $ver = mn_gras() + mn_fg(mn_c_vert()) + "v0.1.98 " + mn_fin()
   $ver = $ver + mn_fg(mn_c_gris()) + "· MIT · " + mn_fin()
   $ver = $ver + mn_gras() + mn_fg(mn_c_vert()) + "#81CE24" + mn_fin()
@@ -574,7 +839,7 @@ fn mn_entete($t: entier, $titre: chaine, $sous: chaine, $largeur: entier) -> lis
   tant_que ($y <= 6) {
     $droite = ""
     si ($y <= mn_nb($texte)) { $droite = $texte[$y] }
-    joindre($out, $marque[$y] + "   " + mn_completer($droite, $largeur - 12))
+    joindre($out, $marque[$y] + "   " + mn_completer($droite, $largeur - $mw - 3))
     $y = $y + 1
   }
   retour $out
@@ -854,10 +1119,10 @@ fn mn_tableau($titre: chaine, $cols: liste<chaine>, $largeurs: liste<entier>,
 fn mn_rendu_info($t: entier, $largeur: entier) -> liste<chaine> {
   $l = mn_entete($t, "I N F O", "le logo plein format ne vit qu'ici", $largeur)
   joindre($l, "")
-  $em = mn_embleme($t + 2)
+  $em = mn_rose_plein($t + 2, 100, $largeur)
   $y = 1
   tant_que ($y <= mn_nb($em)) {
-    joindre($l, mn_centrer_ansi($em[$y], $largeur))
+    joindre($l, $em[$y])
     $y = $y + 1
   }
   joindre($l, "")
@@ -874,11 +1139,11 @@ fn mn_rendu_info($t: entier, $largeur: entier) -> liste<chaine> {
           mn_fg(mn_c_vert()) + "3 VOIES " + mn_fg(mn_c_gris()) + "interp · JIT · AOT" + mn_fin())
   joindre($l, "")
   $m = mn_tableau("Moteur & modes", ["Élément", "État"], [16, 44],
-    ["moteur|Rust 0.1.98 · MIT · num-bigint",
+    ["moteur|Rose/C0 auto-hébergé · MIT",
      "interprète|exact, rationnels sans arrondi",
      "JIT|Cranelift · i64 taggé → BigInt",
      "AOT|LLVM ORC · rose llvm",
-     "transpilation|RIR → C++ → g++ -O3",
+     "transpilation|RIR → WASM binaire (rose transpile)",
      "WASM|chemin séquentiel équilibré",
      "installeur|Velopack · delta + rollback"], mn_c_vert())
   $y = 1
@@ -887,9 +1152,9 @@ fn mn_rendu_info($t: entier, $largeur: entier) -> liste<chaine> {
     ["tests dorés|46 / 46",
      "parités|119",
      "auto-hébergés|104 fichiers",
-     "parité C++|54 / 54",
+     "jardins|maths · texte · menus",
      "1000000!|5 565 709 chiffres · ~0,93 s",
-     "bench global|0,09 s (C++ 0,19 s)",
+     "bigint|base 10^9 · Karatsuba",
      "rejets polis AOT|21 · 0 silence"], mn_c_rouge())
   $y = 1
   tant_que ($y <= mn_nb($ch)) { joindre($l, "  " + $ch[$y]); $y = $y + 1 }
@@ -1206,4 +1471,164 @@ fn mn_rendu_fondu($avant: liste<chaine>, $apres: liste<chaine>, $k: entier, $n: 
     $y = $y + 1
   }
   retour $out
+}
+
+# ── 13. Intégration CLI du moteur ────────────────────────────────────────
+# Ces fonctions branchent les écrans animés sur l'interface interne de Rose :
+# diagnostic d'erreur, page info, menu d'aide, attente de compilation. Elles
+# restent PUES (t est un compteur d'images) et sans lecture de touche brute.
+
+# Position de $mot dans $s à partir de $depart, ou -1.
+fn mn_trouve($s: chaine, $mot: chaine, $depart: entier) -> entier {
+  $n = longueur($s)
+  $m = longueur($mot)
+  $i = $depart
+  si ($i < 0) { $i = 0 }
+  tant_que ($i + $m <= $n) {
+    si (sous_chaine($s, $i, $i + $m) == $mot) { retour $i }
+    $i = $i + 1
+  }
+  retour -1
+}
+
+# Découpe un texte en lignes (sentinelle "" à l'index 0).
+fn mn_lignes($txt: chaine) -> liste<chaine> {
+  $l = [""]
+  $deb = 0
+  $i = 0
+  $n = longueur($txt)
+  tant_que ($i <= $n) {
+    si ($i == $n ou $txt[$i] == "\n") {
+      joindre($l, sous_chaine($txt, $deb, $i))
+      $deb = $i + 1
+    }
+    $i = $i + 1
+  }
+  retour $l
+}
+
+# Code de diagnostic déduit du message du vérificateur (aucun code n'est
+# transporté par le message classique : on le nomme à partir de la cause).
+fn mn_code_erreur($m: chaine) -> chaine {
+  si (mn_contient($m, "division par zéro")) { retour "E102" }
+  si (mn_contient($m, "hors bornes")) { retour "E103" }
+  si (mn_contient($m, "Variable")) { retour "E101" }
+  si (mn_contient($m, "Fonction") et mn_contient($m, "inconnue")) { retour "E104" }
+  si (mn_contient($m, "conversion")) { retour "E106" }
+  si (mn_contient($m, "caractère inconnu") ou mn_contient($m, "chaîne non terminée")) { retour "E001" }
+  si (mn_contient($m, "attendu")) { retour "E002" }
+  retour "E000"
+}
+
+# La règle : pourquoi c'est une erreur, en une phrase.
+fn mn_regle_erreur($m: chaine) -> chaine {
+  $c = mn_code_erreur($m)
+  si ($c == "E101") { retour "une variable doit avoir une valeur avant d'être lue : Rose ne devine jamais de défaut." }
+  si ($c == "E102") { retour "une division entière par zéro n'a pas de valeur : le programme s'arrête avant d'écrire un résultat faux." }
+  si ($c == "E103") { retour "un index doit désigner une case existante : hors bornes, il n'y a rien à lire ni à écrire." }
+  si ($c == "E104") { retour "un appel ne peut viser qu'une fonction déclarée : le nom est résolu avant l'exécution." }
+  si ($c == "E106") { retour "une conversion n'est possible que si la valeur en a la forme : sinon elle échouerait en silence." }
+  si ($c == "E001") { retour "le lexeur ne devine pas : un caractère inconnu ou une chaîne ouverte arrête l'analyse." }
+  si ($c == "E002") { retour "la grammaire attend une forme précise : le jeton reçu ne la complète pas." }
+  retour "le programme doit être lisible et vérifiable avant toute exécution : aucune erreur n'est ignorée."
+}
+
+# Le correctif : quoi faire, concrètement.
+fn mn_correctif_erreur($m: chaine) -> chaine {
+  $c = mn_code_erreur($m)
+  si ($c == "E101") { retour "affectez la variable avant de la lire : $x = ... (ou vérifiez son nom)." }
+  si ($c == "E102") { retour "vérifiez le diviseur avec si ($d != 0) { ... } avant l'opération." }
+  si ($c == "E103") { retour "bornez l'index : si ($i >= 0 et $i < longueur($l)) { ... }." }
+  si ($c == "E104") { retour "déclarez la fonction avant l'appel, ou corrigez le nom (accent, majuscule)." }
+  si ($c == "E106") { retour "testez la forme avant de convertir, ou fournissez une valeur par défaut." }
+  si ($c == "E001") { retour "fermez la chaîne ou retirez le caractère inconnu." }
+  si ($c == "E002") { retour "complétez l'expression : le message donne le jeton attendu." }
+  retour "lisez file:ligne:colonne, corrigez la ligne pointée, puis relancez."
+}
+
+# Message classique « Rose : erreur — [Ligne L, Colonne C] texte » → encodage
+# de diagnostic « code|fichier|ligne|colonne|message|règle|correctif ».
+fn mn_diag_erreur($msg: chaine, $fichier: chaine) -> chaine {
+  $ligne = 1
+  $col = 1
+  $texte = mn_trim($msg)
+  $i = mn_trouve($msg, "[Ligne ", 0)
+  si ($i >= 0) {
+    $v = mn_trouve($msg, ",", $i)
+    $f = mn_trouve($msg, "]", $i)
+    si ($v >= 0 et $f > $v) {
+      $nl = sous_chaine($msg, $i + 7, $v)
+      si (longueur($nl) > 0) { $ligne = entier($nl) }
+      $c = mn_trouve($msg, "Colonne ", $v)
+      si ($c >= 0) {
+        $nc = sous_chaine($msg, $c + 8, $f)
+        si (longueur($nc) > 0) { $col = entier($nc) }
+      }
+      $texte = mn_trim(sous_chaine($msg, $f + 1, longueur($msg)))
+    }
+  }
+  si ($col < 1) { $col = 1 }
+  retour mn_diag(mn_code_erreur($texte), $fichier, $ligne, $col, $texte,
+                 mn_regle_erreur($texte), mn_correctif_erreur($texte))
+}
+
+# Écran de diagnostic animé (3 images en redessin différentiel), suivi du
+# message classique en clair (les outils qui le cherchent le retrouvent).
+fn mn_ecran_erreur($msg: chaine, $fichier: chaine, $source_txt: chaine, $t: entier) -> chaine {
+  $diag = mn_diag_erreur($msg, $fichier)
+  $src = mn_lignes($source_txt)
+  $f0 = mn_rendu_diagnostic($diag, $src, $t, 80, 24)
+  $f1 = mn_rendu_diagnostic($diag, $src, $t + 1, 80, 24)
+  $f2 = mn_rendu_diagnostic($diag, $src, $t + 2, 80, 24)
+  retour mn_diff([""], $f0) + mn_diff($f0, $f1) + mn_diff($f1, $f2) + "\n" + $msg + "\n"
+}
+
+# Page info animée (le plein format de la marque est dans mn_rendu_info).
+fn mn_ecran_info($t: entier, $largeur: entier) -> chaine {
+  retour mn_join_lignes(mn_rendu_info($t, $largeur)) + "\n"
+}
+
+# Menu d'aide : les rubriques de `rose help <commande>`.
+fn mn_items_aide() -> liste<chaine> {
+  $l = [""]
+  joindre($l, mn_item("methode", "⚙", "MÉTHODE", "les six façons d'exécuter", "rose methode [prog.rose]"))
+  joindre($l, mn_item("run", "▶", "LANCER", "exécuter tout de suite", "rose run prog.rose [args…]"))
+  joindre($l, mn_item("jit", "♨", "JIT", "accélère les boucles à chaud", "rose jit prog.rose"))
+  joindre($l, mn_item("interprete", "↯", "INTERPRÉTÉ", "démarrage immédiat", "rose interprete prog.rose"))
+  joindre($l, mn_item("comp", "▦", "COMPILER", "exécutable autonome", "rose comp prog.rose -o sortie"))
+  joindre($l, mn_item("aot", "▲", "AOT", "binaire natif à l'avance", "rose aot prog.rose -o sortie"))
+  joindre($l, mn_item("transpile", "⇄", "TRANSPILER", "JS / Python / C / WASM", "rose transpile prog.rose --cible wasm"))
+  joindre($l, mn_item("bc", "◈", "BYTECODE", "snapshot RVM .rosebc", "rose bc prog.rose -o prog.rosebc"))
+  joindre($l, mn_item("rvm", "▣", "RVM", "exécuter un .rosebc", "rose rvm prog.rosebc"))
+  joindre($l, mn_item("console", "❯", "CONSOLE", "console interactive", "rose console [script.txt]"))
+  joindre($l, mn_item("quit", "⏻", "QUITTER", "fermer l'aide", "q ou Échap"))
+  retour $l
+}
+
+# Joue le menu d'aide. Retour : [transcript ANSI, rubrique choisie].
+fn mn_ecran_aide($cles: liste<chaine>, $t: entier, $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  retour mn_jouer_menu(mn_items_aide(), $cles, $t, 1,
+                       "R O S E   ·   A I D E", "une rubrique par ligne : choisissez pour le détail",
+                       $largeur, $hauteur)
+}
+
+# Écran d'attente de compilation : ticker, gerbe et jauge animés.
+fn mn_ecran_attente($t: entier, $titre: chaine, $detail: chaine, $largeur: entier) -> chaine {
+  $l = [""]
+  joindre($l, "")
+  joindre($l, mn_bandeau("C O M P I L A T I O N", $t, $titre, $largeur))
+  joindre($l, "")
+  $mq = mn_forme_animee(mn_embleme_bits(), mn_embleme_cls(), $t)
+  $y = 1
+  tant_que ($y <= mn_nb($mq)) {
+    joindre($l, mn_centrer_ansi($mq[$y], $largeur))
+    $y = $y + 1
+  }
+  joindre($l, "")
+  joindre($l, "  " + mn_jauge($t + 3, 12, 20, $t))
+  joindre($l, "")
+  joindre($l, mn_gerbe($t, $largeur, 14))
+  joindre($l, mn_ticker($t, $largeur, $detail))
+  joindre($l, "")
+  retour mn_join_lignes($l) + "\n"
 }

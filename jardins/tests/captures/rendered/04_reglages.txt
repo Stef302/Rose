@@ -1,0 +1,24 @@
+  ⢀⣤⣸⣧⣄⡀    R É G L A G E S
+ ⢰⣿⣿⣿⣿⣿⣿⡂   aperçu réel du coin haut-gauche — tout s'applique ici
+⣀ ⢿⣿⣿⣿⣿⣿⠧   v0.1.98 · MIT · #81CE24 ✦ #FE0401
+⠈⣷⣿⣿⣭⡏⣿⣾⡶   ─·─═─·─═─·─═─·─═─·─═─·─═─·─═─·
+ ⠘⠻⠿⢻⡇⠛⠃
+    ⢸⣇⡀
+
+                     ✧✦           ·               ✦          +     ✧         ✦
+
+ ▶ Largeur du logo               15      ◀ ▰✦▰▰▱▱▱▱▱▱▱▱▱▱ ▶
+   Hauteur du logo               7  ◀ ▰▰▰▰✦▱▱▱▱▱▱▱▱▱ ▶
+   Épaisseur du tracé         0.34  ◀ ▰▰✦▰▰▱▱▱▱▱▱▱▱▱ ▶
+   Rendu du logo           braille  ◀ ▱▱▱▱▱▱▱▱▱▱▱▱▱▱ ▶
+   Dominante vert ↔ rouge      50%  ◀ ▰▰▰▰▰✦▰▱▱▱▱▱▱▱ ▶
+   Vitesse d'animation          1×  ◀ ✦▰▰▰▱▱▱▱▱▱▱▱▱▱ ▶
+   Densité des gerbes          16%  ◀ ▰▰▰✦▰▰▱▱▱▱▱▱▱▱ ▶
+   Bandeau défilant            OUI  ◀ ✦▰▰▰▰▰▰▰▰▰▰▰▰▰ ▶
+   En-tête compact             NON  ◀ ▱▱▱▱▱▱▱▱▱▱▱▱▱▱ ▶
+
+  ↑↓ choisir  ←→ régler  ⏎ basculer  r reset  e exporter  q retour
+  rose_studio.json
+
+
+
