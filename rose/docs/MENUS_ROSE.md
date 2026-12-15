@@ -54,14 +54,16 @@ repris : Rose a déjà son moteur.
 - **le clavier brut (termios/select/msvcrt)** : impossible en Rose pur sur ce
   moteur ; le clavier est un script de touches (une par ligne), comme
   `rose console < script` ;
-- **le vrai logo ascii.txt rééchantillonné en braille** : la marque est un
-  petit dessin de rose écrit à la main, colorié caractère par caractère ;
+- **la largeur réelle du terminal** : aucune primitive ne la donne ; largeur
+  et hauteur sont des paramètres (défaut 80×24). La vraie marque Rose
+  (`ascii-art.ans`, 30 × 21 après rognage) est en revanche utilisée telle
+  quelle : rééchantillonnée en braille pour le coin et l'emblème, affichée en
+  plein format colorié (révélation ligne à ligne) sur la page INFO, et réduite
+  automatiquement quand la largeur demandée ne tient pas la grille ;
 - **la persistance JSON des réglages** : pas de sérialisation JSON dans le
   moteur ; l'état se lit/écrit avec `mn_encode_reglages` /
   `mn_decode_reglages` (format `cle|nom|valeur|…` par ligne) et l'hôte peut
-  l'écrire avec `ecrire_bytes` ;
-- **la largeur réelle du terminal** : aucune primitive ne la donne ; largeur
-  et hauteur sont des paramètres (défaut 80×24).
+  l'écrire avec `ecrire_bytes`.
 
 ## 5. Ce que le moteur expose réellement (mesuré)
 
@@ -107,6 +109,21 @@ Préfixe `mn_`, 90 fonctions, toutes pures : même entrée → même sortie.
 | `mn_diff(avant,apres)` | redessin différentiel ANSI |
 | `mn_jouer_menu(items,cles,t,frames,titre,sous,largeur,hauteur)` | `[transcript ANSI, choix]` |
 | `mn_jouer_reglages(reglages,cles,t,frames,largeur,hauteur)` | `[transcript ANSI, réglages encodés]` |
+
+### Marque et intégration CLI
+
+| Fonction | Sortie |
+|---|---|
+| `mn_rose_ascii()`, `mn_rose_teinte_source()` | la vraie marque (`ascii-art.ans`) : caractères + teinte par case |
+| `mn_rose_rendu(t,cw,ch,rendu)` | marque rééchantillonnée en `cw × ch` (braille, blocs ou ascii) |
+| `mn_rose_plein(t,reveal,largeur)` | plein format révélé (`reveal` 0..100), réduit si la largeur ne tient pas |
+| `mn_entete(t,titre,sous,largeur)` | en-tête ; la marque du coin s'adapte à la largeur |
+| `mn_diag_erreur(msg,fichier)` | message classique `Rose : erreur — [Ligne L, Colonne C] …` → diagnostic encodé |
+| `mn_ecran_erreur(msg,fichier,source,t)` | écran de diagnostic animé (3 images en diff) + message classique final |
+| `mn_ecran_info(t,largeur)` | page info animée |
+| `mn_items_aide()` / `mn_ecran_aide(cles,t,largeur,hauteur)` | menu d'aide (rubriques de `rose help`) |
+| `mn_ecran_attente(t,titre,detail,largeur)` | écran d'attente de compilation (ticker, gerbe, jauge) |
+| `mn_lignes(txt)`, `mn_trouve(s,mot,depart)` | découpe en lignes, recherche de sous-chaîne |
 
 Conventions : `$t` est un compteur d'images ; `$sel` et les index de touches
 sont 1-based ; les listes rendues sont rembourrées à l'index 0 (sentinelle
@@ -201,21 +218,36 @@ en clair avec `menus_demo.rose info` (mode `mono` seulement pour les autres
 
 ## 9. Intégration
 
-Le composite `compilateur/moteur_complet.rose` (qui contient le dispatch CLI)
-est réservé à un autre agent : il n'a PAS été modifié ici. Le branchement
-prévu, dès que son propriétaire l'applique :
+Appliquée dans ce worktree (`fork-rose-0198-release`) : `jardins/menus.rose` est
+importé par le composite et par les modules CLI/REPL, et les écrans remplacent
+l'interface interne aux points suivants.
 
-```rose
-# dans le dispatch de `rose methode`, remplacer l'écriture statique de
-# mc_menu_texte() par le menu animé (importer "jardins/menus.rose") :
-$cles = mn_cles(lire_texte("/dev/stdin"))
-$r = mn_jouer_menu(mn_items_methode(), $cles, 0, 3,
-                   "R O S E   ·   M É T H O D E", "choisissez comment exécuter votre programme", 80, 24)
-ecrire_bytes("/dev/stdout", $r[1] + "\n")
-# $r[2] = interprete | jit | aot | comp | transpile | bc (ou quit)
-if ($r[2] == "") { $r[2] = "jit" }   # script épuisé : défaut historique
-```
+| Point | Avant | Après |
+|---|---|---|
+| `rose aide` | texte plat de `cli_aide()` | `mn_ecran_aide` : menu animé des rubriques (touches lues sur stdin, une par ligne) ; la rubrique choisie imprime son `rose help` |
+| `rose info` | 5 lignes de `cli_info()` | `mn_ecran_info(3, 80)` : page info animée, marque plein format |
+| `rose methode prog.rose` | menu statique 1-6 + défaut JIT | `mn_jouer_menu(mn_items_methode(), …)` ; sans touche, défaut JIT |
+| erreur de compilation (`rose prog.rose`, `rose aot`, `rose methode`, `rose verif`) | une ligne blanche `Rose : erreur — [Ligne L, Colonne C] …` | `mn_ecran_erreur` : écran de diagnostic animé (code, fichier:ligne:colonne, caret, règle, correctif) ; le message classique reste en dernière ligne |
+| `rose comp` / `rose aot` | rien pendant la compilation | `mn_ecran_attente` sur stderr (ticker, gerbe, jauge) : stdout reste au résultat |
+| console `:help` | texte fixe | image stable du menu animé (t=2) puis les commandes du REPL |
 
-Aucune commande existante n'est modifiée : le jardin et la démo sont des
-ajouts, et `rose` continue de fonctionner à l'identique (non-régression
-vérifiée par les tests existants, cf. rapport).
+Fichiers touchés : `jardins/menus.rose` (marque réelle + intégration),
+`jardins/tests/menus_cli.rose` (nouveaux tests), `compilateur/moteur_complet.rose`
+(hunks ci-dessus), `compilateur/cli_rose.rose` et `compilateur/repl_rose.rose`
+(mêmes branches, plus `importer "jardins/menus.rose"`).
+
+La marque de l'en-tête et de la page INFO est la VRAIE ascii-art Rose
+(`ascii-art.ans`, grille 30 × 21) : le coin est un rééchantillonnage braille
+(9 × 6, ou 5 × 6 sous 46 colonnes), l'emblème 20 × 7, et la page INFO affiche
+la grille entière coloriée, réduite si la largeur ne la tient pas. Les formes
+du coin et de l'emblème sont PRÉCALCULÉES depuis la même grille : sur ce
+moteur, un rééchantillonnage par image coûtait ~1,6 s et ~180 Mo par rendu
+(mesuré) ; précalculées, 50 rendus passent de 9,2 Go à 1,7 Go.
+
+État de vérification : le jardin et les modules sont commités et testés
+(`menus_cli.rose` : 24/24 ✓) ; le composite `moteur_complet.rose` (HEAD)
+contient le branchement. Le moteur pré-buildé (`fix10b/opt.elf`, 07/12)
+est **antérieur** à l'intégration : il ne contient aucun appel `mn_*`.
+Une reconstruction C0 du moteur est nécessaire pour activer les écrans
+dans le binaire `rose` ; la non-régression (`rose version`, `rose verif`)
+restera à mesurer après cette reconstruction.
