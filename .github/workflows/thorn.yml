@@ -59,6 +59,15 @@ jobs:
             echo "BLOQUÉ : qemu-aarch64-static introuvable après installation" >&2
             exit 1
           }
+          # Le moteur auto-hébergé émet un 2e segment PT_LOAD RW avec
+          # p_memsz = 0x2000000000 (128 Gio de BSS virtuel) : le tas paresseux
+          # de l'auto-compilation G5-BIG. qemu doit mmap ces 128 Gio d'adresse
+          # virtuelle au chargement. Sur le runner (7 Go de RAM,
+          # vm.overcommit_memory=0 = heuristique) le noyau REFUSE une
+          # réservation de 128 Gio >> RAM+swap -> ENOMEM -> « Error mapping
+          # bss: Cannot allocate memory ». overcommit=1 (toujours OK) autorise
+          # la réservation virtuelle ; le RSS reste faible (pages non touchées).
+          sudo sysctl vm.overcommit_memory=1
 
       - name: Fournir le moteur Rose publié (self-host aarch64)
         # Le binaire `rose` Rust est ARCHIVÉ : le moteur livré est l'ELF
@@ -66,6 +75,12 @@ jobs:
         # rose/target/release/rose s'il est exécutable ; on y place un
         # lanceur qemu vers l'artefact réellement téléchargé.
         run: |
+          # Le moteur publié a un BSS virtuel de 128 Gio (tas G5-BIG, voir
+          # emetteur_elf.rose) que qemu doit mmap au chargement. Sur un
+          # runner 7 Go avec vm.overcommit_memory=0 le noyau refuse
+          # (ENOMEM -> « Error mapping bss »). overcommit=1 autorise la
+          # réservation virtuelle ; le RSS reste faible (pages non touchées).
+          sudo sysctl vm.overcommit_memory=1
           curl -fsSL -o /tmp/rose-aarch64 \
             https://github.com/Stef302/Rose/releases/download/v0.1.98-fix6/rose-aarch64-linux-fix6
           chmod +x /tmp/rose-aarch64
