@@ -534,6 +534,17 @@ if errs:
 print("moteur C0 valide : %d o, PE32+ console x86-64" % len(b))
 PY
   [[ $? -eq 0 ]] || { echo "BLOQUÉ : moteur C0 invalide" >&2; exit 1; }
+  # Icône Rose DANS le moteur : l'émetteur PE émet une section .rsrc vide, donc
+  # Explorer n'affichait aucune icône pour rose.exe (ni pour le payload ni pour
+  # le RCDATA 3 du setup, qui sont le même binaire). Le script reconstruit
+  # l'arbre RT_ICON/RT_GROUP_ICON en fin de fichier, sans déplacer les sections.
+  # Identité (objectif 0.1.98) : rose.exe et rose-tray.exe portent LA ROSE
+  # (fleur, `rose/rose.ico` = empreinte 70ddf6bd) ; le wordmark
+  # (`installateur/assets/rose.ico` = 5ad063ae) est réservé au type de fichier
+  # « .ROSE » (association), jamais à l'exécutable.
+  python3 "$ROOT/scripts/icone_pe.py" "$WIN/rose.exe" \
+    "$ROOT/rose/rose.ico" || {
+    echo "BLOQUÉ : pose de l'icône dans rose.exe" >&2; exit 1; }
 
   # 2) Actifs RÉELS embarqués (aucun stub de ressource, aucun binaire du
   #    nupkg). PNG, TTF généré depuis Kare.woff2, ICO, manifeste : tout vient
@@ -551,12 +562,35 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 (out / "kare.ttf").write_bytes(
     mod.woff2_vers_ttf(root / "docs/assets/fonts/kare/Kare.woff2"))
+# JetBrains Mono (OFL, sous-ensemble Latin-1) : police du CORPS de texte.
+# Embarquée en FONT 13 (Regular) et 14 (Bold) ; si les fichiers sont absents,
+# le Setup retombe proprement sur Segoe UI (aucun blocage de build).
+_jbm = root / "docs/assets/fonts/jetbrains-mono"
+_jbm_reg = _jbm / "JetBrainsMono-Regular.ttf"
+_jbm_bold = _jbm / "JetBrainsMono-Bold.ttf"
+if _jbm_reg.exists():
+    (out / "jbm_regular.ttf").write_bytes(_jbm_reg.read_bytes())
+if _jbm_bold.exists():
+    (out / "jbm_bold.ttf").write_bytes(_jbm_bold.read_bytes())
 # DIB 32 bits du logo (RCDATA 10) : le Setup écrit en Rose ne décode pas le
 # PNG à l'exécution (pas d'inflate dans le stub) ; il affiche ce DIB par
 # StretchDIBits. Le PNG reste embarqué tel quel en RCDATA 1.
 from PIL import Image as _Image
 import struct as _struct
-_im = _Image.open(root / "docs/apple-touch-icon.png").convert("RGBA")
+# Logo officiel : rendu VECTORIEL de docs/assets/img/logorose.svg à 512x512
+# (source plus grande : l'ancien DIB venait d'un PNG 128 px, d'où les pixels
+# visibles). Repli : le PNG 256 si rsvg-convert est absent.
+_png = root / "docs/assets/img/logo-rose-256.png"
+try:
+    import subprocess as _sp
+    _hi = out / "logo-rose-512.png"
+    _sp.run(["rsvg-convert", "-w", "512", "-h", "512",
+             str(root / "docs/assets/img/logorose.svg"), "-o", str(_hi)],
+            check=True)
+    _png = _hi
+except Exception:
+    pass
+_im = _Image.open(_png).convert("RGBA")
 _w, _h = _im.size
 _px = _im.load()
 _lignes = []
@@ -574,6 +608,30 @@ _pixels = b"".join(_lignes)
 (out / "logo.dib").write_bytes(
     _struct.pack("<IiiHHIIiiII", 40, _w, _h, 1, 32, 0, len(_pixels), 0, 0, 0, 0)
     + _pixels)
+# Menu des versions : version du payload embarqué (RCDATA 11) et liste des
+# versions publiées (RCDATA 12), lue depuis releases.win.json et TRIÉE de la
+# plus récente à la plus ancienne. Fiche binaire de 168 octets :
+#   WCHAR version[16] | WCHAR fichier[64] | u32 taille | u32 reserve
+import json as _json
+_ver = (root / "docs/telechargements/VERSION").read_text().strip()
+(out / "version.txt").write_bytes(_ver.encode("utf-16-le") + b"\0\0")
+_vers = list(reversed(_json.loads(
+    (root / "docs/telechargements/releases.win.json").read_text())))
+# Format : u32 nombre | u32 reserve (0) | fiches de 424 o :
+#   version[16] WCHAR | nom[64] WCHAR | corps[128] WCHAR | u32 taille | u32 0
+# releases.win.json n'a ni nom ni corps de release : le repli hors ligne est
+# donc LIBELLÉ comme tel.
+_fiches = bytearray()
+for _v in _vers:
+    _nom = _v.get("Name") or ("Rose " + _v["Version"])
+    _corps = _v.get("Body") or ("Version " + _v["Version"] +
+                               " - liste embarquee dans ce setup (repli hors ligne).")
+    _fiches += _v["Version"].encode("utf-16-le")[:30].ljust(32, b"\0")
+    _fiches += _nom.encode("utf-16-le", "replace")[:126].ljust(128, b"\0")
+    _fiches += _corps.encode("utf-16-le", "replace")[:254].ljust(256, b"\0")
+    _fiches += _struct.pack("<II", _v.get("Size", 0), 0)
+_buf = _struct.pack("<II", len(_vers), 0) + bytes(_fiches)
+(out / "versions.dat").write_bytes(_buf)
 for src, dst in [
     ("installateur/velopack/rose-installeur.png", "rose-installeur.png"),
     ("installateur/assets/rose.ico", "rose.ico"),
@@ -582,33 +640,42 @@ for src, dst in [
     ("rose/rose-setup.manifest", "rose-setup.manifest"),
 ]:
     (out / dst).write_bytes((root / src).read_bytes())
-d = (root / "installateur/assets/rose_setup.ico").read_bytes()
-n = struct.unpack_from("<H", d, 4)[0]
-grp = bytearray(struct.pack("<HHH", 0, 1, n))
-for i in range(n):
-    o = 6 + 16 * i
-    w = d[o] or 256; h = d[o + 1] or 256; cols = d[o + 2]
-    plans = struct.unpack_from("<H", d, o + 4)[0] or 1
-    bits = struct.unpack_from("<H", d, o + 6)[0] or 32
-    size = struct.unpack_from("<I", d, o + 8)[0]
-    off = struct.unpack_from("<I", d, o + 12)[0]
-    (out / f"icone{i+1}.bin").write_bytes(d[off:off + size])
-    grp += struct.pack("<BBBBHHIH", w % 256, h % 256, cols, 0,
-                       plans, bits, size, i + 1)
-(out / "groupe.bin").write_bytes(grp)
-lines = []
-for i in range(1, n + 1):
-    p = out / ("icone%d.bin" % i)
-    lines.append("3\t%d\t%s\t%d" % (i, p, p.stat().st_size))
-lines.append("14\t1\t%s\t%d" % (out / "groupe.bin", (out / "groupe.bin").stat().st_size))
-(out / "icons.tsv").write_text("\n".join(lines) + "\n")
-(out / "icons_full.tsv").write_text("\n".join(lines) + "\n")
-print("actifs préparés :", len(lines), "ressources icône (plus le moteur C0",
-      "en RCDATA 3), TTF", (out / "kare.ttf").stat().st_size, "o")
+# Chaque exe reçoit SON icône (identité 0.1.98) :
+#   rose_setup.ico -> Setup   rose/rose.ico (LA ROSE, fleur 70ddf6bd) -> moteur/app/tray
+#   rose_shell.ico -> shell   Le wordmark (installateur/assets/rose.ico, 5ad063ae)
+#   reste le type de fichier « .ROSE » (RCDATA 6 + association), pas un exe.
+def _icones(src, prefixe):
+    d = (root / src).read_bytes()
+    n = struct.unpack_from("<H", d, 4)[0]
+    grp = bytearray(struct.pack("<HHH", 0, 1, n))
+    lignes = []
+    for i in range(n):
+        o = 6 + 16 * i
+        w = d[o] or 256; h = d[o + 1] or 256; cols = d[o + 2]
+        plans = struct.unpack_from("<H", d, o + 4)[0] or 1
+        bits = struct.unpack_from("<H", d, o + 6)[0] or 32
+        size = struct.unpack_from("<I", d, o + 8)[0]
+        off = struct.unpack_from("<I", d, o + 12)[0]
+        p = out / ("%s%d.bin" % (prefixe, i + 1))
+        p.write_bytes(d[off:off + size])
+        grp += struct.pack("<BBBBHHIH", w % 256, h % 256, cols, 0,
+                           plans, bits, size, i + 1)
+        lignes.append("3\t%d\t%s\t%d" % (i + 1, p, p.stat().st_size))
+    g = out / ("%s_groupe.bin" % prefixe)
+    g.write_bytes(grp)
+    lignes.append("14\t1\t%s\t%d" % (g, g.stat().st_size))
+    (out / ("%s.tsv" % prefixe)).write_text("\n".join(lignes) + "\n")
+    return len(lignes)
+_n_setup = _icones("installateur/assets/rose_setup.ico", "icone")
+_n_shell = _icones("rose/rose_shell.ico", "icone_shell")
+_n_tray = _icones("rose/rose.ico", "icone_tray")   # LA ROSE (fleur), comme rose.exe
+print("actifs préparés :", _n_setup, "ressources icône Setup,", _n_shell,
+      "shell,", _n_tray, "tray (plus le moteur C0 en RCDATA 3), TTF",
+      (out / "kare.ttf").stat().st_size, "o")
 PY
-  [[ -s "$ASSETS/icons.tsv" ]] || { echo "BLOQUÉ préparation actifs" >&2; exit 1; }
+  [[ -s "$ASSETS/icone.tsv" ]] || { echo "BLOQUÉ préparation actifs" >&2; exit 1; }
 
-  mapfile -t ICON_LINES < "$ASSETS/icons_full.tsv"
+  mapfile -t ICON_LINES < "$ASSETS/icone_shell.tsv"
   ICON_ARGS=()
   for ligne in "${ICON_LINES[@]}"; do
     IFS=$'\t' read -r t n p s <<< "$ligne"
@@ -617,6 +684,12 @@ PY
   timeout 120 "$WIN/rose_shell_win.elf" "$WIN/rose-shell.exe" shell \
     "${#ICON_LINES[@]}" "${ICON_ARGS[@]}" \
     || { echo "BLOQUÉ génération rose-shell.exe (Rose)" >&2; exit 1; }
+  mapfile -t ICON_LINES < "$ASSETS/icone_tray.tsv"
+  ICON_ARGS=()
+  for ligne in "${ICON_LINES[@]}"; do
+    IFS=$'\t' read -r t n p s <<< "$ligne"
+    ICON_ARGS+=("$t" "$n" "$p" "$s")
+  done
   timeout 120 "$WIN/rose_tray_win.elf" "$WIN/rose-tray.exe" tray \
     "${#ICON_LINES[@]}" "${ICON_ARGS[@]}" \
     || { echo "BLOQUÉ génération rose-tray.exe (Rose)" >&2; exit 1; }
@@ -639,16 +712,22 @@ def add(t, ident, p):
 add(10, 1, out / "rose-installeur.png")
 add(10, 10, out / "logo.dib")   # DIB affiché par StretchDIBits (vu 2 du logo)
 add(8, 2, out / "kare.ttf")
+if (out / "jbm_regular.ttf").exists():
+    add(8, 13, out / "jbm_regular.ttf")   # JetBrains Mono Regular (corps)
+if (out / "jbm_bold.ttf").exists():
+    add(8, 14, out / "jbm_bold.ttf")      # JetBrains Mono Bold (corps gras)
 add(10, 3, win / "rose.exe")   # moteur C0, identique à payload/rose.exe
 add(10, 5, win / "rose-shell.exe")
 add(10, 6, out / "rose.ico")
 add(10, 7, out / "rose_app.ico")
 add(10, 8, out / "rose_shell.ico")
 add(10, 9, win / "rose-tray.exe")
+add(10, 11, out / "version.txt")    # version du payload embarqué
+add(10, 12, out / "versions.dat")   # menu des versions publiées
 add(24, 1, out / "rose-setup.manifest")
 for i in range(1, 8):
     add(3, i, out / ("icone%d.bin" % i))
-add(14, 1, out / "groupe.bin")
+add(14, 1, out / "icone_groupe.bin")
 # Jardins Rose (bibliothèques Rose pures) : RCDATA 20.. dans l'ORDRE
 # ALPHABÉTIQUE de jardins/*.rose. Cet ordre est la clé de $jardin_ids /
 # $jardin_noms dans compilateur/pe_stub_ressources.rose : les deux listes
