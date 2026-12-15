@@ -17184,6 +17184,14 @@ $g5_taslire_l = 990013
 $g5_tasecrire_l = 990015
 $g5_tascaselire_l = 990017
 $g5_tascaseecrire_l = 990019
+# G5-Bigmul : étiquette FIXE de la multiplication multi-limbes (base 10^9).
+# Comme l'AOT-RUN et le tas bas niveau : hors de la plage séquentielle
+# ($g5_lctr < 1000, g5_next > 1e9), déclarée avant les fonctions qui la
+# référencent (g5_op émet la branche pendant g5_compile_fonction).
+$g5_bigmull = 990021
+# G5-Chbig : étiquette FIXE de chaîne(grand entier) — conversion d'un
+# descripteur tag 3 en chaîne décimale sur le tas (pas de tampon fixe).
+$g5_chbigl = 990023
 
 fn RET_I() -> entier { retour 3596551104 }
 
@@ -18128,6 +18136,236 @@ fn g5_emit_bigpromote($lbl: entier) -> entier {
   retour 0
 }
 
+# G5-Bigmul : multiplication MULTI-LIMBES base 10^9 (écoles, report).
+# ABI : x0 = opérande DROIT (tag 3), x1 = opérande GAUCHE (tag 3) ; retour x0 =
+# produit tag 3. Les deux opérandes sont déjà promus (g5_RL[39] côté appelant).
+# Descripteur : [tag=3][signe][nlimbs][limbs base 10^9, limb[0] = poids faible].
+# Le produit de nA + nB limbs vaut < 10^(9*(nA+nB)) : on alloue nA+nB+1 limbs
+# (marge de sécurité) puis on RASE les zéros de tête ; zéro => signe 0.
+# N'utilise que x0-x17 (x18/x19+ réservés à l'appelant).
+fn g5_emit_bigmul($lbl: entier) -> entier {
+  g5_mark($lbl)
+  $lzero = g5_next(1)
+  $lzeroend = g5_next(2)
+  $louter = g5_next(3)
+  $louterend = g5_next(4)
+  $linner = g5_next(5)
+  $linnerend = g5_next(6)
+  $lcarry = g5_next(7)
+  $lcarryend = g5_next(8)
+  $ltrim = g5_next(9)
+  $ltrimend = g5_next(10)
+  $lzerores = g5_next(11)
+  $lfin = g5_next(12)
+  # Descripteurs et métadonnées
+  g5_emit(g5_masktag(6, 1))       # x6 = descA (gauche)
+  g5_emit(g5_masktag(7, 0))       # x7 = descB (droit)
+  g5_emit(ldroff(8, 6, 8))        # x8 = signeA
+  g5_emit(ldroff(9, 7, 8))        # x9 = signeB
+  g5_emit(eorr(10, 8, 9))         # x10 = signeR = signeA ^ signeB
+  g5_emit(ldroff(11, 6, 16))      # x11 = nA
+  g5_emit(ldroff(12, 7, 16))      # x12 = nB
+  g5_emit(addr(13, 11, 12))       # x13 = nA + nB
+  g5_emit(addi(13, 13, 1))        # x13 = nA + nB + 1 (limbes alloués)
+  # Alloue le descripteur résultat : 24 + 8*(nA+nB+1)
+  g5_emit(movz(2, 8))
+  g5_emit(mulr(0, 13, 2))         # x0 = 8*(nA+nB+1)
+  g5_emit(addi(0, 0, 24))
+  g5_alloc_inline()               # x0 = descripteur brut
+  g5_emit(orrr(14, 31, 0))        # x14 = descR
+  # En-tête : tag=3, signe=signeR, nlimbs=nA+nB+1 (temporaire, rasé ensuite)
+  g5_emit(movz(2, 3)); g5_emit(stroff(2, 14, 0))
+  g5_emit(stroff(10, 14, 8))
+  g5_emit(stroff(13, 14, 16))
+  # Zone de zéro : descR+24 .. descR+24+8*(nA+nB+1)
+  g5_emit(addi(3, 14, 24))        # x3 = &res[0]
+  g5_emit(movz(4, 0))             # x4 = 0
+  g5_emit(movz(5, 0))             # x5 = index
+  g5_mark($lzero)
+  g5_emit(cmpr(5, 13)); g5_branch(110, $lzeroend)
+  g5_emit(stroff(4, 3, 0))
+  g5_emit(addi(3, 3, 8)); g5_emit(addi(5, 5, 1))
+  g5_branch(0, $lzero)
+  g5_mark($lzeroend)
+  # BASE = 10^9 dans x8 (signeA/libéré)
+  g5_load(8, 1000000000)
+  # Boucle externe : i = 0..nA-1
+  g5_emit(addi(1, 6, 24))         # x1 = &A[0]
+  g5_emit(movz(5, 0))             # x5 = i = 0
+  g5_mark($louter)
+  g5_emit(cmpr(5, 11)); g5_branch(110, $louterend)
+  g5_emit(movz(15, 0))            # x15 = report = 0
+  g5_emit(ldroff(4, 1, 0))        # x4 = A[i]
+  # x3 = &res[i] = descR + 24 + 8*i
+  g5_emit(addi(3, 14, 24))
+  g5_emit(movz(2, 8)); g5_emit(mulr(2, 2, 5)); g5_emit(addr(3, 3, 2))
+  # x2 = &B[0]
+  g5_emit(addi(2, 7, 24))
+  g5_emit(movz(16, 0))            # x16 = j = 0
+  # Boucle interne : j = 0..nB-1
+  g5_mark($linner)
+  g5_emit(cmpr(16, 12)); g5_branch(110, $linnerend)
+  g5_emit(ldroff(17, 2, 0))       # x17 = B[j]
+  g5_emit(ldroff(0, 3, 0))        # x0 = res[p]
+  g5_emit(mulr(13, 4, 17))        # x13 = A[i]*B[j]
+  g5_emit(addr(13, 13, 15))       # x13 += report
+  g5_emit(addr(0, 0, 13))         # x0 = res[p] + A[i]*B[j] + report = courant
+  g5_emit(udivr(17, 0, 8))        # x17 = courant / BASE = nouveau report
+  g5_emit(msubr(13, 17, 8, 0))    # x13 = courant - report*BASE = courant mod BASE
+  g5_emit(stroff(13, 3, 0))       # res[p] = courant mod BASE
+  g5_emit(orrr(15, 31, 17))       # report = nouveau report
+  g5_emit(addi(2, 2, 8)); g5_emit(addi(3, 3, 8)); g5_emit(addi(16, 16, 1))
+  g5_branch(0, $linner)
+  g5_mark($linnerend)
+  # Propagation du report (x3 pointe après la dernière écriture interne)
+  g5_mark($lcarry)
+  g5_emit(cmpi(15, 0)); g5_branch(100, $lcarryend)
+  g5_emit(ldroff(13, 3, 0))
+  g5_emit(addr(0, 13, 15))
+  g5_emit(udivr(17, 0, 8))
+  g5_emit(msubr(13, 17, 8, 0))
+  g5_emit(stroff(13, 3, 0))
+  g5_emit(orrr(15, 31, 17))
+  g5_emit(addi(3, 3, 8))
+  g5_branch(0, $lcarry)
+  g5_mark($lcarryend)
+  g5_emit(addi(1, 1, 8)); g5_emit(addi(5, 5, 1))
+  g5_branch(0, $louter)
+  g5_mark($louterend)
+  # Rase les zéros de tête : tant que nlimbs > 1 et limb[nlimbs-1] == 0
+  g5_emit(ldroff(13, 14, 16))     # x13 = nlimbs
+  g5_mark($ltrim)
+  g5_emit(cmpi(13, 1)); g5_branch(100, $ltrimend)
+  g5_emit(movz(2, 8)); g5_emit(mulr(2, 13, 2)); g5_emit(subi(2, 2, 8))
+  g5_emit(addr(2, 14, 2)); g5_emit(addi(2, 2, 24))
+  g5_emit(ldroff(3, 2, 0))
+  g5_emit(cmpi(3, 0)); g5_branch(101, $ltrimend)
+  g5_emit(subi(13, 13, 1))
+  g5_branch(0, $ltrim)
+  g5_mark($ltrimend)
+  g5_emit(stroff(13, 14, 16))     # nlimbs rasé
+  # Zéro => signe 0
+  g5_mark($lzerores)
+  g5_emit(cmpi(13, 1)); g5_branch(110, $lfin)
+  g5_emit(ldroff(3, 14, 24))
+  g5_emit(cmpi(3, 0)); g5_branch(100, $lfin)
+  g5_emit(movz(2, 0)); g5_emit(stroff(2, 14, 8))
+  g5_mark($lfin)
+  g5_emit(orrr(0, 31, 14))
+  g5_emit(g5_tag1(0, 0)); g5_emit(g5_tag2(0, 0))
+  g5_emit(RET_I())
+  retour 0
+}
+
+# G5-Chbig : chaîne(grand entier) — conversion d'un descripteur tag 3 en
+# chaîne décimale. ABI : x0 = descripteur tag 3 ; retour x0 = chaîne tag 1.
+# Algorithme : pour chaque limb (du plus significatif au moins significatif),
+# écrire 9 chiffres (zéros de tête inclus) en revenant vers le bas d'un tampon
+# ALLOUÉ SUR LE TAS (9*nlimbs + 1 octets + en-tête 16). Les zéros de tête sont
+# retirés ; le limb de poids fort est traité en premier pour l'alignement.
+# Le signe '-' est préfixé si signe < 0 et le nombre est non nul.
+# N'utilise que x0-x17 (g5_alloc_inline clobbre x0,x1,x2,x9).
+fn g5_emit_chbig($lbl: entier) -> entier {
+  g5_mark($lbl)
+  $lall = g5_next(1)
+  $lalloc = g5_next(2)
+  $lzero = g5_next(3)
+  $lzeroend = g5_next(4)
+  $ldig = g5_next(5)
+  $ldigend = g5_next(6)
+  $lpad = g5_next(7)
+  $lpadend = g5_next(8)
+  $lstrip = g5_next(9)
+  $lstripend = g5_next(10)
+  $lsign = g5_next(11)
+  $lfin = g5_next(12)
+  $lfin2 = g5_next(13)
+  # x9 = descripteur, x10 = signe, x11 = nlimbs
+  g5_emit(g5_masktag(9, 0))
+  g5_emit(ldroff(10, 9, 8))        # x10 = signe
+  g5_emit(ldroff(11, 9, 16))       # x11 = nlimbs
+  # Cas zéro : nlimbs == 1 et limb[0] == 0 -> "0"
+  g5_mark($lzero)
+  g5_emit(cmpi(11, 1)); g5_branch(110, $lzeroend)
+  g5_emit(ldroff(2, 9, 24))
+  g5_emit(cmpi(2, 0)); g5_branch(101, $lzeroend)
+  # zéro : alloue 17 octets (en-tête 16 + 1 chiffre), tag=1, len=1, '0'
+  g5_emit(movz(0, 17))
+  g5_alloc_inline()
+  g5_emit(movz(2, 1)); g5_emit(stroff(2, 0, 0))
+  g5_emit(movz(2, 1)); g5_emit(stroff(2, 0, 8))
+  g5_emit(movz(2, 48)); g5_emit(strbio(2, 0, 16))
+  g5_emit(g5_tag1(0, 0))
+  g5_emit(RET_I())
+  g5_mark($lzeroend)
+  # Alloue 16 + 9*nlimbs + 1 octets (marge +1 pour le signe)
+  g5_mark($lall)
+  g5_emit(movz(2, 9)); g5_emit(mulr(0, 11, 2))   # x0 = 9*nlimbs
+  g5_emit(addi(0, 0, 17))                         # + en-tête 16 + signe 1
+  g5_alloc_inline()                               # x0 = bloc brut
+  g5_emit(orrr(12, 31, 0))                        # x12 = bloc
+  # x13 = fin du tampon de chiffres = bloc + 16 + 9*nlimbs (on écrit en
+  # revenant vers le bas depuis la fin des chiffres)
+  g5_emit(movz(2, 9)); g5_emit(mulr(2, 11, 2))
+  g5_emit(addr(13, 12, 2)); g5_emit(addi(13, 13, 16))
+  # x14 = pointeur de lecture des limbs = desc + 24 (limb[0] = poids faible)
+  g5_emit(addi(14, 9, 24))
+  # x15 = index du limb courant (commence au PLUS significatif : nlimbs-1)
+  g5_emit(subi(15, 11, 1))
+  g5_emit(movz(16, 0))                           # x16 = compteur de limbs restants
+  g5_emit(orrr(16, 31, 11))
+  # Boucle sur les limbs, du plus significatif au moins significatif
+  g5_mark($ldig)
+  g5_emit(cmpi(16, 0)); g5_branch(100, $ldigend)
+  # x2 = limb[x15] (x15 décrémente : du plus significatif au moins)
+  g5_emit(movz(2, 8)); g5_emit(mulr(2, 15, 2)); g5_emit(addr(2, 9, 2))
+  g5_emit(addi(2, 2, 24)); g5_emit(ldroff(2, 2, 0))   # x2 = limb[x15]
+  # Écrire 9 chiffres de x2 (poids fort d'abord) en revenant vers x13--
+  g5_emit(movz(6, 9))                           # x6 = 9 chiffres
+  g5_mark($lpad)
+  g5_emit(movz(3, 10)); g5_emit(udivr(4, 2, 3)); g5_emit(msubr(5, 4, 3, 2))
+  g5_emit(addi(5, 5, 48)); g5_emit(subi(13, 13, 1)); g5_emit(strbio(5, 13, 0))
+  g5_emit(orrr(2, 31, 4)); g5_emit(subi(6, 6, 1))
+  g5_emit(cmpi(6, 0)); g5_branch(101, $lpad)
+  g5_emit(subi(15, 15, 1)); g5_emit(subi(16, 16, 1))
+  g5_branch(0, $ldig)
+  g5_mark($ldigend)
+  # Retirer les zéros de tête (x13 pointe au premier chiffre non nul)
+  g5_mark($lstrip)
+  g5_emit(cmpr(13, 12)); g5_branch(110, $lstripend)   # x13 <= bloc+16 : tout des zéros
+  g5_emit(ldrbio(3, 13, 0)); g5_emit(cmpi(3, 48)); g5_branch(101, $lstripend)
+  g5_emit(addi(13, 13, 1)); g5_branch(0, $lstrip)
+  g5_mark($lstripend)
+  # Si le nombre est nul (tous zéros) -> déjà géré plus haut ; sinon signe.
+  # Longueur des chiffres = (bloc+16+9*nlimbs) - x13
+  g5_emit(movz(2, 9)); g5_emit(mulr(2, 11, 2)); g5_emit(addi(2, 12, 2)); g5_emit(addi(2, 2, 16))
+  g5_emit(subr(7, 2, 13))                       # x7 = nb chiffres
+  # x10 = signe (relire : x10 intact) ; si signe < 0 et nb chiffres > 0 -> '-'
+  g5_emit(ldroff(10, 9, 8))
+  g5_emit(cmpi(10, 0)); g5_branch(100, $lsign)
+  g5_emit(movz(2, 45)); g5_emit(subi(13, 13, 1)); g5_emit(strbio(2, 13, 0))
+  g5_emit(addi(7, 7, 1))
+  g5_mark($lsign)
+  # x7 = longueur totale ; alloue le descripteur chaîne : 16 + x7
+  g5_emit(addi(0, 7, 16))
+  g5_alloc_inline()
+  g5_emit(orrr(8, 31, 0))                        # x8 = descripteur
+  g5_emit(movz(2, 1)); g5_emit(stroff(2, 8, 0))  # tag = 1
+  g5_emit(stroff(7, 8, 8))                       # longueur
+  # Copie les octets de x13..fin vers desc+16
+  g5_emit(addi(6, 8, 16))                        # x6 = dest
+  g5_emit(movz(5, 0))                            # x5 = index
+  g5_mark($lfin)
+  g5_emit(cmpr(5, 7)); g5_branch(110, $lfin2)
+  g5_emit(ldrbio(3, 13, 5)); g5_emit(strbr(3, 6, 5))
+  g5_emit(addi(13, 13, 1)); g5_emit(addi(5, 5, 1))
+  g5_branch(0, $lfin)
+  g5_mark($lfin2)
+  g5_emit(g5_tag1(0, 8))
+  g5_emit(RET_I())
+  retour 0
+}
+
 fn g5_emit_car($lbl: entier) -> entier {
   g5_mark($lbl)
   g5_emit(g5_asr3(10, 0))      # x10 = point de code brut
@@ -18260,12 +18498,14 @@ fn g5_emit_cat($lbl: entier) -> entier {
 fn g5_emit_ch($lbl: entier) -> entier {
   g5_mark($lbl)
   $lconv = g5_next(1)
+  $lchbig = g5_next(2)
   si ($g5_run_aot == 1) {
-    # AOT-RUN : chaîne() d'une LISTE ou d'un GRAND ENTIER n'est pas couverte
-    # par cette routine -> repli (l'interpréteur sait le faire).
+    # AOT-RUN : chaîne() d'une LISTE n'est pas couverte -> repli (l'inter-
+    # préteur sait le faire). Un GRAND ENTIER (tag 3) est converti nativement
+    # par $g5_chbigl (conversion multi-limbes sur le tas).
     g5_emit(g5_tagbits(2, 0))
     g5_emit(cmpi(2, 2)); g5_branch(100, $g5_replil)
-    g5_emit(cmpi(2, 3)); g5_branch(100, $g5_replil)
+    g5_emit(cmpi(2, 3)); g5_branch(100, $lchbig)
   }
   # ABI unique : le tag (bits bas) décide du comportement.
   g5_emit(g5_tagbits(2, 0))
@@ -18363,6 +18603,9 @@ fn g5_emit_ch($lbl: entier) -> entier {
   g5_mark($lcp1)
   g5_emit(g5_tag1(0, 5))          # orr x0,x5,#1
   g5_emit(RET_I())
+  # Voie GRAND ENTIER (tag 3) : conversion native multi-limbes.
+  g5_mark($lchbig)
+  g5_branch(1, $g5_chbigl)
   retour 0
 }
 
@@ -20610,28 +20853,43 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       # dès que a*b était négatif : -4 devenait (2^61-32)>>3 = 2^58-4.
       } sinon si ($op == "*") {
         si ($g5_run_aot == 1) {
-          # AOT-RUN : produit EXACT ou repli. Un opérande multi-limbes n'est
-          # pas émis (pas de bigmul) ; le produit i64 est vérifié (SMULH) et
-          # sa plage (|n| <= 2^60-1) avant de le ré-étiqueter.
-          g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 3)); g5_branch(100, $g5_replil)
-          g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 3)); g5_branch(100, $g5_replil)
-          g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
-          g5_emit(mulr(2, 1, 0)); g5_emit(smulh(3, 1, 0))
+          # AOT-RUN : produit EXACT en deux voies. (1) Voie 64 bits : produit
+          # i64 vérifié (SMULH) et sa plage (|n| <= 2^60-1). (2) Voie bigmul :
+          # au moins un opérande multi-limbes (tag 3) OU débordement de la
+          # voie 64 bits -> promotion des DEUX opérandes (g5_RL[39]) puis
+          # multiplication multi-limbes base 10^9 ($g5_bigmull). Les opérandes
+          # TAGUÉS d'origine sont sauvegardés en x12/x13 (la voie 64 bits les
+          # détage avant le test de débordement).
+          g5_emit(orrr(12, 31, 1)); g5_emit(orrr(13, 31, 0))   # x12=gauche, x13=droit (tagués)
           $lok = g5_next(1)
           $lhz = g5_next(2)
+          $lfin = g5_next(3)
+          $lbig2 = g5_next(4)
+          g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbig2)
+          g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbig2)
+          g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
+          g5_emit(mulr(2, 1, 0)); g5_emit(smulh(3, 1, 0))
           g5_emit(movz(4, 1)); g5_emit(subr(4, 31, 4))      # x4 = -1
           g5_emit(cmpr(3, 4)); g5_branch(100, $lhz)          # haut == -1 ?
-          g5_emit(cmpi(3, 0)); g5_branch(101, $g5_replil)    # haut != 0 -> débordement
+          g5_emit(cmpi(3, 0)); g5_branch(101, $lbig2)        # haut != 0 -> bigmul
           g5_emit(cmpi(2, 0)); g5_branch(110, $lok)          # haut=0, bas>=0 -> ok
-          g5_branch(0, $g5_replil)
+          g5_branch(0, $lbig2)
           g5_mark($lhz)
           g5_emit(cmpi(2, 0)); g5_branch(111, $lok)          # haut=-1, bas<0 -> ok
-          g5_branch(0, $g5_replil)
+          g5_branch(0, $lbig2)
           g5_mark($lok)
           g5_load(5, 1152921504606846975)
-          g5_emit(cmpr(2, 5)); g5_branch(112, $g5_replil)
-          g5_emit(subr(5, 31, 5)); g5_emit(cmpr(2, 5)); g5_branch(111, $g5_replil)
-          g5_emit(g5_lsl3(0, 2))
+          g5_emit(cmpr(2, 5)); g5_branch(112, $lbig2)        # bas > limite -> bigmul
+          g5_emit(subr(5, 31, 5)); g5_emit(cmpr(2, 5)); g5_branch(111, $lbig2)
+          g5_emit(g5_lsl3(0, 2))                             # ok : ré-étiquette
+          g5_branch(0, $lfin)
+          g5_mark($lbig2)
+          # Voie bigmul : x12 = gauche tagué, x13 = droit tagué (d'origine).
+          g5_emit(orrr(0, 31, 13)); g5_branch(1, $g5_RL[39]); g5_emit(orrr(13, 31, 0))
+          g5_emit(orrr(0, 31, 12)); g5_branch(1, $g5_RL[39]); g5_emit(orrr(12, 31, 0))
+          g5_emit(orrr(0, 31, 13)); g5_emit(orrr(1, 31, 12))
+          g5_branch(1, $g5_bigmull)
+          g5_mark($lfin)
         } sinon { g5_emit(mulr(0, 1, 0)); g5_emit(g5_asr3(0, 0)) }
       } sinon si ($op == "/" ou $op == "//" ou $op == "div") {
         g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
@@ -22114,6 +22372,8 @@ g5_emit_bigpromote($g5_bigprol)
 g5_emit_bigadd($g5_bigaddl)
 g5_emit_bigneg($g5_bignegl)
 g5_emit_bigcmp($g5_bigcmpl)
+g5_emit_bigmul($g5_bigmull)
+g5_emit_chbig($g5_chbigl)
 g5_emit_strcmp($g5_strcmpl)
 g5_emit_gc_alloue($g5_gcalloue_l)
 g5_emit_gc_liberer($g5_gcliber_l)
