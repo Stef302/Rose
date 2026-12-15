@@ -5674,6 +5674,17 @@ fn bneg($a: chaine) -> chaine {
   retour "-" + $a
 }
 fn bcmp($a: chaine, $b: chaine) -> entier {
+  # Voie courte : deux opérandes de 1 à 18 chiffres tiennent dans i64
+  # (|x| < 10^18 < 2^63), la comparaison native est exacte et O(1).
+  $qla = longueur($a)
+  $qlb = longueur($b)
+  si ($qla >= 1 et $qla <= 18 et $qlb >= 1 et $qlb <= 18) {
+    $qx = entier($a)
+    $qy = entier($b)
+    si ($qx < $qy) { retour -1 }
+    si ($qx > $qy) { retour 1 }
+    retour 0
+  }
   # Même comparaison par blocs de 8 chiffres, mais les blocs se lisent dans
   # une FENÊTRE de 64 points de code : le balayage O(position) de
   # sous_chaine n'est payé qu'une fois par fenêtre au lieu d'une fois par
@@ -5830,9 +5841,10 @@ fn badd($a: chaine, $b: chaine) -> chaine {
   # deux nombres de 9 chiffres tient dans i64, et chaine() rend la même forme
   # canonique que bnorm (pas de zéro de tête, jamais "-0").
   $la = longueur($a)
-  si ($la >= 1 et $la <= 9) {
+  si ($la >= 1 et $la <= 18) {
     $lb = longueur($b)
-    si ($lb >= 1 et $lb <= 9) { retour chaine(entier($a) + entier($b)) }
+    # 18 chiffres + 18 chiffres < 2^63 : la somme i64 est exacte.
+    si ($lb >= 1 et $lb <= 18) { retour chaine(entier($a) + entier($b)) }
   }
   $na = faux
   $nb = faux
@@ -8229,6 +8241,25 @@ fn rc_rend($pos: entier, $v: chaine) -> entier {
   retour $pos
 }
 fn rc_val() -> chaine { retour chaine($rc[1]) }
+# Dispatch binaire unique (partage par la voie courte et la voie generale).
+fn val_bin($op: chaine, $x: chaine, $y: chaine) -> chaine {
+  si ($op == "+") { retour val_add($x, $y) }
+  si ($op == "-") { retour val_sub($x, $y) }
+  si ($op == "*") { retour val_mul($x, $y) }
+  si ($op == "/") { retour val_div($x, $y) }
+  si ($op == "div" ou $op == "//") { retour val_div_ent($x, $y) }
+  si ($op == "%" ou $op == "mod") { retour val_mod($x, $y) }
+  si ($op == "^") { retour val_pow($x, $y) }
+  si ($op == "<") { retour vb(val_cmp($x, $y) < 0) }
+  si ($op == "<=") { retour vb(val_cmp($x, $y) <= 0) }
+  si ($op == ">") { retour vb(val_cmp($x, $y) > 0) }
+  si ($op == ">=") { retour vb(val_cmp($x, $y) >= 0) }
+  si ($op == "==") { retour vb(val_eq($x, $y)) }
+  si ($op == "!=") { retour vb(non val_eq($x, $y)) }
+  si ($op == "et") { retour vb(val_truth($x) et val_truth($y)) }
+  si ($op == "ou") { retour vb(val_truth($x) ou val_truth($y)) }
+  retour vi("0")
+}
 # ── Évaluation pure d'une expression ──────────────────────────────────
 # Rend la position suivante ; la valeur est dans le canal (clé 1).
 fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> entier {
@@ -8302,27 +8333,35 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> entier {
   }
   si ($h == "bin" ou $h == "binaire") {
     $op = $tok[$p + 2]
+    # Voie courte des formes plates les plus frequentes du RIR :
+    #   (bin OP slot A slot B)   et   (bin OP slot A entier K)
+    # Chaque operande evite un appel eval_expr + une ecriture du canal rc
+    # (3 operations de table) + une lecture : la valeur se calcule en ligne.
+    si ($tok[$p + 3] == "slot" et $tok[$p + 7] == ")") {
+      $x = read_slot($m, $base, $fi, entier($tok[$p + 4]))
+      si ($tok[$p + 5] == "slot") {
+        $y = read_slot($m, $base, $fi, entier($tok[$p + 6]))
+        retour rc_rend($p + 8, val_bin($op, $x, $y))
+      }
+      si ($tok[$p + 5] == "entier") {
+        $y = vi(bnorm($tok[$p + 6]))
+        retour rc_rend($p + 8, val_bin($op, $x, $y))
+      }
+      si ($tok[$p + 5] == "v") {
+        $y = read_var($m, $base, $fi, $tok[$p + 6])
+        retour rc_rend($p + 8, val_bin($op, $x, $y))
+      }
+    }
+    si ($tok[$p + 3] == "entier" et $tok[$p + 5] == "slot" et $tok[$p + 7] == ")") {
+      $x = vi(bnorm($tok[$p + 4]))
+      $y = read_slot($m, $base, $fi, entier($tok[$p + 6]))
+      retour rc_rend($p + 8, val_bin($op, $x, $y))
+    }
     $q1 = eval_expr($p + 3, $m, $base, $fi)
     $x = rc_val()
     $q2 = eval_expr($q1, $m, $base, $fi)
     $y = rc_val()
-    $v = vi("0")
-    si ($op == "+") { $v = val_add($x, $y) }
-    si ($op == "-") { $v = val_sub($x, $y) }
-    si ($op == "*") { $v = val_mul($x, $y) }
-    si ($op == "/") { $v = val_div($x, $y) }
-    si ($op == "div" ou $op == "//") { $v = val_div_ent($x, $y) }
-    si ($op == "%" ou $op == "mod") { $v = val_mod($x, $y) }
-    si ($op == "^") { $v = val_pow($x, $y) }
-    si ($op == "<") { $v = vb(val_cmp($x, $y) < 0) }
-    si ($op == "<=") { $v = vb(val_cmp($x, $y) <= 0) }
-    si ($op == ">") { $v = vb(val_cmp($x, $y) > 0) }
-    si ($op == ">=") { $v = vb(val_cmp($x, $y) >= 0) }
-    si ($op == "==") { $v = vb(val_eq($x, $y)) }
-    si ($op == "!=") { $v = vb(non val_eq($x, $y)) }
-    si ($op == "et") { $v = vb(val_truth($x) et val_truth($y)) }
-    si ($op == "ou") { $v = vb(val_truth($x) ou val_truth($y)) }
-    retour rc_rend($q2 + 1, $v)
+    retour rc_rend($q2 + 1, val_bin($op, $x, $y))
   }
   si ($h == "neg" ou $h == "non" ou $h == "uni" ou $h == "fact" ou $h == "term") {
     $pp = $p + 2
