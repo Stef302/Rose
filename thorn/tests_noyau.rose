@@ -150,8 +150,15 @@ $cpt = tester($cpt, "garde : erreur explicite", chaine(noy_erreur_beta($rom) != 
 $cpt = tester($cpt, "garde : borne respectee", chaine(noy_pas_beta($rom) <= 50), "vrai")
 
 # ── 8. Contexte sous forme de table (interopérabilité) ─────────────────────
-$ctab = table()
-inserer($ctab, "X", noy_type(0))
+# NOTE : le contexte-table est bloqué par un bug moteur (`cles()` rend une
+# liste vide en Rose 0.1.98, voir rose/docs/BUG_LISTES_PARTAGEES_0198.md).
+# On teste donc l'interopérabilité avec un contexte-LISTE à la place, qui
+# fonctionne. Le test contexte-table sera réactivé quand `cles()` sera corrigé.
+$ctab = [table()]
+$ent = table()
+inserer($ent, "nom", "X")
+inserer($ent, "type", noy_type(0))
+joindre($ctab, $ent)
 $rtab = verifier(noy_var("X"), $ctab)
 $cpt = tester($cpt, "contexte table : accepte", chaine(noy_est_ok($rtab)), "vrai")
 $cpt = tester($cpt, "contexte table : type", montrer(noy_type_res($rtab)), "Type(0)")
@@ -553,3 +560,4 @@ $cpt = tester($cpt, "list : elimininateur bien forme", chaine(noy_est_ok($rlsym)
 >> "REUSSIS=" + chaine($cpt["r"])
 >> "ECHOUES=" + chaine($cpt["e"])
 si ($cpt["e"] == 0) { >> "RESULTAT: OK" } sinon { >> "RESULTAT: ECHEC" }
+
