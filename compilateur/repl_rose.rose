@@ -22,6 +22,9 @@
 #   `rose console < script.txt`.
 # ═══════════════════════════════════════════════════════════════════════
 
+# Menus animés (affiche d'aide de la console) : Rose pur, sans horloge.
+importer "jardins/menus.rose"
+
 # ─── BEGIN REP_VALUE_ENGINE ────────────────────────────────────────────
 fn rep_vtag($v: chaine) -> chaine { retour sous_chaine($v, 0, 1) }
 fn rep_vpay($v: chaine) -> chaine {
@@ -749,7 +752,12 @@ tant_que ($rep_ii < longueur($rep_lignes) et non $rep_stop) {
           $rep_out = $rep_out + "rose: :methode attend jit, aot ou interprete (reçu : " + $rep_arg + ")\n"
         }
       } sinon si ($rep_c == ":aide" ou $rep_c == ":help" ou $rep_c == ":h" ou $rep_c == ":?") {
-        $rep_out = $rep_out + $rep_aide + "\n"
+        # Menu animé des rubriques (image stable t=2) puis les commandes de
+        # la console, qui n'existent que dans le REPL.
+        $rep_menu = mn_rendu_menu(mn_items_aide(), 1, 2,
+                                  "R O S E   ·   A I D E",
+                                  "console · choisissez une rubrique", 80, 24)
+        $rep_out = $rep_out + mn_join_lignes($rep_menu) + "\n" + $rep_aide + "\n"
       } sinon si ($rep_c == ":show" ou $rep_c == ":code") {
         si (longueur($rep_buffer) <= 1) {
           $rep_out = $rep_out + "(buffer vide)\n"
