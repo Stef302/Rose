@@ -6260,22 +6260,6 @@ fn lst_new_id() -> chaine {
   retour chaine(longueur($lst_seq) - 1)
 }
 fn lst_empty() -> chaine { retour "l:0#" + lst_new_id() + "|" }
-# Extrait l'identifiant d'une liste (entre # et |). Rend "" si pas d'id.
-fn lst_id($l: chaine) -> chaine {
-  $p = vpay($l)
-  $n = longueur($p)
-  $i = 0
-  # Sauter les chiffres du compte
-  tant_que ($i < $n et ordre($p[$i]) >= 48 et ordre($p[$i]) <= 57) { $i = $i + 1 }
-  # Si on est sur #, extraire jusqu'à |
-  si ($i < $n et ordre($p[$i]) == 35) {
-    $i = $i + 1
-    $debut = $i
-    tant_que ($i < $n et ordre($p[$i]) != 124) { $i = $i + 1 }
-    retour sous_chaine($p, $debut, $i)
-  }
-  retour ""
-}
 fn body_off($p: chaine) -> entier {
   # $p est le PAYLOAD, déjà sans l'étiquette « l: »/« t: » (voir vpay) :
   # préfixe « <n>[#<id>]| » — les chiffres du compte, un id optionnel, puis
@@ -9672,14 +9656,9 @@ fn exec_fn($m0: table, $base: entier, $fi: entier) -> liste<chaine> {
         si ($mut) {
           $m = write_var($m, $base, $fi, $mvar, $vv)
           si (vtag($old) == "l") {
-            # Propager la mutation aux ALIAS (même identifiant de liste),
-            # PAS aux listes qui ont le même contenu mais un id différent.
-            $old_id = lst_id($old)
             $z = 1
             tant_que ($z < mem_sp($m)) {
-              si (vtag($m[$z]) == "l" et $old_id != "" et lst_id($m[$z]) == $old_id) {
-                $m = mem_set($m, $z, $vv)
-              }
+              si ($m[$z] == $old) { $m = mem_set($m, $z, $vv) }
               $z = $z + 1
             }
           }
