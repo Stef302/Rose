@@ -63,7 +63,14 @@ def arbre_ressources(ressources, rva_rsrc):
     def ecrire_dir(noeuds):
         debut = len(sortie)
         sortie.extend(b"\0" * (16 + 8 * len(noeuds)))
-        struct.pack_into("<IIHHHH", sortie, debut, 0, 0, 0, 0, len(noeuds), 0)
+        # IMAGE_RESOURCE_DIRECTORY : Characteristics(4), TimeDateStamp(4),
+        # MajorVersion(2), MinorVersion(2), NumberOfNamedEntries(2),
+        # NumberOfIdEntries(2). Toutes nos cles sont des IDs numeriques
+        # (RT_ICON=3, RT_GROUP_ICON=14, identifiants 1..n, langue 1033) :
+        # NumberOfNamedEntries doit valoir 0 et NumberOfIdEntries = len.
+        # (Inverser ces deux champs fait lire du CODE a la place des
+        # ressources : « Cette application ne peut pas s'executer ».)
+        struct.pack_into("<IIHHHH", sortie, debut, 0, 0, 0, 0, 0, len(noeuds))
         for k, cle in enumerate(sorted(noeuds)):
             valeur = noeuds[cle]
             entree = debut + 16 + 8 * k
@@ -77,7 +84,9 @@ def arbre_ressources(ressources, rva_rsrc):
     def ecrire_langues(langues):
         debut = len(sortie)
         sortie.extend(b"\0" * (16 + 8 * len(langues)))
-        struct.pack_into("<IIHHHH", sortie, debut, 0, 0, 0, 0, len(langues), 0)
+        # Voir ecrire_dir : cles = IDs de langue (1033), donc 0 nomme,
+        # len(noeuds) dans NumberOfIdEntries.
+        struct.pack_into("<IIHHHH", sortie, debut, 0, 0, 0, 0, 0, len(langues))
         for k, (langue, octets) in enumerate(sorted(langues)):
             entree = debut + 16 + 8 * k
             struct.pack_into("<II", sortie, entree, langue, 0)  # patché après
