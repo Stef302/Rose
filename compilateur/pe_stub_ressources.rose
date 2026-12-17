@@ -2170,15 +2170,23 @@ fn vue0() -> entier {
   ptext($ui_v_corps[1], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
   # Installation déjà présente : sa version, dans la bande de statut
   # (vert = coherente, rouge = marqueur present mais fichiers differents).
-  $sd = drydebut()
-  $m = mdebut(); ptext($ui_ver_inst_txt, $ui_r_statut, 2064, $ui_C_VERT, $ui_f_petit); $lg = mfin($m)
-  $m = mdebut(); ptext($ui_ver_inst_txt, $ui_r_statut, 2064, $ui_C_ROUGE, $ui_f_petit); $lr = mfin($m)
-  $m = mdebut(); cmovld(0, $ui_installe); ccmp32(0, 2); $lt = mfin($m)
-  dryfin($sd)
-  cmovld(0, $ui_installe); ccmp32(0, 1); cjne32($lg + $lt)
+  # SANS mesure imbriquee : blocs pre-emis a sauts fixes de 5 octets, sinon
+  # mc_debut/mc_fin (qui mesurent vue0 pour le dispatch) compterait mal.
+  $p_v0vert = clen(); csubrsp(56)
   ptext($ui_ver_inst_txt, $ui_r_statut, 2064, $ui_C_VERT, $ui_f_petit)
-  cmovld(0, $ui_installe); ccmp32(0, 2); cjne32($lr)
+  caddrsp(56); cret()
+  $p_v0rouge = clen(); csubrsp(56)
   ptext($ui_ver_inst_txt, $ui_r_statut, 2064, $ui_C_ROUGE, $ui_f_petit)
+  caddrsp(56); cret()
+  $p_v0test = clen(); csubrsp(56)
+  cmovld(0, $ui_installe); ccmp32(0, 1)
+  cjne32(5)
+  cappelvers($p_v0vert)
+  cmovld(0, $ui_installe); ccmp32(0, 2)
+  cjne32(5)
+  cappelvers($p_v0rouge)
+  caddrsp(56); cret()
+  cappelvers($p_v0test)
   ptext($ui_v_note[1], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
   ptext($ui_v_lb1[1], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
   ptext($ui_v_lb2[1], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
@@ -2204,9 +2212,10 @@ fn vue1() -> entier {
 # release viennent de GitHub) ; à défaut, la note statique de la vue.
 fn note_desc() -> entier {
   # st_vsel borne : une fiche hors liste ferait lire des pointeurs arbitraires.
-  $m_b = mdebut(); cmovimm32(0, 0); cmovst($st_vsel, 0); $l_b = mfin($m_b)
+  # SANS mesure imbriquee (vue2 est mesurée par mc_debut pour le dispatch) :
+  # le bloc de remise a 0 est court et a une longueur fixe, donc saut fixe.
   cmovld(0, $st_vsel); cmovld(1, $st_nvers); ccmprr(0, 1)
-  cjb32($l_b)
+  cjb32(12)
   cmovimm32(0, 0); cmovst($st_vsel, 0)
   cmovld(0, $st_vsel); cimul32(0, $REC_VERS)
   cmovld(1, $ui_vers_ptr); caddrr(0, 1); cmovst($ui_fiche, 0)
@@ -2356,9 +2365,9 @@ fn vue4() -> entier {
 # $st_vue et saute le bloc s'il ne correspond pas (puis saute la suite s'il
 # correspond).
 fn paint_vues() -> entier {
-  # Longueurs EXACTES par comptage (voir mc_debut/mc_fin) : la soustraction
-  # des longueurs de sonde se trompait d'un bloc sur la vue OPTIONS, et le
-  # saut atterrissait dans la vue suivante (textes superposés).
+  # Dispatch : chaque vue est mesurée par comptage, le test saute son bloc
+  # avec cjne32($lN). Le vérificateur de sauts (verif_saut) garantit que le
+  # rel32 pointe exactement après le bloc.
   $sdv = isdry()
   $p = mc_debut(); vue0(); $l0 = mc_fin($p, $sdv)
   $p = mc_debut(); vue1(); $l1 = mc_fin($p, $sdv)
@@ -2366,9 +2375,6 @@ fn paint_vues() -> entier {
   $p = mc_debut(); vue3(); $l3 = mc_fin($p, $sdv)
   $p = mc_debut(); vue4(); $l4 = mc_fin($p, $sdv)
   trace($ui_tr_pvmes)
-  # Chaque test NE SAUTE QUE son bloc : après un bloc exécuté, les tests
-  # suivants échouent forcément (une seule vue), donc aucun saut de fin
-  # n'est nécessaire et aucun décalage n'est à calculer.
   cmovld(0, $st_vue); ccmp32(0, 0)
   $vs_p = clen(); cjne32($l0)
   vue0()
@@ -3129,6 +3135,16 @@ $ui_tr_dlfin = dstrw("TRACE dl fin")
 # Sondes de localisation : peinture de la vue 1 (2e page)
 $ui_tr_pvmes = dstrw("TRACE pv mesures ok")
 $ui_tr_pvdis = dstrw("TRACE pv dispatch ok")
+$ui_tr_pv0 = dstrw("TRACE pv0")
+$ui_tr_pv1 = dstrw("TRACE pv1")
+$ui_tr_pv2 = dstrw("TRACE pv2")
+$ui_tr_pv3 = dstrw("TRACE pv3")
+$ui_tr_pv4 = dstrw("TRACE pv4")
+$ui_tr_pv0 = dstrw("TRACE pv0")
+$ui_tr_pv1 = dstrw("TRACE pv1")
+$ui_tr_pv2 = dstrw("TRACE pv2")
+$ui_tr_pv3 = dstrw("TRACE pv3")
+$ui_tr_pv4 = dstrw("TRACE pv4")
 $ui_tr_v1a = dstrw("TRACE v1 a")
 $ui_tr_v1b = dstrw("TRACE v1 b")
 $ui_tr_v1c = dstrw("TRACE v1 c")
