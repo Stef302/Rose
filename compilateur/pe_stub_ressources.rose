@@ -1173,6 +1173,12 @@ $ui_cmd = dzero(1024)
 $ui_cmd_a = dstrw("-NoProfile -Command $w=New-Object -ComObject WScript.Shell; foreach($p in @($env:USERPROFILE+'\\Desktop\\Rose.lnk',$env:APPDATA+'\\Microsoft\\Windows\\Start Menu\\Programs\\Rose.lnk')){$s=$w.CreateShortcut($p);$s.TargetPath='")
 $ui_cmd_b = dstrw("\\rose.exe';$s.WorkingDirectory='")
 $ui_cmd_c = dstrw("';$s.Save()}")
+# Ajout du dossier d'installation au PATH utilisateur (HKCU\Environment) via
+# l'API .NET - meme mecanisme PowerShell que les raccourcis, aucun import
+# supplementaire. Le test Contains evite les doublons a chaque relance.
+$ui_cmd_pa = dstrw("-NoProfile -Command $p=[Environment]::GetEnvironmentVariable('Path','User'); if(-not $p.Contains('")
+$ui_cmd_pb = dstrw("')){ [Environment]::SetEnvironmentVariable('Path', $p + ';")
+$ui_cmd_pc = dstrw("', 'User') }")
 $ui_cmd_des = dstrw("-NoProfile -Command Remove-Item -Force -ErrorAction SilentlyContinue ($env:USERPROFILE+'\\Desktop\\Rose.lnk'),($env:APPDATA+'\\Microsoft\\Windows\\Start Menu\\Programs\\Rose.lnk')")
 
 # Étapes du panneau latéral : puce (cercle) + libellé, tous les 44 px.
@@ -1433,6 +1439,15 @@ fn creer_raccourcis() -> entier {
   clea(1, $ui_cmd); clea(2, $ui_cmd_b); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_cmd_c); ccall(18)
+  cxor(1); clea(2, $ui_ps); clea(8, $ui_cmd); cxor(9)
+  cmovstkz(32); cmovstk32(40, 0); ccall(20)
+  # `rose` dans le terminal : ajoute le dossier d'installation au PATH
+  # utilisateur (sans doublon). Les nouveaux terminaux le voient aussitot.
+  clea(1, $ui_cmd); clea(2, $ui_cmd_pa); ccall(29)
+  clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
+  clea(1, $ui_cmd); clea(2, $ui_cmd_pb); ccall(18)
+  clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
+  clea(1, $ui_cmd); clea(2, $ui_cmd_pc); ccall(18)
   cxor(1); clea(2, $ui_ps); clea(8, $ui_cmd); cxor(9)
   cmovstkz(32); cmovstk32(40, 0); ccall(20)
   retour 0
