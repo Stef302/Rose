@@ -2873,16 +2873,12 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   trace($ui_tr_lbup_xy)
   calculer_hover($p1, $p2, $p3, $p4, $p5)
   trace($ui_tr_lbup_hover)
-  # Un clic ne déclenche que si le bouton a été ENFONCÉ sur la même zone :
-  # un relâchement sans enfoncement (clic pendant la copie, second clic d'un
-  # double clic) est ignoré. Les DEUX conditions sont fusionnées en UN seul
-  # drapeau $ok, donc UN seul saut mesuré, IMMÉDIATEMENT adjacent à l'action :
-  # cje32/cjne32(5) saute l'E9 de 5 octets, cjmpfwd32 saute la longueur EXACTE
-  # du bloc réel. (Avant, cjne32($lt+$lr+$lz) oubliait le trace_val du bloc
-  # réel → saut au MILIEU d'une instruction → crash, journal : dernière trace
-  # « lbup mesure ok ».)
-  $ok = 0
-  si ($st_pressed != 0) { si ($st_pressed == $st_hover) { $ok = 1 } }
+  # Un clic ne déclenche que si le bouton a été ENFONCÉ : un relâchement sans
+  # enfoncement (clic pendant la copie, second relâchement d'un double clic)
+  # est ignoré. Lecture en BYTES du slot .data (cmovld) : comparer $st_pressed
+  # directement comparerait l'ADRESSE du slot, jamais sa valeur. Le saut suit
+  # le pattern éprouvé cjne32(5) (saute l'E9) + cjmpfwd32(longueur EXACTE du
+  # bloc réel, mesurée juste au-dessus).
   $sd_a = drydebut()
   $m_a = mdebut()
   cmovimm32(1, 0); cmovst($st_pressed, 1)
@@ -2895,9 +2891,10 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   $l_action = mfin($m_a)
   dryfin($sd_a)
   trace($ui_tr_lbup_mesure)
-  cmovld(0, $ok); ccmp32(0, 0)
-  cjne32(5)                                     # clic valide : saute l'E9
-  cjmpfwd32($l_action)                          # sinon : saute l'action
+  trace_val($ui_tr_zone, $st_pressed)   # LOG : etat du bouton enfonce
+  cmovld(0, $st_pressed); ccmp32(0, 0)
+  cjne32(5)                                     # enfoncé : saute l'E9
+  cjmpfwd32($l_action)                          # pas enfoncé : saute l'action
   cmovimm32(1, 0); cmovst($st_pressed, 1)        # remis à zéro APRÈS l'action
   trace_val($ui_tr_zone, $st_vue)   # LOG poussé : vue courante au clic
   zone(902, 690, 1092, 734, $p_suivant)
