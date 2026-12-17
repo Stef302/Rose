@@ -150,15 +150,12 @@ $cpt = tester($cpt, "garde : erreur explicite", chaine(noy_erreur_beta($rom) != 
 $cpt = tester($cpt, "garde : borne respectee", chaine(noy_pas_beta($rom) <= 50), "vrai")
 
 # ── 8. Contexte sous forme de table (interopérabilité) ─────────────────────
-# NOTE : le contexte-table est bloqué par un bug moteur (`cles()` rend une
-# liste vide en Rose 0.1.98, voir rose/docs/BUG_LISTES_PARTAGEES_0198.md).
-# On teste donc l'interopérabilité avec un contexte-LISTE à la place, qui
-# fonctionne. Le test contexte-table sera réactivé quand `cles()` sera corrigé.
-$ctab = [table()]
-$ent = table()
-inserer($ent, "nom", "X")
-inserer($ent, "type", noy_type(0))
-joindre($ctab, $ent)
+# `cles()` est corrigé dans le moteur auto-hébergé (compilateur/moteur_complet.rose :
+# branches cles()/valeurs() ajoutées dans call_prim — avant, ces primitives
+# tombaient sur le `retour "v:"` final = liste vide). Le contexte-table est donc
+# réactivé : noy_normaliser_ctx convertit la table via cles().
+$ctab = table()
+inserer($ctab, "X", noy_type(0))
 $rtab = verifier(noy_var("X"), $ctab)
 $cpt = tester($cpt, "contexte table : accepte", chaine(noy_est_ok($rtab)), "vrai")
 $cpt = tester($cpt, "contexte table : type", montrer(noy_type_res($rtab)), "Type(0)")

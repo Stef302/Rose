@@ -6492,6 +6492,33 @@ fn tab_cle_at($t: chaine, $ix: entier) -> chaine {
   retour sous_chaine($t, $q, $q + $lk)
 }
 
+fn tab_val_at($t: chaine, $ix: entier) -> chaine {
+  # Valeur de la ix-ième paire (0-based) ; « v: » hors bornes. Même parcours
+  # que tab_cle_at, mais on saute la clé et on rend la valeur stockée (déjà
+  # taguée : i:/s:/… — inserer range $a[3] tel quel). Sert à `valeurs()`.
+  $N = longueur($t)
+  $n = num_at($t, 2)
+  si ($n < 0 ou $ix < 0 ou $ix >= $n) { retour "v:" }
+  $p = lst_items($t)
+  $k = 0
+  tant_que ($k < $ix) {
+    $lk = num_at($t, $p)
+    si ($lk < 0) { retour "v:" }
+    $p = $p + longueur(chaine($lk)) + 1 + $lk + 1
+    $lv = num_at($t, $p)
+    si ($lv < 0) { retour "v:" }
+    $p = $p + longueur(chaine($lv)) + 1 + $lv + 1
+    $k = $k + 1
+  }
+  $lk = num_at($t, $p)
+  si ($lk < 0) { retour "v:" }
+  $q = $p + longueur(chaine($lk)) + 1 + $lk + 1
+  $lv = num_at($t, $q)
+  si ($lv < 0) { retour "v:" }
+  $r = $q + longueur(chaine($lv)) + 1
+  retour sous_chaine($t, $r, $r + $lv)
+}
+
 fn tab_set($t: chaine, $k: chaine, $v: chaine) -> chaine {
   $N = longueur($t)
   $n = num_at($t, 2)
@@ -8092,6 +8119,43 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
     si ($n < 2) { retour vb(faux) }
     si (vtag($a[1]) != "t") { retour vb(faux) }
     retour vb(tab_has($a[1], val_str($a[2])))
+  }
+  # FIX cles()/valeurs() : ces primitives n'avaient AUCUNE branche dans
+  # call_prim -> elles tombaient sur le `retour "v:"` final = liste vide
+  # (mesuré : cles(table{a:1,b:2}) rendait type=vide, longueur=0, alors que
+  # l'oracle 0.1.93 rend type=liste, longueur=2). Les helpers t_cles/t_valeurs
+  # du module tables existent mais utilisent une representation G5 native
+  # (magasins de nœuds) DIFFERENTE de la table interpretee « t:<n>|… » ; on
+  # reconstruit donc la liste ici a partir de tab_cle_at/tab_val_at, qui
+  # parcourent la representation interpretee. Les cles sont stockees en brut
+  # (val_str de l'argument d'inserer) -> on les rend en chaine (vs) ; les
+  # valeurs sont stockees deja taguees (i:/s:/…) -> on les append telles
+  # quelles. Ordre = ordre d'insertion (tab_cle_at numérote les paires).
+  si ($name == "cles" ou $name == "cles_table") {
+    si ($n < 1) { retour lst_empty() }
+    si (vtag($a[1]) != "t") { retour lst_empty() }
+    $ck_n = tab_len($a[1])
+    $ck_l = lst_empty()
+    $ck_i = 0
+    tant_que ($ck_i < $ck_n) {
+      $ck_k = tab_cle_at($a[1], $ck_i)
+      si (vtag($ck_k) != "v") { $ck_l = lst_append($ck_l, vs($ck_k)) }
+      $ck_i = $ck_i + 1
+    }
+    retour $ck_l
+  }
+  si ($name == "valeurs" ou $name == "valeurs_table") {
+    si ($n < 1) { retour lst_empty() }
+    si (vtag($a[1]) != "t") { retour lst_empty() }
+    $cv_n = tab_len($a[1])
+    $cv_l = lst_empty()
+    $cv_i = 0
+    tant_que ($cv_i < $cv_n) {
+      $cv_v = tab_val_at($a[1], $cv_i)
+      si (vtag($cv_v) != "v") { $cv_l = lst_append($cv_l, $cv_v) }
+      $cv_i = $cv_i + 1
+    }
+    retour $cv_l
   }
   si ($name == "joindre") { si ($n < 2) { retour "v:" }; retour lst_append($a[1], $a[2]) }
   si ($name == "concatener") {
