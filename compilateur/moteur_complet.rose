@@ -8344,12 +8344,19 @@ fn eval_expr($p: entier, $m: table, $base: entier, $fi: entier) -> entier {
   si ($h == "f") { retour rc_rend($p + 4, vf($tok[$p + 2])) }
   si ($h == "s") { retour rc_rend($p + 4, vs($tok[$p + 2])) }
   # littéral complexe (c re im) : « 2+3i » garde ses deux composantes.
+  # CORR 17/12 : l'évaluation imbriquée (eval_expr sur $p+2 puis sur le
+  # retour) rendait 0/1 pour TOUT complexe — mesuré sur fix25 et sur le
+  # moteur recompilé : chaine(2i)="0/1", type(2i)="0/1". Cause : le canal
+  # de retour rc est réécrit par les eval_expr imbriqués ; cx1/cx2 lisaient
+  # une valeur périmée. Le parseur émet les composantes comme TOKENS NUS
+  # `(c 0 2)` (voir lsrc_em_ast_expr : "(c " + tx + ")"), donc on les lit
+  # directement avec vi() — aucun eval_expr imbriqué, aucun risque de rc
+  # périmé. Les complexes à composantes expressions (c (n 2) (n 3)) ne sont
+  # PAS émis par ce parseur, donc ce chemin couvre tous les cas réels.
   si ($h == "c") {
-    $q1 = eval_expr($p + 2, $m, $base, $fi)
-    $cx1 = rc_val()
-    $q2 = eval_expr($q1, $m, $base, $fi)
-    $cx2 = rc_val()
-    retour rc_rend($q2 + 1, vc($cx1, $cx2))
+    $cx1 = vi(bnorm($tok[$p + 2]))
+    $cx2 = vi(bnorm($tok[$p + 3]))
+    retour rc_rend($p + 5, vc($cx1, $cx2))
   }
   si ($h == "b") {
     si ($tok[$p + 2] == "vraie") { retour rc_rend($p + 4, vb(vrai)) } sinon { retour rc_rend($p + 4, vb(faux)) }
@@ -18387,7 +18394,7 @@ fn g5_emit_chbig($lbl: entier) -> entier {
   # Écrire 9 chiffres de x2 (poids fort d'abord) en revenant vers x13--
   g5_emit(movz(6, 9))                           # x6 = 9 chiffres
   g5_mark($lpad)
-  g5_emit(movz(3, 10)); g5_emit(udivr(4, 2, 3)); g5_emit(msubr(5, 4, 3, 2))
+  g5_emit(movz(3, 10)); g5_emit(udivr(4, 2, 3)); g5_emit(msubr(5, 3, 4, 2))
   g5_emit(addi(5, 5, 48)); g5_emit(subi(13, 13, 1)); g5_emit(strbio(5, 13, 0))
   g5_emit(orrr(2, 31, 4)); g5_emit(subi(6, 6, 1))
   g5_emit(cmpi(6, 0)); g5_branch(101, $lpad)
@@ -20088,7 +20095,7 @@ fn g5_emit_print($lbl: entier) -> entier {
   g5_mark($lbppadloop)
   g5_emit(movz(6, 9))                    # 9 chiffres par limb (zéros de tête)
   g5_mark($lbppadbody)
-  g5_emit(movz(3, 10)); g5_emit(udivr(4, 2, 3)); g5_emit(msubr(5, 4, 3, 2))
+  g5_emit(movz(3, 10)); g5_emit(udivr(4, 2, 3)); g5_emit(msubr(5, 3, 4, 2))
   g5_emit(addi(5, 5, 48)); g5_emit(subi(14, 14, 1)); g5_emit(strbio(5, 14, 0))
   g5_emit(orrr(2, 31, 4)); g5_emit(subi(6, 6, 1))
   g5_emit(cmpi(6, 0)); g5_branch(101, $lbppadbody)
@@ -29498,6 +29505,13 @@ fn mc_aot_auto_possible($rir: chaine) -> entier {
   $n = longueur($rir)
   si ($n == 0 ou $n > 200000) { retour 0 }
   $refus = ["flottant", "rationnel", "complexe", "irrationnel", "tampon",
+            # CORR 17/12 : le backend G5 n'a pas de cas "c" (g5_fail
+            # "forme parenthésée non couverte : c") → un littéral complexe
+            # laisse le slot à 0 en AOT, alors que l'interpréteur le gère.
+            # On refuse donc l'AOT dès qu'un `(c ...)` apparaît dans le RIR,
+            # exactement comme pour les flottants/rationnels. Mesuré :
+            # $z = 2i ; chaine($z) = "2i" en interprété, "0" en AOT.
+            "(c ",
             "argument", "nb_arguments", "hasard", "graine", "/dev/stdin", "ecrire",
             "afficher_erreur", "surcharge", "appel_surcharge", "(fn ", "fn (",
             "puissance", "factorielle", "fibonacci", "est_premier", "pgcd", "temps",
