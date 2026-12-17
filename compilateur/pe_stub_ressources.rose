@@ -307,6 +307,47 @@ fn mfin($idx: entier) -> entier {
   joindre($mes_log, $len)
   retour $len
 }
+# ── Verification AUTOMATIQUE des sauts mesures ─────────────────────────
+# Chaque saut dont la longueur est MESUREE a l'emission est enregistre avec
+# sa position, sa taille et la cible REELLE (= position apres le bloc emis) ;
+# a la fin on relit le rel32 emis et on verifie l'egalite. Un saut qui
+# atterrit au milieu d'une instruction fait ECHOUER LE BUILD (sur cette
+# machine) au lieu de planter chez l'utilisateur.
+$verif_sauts = [0]
+fn verif_saut($pos: entier, $len: entier, $cible: entier) -> entier {
+  # en mode mesure/comptage la position vit dans un autre espace : ignorer.
+  si (isdry() == 0) {
+    joindre($verif_sauts, $pos)
+    joindre($verif_sauts, $len)
+    joindre($verif_sauts, $cible)
+  }
+  retour 0
+}
+fn verif_sauts_fin() -> entier {
+  $i = 1
+  $mauvais = 0
+  tant_que ($i < longueur($verif_sauts)) {
+    $pos = $verif_sauts[$i]
+    $len = $verif_sauts[$i + 1]
+    $cible = $verif_sauts[$i + 2]
+    $attendu = $cible - ($pos + $len)
+    $u = $attendu
+    si ($u < 0) { $u = $u + 4294967296 }
+    $att = octet_brut($u % 256) + octet_brut(partie_entiere($u / 256) % 256) +
+           octet_brut(partie_entiere($u / 65536) % 256) +
+           octet_brut(partie_entiere($u / 16777216) % 256)
+    $rd = $len - 4
+    $reel = $code[$pos + $rd + 1] + $code[$pos + $rd + 2] +
+            $code[$pos + $rd + 3] + $code[$pos + $rd + 4]
+    si ($reel != $att) {
+      ecrire_bytes("/dev/stderr", "SAUT MESURE FAUX #" + chaine(partie_entiere($i / 3)) + " a " + chaine($pos) + " : attendu " + chaine($attendu) + "\n")
+      $mauvais = $mauvais + 1
+    }
+    $i = $i + 3
+  }
+  si ($mauvais > 0) { quitter(1) }
+  retour 0
+}
 fn setentry($off: entier) -> entier { joindre($entry, $off); retour 0 }
 # ⚠ CORRECTION 26/11 : xor r/m,r encode `11 reg rm` = 192 + 8*reg + reg.
 # L'ancienne forme (192 + reg) produisait `31 c1` = `xor ecx,eax` au lieu de
@@ -1014,6 +1055,7 @@ $ui_dir_setup = dzero(520)        # dossier du setup (journal, fichier de versio
 $ui_local = dzero(520)            # %LOCALAPPDATA%
 $ui_env = dstrw("LOCALAPPDATA")
 $ui_rose_sub = dstrw("\\Rose")
+$ui_icones_rel = dstrw("\\icones")
 $ui_path_marker = dzero(520)      # <installation>\rose_version.txt
 $ui_version_rel = dstrw("\\rose_version.txt")
 $ui_path_old = dzero(520)         # <fichier>.old pendant un remplacement
@@ -2181,10 +2223,12 @@ fn paint_versions() -> entier {
     ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_TEXTE_DOUX, $ui_f_petit)
     $l = mfin($m)
     dryfin($sd)
-    cmovld(0, $ui_vindex); cmovld(1, $st_nvers); ccmprr(0, 1); cjae32($l)
+    cmovld(0, $ui_vindex); cmovld(1, $st_nvers); ccmprr(0, 1)
+    $vs_p = clen(); cjae32($l)
     pround($ui_r_vligne[$i + 1], $ui_b_carte, 4)
     ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_BLANC, $ui_f_corps)
     ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_TEXTE_DOUX, $ui_f_petit)
+    verif_saut($vs_p, 6, clen())
     $sd2 = drydebut()
     $m2 = mdebut()
     pround($ui_r_vligne[$i + 1], $ui_b_vert_lime, 4)
@@ -2192,10 +2236,12 @@ fn paint_versions() -> entier {
     ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_NOIR_DOUX, $ui_f_petit)
     $l2 = mfin($m2)
     dryfin($sd2)
-    cmovld(0, $ui_vindex); cmovld(1, $st_vsel); ccmprr(0, 1); cjne32($l2)
+    cmovld(0, $ui_vindex); cmovld(1, $st_vsel); ccmprr(0, 1)
+    $vs_p = clen(); cjne32($l2)
     pround($ui_r_vligne[$i + 1], $ui_b_vert_lime, 4)
     ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_NOIR_DOUX, $ui_f_gras)
     ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_NOIR_DOUX, $ui_f_petit)
+    verif_saut($vs_p, 6, clen())
     # Version DEJA INSTALLEE : cadre vert sur la ligne (rouge si le marqueur
     # ne correspond pas aux fichiers reellement installes).
     $sd_hl = drydebut()
@@ -2204,10 +2250,13 @@ fn paint_versions() -> entier {
     $m_t = mdebut(); cmovld(0, $ui_installe); ccmp32(0, 2); $l_t = mfin($m_t)
     dryfin($sd_hl)
     cmovld(1, $ui_ptxt); cmovld(2, $ui_ver_inst); ccall(66); ctestrax()
-    cjne32($l_v + $l_t + $l_r)
+    $vs_p = clen(); cjne32($l_v + $l_t + 6 + $l_r)
     pframe($ui_r_vligne[$i + 1], $ui_b_vert)
-    cmovld(0, $ui_installe); ccmp32(0, 2); cjne32($l_r)
+    cmovld(0, $ui_installe); ccmp32(0, 2)
+    $vs_p2 = clen(); cjne32($l_r)
     pframe($ui_r_vligne[$i + 1], $ui_b_rouge)
+    verif_saut($vs_p, 6, clen())
+    verif_saut($vs_p2, 6, clen())
     $i = $i + 1
   }
   ptext($ui_t_fleche_h, $ui_r_fleche_h, 32805, $ui_C_TEXTE_DOUX, $ui_f_gras)
@@ -2235,7 +2284,8 @@ fn chercher_embarquee() -> entier {
   $m = mdebut(); cmovld(0, $ui_vindex); cadd32(0, 1); cmovst($ui_vindex, 0); $linc = mfin($m)
   dryfin($sd)
   $boucle = clen()
-  cmovld(0, $ui_vindex); cmovld(1, $st_nvers); ccmprr(0, 1); cjae32($lcorps + $linc + 5)
+  cmovld(0, $ui_vindex); cmovld(1, $st_nvers); ccmprr(0, 1)
+  $vs_p = clen(); cjae32($lcorps + $linc + 5)
   cmovld(0, $ui_vindex); cimul32(0, $REC_VERS); cmovld(1, $ui_vers_ptr)
   caddrr(0, 1); cmovst($ui_ptxt, 0)
   cmovld(1, $ui_ptxt); cmovld(2, $ui_ver_emb); ccall(66); ctestrax()
@@ -2243,6 +2293,7 @@ fn chercher_embarquee() -> entier {
   cmovld(0, $ui_vindex); cmovst($st_vsel, 0)
   cmovld(0, $ui_vindex); cadd32(0, 1); cmovst($ui_vindex, 0)
   cjmpback32($boucle)
+  verif_saut($vs_p, 6, clen())
   retour 0
 }
 
@@ -2254,8 +2305,10 @@ fn paint_progress() -> entier {
     $sd = drydebut()
     $m = mdebut(); pfill($ui_r_prog[$k + 1], $ui_b_vert); $l = mfin($m)
     dryfin($sd)
-    cmovld(0, $st_prog); ccmp32(0, $k); cjbe32($l)
+    cmovld(0, $st_prog); ccmp32(0, $k)
+    $vs_p = clen(); cjbe32($l)
     pfill($ui_r_prog[$k + 1], $ui_b_vert)
+    verif_saut($vs_p, 6, clen())
     $k = $k + 1
   }
   retour 0
@@ -2302,11 +2355,26 @@ fn paint_vues() -> entier {
   # Chaque test NE SAUTE QUE son bloc : après un bloc exécuté, les tests
   # suivants échouent forcément (une seule vue), donc aucun saut de fin
   # n'est nécessaire et aucun décalage n'est à calculer.
-  cmovld(0, $st_vue); ccmp32(0, 0); cjne32($l0); vue0()
-  cmovld(0, $st_vue); ccmp32(0, 1); cjne32($l1); vue1()
-  cmovld(0, $st_vue); ccmp32(0, 2); cjne32($l2); vue2()
-  cmovld(0, $st_vue); ccmp32(0, 3); cjne32($l3); vue3()
-  cmovld(0, $st_vue); ccmp32(0, 4); cjne32($l4); vue4()
+  cmovld(0, $st_vue); ccmp32(0, 0)
+  $vs_p = clen(); cjne32($l0)
+  vue0()
+  verif_saut($vs_p, 6, clen())
+  cmovld(0, $st_vue); ccmp32(0, 1)
+  $vs_p = clen(); cjne32($l1)
+  vue1()
+  verif_saut($vs_p, 6, clen())
+  cmovld(0, $st_vue); ccmp32(0, 2)
+  $vs_p = clen(); cjne32($l2)
+  vue2()
+  verif_saut($vs_p, 6, clen())
+  cmovld(0, $st_vue); ccmp32(0, 3)
+  $vs_p = clen(); cjne32($l3)
+  vue3()
+  verif_saut($vs_p, 6, clen())
+  cmovld(0, $st_vue); ccmp32(0, 4)
+  $vs_p = clen(); cjne32($l4)
+  vue4()
+  verif_saut($vs_p, 6, clen())
   trace($ui_tr_pvdis)
   retour 0
 }
@@ -2357,9 +2425,9 @@ $ui_txt_pret = dstrw("Prêt : cliquez sur SUIVANT pour commencer.")
 $ui_rose_rel = dstrw("\\rose.exe")
 $ui_shell_rel = dstrw("\\rose-shell.exe")
 $ui_tray_rel = dstrw("\\rose-tray.exe")
-$ui_ico1_rel = dstrw("\\rose.ico")
-$ui_ico2_rel = dstrw("\\rose_app.ico")
-$ui_ico3_rel = dstrw("\\rose_shell.ico")
+$ui_ico1_rel = dstrw("\\icones\\rose.ico")
+$ui_ico2_rel = dstrw("\\icones\\rose_app.ico")
+$ui_ico3_rel = dstrw("\\icones\\rose_shell.ico")
 $ui_args_update = dstrw("")
 $ui_verbe_open = dstrw("open")
 
@@ -2892,7 +2960,7 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   $l_z = mfin($m_z)
   dryfin($sd_z)
   cmovld(0, $st_vue); ccmp32(0, 2); cje32(5)
-  cjmpfwd32($l_z)
+  $vs_p = clen(); cjmpfwd32($l_z)
   trace($ui_tr_apres_saut)
   $k = 0
   tant_que ($k < 8) {
@@ -2904,6 +2972,7 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(1018, 462, 1040, 492, $pz[10])
   zone(760, 540, 1032, 588, $pz[11])
   trace($ui_tr_zones_11)
+  verif_saut($vs_p, 5, clen())
   cmovimm32(0, 0); cmovst($st_pressed, 0)
   # glisser seulement si le clic n'est PAS sur un bouton de la barre
   cmovld(0, $st_hover); ccmp32(0, 0); cjnz32(5); cappelvers($pdrag)
@@ -3310,6 +3379,7 @@ fn setup_gui() -> entier {
   joindre($impnoms, "SetWindowExtEx"); joindre($impdll, 6)        # 77
   joindre($impnoms, "SetViewportExtEx"); joindre($impdll, 6)      # 78
   joindre($impnoms, "WideCharToMultiByte"); joindre($impdll, 2)   # 79
+  joindre($impnoms, "SHGetFolderPathW"); joindre($impdll, 4)      # 80
   gimports()
 
   $wc = dzero(80)               # WNDCLASSEXW
@@ -3392,11 +3462,13 @@ fn setup_gui() -> entier {
   clea(1, $ui_dir_setup)
   ccall(19)                     # PathRemoveFileSpecW
   clea(1, $ui_dir); clea(2, $ui_dir_setup); ccall(29)   # repli : dossier du setup
-  clea(1, $ui_env); clea(2, $ui_local); cmovimm32r(8, 260); ccall(69)
-  # GetEnvironmentVariableW rend la longueur (0 = variable absente). La
-  # VALEUR est gardée dans un slot : cjz32 teste les drapeaux de la derniere
-  # operation, or la mesure ci-dessous (mfin) les ecrase - l'ancien
-  # `cjz32($ll)` etait donc toujours faux et le repli mort.
+  # %LOCALAPPDATA% par la methode Win32 classique (SHGetFolderPathW,
+  # CSIDL_LOCAL_APPDATA=28) : le dossier de l'exe ne sert que de repli.
+  cxor(1); cmovimm32(2, 28); cxor(8); cxor(9)
+  clea(0, $ui_local); cmovstk32(32, 0)
+  ccall(80)
+  # HRESULT garde dans un slot : cjz32 teste les drapeaux de la derniere
+  # operation, or la mesure ci-dessous (mfin) les ecrase.
   cmovst($ui_ln, 0)
   $sd_l = drydebut()
   $m_l = mdebut()
@@ -3405,11 +3477,16 @@ fn setup_gui() -> entier {
   $ll = mfin($m_l)
   dryfin($sd_l)
   cmovld(0, $ui_ln); ccmp32(0, 0)
-  cjne32(5)
-  cjmpfwd32($ll)                # variable absente : garde le repli setup
+  cje32(5)
+  $vs_p = clen(); cjmpfwd32($ll)     # HRESULT != 0 : garde le repli setup
   clea(1, $ui_dir); clea(2, $ui_local); ccall(29)
   clea(1, $ui_dir); clea(2, $ui_rose_sub); ccall(18)
+  verif_saut($vs_p, 5, clen())
   clea(1, $ui_dir); cxor(2); ccall(56)           # CreateDirectoryW (déjà là = ok)
+  # Sous-dossier icônes : les .ico de l'installation y sont rangés.
+  clea(1, $ui_path_ico1); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_path_ico1); clea(2, $ui_icones_rel); ccall(18)
+  clea(1, $ui_path_ico1); cxor(2); ccall(56)      # CreateDirectoryW
   clea(1, $ui_path_rose); clea(2, $ui_dir); ccall(29)
   clea(1, $ui_path_rose); clea(2, $ui_rose_rel); ccall(18)
   clea(1, $ui_path_shell); clea(2, $ui_dir); ccall(29)
@@ -3510,6 +3587,7 @@ fn setup_gui() -> entier {
   cjmpback32($boucle)
 
   si (longueur($r_type) > 1) { build_rsrc($DBASE + al(dpos(), 4096)) }
+  verif_sauts_fin()
   emit_pe(2, "Rose selfhost setup GUI (Win32 natif)")
   retour 0
 }
