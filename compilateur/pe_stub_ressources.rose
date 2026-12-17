@@ -2846,53 +2846,27 @@ fn wp_paint($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   cxor(0); caddrsp(120); cret()
   retour 0
 }
-fn wp_lbdown($p1: entier, $p2: entier, $p3: entier, $p4: entier,
-             $p5: entier, $pdrag: entier) -> entier {
+fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
+             $p1: entier, $p2: entier, $p3: entier, $p4: entier, $p5: entier,
+             $pdrag: entier, $pz: liste<entier>) -> entier {
   cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
   extraire_xy()
   calculer_hover($p1, $p2, $p3, $p4, $p5)
   trace($ui_tr_clic)
-  # glisser seulement si le clic n'est PAS sur un bouton de la barre
-  cmovld(0, $st_hover); ccmp32(0, 0); cjnz32(5); cappelvers($pdrag)
-  cmovld(1, $st_hover); cmovst($st_pressed, 1)   # mémorise le bouton enfoncé
-  invalider()
-  caddrsp(120); cret()
-  retour 0
-}
-fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
-           $p1: entier, $p2: entier, $p3: entier, $p4: entier, $p5: entier,
-           $p_inv: entier, $pz: liste<entier>) -> entier {
-  cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
-  # Diagnostic du crash « Suivant » (vue LICENCE) : le plantage n'atteignait
-  # AUCUN trace. On encadre CHAQUE instruction pour identifier la premiere
-  # qui ne rend pas la main. Chaque trace est un appel rel32 vers le bloc
-  # d'ecriture (emit_plog) : si le dernier marqueur du journal est celui-ci,
-  # l'instruction SUIVANTE est la cause.
-  trace($ui_tr_lbup_entree)
-  extraire_xy()
-  trace($ui_tr_lbup_xy)
-  calculer_hover($p1, $p2, $p3, $p4, $p5)
-  trace($ui_tr_lbup_hover)
-  # Les zones vérifient ELLES-MÊMES la position de la souris : un simple
-  # relâchement du bouton gauche déclenche l'action de la zone sous le curseur.
-  # AUCUN saut mesuré ici : la garde « bouton enfoncé » a cassé DEUX FOIS
-  # l'émission (saut au milieu d'une instruction, puis blocage total) ; elle
-  # est supprimée. $st_pressed reste remis à zéro plus bas (états visuels).
-  trace($ui_tr_lbup_mesure)
   trace_val($ui_tr_zone, $st_vue)   # LOG poussé : vue courante au clic
+  # Actions du clic : les zones vérifient ELLES-MÊMES la position de la
+  # souris (mêmes rectangles que calculer_hover). Faites à l'ENFONCEMENT :
+  # c'est le seul chemin dont le matching est prouvé au journal (hover=2
+  # mesuré) ; les versions précédentes déclenchaient au relâchement et aucun
+  # bouton ne répondait.
   zone(902, 690, 1092, 734, $p_suivant)
   zone(348, 690, 538, 734, $p_retour)
   zone(1078, 10, 1116, 46, $p_fermer)
   zone(986, 14, 1026, 44, $p4)
   zone(1040, 16, 1062, 40, $p5)
-  trace($ui_tr_lbup_zone)
   # Zones du menu des versions (vue 2 seulement) : 8 lignes, 2 flèches,
-  # désinstaller. CORRECTIF crash « Suivant » depuis la vue 1 :
-  #   Avant, le bloc mesuré (drydebut/mdebut, sans les trace) était PLUS
-  #   COURT que le bloc réel émis (avec les trace) ; cjne32($l_z) atterrissait
-  #   au milieu du bloc réel → exécution de hasard → plantage.
-  #   On mesure maintenant le BLOC REEL EXACT (avec ses trace) et on utilise
-  #   le pattern éprouvé de calculer_hover : cje32(5) puis cjmpfwd32($l_z).
+  # désinstaller. Le bloc mesuré est le BLOC REEL EXACT (avec ses trace) :
+  # pattern cje32(5) puis cjmpfwd32($l_z).
   $sd_z = drydebut()
   $m_z = mdebut()
   trace($ui_tr_apres_saut)
@@ -2908,7 +2882,6 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   trace($ui_tr_zones_11)
   $l_z = mfin($m_z)
   dryfin($sd_z)
-  trace_val($ui_tr_zrend, $l_z)   # LOG poussé : longueur mesuree du bloc zones
   cmovld(0, $st_vue); ccmp32(0, 2); cje32(5)
   cjmpfwd32($l_z)
   trace($ui_tr_apres_saut)
@@ -2923,9 +2896,19 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(760, 540, 1032, 588, $pz[11])
   trace($ui_tr_zones_11)
   cmovimm32(0, 0); cmovst($st_pressed, 0)
-  trace($ui_tr_lignes)
-  trace($ui_tr_lbup_action)
-  cappelvers($p_inv)
+  # glisser seulement si le clic n'est PAS sur un bouton de la barre
+  cmovld(0, $st_hover); ccmp32(0, 0); cjnz32(5); cappelvers($pdrag)
+  invalider()
+  caddrsp(120); cret()
+  retour 0
+}
+fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
+           $p1: entier, $p2: entier, $p3: entier, $p4: entier, $p5: entier,
+           $p_inv: entier, $pz: liste<entier>) -> entier {
+  cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
+  # Les actions du clic sont faites à l'ENFONCEMENT (wp_lbdown) : ici on ne
+  # fait que remettre l'état à zéro (les parametres restent pour l'appel).
+  cmovimm32(0, 0); cmovst($st_pressed, 0)
   trace($ui_tr_lbupfin)
   caddrsp(120); cret()
   retour 0
@@ -3200,7 +3183,7 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   $pos_erase = clen(); wp_erase()
   $pos_size = clen(); wp_size()
   $pos_paint = clen(); wp_paint($ps, $rect, $txt, $hdc, $wh)
-  $pos_lbd = clen(); wp_lbdown($p_h1, $p_h2, $p_h3, $p_h4, $p_h5, $p_drag)
+  $pos_lbd = clen(); wp_lbdown($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_min, $p_max, $p_drag, $pz)
   $pos_lbu = clen(); wp_lbup($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_min, $p_max, $p_inv, $pz)
   $pos_mm = clen(); wp_mm($p_h1, $p_h2, $p_h3, $p_h4, $p_h5, $p_inv)
   $pos_hit = clen(); wp_hit()
