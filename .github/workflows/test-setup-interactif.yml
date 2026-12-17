@@ -109,18 +109,21 @@ jobs:
       - name: 3. Le journal trace la peinture des vues (OPTIONS = liste des versions)
         shell: pwsh
         run: |
-          $log = Join-Path $env:LOCALAPPDATA 'Rose'
-          # le journal est a cote du setup (dossier courant) selon le code
-          foreach ($c in @('.\rose_setup.log', "$log\rose_setup.log", "$env:TEMP\rose_setup.log")) {
-            if (Test-Path $c) {
-              Write-Host "--- journal : $c ---"
-              $o = [System.IO.File]::ReadAllBytes($c)
-              $txt = [System.Text.Encoding]::Unicode.GetString($o)
-              Write-Host $txt
-              if ($txt -match 'pv dispatch ok') { Write-Host "ETAPE 3 OK : peinture des vues tracee" }
-              else { Write-Host "AVERTISSEMENT : pas de trace 'pv dispatch ok' dans le journal" }
-              break
-            }
+          $log = '.\rose_setup.log'
+          if (Test-Path $log) {
+            Write-Host "--- journal : $log ---"
+            # le setup tourne encore et garde le fichier : lecture en partage.
+            $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+            try {
+              $o = New-Object byte[] $fs.Length
+              [void]$fs.Read($o, 0, $o.Length)
+            } finally { $fs.Close() }
+            $txt = [System.Text.Encoding]::Unicode.GetString($o)
+            Write-Host $txt
+            if ($txt -match 'pv dispatch ok') { Write-Host "ETAPE 3 OK : peinture des vues tracee" }
+            else { Write-Host "AVERTISSEMENT : pas de trace 'pv dispatch ok' dans le journal" }
+          } else {
+            Write-Host "AVERTISSEMENT : rose_setup.log absent"
           }
 
       - name: 4. Installation (clic INSTALLER) - le processus reste vivant
