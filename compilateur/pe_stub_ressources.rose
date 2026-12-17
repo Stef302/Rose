@@ -1159,7 +1159,7 @@ $ui_t_ver_entete = dstrw("VERSION INSTALLEE")
 $ui_t_ver_autre = dstrw("VERSION CHOISIE")
 $ui_t_liste_vide = dstrw("Aucune version embarquee dans ce setup.")
 $ui_t_emb = dstrw("Embarquee dans ce setup")
-$ui_t_tele = dstrw("Telechargee depuis le site Rose")
+$ui_t_tele = dstrw("Telechargement en cours... la fenetre peut ne pas repondre.")
 $ui_t_installee = dstrw("Installation terminee.")
 $ui_t_desinstallee = dstrw("Rose a ete desinstalle de ce dossier.")
 $ui_t_echec_dl = dstrw("Echec du telechargement de cette version. Voir rose_setup.log dans le dossier du setup.")
@@ -1530,7 +1530,7 @@ $ui_rel_buf = dzero(16384)  # en-tête + fiches + pool de descriptions
 $ui_rel_url = dstrw("https://api.github.com/repos/Stef302/Rose/releases?per_page=100&page=1")
 $ui_rel_ps = dstrw("powershell.exe")
 $ui_rel_cmd = dzero(8192)  # la commande PowerShell paginée fait >1024 WCHAR
-$ui_rel_cmd_a = dstrw("-NoProfile -WindowStyle Hidden -Command \"$ErrorActionPreference='Stop'; try { $r=@(); $page=1; while($true){ $x=Invoke-RestMethod ('https://api.github.com/repos/Stef302/Rose/releases?per_page=100&page='+$page) -Headers @{ 'User-Agent'='Rose-Setup' } -TimeoutSec 6; if($x.Count -eq 0){ break }; $r+=$x; $page++; if($page -gt 10){ break } }; $v=@(); $n=@(); $d=@(); foreach($x in $r){ if($v.Count -ge 38){ break }; $t=($x.tag_name -replace '^v',''); if($v -contains $t){ continue }; $v+=$t; $nn=[string]$x.name; $n+=$nn; $d+=([string]$x.body -replace '[\\r\\n\\t]+',' ') }; $ms=New-Object IO.MemoryStream; $bw=New-Object IO.BinaryWriter($ms); $bw.Write([uint32]$v.Count); $bw.Write([uint32]0); for($i=0;$i -lt $v.Count;$i++){ $w=[Text.Encoding]::Unicode.GetBytes($v[$i]); if($w.Length -gt 30){$w=[byte[]]$w[0..29]}; $bw.Write($w); $bw.Write((New-Object byte[] (32-$w.Length))); $wn=[Text.Encoding]::Unicode.GetBytes($n[$i]); if($wn.Length -gt 126){$wn=[byte[]]$wn[0..125]}; $bw.Write($wn); $bw.Write((New-Object byte[] (128-$wn.Length))); $wd=[Text.Encoding]::Unicode.GetBytes($d[$i]); if($wd.Length -gt 254){$wd=[byte[]]$wd[0..253]}; $bw.Write($wd); $bw.Write((New-Object byte[] (256-$wd.Length))); $bw.Write([uint32]0); $bw.Write([uint32]0) }; $bw.Flush(); [IO.File]::WriteAllBytes('" )$ui_rel_cmd_b = dstrw("', $ms.ToArray()) } catch { exit 1 }\"")
+$ui_rel_cmd_a = dstrw("-NoProfile -WindowStyle Hidden -Command \"$ErrorActionPreference='Stop'; try { $r=@(); $page=1; while($true){ $x=Invoke-RestMethod ('https://api.github.com/repos/Stef302/Rose/releases?per_page=100&page='+$page) -Headers @{ 'User-Agent'='Rose-Setup' } -TimeoutSec 6; if($x.Count -eq 0){ break }; $r+=$x; $page++; if($page -gt 10){ break } }; $r=@($r | Sort-Object created_at -Descending); $v=@(); $n=@(); $d=@(); foreach($x in $r){ if($v.Count -ge 38){ break }; $t=($x.tag_name -replace '^v',''); if($v -contains $t){ continue }; $v+=$t; $nn=[string]$x.name; $n+=$nn; $d+=([string]$x.body -replace '[\\r\\n\\t]+',' ') }; $ms=New-Object IO.MemoryStream; $bw=New-Object IO.BinaryWriter($ms); $bw.Write([uint32]$v.Count); $bw.Write([uint32]0); for($i=0;$i -lt $v.Count;$i++){ $w=[Text.Encoding]::Unicode.GetBytes($v[$i]); if($w.Length -gt 30){$w=[byte[]]$w[0..29]}; $bw.Write($w); $bw.Write((New-Object byte[] (32-$w.Length))); $wn=[Text.Encoding]::Unicode.GetBytes($n[$i]); if($wn.Length -gt 126){$wn=[byte[]]$wn[0..125]}; $bw.Write($wn); $bw.Write((New-Object byte[] (128-$wn.Length))); $wd=[Text.Encoding]::Unicode.GetBytes($d[$i]); if($wd.Length -gt 254){$wd=[byte[]]$wd[0..253]}; $bw.Write($wd); $bw.Write((New-Object byte[] (256-$wd.Length))); $bw.Write([uint32]0); $bw.Write([uint32]0) }; $bw.Flush(); [IO.File]::WriteAllBytes('" )$ui_rel_cmd_b = dstrw("', $ms.ToArray()) } catch { exit 1 }\"")
 $ui_t_actu = dstrw("Actualisation de la liste depuis GitHub...")
 $ui_t_online = dstrw("Liste des versions lue sur GitHub (api.github.com).")
 $ui_t_offline = dstrw("Hors ligne : liste embarquee dans ce setup.")
@@ -3116,6 +3116,8 @@ $ui_tr_etap = dstrw("TRACE etapes")
 $ui_tr_vues = dstrw("TRACE vues")
 $ui_tr_vers = dstrw("TRACE versions fin")
 $ui_tr_note = dstrw("TRACE note fin")
+$ui_tr_dl = dstrw("TRACE dl debut")
+$ui_tr_dlfin = dstrw("TRACE dl fin")
 # Sondes de localisation : peinture de la vue 1 (2e page)
 $ui_tr_pvmes = dstrw("TRACE pv mesures ok")
 $ui_tr_pvdis = dstrw("TRACE pv dispatch ok")
@@ -3210,8 +3212,16 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   caddrsp(56); cret()
   $p_dl = clen()
   csubrsp(56)
+  # Retour visuel AVANT l'appel BLOQUANT : URLDownloadToFileW ne rend pas la
+  # main (fenetre figee) pendant le telechargement - le texte est affiche
+  # tout de suite par UpdateWindow, et le journal note le passage.
+  clea(1, $ui_txt_ver); clea(2, $ui_t_tele); ccall(29)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)  # InvalidateRect
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(8)                    # UpdateWindow
+  trace($ui_tr_dl)
   cdownload($ui_dl_url1, $ui_dl_path)
   cdownload($ui_dl_url2, $ui_dl_path)
+  trace($ui_tr_dlfin)
   caddrsp(56); cret()
   $p_ext = clen()
   csubrsp(56)
@@ -3543,6 +3553,18 @@ fn setup_gui() -> entier {
 
   lire_version_installee()
   cstat($ui_txt, $hwnd, $ui_txt_pret)
+  # Version déjà installée : elle est PRÉ-SÉLECTIONNÉE dans la liste (copiée
+  # dans le tampon de recherche) au lieu de forcer la première entrée.
+  $sd_ii = drydebut()
+  $m_ii = mdebut()
+  clea(1, $ui_ver_emb); clea(2, $ui_ver_inst); ccall(29)
+  $l_ii = mfin($m_ii)
+  dryfin($sd_ii)
+  cmovld(0, $ui_installe); ccmp32(0, 0)
+  cjne32(5)
+  $vs_p = clen(); cjmpfwd32($l_ii)      # aucune installation : garde l'embarquee
+  clea(1, $ui_ver_emb); clea(2, $ui_ver_inst); ccall(29)
+  verif_saut($vs_p, 5, clen())
   # Liste des versions : tentative GitHub (PowerShell, API publique sans
   # clé) ; repli embarqué si le fichier n'arrive pas en 4 s.
   actualiser_versions()
