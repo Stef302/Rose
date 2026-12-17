@@ -2226,11 +2226,30 @@ fn vue2() -> entier {
   retour 0
 }
 # Liste des versions : 8 lignes visibles, défilement par $st_vscroll, sélection
-# par $st_vsel. Chaque ligne est peinte seulement si son index < $st_nvers
-# (saut MESURÉ sur un bloc pur, sans mesure imbriquée entre fonctions).
+# par $st_vsel. AUCUNE longueur mesurée : chaque test ne saute QUE son appel
+# de 5 octets vers un bloc pré-émis (pattern prouvé de zone()).
 fn paint_versions() -> entier {
   pfill($ui_r_liste, $ui_b_lateral)
   pframe($ui_r_liste, $ui_b_ligne_forte)
+  # 1) blocs pré-émis par ligne (positions connues avant tout appel)
+  $p_row = [0]; $p_sel = [0]; $p_hl = [0]; $p_hl2 = [0]
+  $i = 0
+  tant_que ($i < 8) {
+    joindre($p_row, clen())
+    pround($ui_r_vligne[$i + 1], $ui_b_carte, 4)
+    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_BLANC, $ui_f_corps)
+    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_TEXTE_DOUX, $ui_f_petit)
+    joindre($p_sel, clen())
+    pround($ui_r_vligne[$i + 1], $ui_b_vert_lime, 4)
+    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_NOIR_DOUX, $ui_f_gras)
+    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_NOIR_DOUX, $ui_f_petit)
+    joindre($p_hl, clen())
+    pframe($ui_r_vligne[$i + 1], $ui_b_vert)
+    joindre($p_hl2, clen())
+    pframe($ui_r_vligne[$i + 1], $ui_b_rouge)
+    $i = $i + 1
+  }
+  # 2) dispatch par ligne : seuls des sauts fixes de 5 octets
   $i = 0
   tant_que ($i < 8) {
     cmovld(0, $st_vscroll); cadd32(0, $i); cmovst($ui_vindex, 0)
@@ -2238,47 +2257,20 @@ fn paint_versions() -> entier {
     cmovld(1, $ui_vers_ptr); caddrr(0, 1); cmovst($ui_ptxt, 0)
     # Nom de release : champ WCHAR à +32 de la fiche (pointeur sûr).
     cmovld(0, $ui_ptxt); cadd64(0, 32); cmovst($ui_ptxt2, 0)
-    $sd = drydebut()
-    $m = mdebut()
-    pround($ui_r_vligne[$i + 1], $ui_b_carte, 4)
-    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_BLANC, $ui_f_corps)
-    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_TEXTE_DOUX, $ui_f_petit)
-    $l = mfin($m)
-    dryfin($sd)
     cmovld(0, $ui_vindex); cmovld(1, $st_nvers); ccmprr(0, 1)
-    $vs_p = clen(); cjae32($l)
-    pround($ui_r_vligne[$i + 1], $ui_b_carte, 4)
-    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_BLANC, $ui_f_corps)
-    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_TEXTE_DOUX, $ui_f_petit)
-    verif_saut($vs_p, 6, clen())
-    $sd2 = drydebut()
-    $m2 = mdebut()
-    pround($ui_r_vligne[$i + 1], $ui_b_vert_lime, 4)
-    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_NOIR_DOUX, $ui_f_gras)
-    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_NOIR_DOUX, $ui_f_petit)
-    $l2 = mfin($m2)
-    dryfin($sd2)
+    cjae32(5)
+    cappelvers($p_row[$i + 1])          # ligne normale
     cmovld(0, $ui_vindex); cmovld(1, $st_vsel); ccmprr(0, 1)
-    $vs_p = clen(); cjne32($l2)
-    pround($ui_r_vligne[$i + 1], $ui_b_vert_lime, 4)
-    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_NOIR_DOUX, $ui_f_gras)
-    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_NOIR_DOUX, $ui_f_petit)
-    verif_saut($vs_p, 6, clen())
+    cjne32(5)
+    cappelvers($p_sel[$i + 1])          # ligne selectionnee
     # Version DEJA INSTALLEE : cadre vert sur la ligne (rouge si le marqueur
     # ne correspond pas aux fichiers reellement installes).
-    $sd_hl = drydebut()
-    $m_v = mdebut(); pframe($ui_r_vligne[$i + 1], $ui_b_vert); $l_v = mfin($m_v)
-    $m_r = mdebut(); pframe($ui_r_vligne[$i + 1], $ui_b_rouge); $l_r = mfin($m_r)
-    $m_t = mdebut(); cmovld(0, $ui_installe); ccmp32(0, 2); $l_t = mfin($m_t)
-    dryfin($sd_hl)
     cmovld(1, $ui_ptxt); cmovld(2, $ui_ver_inst); ccall(66); ctestrax()
-    $vs_p = clen(); cjne32($l_v + $l_t + 6 + $l_r)
-    pframe($ui_r_vligne[$i + 1], $ui_b_vert)
+    cjnz32(5)
+    cappelvers($p_hl[$i + 1])           # cadre verte
     cmovld(0, $ui_installe); ccmp32(0, 2)
-    $vs_p2 = clen(); cjne32($l_r)
-    pframe($ui_r_vligne[$i + 1], $ui_b_rouge)
-    verif_saut($vs_p, 6, clen())
-    verif_saut($vs_p2, 6, clen())
+    cjne32(5)
+    cappelvers($p_hl2[$i + 1])          # cadre rouge (installation differente)
     $i = $i + 1
   }
   ptext($ui_t_fleche_h, $ui_r_fleche_h, 32805, $ui_C_TEXTE_DOUX, $ui_f_gras)
@@ -2983,11 +2975,10 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(1078, 10, 1116, 46, $p_fermer)
   zone(986, 14, 1026, 44, $p4)
   zone(1040, 16, 1062, 40, $p5)
-  # Zones du menu des versions (vue 2 seulement) : 8 lignes, 2 flèches,
-  # désinstaller. Le bloc mesuré est le BLOC REEL EXACT (avec ses trace) :
-  # pattern cje32(5) puis cjmpfwd32($l_z).
-  $sd_z = drydebut()
-  $m_z = mdebut()
+  # Zones du menu des versions (vue 2 seulement) : bloc APPELE, saut fixe de
+  # 5 octets - plus aucune longueur mesuree ici.
+  $p_zones_menu = clen()
+  csubrsp(56)
   trace($ui_tr_apres_saut)
   $k = 0
   tant_que ($k < 8) {
@@ -2999,22 +2990,9 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(1018, 462, 1040, 492, $pz[10])
   zone(760, 540, 1032, 588, $pz[11])
   trace($ui_tr_zones_11)
-  $l_z = mfin($m_z)
-  dryfin($sd_z)
-  cmovld(0, $st_vue); ccmp32(0, 2); cje32(5)
-  $vs_p = clen(); cjmpfwd32($l_z)
-  trace($ui_tr_apres_saut)
-  $k = 0
-  tant_que ($k < 8) {
-    zone(404, 228 + 33 * $k, 1012, 228 + 33 * $k + 31, $pz[$k + 1])
-    $k = $k + 1
-  }
-  trace($ui_tr_zones_8)
-  zone(1018, 228, 1040, 258, $pz[9])
-  zone(1018, 462, 1040, 492, $pz[10])
-  zone(760, 540, 1032, 588, $pz[11])
-  trace($ui_tr_zones_11)
-  verif_saut($vs_p, 5, clen())
+  caddrsp(56); cret()
+  cmovld(0, $st_vue); ccmp32(0, 2); cjne32(5)
+  cappelvers($p_zones_menu)
   cmovimm32(0, 0); cmovst($st_pressed, 0)
   # glisser seulement si le clic n'est PAS sur un bouton de la barre
   cmovld(0, $st_hover); ccmp32(0, 0); cjnz32(5); cappelvers($pdrag)
