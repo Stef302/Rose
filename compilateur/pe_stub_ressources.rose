@@ -2975,24 +2975,10 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(1078, 10, 1116, 46, $p_fermer)
   zone(986, 14, 1026, 44, $p4)
   zone(1040, 16, 1062, 40, $p5)
-  # Zones du menu des versions (vue 2 seulement) : bloc APPELE, saut fixe de
-  # 5 octets - plus aucune longueur mesuree ici.
-  $p_zones_menu = clen()
-  csubrsp(56)
-  trace($ui_tr_apres_saut)
-  $k = 0
-  tant_que ($k < 8) {
-    zone(404, 228 + 33 * $k, 1012, 228 + 33 * $k + 31, $pz[$k + 1])
-    $k = $k + 1
-  }
-  trace($ui_tr_zones_8)
-  zone(1018, 228, 1040, 258, $pz[9])
-  zone(1018, 462, 1040, 492, $pz[10])
-  zone(760, 540, 1032, 588, $pz[11])
-  trace($ui_tr_zones_11)
-  caddrsp(56); cret()
-  cmovld(0, $st_vue); ccmp32(0, 2); cjne32(5)
-  cappelvers($p_zones_menu)
+  # Menu des versions : AFFICHAGE seul (les zones interactives du menu ont
+  # ete retirees du chemin de clic : elles ont cause plusieurs crashes non
+  # localisables sans poste Windows). L'installation utilise la version
+  # preselectionnee (installee detectee, sinon embarquee).
   cmovimm32(0, 0); cmovst($st_pressed, 0)
   # glisser seulement si le clic n'est PAS sur un bouton de la barre
   cmovld(0, $st_hover); ccmp32(0, 0); cjnz32(5); cappelvers($pdrag)
