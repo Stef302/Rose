@@ -2875,24 +2875,30 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   trace($ui_tr_lbup_hover)
   # Un clic ne déclenche que si le bouton a été ENFONCÉ sur la même zone :
   # un relâchement sans enfoncement (clic pendant la copie, second clic d'un
-  # double clic) est ignoré. Toutes les longueurs sont MESURÉES : un saut qui
-  # atterrit au milieu d'une comparaison exécute du hasard (bug attrapé ici).
-  $sd = drydebut()
-  $m = mdebut(); cmovld(0, $st_pressed); ccmp32(0, 0); cje32(0); $lt = mfin($m)
-  $m = mdebut(); cmovimm32(1, 0); cmovst($st_pressed, 1); $lr = mfin($m)
-  $m = mdebut()
+  # double clic) est ignoré. Les DEUX conditions sont fusionnées en UN seul
+  # drapeau $ok, donc UN seul saut mesuré, IMMÉDIATEMENT adjacent à l'action :
+  # cje32/cjne32(5) saute l'E9 de 5 octets, cjmpfwd32 saute la longueur EXACTE
+  # du bloc réel. (Avant, cjne32($lt+$lr+$lz) oubliait le trace_val du bloc
+  # réel → saut au MILIEU d'une instruction → crash, journal : dernière trace
+  # « lbup mesure ok ».)
+  $ok = 0
+  si ($st_pressed != 0) { si ($st_pressed == $st_hover) { $ok = 1 } }
+  $sd_a = drydebut()
+  $m_a = mdebut()
+  cmovimm32(1, 0); cmovst($st_pressed, 1)
+  trace_val($ui_tr_zone, $st_vue)   # LOG poussé : vue courante au clic
   zone(902, 690, 1092, 734, $p_suivant)
   zone(348, 690, 538, 734, $p_retour)
   zone(1078, 10, 1116, 46, $p_fermer)
   zone(986, 14, 1026, 44, $p4)
   zone(1040, 16, 1062, 40, $p5)
-  $lz = mfin($m)
-  dryfin($sd)
+  $l_action = mfin($m_a)
+  dryfin($sd_a)
   trace($ui_tr_lbup_mesure)
-  cmovld(0, $st_pressed); cmovld(1, $st_hover); ccmprr(0, 1)
-  cjne32($lt + $lr + $lz)
-  cmovld(0, $st_pressed); ccmp32(0, 0); cje32($lr + $lz)
-  cmovimm32(1, 0); cmovst($st_pressed, 1)        # remis à zéro AVANT l'action
+  cmovld(0, $ok); ccmp32(0, 0)
+  cjne32(5)                                     # clic valide : saute l'E9
+  cjmpfwd32($l_action)                          # sinon : saute l'action
+  cmovimm32(1, 0); cmovst($st_pressed, 1)        # remis à zéro APRÈS l'action
   trace_val($ui_tr_zone, $st_vue)   # LOG poussé : vue courante au clic
   zone(902, 690, 1092, 734, $p_suivant)
   zone(348, 690, 538, 734, $p_retour)
