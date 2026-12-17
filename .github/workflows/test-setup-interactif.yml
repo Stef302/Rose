@@ -67,10 +67,16 @@ jobs:
           $p = Start-Process -FilePath '.\Rose-win-Setup.exe' -PassThru
           Start-Sleep -Seconds 8
           if ($p.HasExited) { throw "Setup termine des le lancement, code $($p.ExitCode)" }
-          $h = [Clic]::FenetreRose()
+          # la fenetre peut s'appeler "ROSE - Programme d'installation" avec une
+          # apostrophe differente : on la cherche parmi les fenetres du processus.
+          $p.Refresh()
+          $h = $p.MainWindowHandle
           if ($h -eq [IntPtr]::Zero) {
-            Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { Write-Host ("fenetre : " + $_.MainWindowTitle) }
-            throw "AUCUNE fenetre Rose trouvee"
+            Start-Sleep -Seconds 3; $p.Refresh(); $h = $p.MainWindowHandle
+          }
+          if ($h -eq [IntPtr]::Zero) {
+            Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { Write-Host ("fenetre : [" + $_.MainWindowTitle + "]") }
+            throw "AUCUNE fenetre Rose trouvee pour le processus"
           }
           $r = New-Object Clic+RECT
           [void][Clic]::GetWindowRect($h, [ref]$r)
@@ -84,7 +90,9 @@ jobs:
           Add-Type -Path Clic.cs
           $p = Import-Clixml setup_pid.xml
           if (-not $p -or $p.HasExited) { throw "Setup mort avant la navigation" }
-          $h = [Clic]::FenetreRose()
+          $p.Refresh()
+          $h = $p.MainWindowHandle
+          if ($h -eq [IntPtr]::Zero) { throw "Pas de fenetre Rose pour la navigation" }
           $r = New-Object Clic+RECT
           [void][Clic]::GetWindowRect($h, [ref]$r)
           # bouton SUIVANT en bas a droite de la fenetre (relatif au rect)
@@ -121,7 +129,8 @@ jobs:
           Add-Type -Path Clic.cs
           $p = Import-Clixml setup_pid.xml
           if (-not $p -or $p.HasExited) { Write-Host "Setup deja mort, installation non testee"; exit 0 }
-          $h = [Clic]::FenetreRose()
+          $p.Refresh()
+          $h = $p.MainWindowHandle
           if ($h -eq [IntPtr]::Zero) { Write-Host "Pas de fenetre, installation non testee"; exit 0 }
           $r = New-Object Clic+RECT
           [void][Clic]::GetWindowRect($h, [ref]$r)
