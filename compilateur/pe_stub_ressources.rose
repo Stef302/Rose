@@ -2873,29 +2873,12 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   trace($ui_tr_lbup_xy)
   calculer_hover($p1, $p2, $p3, $p4, $p5)
   trace($ui_tr_lbup_hover)
-  # Un clic ne déclenche que si le bouton a été ENFONCÉ : un relâchement sans
-  # enfoncement (clic pendant la copie, second relâchement d'un double clic)
-  # est ignoré. Lecture en BYTES du slot .data (cmovld) : comparer $st_pressed
-  # directement comparerait l'ADRESSE du slot, jamais sa valeur. Le saut suit
-  # le pattern éprouvé cjne32(5) (saute l'E9) + cjmpfwd32(longueur EXACTE du
-  # bloc réel, mesurée juste au-dessus).
-  $sd_a = drydebut()
-  $m_a = mdebut()
-  cmovimm32(1, 0); cmovst($st_pressed, 1)
-  trace_val($ui_tr_zone, $st_vue)   # LOG poussé : vue courante au clic
-  zone(902, 690, 1092, 734, $p_suivant)
-  zone(348, 690, 538, 734, $p_retour)
-  zone(1078, 10, 1116, 46, $p_fermer)
-  zone(986, 14, 1026, 44, $p4)
-  zone(1040, 16, 1062, 40, $p5)
-  $l_action = mfin($m_a)
-  dryfin($sd_a)
+  # Les zones vérifient ELLES-MÊMES la position de la souris : un simple
+  # relâchement du bouton gauche déclenche l'action de la zone sous le curseur.
+  # AUCUN saut mesuré ici : la garde « bouton enfoncé » a cassé DEUX FOIS
+  # l'émission (saut au milieu d'une instruction, puis blocage total) ; elle
+  # est supprimée. $st_pressed reste remis à zéro plus bas (états visuels).
   trace($ui_tr_lbup_mesure)
-  trace_val($ui_tr_zone, $st_pressed)   # LOG : etat du bouton enfonce
-  cmovld(0, $st_pressed); ccmp32(0, 0)
-  cjne32(5)                                     # enfoncé : saute l'E9
-  cjmpfwd32($l_action)                          # pas enfoncé : saute l'action
-  cmovimm32(1, 0); cmovst($st_pressed, 1)        # remis à zéro APRÈS l'action
   trace_val($ui_tr_zone, $st_vue)   # LOG poussé : vue courante au clic
   zone(902, 690, 1092, 734, $p_suivant)
   zone(348, 690, 538, 734, $p_retour)
