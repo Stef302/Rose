@@ -1301,20 +1301,23 @@ fn cposer($path: entier, $rid: entier, $url1: entier, $url2: entier,
   clea(1, $ui_dl_path); clea(2, $path); ccall(29)        # lstrcpyW
   cmovimm32(0, $rid); cmovst($ui_dl_rid, 0)
   clea(1, $ui_dl_url1); clea(2, $url1); ccall(29)
-  clea(1, $ui_dl_url2); clea(2, $url2); ccall(29)
   clogv($ui_dl_path, $ui_dl_rid, $plog)
+  # Version EMBARQUEE : extraire du setup. Version DISTANTE ($ui_dyn != 0) :
+  # telecharger - les ressources du setup ne correspondent pas a la version.
+  cmovld(0, $ui_dyn); ccmp32(0, 0)
+  cje32(5)
+  cjmpfwd32(5)                       # dyn != 0 : saute l'extraction (5 o)
   cappelvers($pext)
-  # PLUS de telechargement de secours : seule la version embarquee est
-  # installable, et le repli URLMON fermait l'application (crash constate au
-  # « telechargement »). Un echec d'extraction est desormais signale.
   clea(1, $ui_dl_path); ccall(57); cmovst($ui_attr, 0)
   clogv($ui_txt_attr, $ui_attr, $plog)
-  # Le fichier est-il RÉELLEMENT là après extraction ? Sans ce test, un
-  # echec laissait l'ecran annoncer « terminé ».
-  $sd_e = drydebut()
-  $m_e = mdebut(); cmovimm32(0, 1); cmovst($ui_pose_echec, 0); $le = mfin($m_e)
-  dryfin($sd_e)
-  cmovld(0, $ui_attr); ccmp32(0, 4294967295); cjne32($le)
+  # Le fichier est-il RÉELLEMENT là ? Sinon : telecharger (thread), puis
+  # re-verifier. Sans ce test, un echec laissait l'ecran annoncer « termine ».
+  cmovld(0, $ui_attr); ccmp32(0, 4294967295)
+  cjne32(5)                          # present : saute le telechargement
+  cappelvers($pdl)
+  clea(1, $ui_dl_path); ccall(57); cmovst($ui_attr, 0)
+  cmovld(0, $ui_attr); ccmp32(0, 4294967295)
+  cjne32(12)                         # present : saute la marque d'echec
   cmovimm32(0, 1); cmovst($ui_pose_echec, 0)
   retour 0
 }
@@ -1503,6 +1506,10 @@ $ui_anbuf = dzero(1024)          # ligne convertie en ANSI (journal lisible)
 $ui_dl_path = dzero(520)
 $ui_dl_url1 = dzero(520)
 $ui_dl_url2 = dzero(520)
+$st_dl_done = dzero(8)            # 1 = le telechargement du thread est fini
+$st_dl_res = dzero(8)             # HRESULT de URLDownloadToFileW (0 = ok)
+$ui_dyn = dzero(8)                # 1 = version selectionnee non embarquee
+$ui_url_dyn = dzero(520)          # URL construite pour la version choisie
 $ui_attr = dzero(8)
 $ui_drapeau = dzero(8)
 $ui_t_autre_version = dstrw("Version non embarquee : choisissez une version de la liste, ou telechargez son paquet sur le site Rose.")
@@ -2425,6 +2432,19 @@ $ui_url_ico1_site = dstrw("https://stef302.github.io/Rose/telechargements/rose.i
 $ui_url_ico2_site = dstrw("https://stef302.github.io/Rose/telechargements/rose_app.ico")
 $ui_url_ico3_site = dstrw("https://stef302.github.io/Rose/telechargements/rose_shell.ico")
 $ui_url_rose_gh = dstrw("https://stef302.github.io/Rose/telechargements/rose.exe")
+# URL par VERSION pour le telechargement dynamique (launcher) :
+# base + <version de la fiche> + suffixe d'asset.
+$ui_url_base_gh = dstrw("https://github.com/Stef302/Rose/releases/download/v")
+$ui_url_dyn = dzero(520)
+$ui_u_rose = dstrw("/rose.exe")
+$ui_u_shell = dstrw("/rose-shell.exe")
+$ui_u_tray = dstrw("/rose-tray.exe")
+fn url_version($suffixe: entier) -> entier {
+  clea(1, $ui_url_dyn); clea(2, $ui_url_base_gh); ccall(29)
+  clea(1, $ui_url_dyn); cmovld(2, $ui_ptxt); ccall(18)
+  clea(1, $ui_url_dyn); clea(2, $suffixe); ccall(18)
+  retour 0
+}
 $ui_url_shell_gh = dstrw("https://stef302.github.io/Rose/telechargements/rose-shell.exe")
 $ui_url_tray_gh = dstrw("https://stef302.github.io/Rose/telechargements/rose-tray.exe")
 $ui_url_ico1_gh = dstrw("https://stef302.github.io/Rose/telechargements/rose.ico")
@@ -2691,25 +2711,31 @@ fn installer($pext: entier, $pdl: entier, $plog: entier) -> entier {
   cmovld(0, $st_vsel); cimul32(0, $REC_VERS); cmovld(1, $ui_vers_ptr); caddrr(0, 1)
   cmovst($ui_ptxt, 0)
   cmovld(1, $ui_ptxt); cmovld(2, $ui_ver_emb); ccall(66); ctestrax()
-  cjz32($lref)                    # versions égales : sauter le refus
-  clea(1, $ui_txt_ver); clea(2, $ui_t_autre_version); ccall(29)
-  cmovimm32(0, 2); cmovst($st_vue, 0)
-  invalider()
-  caddrsp(56); cret()
+  # $ui_dyn = 1 si la version choisie n'est PAS celle embarquee : elle sera
+  # telechargee depuis GitHub (le setup est un LAUNCHER, pas un paquet fige).
+  # Les mov ne touchent pas aux drapeaux : cjz32 lit encore le test ci-dessus.
+  cmovimm32(0, 0); cmovst($ui_dyn, 0)
+  cjz32(12)                       # egale : dyn reste 0 (saute 5 + 7 octets)
+  cmovimm32(0, 1); cmovst($ui_dyn, 0)
 
   cmovimm32(0, 0); cmovst($ui_pose_echec, 0)
   cstat($ui_txt, $ui_hwnd, $ui_txt_jardins)
   supprimer_fichiers()                 # remplacement : l'ancienne installation part d'abord
   garde_occupee()
   cstat($ui_txt, $ui_hwnd, $ui_txt_rose)
-  cposer($ui_path_rose, 3, $ui_url_rose_site, $ui_url_rose_gh, $pext, $pdl, $plog)
+  url_version($ui_u_rose)
+  cposer($ui_path_rose, 3, $ui_url_dyn, $ui_url_dyn, $pext, $pdl, $plog)
   progres()
   cstat($ui_txt, $ui_hwnd, $ui_txt_shell)
-  cposer($ui_path_shell, 5, $ui_url_shell_site, $ui_url_shell_gh, $pext, $pdl, $plog)
+  url_version($ui_u_shell)
+  cposer($ui_path_shell, 5, $ui_url_dyn, $ui_url_dyn, $pext, $pdl, $plog)
   progres()
   cstat($ui_txt, $ui_hwnd, $ui_txt_tray)
-  cposer($ui_path_tray, 9, $ui_url_tray_site, $ui_url_tray_gh, $pext, $pdl, $plog)
+  url_version($ui_u_tray)
+  cposer($ui_path_tray, 9, $ui_url_dyn, $ui_url_dyn, $pext, $pdl, $plog)
   progres()
+  # Icones : toujours extraites du setup (pas d'asset par version).
+  cmovimm32(0, 0); cmovst($ui_dyn, 0)
   cstat($ui_txt, $ui_hwnd, $ui_txt_icons)
   cposer($ui_path_ico1, 6, $ui_url_ico1_site, $ui_url_ico1_gh, $pext, $pdl, $plog)
   progres()
@@ -3225,17 +3251,43 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   clea(0, $ui_trace_zero); cmovst($ui_log_slot, 0)
   cappelvers($p_log)
   caddrsp(56); cret()
+  # Thread de telechargement : URLDownloadToFileW tourne dans un thread
+  # separe et la fenetre RESTE VIVANTE (pompe a messages pendant l'attente).
+  # Avant : appel synchrone = fenetre figee, boutons morts.
+  $p_thr = clen()
+  csubrsp(56)
+  cxor(1)
+  clea(2, $ui_dl_url1)
+  clea(8, $ui_dl_path)
+  cxor(9)
+  cmovstkz(32)
+  ccall(21)                       # URLDownloadToFileW
+  cmovst($st_dl_res, 0)
+  cmovimm32(0, 1); cmovst($st_dl_done, 0)
+  caddrsp(56)
+  cxor(0); cret()
   $p_dl = clen()
   csubrsp(56)
-  # Retour visuel AVANT l'appel BLOQUANT : URLDownloadToFileW ne rend pas la
-  # main (fenetre figee) pendant le telechargement - le texte est affiche
-  # tout de suite par UpdateWindow, et le journal note le passage.
   clea(1, $ui_txt_ver); clea(2, $ui_t_tele); ccall(29)
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)  # InvalidateRect
   clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(8)                    # UpdateWindow
   trace($ui_tr_dl)
-  cdownload($ui_dl_url1, $ui_dl_path)
-  cdownload($ui_dl_url2, $ui_dl_path)
+  cmovimm32(0, 0); cmovst($st_dl_done, 0)
+  cmovimm32(0, 0); cmovst($st_dl_res, 0)
+  # CreateThread(NULL, 0, base+$p_thr, NULL, 0, NULL) : l'adresse du thread
+  # est ABSOLUE (ASLR) : base reelle + position dans le code.
+  cxor(1); ccall(28); cadd64(0, $p_thr); cmovrr2(8, 0)
+  cxor(1); cxor(2); cxor(9); cmovstkz(32); cmovstkz(40)
+  ccall(81)                                   # CreateThread
+  cmovst($ui_hf_taille, 0)                     # hThread
+  $boucle_dl = clen()
+  pomper()
+  cmovimm32(1, 20); ccall(31)                  # Sleep(20)
+  cmovld(0, $st_dl_done); ccmp32(0, 0)
+  cje32(5)
+  cjmpfwd32(5)
+  cjmpback32($boucle_dl)
+  cmovld(1, $ui_hf_taille); ccall(24)          # CloseHandle
   trace($ui_tr_dlfin)
   caddrsp(56); cret()
   $p_ext = clen()
@@ -3405,6 +3457,7 @@ fn setup_gui() -> entier {
   joindre($impnoms, "SetViewportExtEx"); joindre($impdll, 6)      # 78
   joindre($impnoms, "WideCharToMultiByte"); joindre($impdll, 2)   # 79
   joindre($impnoms, "SHGetFolderPathW"); joindre($impdll, 4)      # 80
+  joindre($impnoms, "CreateThread"); joindre($impdll, 2)          # 81
   gimports()
 
   $wc = dzero(80)               # WNDCLASSEXW
