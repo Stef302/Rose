@@ -2121,12 +2121,19 @@ fn vue0() -> entier {
   retour 0
 }
 fn vue1() -> entier {
+  trace($ui_tr_v1a)
   ptext($ui_v_titre[2], $ui_r_tete, 32804, $ui_C_TEXTE, $ui_f_tete)
+  trace($ui_tr_v1b)
   ptext($ui_v_sous[2], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
+  trace($ui_tr_v1c)
   ptext($ui_v_corps[2], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
+  trace($ui_tr_v1d)
   ptext($ui_v_note[2], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  trace($ui_tr_v1e)
   ptext($ui_v_lb1[2], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
+  trace($ui_tr_v1f)
   ptext($ui_v_lb2[2], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
+  trace($ui_tr_v1g)
   retour 0
 }
 # Corps de la release SÉLECTIONNÉE dans la bande de note (nom et corps de
@@ -2291,6 +2298,7 @@ fn paint_vues() -> entier {
   $p = mc_debut(); vue2(); $l2 = mc_fin($p, $sdv)
   $p = mc_debut(); vue3(); $l3 = mc_fin($p, $sdv)
   $p = mc_debut(); vue4(); $l4 = mc_fin($p, $sdv)
+  trace($ui_tr_pvmes)
   # Chaque test NE SAUTE QUE son bloc : après un bloc exécuté, les tests
   # suivants échouent forcément (une seule vue), donc aucun saut de fin
   # n'est nécessaire et aucun décalage n'est à calculer.
@@ -2299,6 +2307,7 @@ fn paint_vues() -> entier {
   cmovld(0, $st_vue); ccmp32(0, 2); cjne32($l2); vue2()
   cmovld(0, $st_vue); ccmp32(0, 3); cjne32($l3); vue3()
   cmovld(0, $st_vue); ccmp32(0, 4); cjne32($l4); vue4()
+  trace($ui_tr_pvdis)
   retour 0
 }
 
@@ -3038,6 +3047,16 @@ $ui_tr_etap = dstrw("TRACE etapes")
 $ui_tr_vues = dstrw("TRACE vues")
 $ui_tr_vers = dstrw("TRACE versions fin")
 $ui_tr_note = dstrw("TRACE note fin")
+# Sondes de localisation : peinture de la vue 1 (2e page)
+$ui_tr_pvmes = dstrw("TRACE pv mesures ok")
+$ui_tr_pvdis = dstrw("TRACE pv dispatch ok")
+$ui_tr_v1a = dstrw("TRACE v1 a")
+$ui_tr_v1b = dstrw("TRACE v1 b")
+$ui_tr_v1c = dstrw("TRACE v1 c")
+$ui_tr_v1d = dstrw("TRACE v1 d")
+$ui_tr_v1e = dstrw("TRACE v1 e")
+$ui_tr_v1f = dstrw("TRACE v1 f")
+$ui_tr_v1g = dstrw("TRACE v1 g")
 $ui_tr_blit = dstrw("TRACE blit")
 $ui_tr_fin = dstrw("TRACE paint fin")
 $ui_tr_apres_saut = dstrw("TRACE apres saut zones")
