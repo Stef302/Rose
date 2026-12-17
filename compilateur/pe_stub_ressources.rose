@@ -3393,14 +3393,20 @@ fn setup_gui() -> entier {
   ccall(19)                     # PathRemoveFileSpecW
   clea(1, $ui_dir); clea(2, $ui_dir_setup); ccall(29)   # repli : dossier du setup
   clea(1, $ui_env); clea(2, $ui_local); cmovimm32r(8, 260); ccall(69)
-  ctestrax()                    # longueur 0 = variable absente
+  # GetEnvironmentVariableW rend la longueur (0 = variable absente). La
+  # VALEUR est gardée dans un slot : cjz32 teste les drapeaux de la derniere
+  # operation, or la mesure ci-dessous (mfin) les ecrase - l'ancien
+  # `cjz32($ll)` etait donc toujours faux et le repli mort.
+  cmovst($ui_ln, 0)
   $sd_l = drydebut()
   $m_l = mdebut()
   clea(1, $ui_dir); clea(2, $ui_local); ccall(29)
   clea(1, $ui_dir); clea(2, $ui_rose_sub); ccall(18)
   $ll = mfin($m_l)
   dryfin($sd_l)
-  cjz32($ll)
+  cmovld(0, $ui_ln); ccmp32(0, 0)
+  cjne32(5)
+  cjmpfwd32($ll)                # variable absente : garde le repli setup
   clea(1, $ui_dir); clea(2, $ui_local); ccall(29)
   clea(1, $ui_dir); clea(2, $ui_rose_sub); ccall(18)
   clea(1, $ui_dir); cxor(2); ccall(56)           # CreateDirectoryW (déjà là = ok)
