@@ -67,8 +67,6 @@ jobs:
           $p = Start-Process -FilePath '.\Rose-win-Setup.exe' -PassThru
           Start-Sleep -Seconds 8
           if ($p.HasExited) { throw "Setup termine des le lancement, code $($p.ExitCode)" }
-          # la fenetre peut s'appeler "ROSE - Programme d'installation" avec une
-          # apostrophe differente : on la cherche parmi les fenetres du processus.
           $p.Refresh()
           $h = $p.MainWindowHandle
           if ($h -eq [IntPtr]::Zero) {
@@ -81,15 +79,17 @@ jobs:
           $r = New-Object Clic+RECT
           [void][Clic]::GetWindowRect($h, [ref]$r)
           Write-Host ("fenetre Rose : " + ($r.R-$r.L) + "x" + ($r.B-$r.T) + " a " + $r.L + "," + $r.T)
-          $p | Export-Clixml -Path setup_pid.xml
-          Write-Host "ETAPE 1 OK : setup vivant, fenetre Rose visible"
+          # on ne sauvegarde que le PID : un Process deserialise n'a ni Refresh ni MainWindowHandle.
+          Set-Content -Path setup_pid.txt -Value $p.Id
+          Write-Host "ETAPE 1 OK : setup vivant, fenetre Rose visible (pid $($p.Id))"
 
       - name: 2. Navigation Suivant vers LICENCE puis OPTIONS
         shell: pwsh
         run: |
           Add-Type -Path Clic.cs
-          $p = Import-Clixml setup_pid.xml
-          if (-not $p -or $p.HasExited) { throw "Setup mort avant la navigation" }
+          $pid_setup = [int](Get-Content setup_pid.txt)
+          $p = Get-Process -Id $pid_setup -ErrorAction SilentlyContinue
+          if (-not $p) { throw "Setup mort avant la navigation" }
           $p.Refresh()
           $h = $p.MainWindowHandle
           if ($h -eq [IntPtr]::Zero) { throw "Pas de fenetre Rose pour la navigation" }
@@ -100,6 +100,7 @@ jobs:
           for ($i = 0; $i -lt 2; $i++) {
             [Clic]::Clique($sx, $sy)
             Start-Sleep -Seconds 3
+            $p.Refresh()
             if ($p.HasExited) { throw "Setup CRASH au clic Suivant n°$($i+1), code $($p.ExitCode)" }
             Write-Host ("clic Suivant n°" + ($i+1) + " : setup vivant")
           }
@@ -127,8 +128,9 @@ jobs:
         continue-on-error: true
         run: |
           Add-Type -Path Clic.cs
-          $p = Import-Clixml setup_pid.xml
-          if (-not $p -or $p.HasExited) { Write-Host "Setup deja mort, installation non testee"; exit 0 }
+          $pid_setup = [int](Get-Content setup_pid.txt)
+          $p = Get-Process -Id $pid_setup -ErrorAction SilentlyContinue
+          if (-not $p) { Write-Host "Setup deja mort, installation non testee"; exit 0 }
           $p.Refresh()
           $h = $p.MainWindowHandle
           if ($h -eq [IntPtr]::Zero) { Write-Host "Pas de fenetre, installation non testee"; exit 0 }
@@ -137,6 +139,7 @@ jobs:
           # INSTALLER = meme bouton que SUIVANT (bas droite) en vue OPTIONS
           [Clic]::Clique($r.R - 160, $r.B - 40)
           Start-Sleep -Seconds 12
+          $p.Refresh()
           if ($p.HasExited) { Write-Host ("Setup termine pendant l'installation, code " + $p.ExitCode) }
           else { Write-Host "ETAPE 4 OK : installation en cours, setup vivant"; Stop-Process -Id $p.Id -Force }
 
