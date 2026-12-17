@@ -550,10 +550,11 @@ PY
   #    nupkg). PNG, TTF généré depuis Kare.woff2, ICO, manifeste : tout vient
   #    du worktree ; le moteur, lui, vient de C0 (voir étape 1).
   ASSETS="$WIN/assets"
-  mkdir -p "$ASSETS" || exit 1
+  mkdir -p "$ASSETS/icones" || exit 1
   python3 - "$ROOT" "$ASSETS" <<'PY'
 import importlib.util, pathlib, struct, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+(out / "icones").mkdir(exist_ok=True)
 # ⚠ Aucune lecture du nupkg 0.1.76 ici : le moteur est déjà produit par C0
 # dans $WIN/rose.exe (étape 1) et sert de payload et de RCDATA 3 au setup.
 spec = importlib.util.spec_from_file_location(
@@ -633,10 +634,10 @@ for _v in _vers:
 _buf = _struct.pack("<II", len(_vers), 0) + bytes(_fiches)
 (out / "versions.dat").write_bytes(_buf)
 for src, dst in [
-    ("installateur/velopack/rose-installeur.png", "rose-installeur.png"),
-    ("installateur/assets/rose.ico", "rose.ico"),
-    ("rose/rose.ico", "rose_app.ico"),
-    ("rose/rose_shell.ico", "rose_shell.ico"),
+    ("installateur/velopack/rose-installeur.png", "icones/rose-installeur.png"),
+    ("installateur/assets/rose.ico", "icones/rose.ico"),
+    ("rose/rose.ico", "icones/rose_app.ico"),
+    ("rose/rose_shell.ico", "icones/rose_shell.ico"),
     ("rose/rose-setup.manifest", "rose-setup.manifest"),
 ]:
     (out / dst).write_bytes((root / src).read_bytes())
@@ -656,15 +657,15 @@ def _icones(src, prefixe):
         bits = struct.unpack_from("<H", d, o + 6)[0] or 32
         size = struct.unpack_from("<I", d, o + 8)[0]
         off = struct.unpack_from("<I", d, o + 12)[0]
-        p = out / ("%s%d.bin" % (prefixe, i + 1))
+        p = out / "icones" / ("%s%d.bin" % (prefixe, i + 1))
         p.write_bytes(d[off:off + size])
         grp += struct.pack("<BBBBHHIH", w % 256, h % 256, cols, 0,
                            plans, bits, size, i + 1)
         lignes.append("3\t%d\t%s\t%d" % (i + 1, p, p.stat().st_size))
-    g = out / ("%s_groupe.bin" % prefixe)
+    g = out / "icones" / ("%s_groupe.bin" % prefixe)
     g.write_bytes(grp)
     lignes.append("14\t1\t%s\t%d" % (g, g.stat().st_size))
-    (out / ("%s.tsv" % prefixe)).write_text("\n".join(lignes) + "\n")
+    (out / "icones" / ("%s.tsv" % prefixe)).write_text("\n".join(lignes) + "\n")
     return len(lignes)
 _n_setup = _icones("installateur/assets/rose_setup.ico", "icone")
 _n_shell = _icones("rose/rose_shell.ico", "icone_shell")
@@ -673,9 +674,9 @@ print("actifs préparés :", _n_setup, "ressources icône Setup,", _n_shell,
       "shell,", _n_tray, "tray (plus le moteur C0 en RCDATA 3), TTF",
       (out / "kare.ttf").stat().st_size, "o")
 PY
-  [[ -s "$ASSETS/icone.tsv" ]] || { echo "BLOQUÉ préparation actifs" >&2; exit 1; }
+  [[ -s "$ASSETS/icones/icone.tsv" ]] || { echo "BLOQUÉ préparation actifs" >&2; exit 1; }
 
-  mapfile -t ICON_LINES < "$ASSETS/icone_shell.tsv"
+  mapfile -t ICON_LINES < "$ASSETS/icones/icone_shell.tsv"
   ICON_ARGS=()
   for ligne in "${ICON_LINES[@]}"; do
     IFS=$'\t' read -r t n p s <<< "$ligne"
@@ -684,7 +685,7 @@ PY
   timeout 120 "$WIN/rose_shell_win.elf" "$WIN/rose-shell.exe" shell \
     "${#ICON_LINES[@]}" "${ICON_ARGS[@]}" \
     || { echo "BLOQUÉ génération rose-shell.exe (Rose)" >&2; exit 1; }
-  mapfile -t ICON_LINES < "$ASSETS/icone_tray.tsv"
+  mapfile -t ICON_LINES < "$ASSETS/icones/icone_tray.tsv"
   ICON_ARGS=()
   for ligne in "${ICON_LINES[@]}"; do
     IFS=$'\t' read -r t n p s <<< "$ligne"
@@ -709,7 +710,7 @@ def add(t, ident, p):
     p = pathlib.Path(p)
     assert p.exists(), p
     lines.append("%d\t%d\t%s\t%d" % (t, ident, p, p.stat().st_size))
-add(10, 1, out / "rose-installeur.png")
+add(10, 1, out / "icones" / "rose-installeur.png")
 add(10, 10, out / "logo.dib")   # DIB affiché par StretchDIBits (vu 2 du logo)
 add(8, 2, out / "kare.ttf")
 if (out / "jbm_regular.ttf").exists():
@@ -718,9 +719,9 @@ if (out / "jbm_bold.ttf").exists():
     add(8, 14, out / "jbm_bold.ttf")      # JetBrains Mono Bold (corps gras)
 add(10, 3, win / "rose.exe")   # moteur C0, identique à payload/rose.exe
 add(10, 5, win / "rose-shell.exe")
-add(10, 6, out / "rose.ico")
-add(10, 7, out / "rose_app.ico")
-add(10, 8, out / "rose_shell.ico")
+add(10, 6, out / "icones" / "rose.ico")
+add(10, 7, out / "icones" / "rose_app.ico")
+add(10, 8, out / "icones" / "rose_shell.ico")
 add(10, 9, win / "rose-tray.exe")
 add(10, 11, out / "version.txt")    # version du payload embarqué
 add(10, 12, out / "versions.dat")   # menu des versions publiées
