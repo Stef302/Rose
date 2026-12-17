@@ -2863,8 +2863,16 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
            $p1: entier, $p2: entier, $p3: entier, $p4: entier, $p5: entier,
            $p_inv: entier, $pz: liste<entier>) -> entier {
   cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
+  # Diagnostic du crash « Suivant » (vue LICENCE) : le plantage n'atteignait
+  # AUCUN trace. On encadre CHAQUE instruction pour identifier la premiere
+  # qui ne rend pas la main. Chaque trace est un appel rel32 vers le bloc
+  # d'ecriture (emit_plog) : si le dernier marqueur du journal est celui-ci,
+  # l'instruction SUIVANTE est la cause.
+  trace($ui_tr_lbup_entree)
   extraire_xy()
+  trace($ui_tr_lbup_xy)
   calculer_hover($p1, $p2, $p3, $p4, $p5)
+  trace($ui_tr_lbup_hover)
   # Un clic ne déclenche que si le bouton a été ENFONCÉ sur la même zone :
   # un relâchement sans enfoncement (clic pendant la copie, second clic d'un
   # double clic) est ignoré. Toutes les longueurs sont MESURÉES : un saut qui
@@ -2880,6 +2888,7 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(1040, 16, 1062, 40, $p5)
   $lz = mfin($m)
   dryfin($sd)
+  trace($ui_tr_lbup_mesure)
   cmovld(0, $st_pressed); cmovld(1, $st_hover); ccmprr(0, 1)
   cjne32($lt + $lr + $lz)
   cmovld(0, $st_pressed); ccmp32(0, 0); cje32($lr + $lz)
@@ -2890,6 +2899,7 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(1078, 10, 1116, 46, $p_fermer)
   zone(986, 14, 1026, 44, $p4)
   zone(1040, 16, 1062, 40, $p5)
+  trace($ui_tr_lbup_zone)
   # Zones du menu des versions (vue 2 seulement) : 8 lignes, 2 flèches,
   # désinstaller. CORRECTIF crash « Suivant » depuis la vue 1 :
   #   Avant, le bloc mesuré (drydebut/mdebut, sans les trace) était PLUS
@@ -2928,6 +2938,7 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   trace($ui_tr_zones_11)
   cmovimm32(0, 0); cmovst($st_pressed, 0)
   trace($ui_tr_lignes)
+  trace($ui_tr_lbup_action)
   cappelvers($p_inv)
   trace($ui_tr_lbupfin)
   caddrsp(120); cret()
@@ -3063,6 +3074,15 @@ $ui_tr_fin = dstrw("TRACE paint fin")
 $ui_tr_apres_saut = dstrw("TRACE apres saut zones")
 $ui_tr_zones_8 = dstrw("TRACE zones 8 terminees")
 $ui_tr_zones_11 = dstrw("TRACE zones 11 terminees")
+# Marqueurs du diagnostic du crash « Suivant » (vue LICENCE) : le plantage
+# n'atteignait AUCUN trace existant. On encadre CHAQUE instruction de
+# wp_lbup pour identifier la premiere qui ne rend pas la main.
+$ui_tr_lbup_entree = dstrw("TRACE lbup entree")
+$ui_tr_lbup_xy = dstrw("TRACE lbup xy ok")
+$ui_tr_lbup_hover = dstrw("TRACE lbup hover ok")
+$ui_tr_lbup_mesure = dstrw("TRACE lbup mesure ok")
+$ui_tr_lbup_zone = dstrw("TRACE lbup zone ok")
+$ui_tr_lbup_action = dstrw("TRACE lbup action")
 # Glissement par la barre de titre : bloc appelé à chaque clic gauche. Sort
 # tôt si hors barre (y >= 56) ou sur la croix de fermeture (x >= 1078). Les
 # sauts longs sont mesurés sur place (aucune mesure imbriquée entre fonctions).
