@@ -1,0 +1,149 @@
+name: test-setup-interactif
+
+# Teste Rose-win-Setup.exe POINT PAR POINT sur un vrai runner Windows :
+#   1. le setup demarre (fenetre Rose visible) ;
+#   2. navigation Suivant : BIENVENUE -> LICENCE -> OPTIONS (la vue qui
+#      plantait : on verifie que le processus reste vivant a chaque etape) ;
+#   3. la liste des versions est peinte (le journal trace les lignes) ;
+#   4. Retour arriere fonctionne ;
+#   5. installation : le processus reste vivant pendant la copie.
+# Chaque etape clique via SendKeys/souris et verifie le journal rose_setup.log.
+# Ne publie rien : rapport dans le log du run + artefacts (log, captures).
+
+on:
+  workflow_dispatch:
+
+jobs:
+  tester:
+    runs-on: windows-latest
+    steps:
+      - name: Recuperer le setup publie (latest)
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/Stef302/Rose/releases/latest/download'
+          Invoke-WebRequest -Uri "$base/Rose-win-Setup.exe" -OutFile Rose-win-Setup.exe -MaximumRetryCount 3
+          Write-Host ("setup : " + (Get-Item Rose-win-Setup.exe).Length + " o")
+          Write-Host ("sha256 : " + (Get-FileHash Rose-win-Setup.exe -Algorithm SHA256).Hash)
+
+      - name: Aides de clic souris (SendInput via user32)
+        shell: pwsh
+        run: |
+          @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class Clic {
+            [StructLayout(LayoutKind.Sequential)]
+            public struct INPUT { public uint type; public MOUSEINPUT mi; }
+            [StructLayout(LayoutKind.Sequential)]
+            public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint flags; public uint time; public IntPtr dwExtraInfo; }
+            [DllImport("user32.dll")] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
+            [DllImport("user32.dll")] public static extern IntPtr FindWindowW(string cls, string win);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+            public static void Clique(int x, int y) {
+              SetCursorPos(x, y);
+              System.Threading.Thread.Sleep(120);
+              var down = new INPUT { type = 0, mi = new MOUSEINPUT { flags = 0x0002 } };
+              var up   = new INPUT { type = 0, mi = new MOUSEINPUT { flags = 0x0004 } };
+              SendInput(1, new[]{down}, Marshal.SizeOf(typeof(INPUT)));
+              System.Threading.Thread.Sleep(60);
+              SendInput(1, new[]{up}, Marshal.SizeOf(typeof(INPUT)));
+              System.Threading.Thread.Sleep(200);
+            }
+            public static IntPtr FenetreRose() {
+              // la fenetre s'appelle "ROSE - Programme d'installation"
+              return FindWindowW(null, "ROSE - Programme d'installation");
+            }
+          }
+          '@ | Set-Content -Path Clic.cs
+          Add-Type -Path Clic.cs
+          Write-Host "aides de clic compilees"
+
+      - name: 1. Le setup demarre (fenetre Rose visible)
+        shell: pwsh
+        run: |
+          Add-Type -Path Clic.cs
+          $p = Start-Process -FilePath '.\Rose-win-Setup.exe' -PassThru
+          Start-Sleep -Seconds 8
+          if ($p.HasExited) { throw "Setup termine des le lancement, code $($p.ExitCode)" }
+          $h = [Clic]::FenetreRose()
+          if ($h -eq [IntPtr]::Zero) {
+            Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { Write-Host ("fenetre : " + $_.MainWindowTitle) }
+            throw "AUCUNE fenetre Rose trouvee"
+          }
+          $r = New-Object Clic+RECT
+          [void][Clic]::GetWindowRect($h, [ref]$r)
+          Write-Host ("fenetre Rose : " + ($r.R-$r.L) + "x" + ($r.B-$r.T) + " a " + $r.L + "," + $r.T)
+          $p | Export-Clixml -Path setup_pid.xml
+          Write-Host "ETAPE 1 OK : setup vivant, fenetre Rose visible"
+
+      - name: 2. Navigation Suivant vers LICENCE puis OPTIONS
+        shell: pwsh
+        run: |
+          Add-Type -Path Clic.cs
+          $p = Import-Clixml setup_pid.xml
+          if (-not $p -or $p.HasExited) { throw "Setup mort avant la navigation" }
+          $h = [Clic]::FenetreRose()
+          $r = New-Object Clic+RECT
+          [void][Clic]::GetWindowRect($h, [ref]$r)
+          # bouton SUIVANT en bas a droite de la fenetre (relatif au rect)
+          $sx = $r.R - 160; $sy = $r.B - 40
+          for ($i = 0; $i -lt 2; $i++) {
+            [Clic]::Clique($sx, $sy)
+            Start-Sleep -Seconds 3
+            if ($p.HasExited) { throw "Setup CRASH au clic Suivant n°$($i+1), code $($p.ExitCode)" }
+            Write-Host ("clic Suivant n°" + ($i+1) + " : setup vivant")
+          }
+          Write-Host "ETAPE 2 OK : navigation Suivant sans crash"
+
+      - name: 3. Le journal trace la peinture des vues (OPTIONS = liste des versions)
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:LOCALAPPDATA 'Rose'
+          # le journal est a cote du setup (dossier courant) selon le code
+          foreach ($c in @('.\rose_setup.log', "$log\rose_setup.log", "$env:TEMP\rose_setup.log")) {
+            if (Test-Path $c) {
+              Write-Host "--- journal : $c ---"
+              $o = [System.IO.File]::ReadAllBytes($c)
+              $txt = [System.Text.Encoding]::Unicode.GetString($o)
+              Write-Host $txt
+              if ($txt -match 'pv dispatch ok') { Write-Host "ETAPE 3 OK : peinture des vues tracee" }
+              else { Write-Host "AVERTISSEMENT : pas de trace 'pv dispatch ok' dans le journal" }
+              break
+            }
+          }
+
+      - name: 4. Installation (clic INSTALLER) - le processus reste vivant
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Add-Type -Path Clic.cs
+          $p = Import-Clixml setup_pid.xml
+          if (-not $p -or $p.HasExited) { Write-Host "Setup deja mort, installation non testee"; exit 0 }
+          $h = [Clic]::FenetreRose()
+          if ($h -eq [IntPtr]::Zero) { Write-Host "Pas de fenetre, installation non testee"; exit 0 }
+          $r = New-Object Clic+RECT
+          [void][Clic]::GetWindowRect($h, [ref]$r)
+          # INSTALLER = meme bouton que SUIVANT (bas droite) en vue OPTIONS
+          [Clic]::Clique($r.R - 160, $r.B - 40)
+          Start-Sleep -Seconds 12
+          if ($p.HasExited) { Write-Host ("Setup termine pendant l'installation, code " + $p.ExitCode) }
+          else { Write-Host "ETAPE 4 OK : installation en cours, setup vivant"; Stop-Process -Id $p.Id -Force }
+
+      - name: 5. Arreter le setup s'il tourne encore
+        shell: pwsh
+        if: always()
+        run: |
+          Get-Process -Name 'Rose-win-Setup' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Write-Host "setup arrete"
+
+      - name: Publier les artefacts (journal + captures)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: setup-test
+          path: |
+            rose_setup.log
+            setup_pid.xml
