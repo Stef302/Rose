@@ -71,10 +71,12 @@ fn al($n: entier, $a: entier) -> entier { retour partie_entiere(($n + $a - 1) / 
 $code = [""]
 $data = [""]
 $probe = [""]
+$compteur = [0]                # mode 2 : compte les octets SANS les écrire
 $entry = [0]                   # offset du point d'entrée dans .text
-$modes = [0]                   # pile de modes (0=code réel, 1=sonde). Un
-                               # scalaire global n'est PAS modifiable depuis
-                               # une fonction sous C0 ; une liste, si.
+$modes = [0]                   # pile de modes (0=code réel, 1=sonde,
+                               # 2=comptage). Un scalaire global n'est PAS
+                               # modifiable depuis une fonction sous C0 ;
+                               # une liste, si.
 $DBASE = 65536
 $rparts = [""]
 $rsizes = [0]                  # somme des tailles = taille exacte de .rsrc
@@ -88,12 +90,27 @@ fn dryfin($sd: entier) -> entier { setdry($sd); retour 0 }
 fn isdry() -> entier { retour $modes[longueur($modes) - 1] }
 fn cb($v: entier) -> entier {
   si (isdry() == 1) { joindre($probe, octet_brut($v % 256)) }
-  sinon { joindre($code, octet_brut($v % 256)) }
+  sinon {
+    si (isdry() == 2) { joindre($compteur, 1) }
+    sinon { joindre($code, octet_brut($v % 256)) }
+  }
   retour 0
 }
 fn clen() -> entier {
   si (isdry() == 1) { retour longueur($probe) - 1 }
+  si (isdry() == 2) { retour longueur($compteur) - 1 }
   retour longueur($code) - 1
+}
+# Mesure par COMPTAGE : le mode 2 compte exactement les octets qui seraient
+# écrits en mode réel (les mesures imbriquées continuent en mode sonde, donc
+# leurs copies de mesure ne sont PAS comptées, leurs copies réelles SI).
+# Contrairement à la soustraction des longueurs de sonde, le total ne dépend
+# d'aucune hypothèse sur l'imbrication.
+fn mc_debut() -> entier { $sd = isdry(); setdry(2); retour longueur($compteur) - 1 }
+fn mc_fin($d: entier, $sd: entier) -> entier {
+  $l = (longueur($compteur) - 1) - $d
+  setdry($sd)
+  retour $l
 }
 fn db($v: entier) -> entier { joindre($data, octet_brut($v % 256)); retour 0 }
 fn dpos() -> entier { retour longueur($data) - 1 }
@@ -207,6 +224,11 @@ fn cstmem($base: entier, $off: entier, $val: entier) -> entier {
   c8(72); c8(137); c8(64 + $base + 8 * $val); c8($off)
   retour 0
 }
+# mov dword [base+disp32], imm32 (champ eloigne).
+fn cstmem32d($base: entier, $off: entier, $imm: entier) -> entier {
+  c8(199); c8(128 + $base); c32($off); c32($imm)
+  retour 0
+}
 fn cstmem32($base: entier, $off: entier, $imm: entier) -> entier {
   c8(199); c8(64 + $base); c8($off); c32($imm)
   retour 0
@@ -266,11 +288,20 @@ fn mdebut() -> entier {
   retour longueur($mes_marks) - 2
 }
 fn mfin($idx: entier) -> entier {
+  # En mode COMPTAGE (mc_debut/mc_fin), les octets vont dans $compteur et
+  # $probe ne grandit pas : calculer ici donnerait une longueur NEGATIVE,
+  # stockée dans $mes_log, qui fausserait toutes les mesures suivantes.
+  # La longueur exacte n'y sert à rien (seul le nombre d'octets compte) :
+  # on rend 0 sans rien stocker.
+  si (isdry() == 2) { retour 0 }
   $brut = (longueur($probe) - 1) - $mes_marks[$idx]
   $k0 = $mes_marks[$idx + 1]
   $k1 = longueur($mes_log) - 1
   $imbrique = 0
-  $j = $k0 + 1
+  # Les mesures IMBRIQUÉES ont été ajoutées à $mes_log APRÈS ce mdebut : la
+  # première est à l'indice $k0 lui-même (et non $k0 + 1, qui en oubliait
+  # une et faisait déborder tous les sauts mesurés qui l'entouraient).
+  $j = $k0
   tant_que ($j <= $k1) { $imbrique = $imbrique + $mes_log[$j]; $j = $j + 1 }
   $len = $brut - $imbrique
   joindre($mes_log, $len)
@@ -349,6 +380,12 @@ fn cjmpback32($start: entier) -> entier {
   c8(233); c32($d)
   retour 0
 }
+# jb rel32 vers une cible DÉJÀ émise (boucle d'attente).
+fn cjblvers($start: entier) -> entier {
+  $at = clen()
+  c8(15); c8(130); c32($start - ($at + 6))
+  retour 0
+}
 fn cjz($skip: entier) -> entier { c8(116); c8($skip % 256); retour 0 }
 fn cjnz($skip: entier) -> entier { c8(117); c8($skip % 256); retour 0 }
 fn cjmpfwd($skip: entier) -> entier { c8(235); c8($skip % 256); retour 0 }
@@ -365,6 +402,25 @@ fn cmovrr2($dst: entier, $src: entier) -> entier {
   retour 0
 }
 fn ctestrax() -> entier { c8(133); c8(192); retour 0 }
+# imul reg, reg, imm32 : multiplie par une constante (taille d'un enregistrement).
+fn cimul32($reg: entier, $imm: entier) -> entier {
+  c8(72); si ($reg >= 8) { c8(65) }
+  c8(105); c8(192 + 9 * ($reg % 8)); c32($imm)
+  retour 0
+}
+# add dst, src (64 bits, 01 /r : reg = source, r/m = destination).
+fn caddrr($dst: entier, $src: entier) -> entier {
+  c8(72); c8(1); c8(192 + 8 * ($src % 8) + ($dst % 8))
+  retour 0
+}
+# sub dst, src (64 bits, 29 /r).
+fn csubrr($dst: entier, $src: entier) -> entier {
+  c8(72); c8(41); c8(192 + 8 * ($src % 8) + ($dst % 8))
+  retour 0
+}
+# test rax, rax (64 bits) : un HANDLE ou un pointeur rendu par Win32 n'est pas
+# forcément nul dans ses 32 bits bas seuls ; tester EAX seul est ambigu.
+fn ctestrax64() -> entier { c8(72); c8(133); c8(192); retour 0 }
 fn cret() -> entier { c8(195); retour 0 }
 
 # ── Opérations 32 bits et sauts conditionnels (UI) ───────────────────────
@@ -403,6 +459,10 @@ fn cjae32($skip: entier) -> entier { c8(15); c8(131); c32($skip); retour 0 }
 fn cjbe32($skip: entier) -> entier { c8(15); c8(134); c32($skip); retour 0 }
 fn cje32($skip: entier) -> entier { c8(15); c8(132); c32($skip); retour 0 }
 fn cjne32($skip: entier) -> entier { c8(15); c8(133); c32($skip); retour 0 }
+# jle/jg rel32 (signés) : StretchDIBits peut rendre GDI_ERROR (-1), pas
+# seulement 0 ; un test 64 bits verrait -1 comme « non nul » = succès.
+fn cjle32($skip: entier) -> entier { c8(15); c8(142); c32($skip); retour 0 }
+fn cjg32($skip: entier) -> entier { c8(15); c8(143); c32($skip); retour 0 }
 
 # ── Table d'imports (KERNEL32 / USER32 / SHELL32, autant que voulu) ──────
 $dlls = [""]
@@ -806,14 +866,14 @@ fn console_stub($desc: chaine) -> entier {
   $written_off = dpos()
   db32(0)
   $code = [""]
-  csubrsp(40)
+  csubrsp(56)
   cmovimm(1, -11)                           # RCX = STD_OUTPUT_HANDLE (-11)
   ccall(1)
   cmovrr(1, 0)                              # RCX = handle rendu par RAX
   clea(2, $msg_off)                         # RDX = message
   cmovimm32r(8, longueur($msg))             # R8 = longueur
   clea(9, $written_off)                     # R9 = &octets_écrits
-  cmovstk32(32, 0)                          # lpOverlapped = NULL
+  cmovstkz(32)                             # lpOverlapped = NULL
   ccall(2)
   cxor(1)                                   # ExitProcess(0)
   ccall(3)
@@ -840,6 +900,7 @@ $ui_C_LIGNE = 1711658
 $ui_C_LIGNE_FORTE = 2369594
 $ui_C_CARTE = 1119002
 $ui_C_ROUGE = 1715711
+$ui_C_ROUGE_VIF = 66810       # #FA0401 : pastilles des etapes (rouge vif)
 $ui_C_ROUGE_CLAIR = 3955455
 $ui_C_VERT = 3329434
 $ui_C_TEXTE = 14869224
@@ -849,18 +910,76 @@ $ui_C_FOND_PUCE = 1579562
 $ui_C_BLANC = 16777215
 $ui_C_NOIR_DOUX = 987156
 
+# ── Pastilles des etapes : DIB 112x112 (x4) reechantillonne en 28x28 par
+# StretchDIBits(HALFTONE) : le bord du cercle est ANTIALIASE (16 echantillons
+# par pixel). Un simple Ellipse GDI donne un bord binaire (pixellise).
+fn c_bgra($c: entier) -> entier {
+  retour 4278190080 + ($c % 256) * 65536 +
+         (partie_entiere($c / 256) % 256) * 256 +
+         (partie_entiere($c / 65536) % 256)
+}
+fn pastille_dib($coul: entier, $bord: entier, $fond: entier) -> entier {
+  # DIB 28x28 32 bits a couverture calculee (distance exacte) : bord lisse.
+  dalign(4)
+  $off = dpos()
+  db32(40); db32(28); db32(28)
+  db32(2097153)                          # plans 1, 32 bits
+  db32(0); db32(3136); db32(0); db32(0); db32(0); db32(0)
+  $cr = $coul % 256; $cg = partie_entiere($coul / 256) % 256; $cb = partie_entiere($coul / 65536) % 256
+  $br = $bord % 256; $bg = partie_entiere($bord / 256) % 256; $bb = partie_entiere($bord / 65536) % 256
+  $fr = $fond % 256; $fg = partie_entiere($fond / 256) % 256; $fb = partie_entiere($fond / 65536) % 256
+  $y = 0
+  tant_que ($y < 28) {
+    $x = 0
+    tant_que ($x < 28) {
+      # distance au carre en QUARTS de pixel : couverture lineaire sur
+      # l'anneau d'un pixel (aucune racine, arithmetique entiere exacte).
+      $ex = $x * 4 - 54
+      $ey = $y * 4 - 54
+      $d2 = $ex * $ex + $ey * $ey
+      $cf = (2916 - $d2) / 416.0        # rayon 13 px (54^2 -> 50^2)
+      si ($cf < 0.0) { $cf = 0.0 }
+      si ($cf > 1.0) { $cf = 1.0 }
+      $ca = (3364 - $d2) / 448.0        # rayon 14 px (58^2 -> 54^2)
+      si ($ca < 0.0) { $ca = 0.0 }
+      si ($ca > 1.0) { $ca = 1.0 }
+      $cb2 = $ca - $cf
+      $r = $fr * (1.0 - $ca) + $br * $cb2 + $cr * $cf
+      $g = $fg * (1.0 - $ca) + $bg * $cb2 + $cg * $cf
+      $b = $fb * (1.0 - $ca) + $bb * $cb2 + $cb * $cf
+      db32(4278190080 + partie_entiere($r + 0.5) * 65536 + partie_entiere($g + 0.5) * 256 + partie_entiere($b + 0.5))
+      $x = $x + 1
+    }
+    $y = $y + 1
+  }
+  retour $off
+}
+# pastille_dib attend des COLORREF bruts (0x00BBGGRR) : il les decompose
+# lui-meme et reassemble en BGRA pour le DIB. Les passer deja convertis par
+# c_bgra() inversait une seconde fois rouge et bleu (pastilles BLEUES).
+$ui_dib_past_r = pastille_dib($ui_C_ROUGE_VIF, $ui_C_ROUGE_VIF, $ui_C_LATERAL)
+$ui_dib_past_g = pastille_dib($ui_C_FOND_PUCE, $ui_C_LIGNE_FORTE, $ui_C_LATERAL)
+
 $ui_ps = dzero(72)
 $ui_rect = dzero(16)
 $ui_txt = dzero(512)
+$ui_txt_ver = dzero(512)     # statut de la vue OPTIONS (séparé du statut d'installation)
 $ui_hdc = dzero(8)
 $ui_wh = dzero(8)
 $ui_hres = dzero(8)
 $ui_hgbl = dzero(8)
 $ui_ptr = dzero(8)
+$ui_ptr_logo = dzero(8)       # DIB du logo (jamais ecrase par une extraction)
 $ui_pen = dzero(8)
+$ui_pen_bord = dzero(8)         # pinceau de bordure des cartes/boutons (fixe)
 $ui_face = dstrw("Segoe UI")
 $ui_face_kare = dstrw("Kare")
+$ui_face_jbm = dstrw("JetBrains Mono")
 $ui_face_choisie = dzero(8)    # pointeur de la famille retenue à l'exécution
+$ui_face_segoe = dzero(8)      # pointeur de "Segoe UI" (corps de texte)
+$ui_face_corps = dzero(8)      # pointeur de la famille du CORPS (JBM ou Segoe)
+clea(0, $ui_face); cmovst($ui_face_segoe, 0)
+clea(0, $ui_face); cmovst($ui_face_corps, 0)
 
 $ui_b_fond = dzero(8)
 $ui_b_barre = dzero(8)
@@ -871,6 +990,7 @@ $ui_b_ligne_forte = dzero(8)
 $ui_b_carte = dzero(8)
 $ui_b_rouge = dzero(8)
 $ui_b_rouge_clair = dzero(8)
+$ui_b_rouge_vif = dzero(8)
 $ui_b_vert = dzero(8)
 $ui_b_puce = dzero(8)
 $ui_b_texte = dzero(8)
@@ -890,6 +1010,26 @@ $ui_f_tete = dzero(8)
 $ui_f_corps = dzero(8)
 $ui_f_petit = dzero(8)
 $ui_f_gras = dzero(8)
+$ui_dir_setup = dzero(520)        # dossier du setup (journal, fichier de versions)
+$ui_local = dzero(520)            # %LOCALAPPDATA%
+$ui_env = dstrw("LOCALAPPDATA")
+$ui_rose_sub = dstrw("\\Rose")
+$ui_path_marker = dzero(520)      # <installation>\rose_version.txt
+$ui_version_rel = dstrw("\\rose_version.txt")
+$ui_path_old = dzero(520)         # <fichier>.old pendant un remplacement
+$ui_suffixe_old = dstrw(".old")
+$ui_marqueur_buf = dzero(64)      # version[32] + taille u32 de rose.exe
+$ui_taille_reelle = dzero(8)      # taille mesuree du rose.exe installe
+$ui_taille_actuelle = dzero(8)    # taille lue au demarrage
+$ui_t_inst_differente = dstrw("Installation differente : ")
+$ui_ver_inst = dzero(64)          # version installée, lue au démarrage
+$ui_ver_inst_txt = dzero(160)     # « Installation detectee : » + version
+$ui_installe = dzero(8)           # 1 si une installation a été trouvée
+$ui_supp_echec = dzero(8)         # 1 si un fichier n'a pas pu être supprimé
+$ui_ext_ok = dzero(8)             # 1 si l'extraction RCDATA a réellement écrit
+$st_prog = dzero(8)               # progression de l'installation (0..8)
+$ui_t_inst_detectee = dstrw("Installation detectee : ")
+$ui_t_sep_inst = dstrw(" - ")
 
 # Textes affichés (Latin-1 uniquement : dstrw écrit le point de code bas).
 # AUCUNE version statique dans l'interface : la version affichée par le
@@ -903,6 +1043,7 @@ $ui_t_accroche = dstrw("Le langage compilé en français qui se compile lui-mêm
 $ui_t_carte1 = dstrw("{ ROSE } · MIT")
 $ui_t_carte2 = dstrw("MODE UTILISATEUR")
 $ui_t_etat = dstrw("SHA-256 vérifié · prêt")
+$ui_etat_txt = dzero(160)   # barre d'état complète (version installée ajoutée)
 $ui_t_droite = dstrw("Rose-win-Setup.exe · Windows x64 · © 2026 Stef302")
 $ui_t_nums = [0]
 $ui_t_etapes = [0]
@@ -927,6 +1068,9 @@ $ui_r_carte = drect(376, 200, 1064, 620)
 $ui_r_filet = drect(376, 210, 379, 610)
 $ui_r_corps = drect(396, 216, 1044, 380)
 $ui_r_statut = drect(396, 400, 1044, 600)
+# Vue OPTIONS : la liste des versions occupe 222..496 ; le statut a sa PROPRE
+# bande sous la liste (aucun chevauchement avec les lignes de version).
+$ui_r_statut2 = drect(396, 498, 1044, 540)
 $ui_r_note = drect(376, 628, 1064, 670)
 $ui_r_btn1 = drect(348, 690, 538, 734)
 $ui_r_btn2 = drect(902, 690, 1092, 734)
@@ -943,6 +1087,51 @@ $ui_r_etat_txt = drect(28, 753, 620, 777)
 $ui_r_droite_txt = drect(620, 753, 1106, 777)
 $ui_r_carte1_txt = drect(20, 648, 300, 686)
 $ui_r_carte2_txt = drect(20, 694, 300, 732)
+# Menu des versions (vue OPTIONS) : 8 lignes de 33 px dans la carte.
+$ui_r_liste = drect(396, 222, 1044, 496)
+$ui_r_vligne = [0]
+$ui_r_vnom = [0]              # nom de release, à droite du numéro de version
+$i = 0
+tant_que ($i < 8) {
+  joindre($ui_r_vligne, drect(404, 228 + 33 * $i, 1012, 228 + 33 * $i + 31))
+  joindre($ui_r_vnom, drect(516, 228 + 33 * $i, 1008, 228 + 33 * $i + 31))
+  $i = $i + 1
+}
+$ui_r_prog = [0]
+# Barre de progression de l'installation (vue 3) : 8 segments de 78 px.
+$i = 0
+tant_que ($i < 8) {
+  joindre($ui_r_prog, drect(396 + 81 * $i, 420, 396 + 81 * $i + 78, 436))
+  $i = $i + 1
+}
+$ui_r_fleche_h = drect(1018, 228, 1040, 258)
+$ui_r_fleche_b = drect(1018, 462, 1040, 492)
+$ui_r_desinst = drect(760, 546, 1032, 588)
+$ui_r_desinst_txt = drect(760, 546, 1032, 588)
+$ui_t_fleche_h = dstrw("+")       # glyphes ASCII : le corps est en Segoe UI
+$ui_t_fleche_b = dstrw("-")
+$ui_t_desinst = dstrw("DESINSTALLER")
+$ui_t_inconnue = dstrw("?")
+clea(0, $ui_t_inconnue); cmovst($ui_ver_emb, 0); cmovst($ui_cur_ver, 0)
+$ui_t_ver_entete = dstrw("VERSION INSTALLEE")
+$ui_t_ver_autre = dstrw("VERSION CHOISIE")
+$ui_t_liste_vide = dstrw("Aucune version embarquee dans ce setup.")
+$ui_t_emb = dstrw("Embarquee dans ce setup")
+$ui_t_tele = dstrw("Telechargee depuis le site Rose")
+$ui_t_installee = dstrw("Installation terminee.")
+$ui_t_desinstallee = dstrw("Rose a ete desinstalle de ce dossier.")
+$ui_t_echec_dl = dstrw("Echec du telechargement de cette version. Voir rose_setup.log dans le dossier du setup.")
+$ui_t_echec_copie = dstrw("Echec de la copie des fichiers. Voir rose_setup.log.")
+$ui_t_occupe = dstrw("Fermez Rose (rose.exe) puis relancez le setup : des fichiers sont encore ouverts.")
+$ui_titre_err = dstrw("ROSE Setup")
+$ui_url_nupkg = dstrw("https://stef302.github.io/Rose/telechargements/")
+$ui_derreur = dzero(8)
+$ui_ps = dstrw("powershell.exe")
+$ui_cmd = dzero(1024)
+$ui_cmd_a = dstrw("-NoProfile -Command $w=New-Object -ComObject WScript.Shell; foreach($p in @($env:USERPROFILE+'\\Desktop\\Rose.lnk',$env:APPDATA+'\\Microsoft\\Windows\\Start Menu\\Programs\\Rose.lnk')){$s=$w.CreateShortcut($p);$s.TargetPath='")
+$ui_cmd_b = dstrw("\\rose.exe';$s.WorkingDirectory='")
+$ui_cmd_c = dstrw("';$s.Save()}")
+$ui_cmd_des = dstrw("-NoProfile -Command Remove-Item -Force -ErrorAction SilentlyContinue ($env:USERPROFILE+'\\Desktop\\Rose.lnk'),($env:APPDATA+'\\Microsoft\\Windows\\Start Menu\\Programs\\Rose.lnk')")
 
 # Étapes du panneau latéral : puce (cercle) + libellé, tous les 44 px.
 $nums = ["1", "2", "3", "4", "5"]
@@ -968,6 +1157,7 @@ fn cstat($txt: entier, $hwnd: entier, $msg: entier) -> entier {
   ccall(30)                       # InvalidateRect
   cmovld(1, $hwnd)
   ccall(9)                        # UpdateWindow -> WM_PAINT synchrone
+  pomper()                        # garde la fenêtre réactive (curseur normal)
   retour 0
 }
 fn cdownload($url: entier, $path: entier) -> entier {
@@ -975,7 +1165,7 @@ fn cdownload($url: entier, $path: entier) -> entier {
   clea(2, $url)
   clea(8, $path)
   cmovimm32r(9, 0)
-  cmovstk32(32, 0)
+  cmovstkz(32)                   # lpfnCB = NULL (POINTEUR 64 bits : 8 octets)
   ccall(21)                       # URLDownloadToFileW
   ctestrax()
   retour 0
@@ -994,51 +1184,215 @@ fn cdownload2($url1: entier, $url2: entier, $path: entier) -> entier {
 }
 fn cextract($rid: entier, $path: entier, $hinst: entier, $hres: entier,
             $hgbl: entier, $ptr: entier, $sz: entier, $wr: entier,
-            $hf: entier) -> entier {
+            $hf: entier, $plog: entier) -> entier {
+  # ⚠ GARDE-FOUS (12/12) : chaque étape est vérifiée AVANT d'utiliser son
+  # résultat (WriteFile sur handle invalide ou pointeur NULL = ACCESS
+  # VIOLATION non gérée ; ressource absente = même cas par des slots périmés).
+  # Les sauts sont COURTS et de TAILLE FIXE : ils sautent un `add rsp,8; ret`
+  # de 5 octets qui rend la main à l'appelant de p_ext. Aucune longueur
+  # n'est mesurée : c'est le motif le plus robuste sous C0.
   cmovld(1, $hinst)
-  cmovimm32r(2, $rid)
+  cmovld(2, $rid)                 # l'ID vit dans un slot .data
   cmovimm32r(8, 10)
   ccall(25)                       # FindResourceW
   cmovst($hres, 0)
+  cmovld(0, $hres); ctestrax64(); cjnz(5); caddrsp(56); cret()
   cmovld(1, $hinst); cmovld(2, $hres)
   ccall(26)                       # LoadResource
   cmovst($hgbl, 0)
+  cmovld(0, $hgbl); ctestrax64(); cjnz(5); caddrsp(56); cret()
   cmovld(1, $hinst); cmovld(2, $hres)
   ccall(28)                       # SizeofResource
   cmovst($sz, 0)
+  cmovld(0, $sz); ctestrax64(); cjnz(5); caddrsp(56); cret()
   cmovld(1, $hgbl)
   ccall(27)                       # LockResource
   cmovst($ptr, 0)
+  cmovld(0, $ptr); ctestrax64(); cjnz(5); caddrsp(56); cret()
+  cmovimm32(0, 0); cmovst($ui_ext_ok, 0)   # rien d'écrit tant que pas prouvé
+  cecrit_ouvre($path, $hf)
+  cmovld(0, $hf); ccmp32(0, 4294967295); cjnz(5); caddrsp(56); cret()
+  cecrit_ecrit($ptr, $sz, $wr, $hf)
+  cmovimm32(0, 1); cmovst($ui_ext_ok, 0)
+  retour 0
+}
+# Écriture d'un blob de ressource en DEUX temps (ouverture, puis écriture) :
+# cextract garde l'ouverture par un saut MESURÉ de longueur pure (aucune
+# mesure imbriquée à travers une fonction : sous C0, un mfin dans un appelé
+# n'est PAS vu par l'appelant - mesuré).
+fn cecrit_ouvre($path: entier, $hf: entier) -> entier {
   clea(1, $path)
-  cmovimm32(2, 1073741824)
-  cmovimm32r(8, 0)
+  cmovimm32(2, 1073741824)         # GENERIC_WRITE
+  cmovimm32r(8, 3)                # FILE_SHARE_READ|WRITE
   cxor(9)
-  cmovstk32(32, 2)
+  cmovstk32(32, 2)                # CREATE_ALWAYS
   cmovstk32(40, 128)
-  cmovstk32(48, 0)
+  cmovstkz(48)                   # hTemplateFile = NULL (HANDLE 64 bits)
   ccall(22)                       # CreateFileW
   cmovst($hf, 0)
+  retour 0
+}
+fn cecrit_ecrit($ptr: entier, $sz: entier, $wr: entier, $hf: entier) -> entier {
   cmovld(1, $hf)
   cmovld(2, $ptr)
   cmovld(0, $sz); cmovrr2(8, 0)
   cmovld(0, $wr); cmovrr2(9, 0)
-  cmovstk32(32, 0)
+  cmovstkz(32)                   # lpOverlapped = NULL (POINTEUR 64 bits)
   ccall(23)                       # WriteFile
   cmovld(0, $hf)
   ccall(24)                       # CloseHandle
   retour 0
 }
-fn cdl_or_extract($url1: entier, $url2: entier, $path: entier, $rid: entier,
-                  $hinst: entier, $hres: entier, $hgbl: entier,
-                  $ptr: entier, $sz: entier, $wr: entier, $hf: entier) -> entier {
-  cdownload2($url1, $url2, $path)
-  $sd5 = drydebut()
-  $m = mdebut()
-  cextract($rid, $path, $hinst, $hres, $hgbl, $ptr, $sz, $wr, $hf)
-  $l = mfin($m)
-  dryfin($sd5)
-  cjz32($l)
-  cextract($rid, $path, $hinst, $hres, $hgbl, $ptr, $sz, $wr, $hf)
+# cposer(path, rid, url1, url2, pext, pdl) : pose UN fichier. L'extraction
+# EMBARQUÉE passe d'abord (aucun réseau) ; le téléchargement URLMON n'est
+# tenté que si le fichier n'existe pas à la fin. Les deux appels visent des
+# sous-programmes émis AVANT le bloc d'installation, et les sauts qui les
+# gardent font 2 octets (rel8) : aucune longueur n'est mesurée à la main.
+fn cposer($path: entier, $rid: entier, $url1: entier, $url2: entier,
+          $pext: entier, $pdl: entier, $plog: entier) -> entier {
+  clea(1, $ui_dl_path); clea(2, $path); ccall(29)        # lstrcpyW
+  cmovimm32(0, $rid); cmovst($ui_dl_rid, 0)
+  clea(1, $ui_dl_url1); clea(2, $url1); ccall(29)
+  clea(1, $ui_dl_url2); clea(2, $url2); ccall(29)
+  clogv($ui_dl_path, $ui_dl_rid, $plog)
+  cappelvers($pext)
+  # PLUS de telechargement de secours : seule la version embarquee est
+  # installable, et le repli URLMON fermait l'application (crash constate au
+  # « telechargement »). Un echec d'extraction est desormais signale.
+  clea(1, $ui_dl_path); ccall(57); cmovst($ui_attr, 0)
+  clogv($ui_txt_attr, $ui_attr, $plog)
+  # Le fichier est-il RÉELLEMENT là après extraction ? Sans ce test, un
+  # echec laissait l'ecran annoncer « terminé ».
+  $sd_e = drydebut()
+  $m_e = mdebut(); cmovimm32(0, 1); cmovst($ui_pose_echec, 0); $le = mfin($m_e)
+  dryfin($sd_e)
+  cmovld(0, $ui_attr); ccmp32(0, 4294967295); cjne32($le)
+  cmovimm32(0, 1); cmovst($ui_pose_echec, 0)
+  retour 0
+}
+# cposer_extrait(path, rid, pext) : extraction seule (jardins : pas d'URL).
+fn cposer_extrait($path: entier, $rid: entier, $pext: entier,
+                   $plog: entier) -> entier {
+  clea(1, $ui_dl_path); clea(2, $path); ccall(29)
+  cmovimm32(0, $rid); cmovst($ui_dl_rid, 0)
+  clogv($ui_dl_path, $ui_dl_rid, $plog)
+  cappelvers($pext)
+  retour 0
+}
+
+# ═══ Journal disque (rose_setup.log) ═══════════════════════════════════
+# clogv(texte, slot) ajoute au journal : le TEXTE (UTF-16), puis les 4 octets
+# BRUTS de la valeur 32 bits basse du slot, puis CRLF. Un échec est donc
+# lisible : le texte dit l'étape, les 4 octets donne le code Win32 exact
+# (ex. `xxd -g4 rose_setup.log`). Le texte est un pointeur .data existant :
+# un chemin de fichier s'y journalise tel quel.
+fn clogv($txt: entier, $slot: entier, $plog: entier) -> entier {
+  clea(0, $txt); cmovst($ui_log_txt, 0)
+  clea(0, $slot); cmovst($ui_log_slot, 0)
+  cappelvers($plog)
+  retour 0
+}
+# p_log : bloc APPELÉ qui écrit une ligne du journal. Émis une fois avant le
+# bloc d'installation ; les appels font 5 octets et le garde d'ouverture est
+# un saut COURT fixe de 2 octets au-dessus de `add rsp,8; ret`.
+fn emit_plog() -> entier {
+  csubrsp(56)
+  clea(1, $ui_path_log)
+  cmovimm32(2, 4)                # FILE_APPEND_DATA
+  cmovimm32r(8, 3)               # FILE_SHARE_READ|WRITE
+  cxor(9)
+  cmovstk32(32, 4)               # OPEN_ALWAYS
+  cmovstk32(40, 128)
+  cmovstkz(48)                   # hTemplateFile 64 bits
+  ccall(22); cmovst($ui_lf, 0)
+  cmovld(0, $ui_lf); ccmp32(0, 4294967295); cjnz(5); caddrsp(56); cret()
+  cmovld(1, $ui_log_txt)
+  ccall(58); cmovst($ui_ln, 0)    # lstrlenW
+  # Journal en ANSI (lisible dans tous les editeurs) : conversion UTF-16 -> ACP.
+  cmovld(1, $ui_lf)
+  cmovld(2, $ui_log_txt)
+  cmovld(0, $ui_ln); cmovrr2(8, 0); cshl32(8, 1)
+  clea(9, $ui_lwr); cmovstkz(32); ccall(23)   # texte UTF-16
+  cmovld(1, $ui_lf)
+  # Code en TEXTE lisible : wsprintfW(" %u"). Avant, les 4 octets bruts de la
+  # valeur étaient écrits tels quels et s'affichaient comme des caractères
+  # corrompus ("fichierҐ attributs"). $ui_log_slot contient l'ADRESSE du slot :
+  # on la déréférence pour imprimer la VALEUR.
+  clea(1, $ui_ccbuf); clea(2, $ui_fmt_u)
+  cmovld(8, $ui_log_slot); cldmem32(8, 8, 0)
+  ccall(72)
+  cmovst($ui_ln, 0)                          # nombre de WCHAR écrits
+  cmovld(1, $ui_lf)
+  clea(2, $ui_ccbuf)
+  cmovld(0, $ui_ln); cmovrr2(8, 0); cshl32(8, 1)
+  clea(9, $ui_lwr); cmovstkz(32); ccall(23)   # texte UTF-16 du code
+  cmovld(1, $ui_lf)
+  clea(2, $ui_crlf)
+  cmovimm32r(8, 4)
+  clea(9, $ui_lwr); cmovstkz(32); ccall(23)   # CRLF
+  cmovld(0, $ui_lf); ccall(24)                # CloseHandle
+  caddrsp(56); cret()
+  retour 0
+}
+
+# ── Nettoyage, désinstallation, raccourcis ─────────────────────────────
+fn cdel($path: entier) -> entier {
+  clea(1, $path); ccall(64); cmovst($ui_derreur, 0)      # DeleteFileW
+  clea(1, $path); ccall(57); cmovst($ui_attr, 0)         # GetFileAttributesW
+  # Fichier ENCORE OUVERT (Rose lance) : DeleteFileW echoue, mais un exe en
+  # cours d'execution PEUT etre renomme. On le renomme en .old (le nouveau
+  # fichier prend sa place) et on tente de supprimer le .old.
+  $sd = drydebut()
+  $m1 = mdebut()
+  clea(1, $ui_path_old); clea(2, $path); ccall(29)       # lstrcpyW
+  clea(1, $ui_path_old); clea(2, $ui_suffixe_old); ccall(18)  # + ".old"
+  clea(1, $path); clea(2, $ui_path_old); ccall(74)       # MoveFileW
+  clea(1, $ui_path_old); ccall(64)                       # DeleteFileW(.old)
+  clea(1, $path); ccall(57); cmovst($ui_attr, 0)         # relit les attributs
+  $l1 = mfin($m1)
+  $m2 = mdebut(); cmovimm32(0, 1); cmovst($ui_supp_echec, 0); $l2 = mfin($m2)
+  dryfin($sd)
+  cmovld(0, $ui_attr); ccmp32(0, 4294967295); cje32($l1)  # absent : supprime
+  clea(1, $ui_path_old); clea(2, $path); ccall(29)
+  clea(1, $ui_path_old); clea(2, $ui_suffixe_old); ccall(18)
+  clea(1, $path); clea(2, $ui_path_old); ccall(74)
+  clea(1, $ui_path_old); ccall(64)
+  clea(1, $path); ccall(57); cmovst($ui_attr, 0)
+  cmovld(0, $ui_attr); ccmp32(0, 4294967295); cje32($l2)  # absent : supprime
+  cmovimm32(0, 1); cmovst($ui_supp_echec, 0)              # vraiment impossible
+  retour 0
+}
+fn supprimer_fichiers() -> entier {
+  cmovimm32(0, 0); cmovst($ui_supp_echec, 0)
+  cdel($ui_path_rose); cdel($ui_path_shell); cdel($ui_path_tray)
+  cdel($ui_path_ico1); cdel($ui_path_ico2); cdel($ui_path_ico3)
+  $ji = 0
+  tant_que ($ji < longueur($jardin_ids)) {
+    clea(1, $ui_path_jardin); clea(2, $ui_path_jardins); ccall(29)
+    clea(1, $ui_path_jardin); clea(2, $ui_jardin_rel[$ji]); ccall(18)
+    cdel($ui_path_jardin)
+    $ji = $ji + 1
+  }
+  clea(1, $ui_path_jardins); ccall(65)                  # RemoveDirectoryW
+  retour 0
+}
+fn desinstaller() -> entier {
+  supprimer_fichiers()
+  # raccourcis : PowerShell silencieux (absent sous Wine : sans effet)
+  cxor(1); clea(2, $ui_ps); clea(8, $ui_cmd_des); cxor(9)
+  cmovstkz(32); cmovstk32(40, 0); ccall(20)             # ShellExecuteW
+  clea(1, $ui_txt_ver); clea(2, $ui_t_desinstallee); ccall(29)
+  invalider()
+  retour 0
+}
+fn creer_raccourcis() -> entier {
+  clea(1, $ui_cmd); clea(2, $ui_cmd_a); ccall(29)
+  clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
+  clea(1, $ui_cmd); clea(2, $ui_cmd_b); ccall(18)
+  clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
+  clea(1, $ui_cmd); clea(2, $ui_cmd_c); ccall(18)
+  cxor(1); clea(2, $ui_ps); clea(8, $ui_cmd); cxor(9)
+  cmovstkz(32); cmovstk32(40, 0); ccall(20)
   retour 0
 }
 
@@ -1071,8 +1425,80 @@ $ui_bmp_mem = dzero(8)         # bitmap du double buffer
 $ui_old_bmp = dzero(8)         # ancien bitmap du DC mémoire
 $ui_fsz = dzero(8)             # taille de la FONT 2
 $ui_font_count = dzero(8)      # nombre de polices ajoutées par AddFontMemResourceEx
+$ui_font_jbm = dzero(8)        # nombre de polices JetBrains Mono ajoutées
 $ui_stretch_res = dzero(8)     # retour de StretchDIBits (diagnostic du logo)
 $ui_szres = dzero(8); $ui_wr = dzero(8); $ui_hf = dzero(8)
+$ui_hf_taille = dzero(8)
+# Slots des sous-programmes génériques d'extraction/téléchargement (leur
+# position est connue AVANT le bloc d'installation : les appels sont des
+# `call rel32` de 5 octets, gardés par des sauts COURTS rel8 de taille fixe,
+# donc aucun décalage n'a besoin d'être mesuré).
+$ui_dl_rid = dzero(8)
+$ui_path_log = dzero(520)
+$ui_lf = dzero(8); $ui_lwr = dzero(8); $ui_ln = dzero(8); $ui_lval = dzero(8)
+$ui_log_txt = dzero(8); $ui_log_slot = dzero(8)
+$ui_log_rel = dstrw("\\rose_setup.log")
+$ui_crlf = dpos()
+db(13); db(0); db(10); db(0)
+$ui_crlf_a = dpos()
+db(13); db(10)                 # CRLF ANSI du journal
+$ui_anbuf = dzero(1024)          # ligne convertie en ANSI (journal lisible)
+$ui_dl_path = dzero(520)
+$ui_dl_url1 = dzero(520)
+$ui_dl_url2 = dzero(520)
+$ui_attr = dzero(8)
+$ui_drapeau = dzero(8)
+$ui_t_autre_version = dstrw("Version non embarquee : choisissez une version de la liste, ou telechargez son paquet sur le site Rose.")
+$ui_pt = dzero(8)                            # POINT de WM_NCHITTEST
+$ui_vers_base = dzero(8)                     # pointeur du manifeste RCDATA 12
+$ui_vers_ptr = dzero(8)                      # 1re fiche (après l'en-tête u32)
+$ui_ver_emb = dzero(8)                       # version du payload embarqué (RCDATA 11)
+$ui_cur_ver = dzero(8)                       # version affichée par la barre de titre
+$st_nvers = dzero(8)
+$st_vscroll = dzero(8)
+$st_vsel = dzero(8)
+$ui_vindex = dzero(8)
+$ui_ptxt = dzero(8)
+$ui_ptxt2 = dzero(8)                         # nom de release de la ligne
+$ui_ptxt3 = dzero(8)                         # corps de la release sélectionnée
+$ui_fiche = dzero(8)
+$ui_desc = dzero(8)                          # offset de description d'une fiche
+$ui_pool = dzero(8)                          # base du pool de descriptions
+$ui_pool_off = dzero(8)                      # offset du pool dans le fichier
+$ui_vide = dstrw("")
+$REC_VERS = 424                             # octets d'une fiche de versions.dat
+# Fiche de versions.dat (424 o), tout est DANS la fiche (aucun pointeur) :
+#   version[16] WCHAR (32) | nom[64] WCHAR (128) | corps[128] WCHAR (256) |
+#   u32 taille | u32 reserve. En-tête : u32 nombre | u32 reserve (0).
+# Les champs nom/corps sont dessinés par leur adresse dans la fiche - jamais
+# un pointeur calculé, donc rien à valider avant DrawTextW.
+# ── Liste des versions actualisée depuis GitHub à l'exécution ──────────
+# L'API publique des releases (sans clé) est interrogée par PowerShell, qui
+# écrit le MÊME format binaire que le manifeste embarqué (en-tête u32 + fiches
+# de 168 octets). Le manifeste RCDATA 12 ne sert que de repli hors ligne.
+$ui_rel_fait = dzero(8)
+$ui_rel_online = dzero(8)
+$ui_rel_tries = dzero(8)
+$ui_rel_hf = dzero(8)
+$ui_rel_lu = dzero(8)
+$ui_rel_attr = dzero(8)
+$ui_rel_path = dzero(520)
+$ui_rel_rel = dstrw("\\rose_versions.dat")
+$ui_rel_buf = dzero(16384)  # en-tête + fiches + pool de descriptions
+$ui_rel_url = dstrw("https://api.github.com/repos/Stef302/Rose/releases?per_page=100&page=1")
+$ui_rel_ps = dstrw("powershell.exe")
+$ui_rel_cmd = dzero(8192)  # la commande PowerShell paginée fait >1024 WCHAR
+$ui_rel_cmd_a = dstrw("-NoProfile -WindowStyle Hidden -Command \"$ErrorActionPreference='Stop'; try { $r=@(); $page=1; while($true){ $x=Invoke-RestMethod ('https://api.github.com/repos/Stef302/Rose/releases?per_page=100&page='+$page) -Headers @{ 'User-Agent'='Rose-Setup' } -TimeoutSec 6; if($x.Count -eq 0){ break }; $r+=$x; $page++; if($page -gt 10){ break } }; $v=@(); $n=@(); $d=@(); foreach($x in $r){ if($v.Count -ge 38){ break }; $t=($x.tag_name -replace '^v',''); if($v -contains $t){ continue }; $v+=$t; $nn=[string]$x.name; $n+=$nn; $d+=([string]$x.body -replace '[\\r\\n\\t]+',' ') }; $ms=New-Object IO.MemoryStream; $bw=New-Object IO.BinaryWriter($ms); $bw.Write([uint32]$v.Count); $bw.Write([uint32]0); for($i=0;$i -lt $v.Count;$i++){ $w=[Text.Encoding]::Unicode.GetBytes($v[$i]); if($w.Length -gt 30){$w=[byte[]]$w[0..29]}; $bw.Write($w); $bw.Write((New-Object byte[] (32-$w.Length))); $wn=[Text.Encoding]::Unicode.GetBytes($n[$i]); if($wn.Length -gt 126){$wn=[byte[]]$wn[0..125]}; $bw.Write($wn); $bw.Write((New-Object byte[] (128-$wn.Length))); $wd=[Text.Encoding]::Unicode.GetBytes($d[$i]); if($wd.Length -gt 254){$wd=[byte[]]$wd[0..253]}; $bw.Write($wd); $bw.Write((New-Object byte[] (256-$wd.Length))); $bw.Write([uint32]0); $bw.Write([uint32]0) }; $bw.Flush(); [IO.File]::WriteAllBytes('" )$ui_rel_cmd_b = dstrw("', $ms.ToArray()) } catch { exit 1 }\"")
+$ui_t_actu = dstrw("Actualisation de la liste depuis GitHub...")
+$ui_t_online = dstrw("Liste des versions lue sur GitHub (api.github.com).")
+$ui_t_offline = dstrw("Hors ligne : liste embarquee dans ce setup.")
+$ui_txt_attr = dstrw("attributs")
+$ui_txt_xres = dstrw("FindResource")
+$ui_txt_xs = dstrw("taille")
+$ui_txt_xp = dstrw("pointeur")
+$ui_txt_xh = dstrw("fichier")
+$ui_txt_hinst = dstrw("hinstance")
+$ui_txt_entree = dstrw("entree")
 
 # ── Textes des 5 vues (index 1..5, comme les étapes du panneau latéral) ──
 $ui_v_titre = [0]
@@ -1084,7 +1510,7 @@ $ui_v_lb2 = [0]
 joindre($ui_v_titre, dstrw("BIENVENUE"))
 joindre($ui_v_sous, dstrw("Ce programme installe le compilateur Rose, ses binaires Windows et le helper AOT."))
 joindre($ui_v_corps, dstrw("Rose est un langage de programmation en français, auto-hébergé : interprète exact, JIT, AOT et module WASM."))
-joindre($ui_v_note, dstrw("Aucune installation détectée : l'assistant proposera le dossier par défaut."))
+joindre($ui_v_note, dstrw("Dossier d'installation : %LOCALAPPDATA%\\Rose."))
 joindre($ui_v_lb1, dstrw("ANNULER"))
 joindre($ui_v_lb2, dstrw("SUIVANT"))
 
@@ -1117,6 +1543,19 @@ joindre($ui_v_lb1, dstrw("FERMER"))
 joindre($ui_v_lb2, dstrw("TERMINER"))
 
 $ui_r_close = drect(1078, 10, 1116, 46)
+$ui_r_min = drect(986, 14, 1026, 44)     # bouton reduire (zone de clic)
+$ui_r_max_hit = drect(1040, 16, 1062, 40)  # bouton plein ecran (zone de clic)
+$ui_dx = dzero(8)                        # origine du dessin dans la fenetre
+$ui_dy = dzero(8)                        # (contenu 1120x780 centre)
+$ui_largeur = dzero(8)                   # largeur client courante
+$ui_hauteur = dzero(8)                   # hauteur client courante
+$ui_aff_l = dzero(8)                    # taille affichee du contenu (mise a l'echelle)
+$ui_aff_h = dzero(8)
+$ui_erase_hdc = dzero(8)                 # HDC recu par WM_ERASEBKGND
+$ui_pose_echec = dzero(8)                # 1 si un fichier n'a pas pu etre pose
+$ui_ccbuf = dzero(32)                    # tampon UTF-16 du code journalise
+$ui_fmt_u = dstrw(" %u")                # format du code dans le journal
+$ui_hex = dstrw("0123456789ABCDEF")     # table des chiffres hexa du journal
 $ui_C_VERT_H = 5306548       # survol du bouton vert (plus clair)
 $ui_C_ROUGE_H = 4545279      # survol du bouton rouge
 $ui_C_VERT_P = 2464370       # bouton vert pressé (plus sombre)
@@ -1154,6 +1593,13 @@ fn ccmprr($a: entier, $b: entier) -> entier {
   c8(57); c8(192 + 8 * ($b % 8) + ($a % 8))
   retour 0
 }
+# div reg (32 bits) : xor edx,edx ; div reg - quotient dans eax, reste edx.
+fn cdiv32($reg: entier) -> entier {
+  c8(49); c8(210)
+  si ($reg >= 8) { c8(65) }
+  c8(247); c8(240 + ($reg % 8))
+  retour 0
+}
 # mov r32, [base+disp8] (sans REX.W).
 fn cldmem32($reg: entier, $base: entier, $off: entier) -> entier {
   $rex = 0
@@ -1161,6 +1607,16 @@ fn cldmem32($reg: entier, $base: entier, $off: entier) -> entier {
   si ($base >= 8) { $rex = $rex + 1 }
   si ($rex > 0) { c8(64 + $rex) }
   c8(139); c8(64 + ($base % 8) + 8 * ($reg % 8)); c8($off)
+  retour 0
+}
+# mov r32, [base+disp32] : même chose pour un décalage > 127 (champ de fiche
+# à +164), le disp8 de cldmem32 étant SIGNÉ et donc inutilisable au-delà.
+fn cldmem32d($reg: entier, $base: entier, $off: entier) -> entier {
+  $rex = 0
+  si ($reg >= 8) { $rex = $rex + 4 }
+  si ($base >= 8) { $rex = $rex + 1 }
+  si ($rex > 0) { c8(64 + $rex) }
+  c8(139); c8(128 + ($base % 8) + 8 * ($reg % 8)); c32($off)
   retour 0
 }
 
@@ -1183,10 +1639,28 @@ fn ptext($txt: entier, $rect: entier, $flags: entier, $coul: entier,
   clea(9, $rect); cmovstk32(32, $flags); ccall(14)     # DrawTextW
   retour 0
 }
+# ptextp : comme ptext, mais le TEXTE est un POINTEUR lu dans un slot .data
+# (indispensable pour les lignes dynamiques du menu des versions).
+fn ptextp($pslot: entier, $rect: entier, $flags: entier, $coul: entier,
+          $font: entier) -> entier {
+  cmovld(1, $ui_hdc); cmovld(2, $font); ccall(36)
+  cmovld(1, $ui_hdc); cmovimm32(2, $coul); ccall(39)
+  cmovld(1, $ui_hdc); cmovimm32(2, 1); ccall(38)
+  cmovld(1, $ui_hdc); cmovld(2, $pslot)
+  # Un pointeur de texte NUL est remplace par la chaine vide : DrawTextW(NULL)
+  # fermait la fenetre (ligne de version hors liste).
+  cmovrrx(0, 2)
+  ctestrax64()
+  clea(11, $ui_vide)
+  c8(73); c8(15); c8(68); c8(211)          # cmovz rdx, r11
+  cmovimm32r(8, 4294967295)
+  clea(9, $rect); cmovstk32(32, $flags); ccall(14)     # DrawTextW
+  retour 0
+}
 fn pellipse($l: entier, $t: entier, $r: entier, $b: entier,
             $brush: entier) -> entier {
   cmovld(1, $ui_hdc); cmovld(2, $brush); ccall(36)
-  cmovld(1, $ui_hdc); cmovld(2, $ui_pen); ccall(36)
+  cmovld(1, $ui_hdc); cmovld(2, $ui_pen_bord); ccall(36)
   cmovld(1, $ui_hdc)
   cmovimm32(2, $l); cmovimm32r(8, $t); cmovimm32r(9, $r)
   cmovstk32(32, $b)
@@ -1197,19 +1671,23 @@ fn ppinceau($slot: entier, $coul: entier) -> entier {
   cmovimm32(1, $coul); ccall(34); cmovst($slot, 0)     # CreateSolidBrush
   retour 0
 }
-fn ppolice($slot: entier, $haut: entier, $poids: entier) -> entier {
+# ppolice(slot, hauteur, poids, face) : face = offset .data de la famille.
+# Kare seulement pour la marque et les titres ; le corps est en Segoe UI.
+fn ppolice($slot: entier, $haut: entier, $poids: entier, $face: entier) -> entier {
   cmovimm32(1, $haut); cmovimm32(2, 0); cmovimm32r(8, 0); cmovimm32r(9, 0)
   cmovstk32(32, $poids); cmovstk32(40, 0); cmovstk32(48, 0); cmovstk32(56, 0)
   cmovstk32(64, 1); cmovstk32(72, 0); cmovstk32(80, 0)  # DEFAULT_CHARSET
-  cmovstk32(88, 4)                    # ANTIALIASED_QUALITY : glyphes lissés
+  cmovstk32(88, 5)                    # CLEARTYPE_QUALITY : texte net à l'écran
   cmovstk32(96, 0)
-  cmovld(0, $ui_face_choisie); cmovstk(104, 0)
+  cmovld(0, $face); cmovstk(104, 0)
   ccall(40); cmovst($slot, 0)                          # CreateFontW
   retour 0
 }
 fn pline($x1: entier, $y1: entier, $x2: entier, $y2: entier,
-         $coul: entier) -> entier {
-  cmovimm32(1, 0); cmovimm32(2, 1); cmovimm32r(8, $coul); ccall(35)
+         $coul: entier) -> entier { retour pline2($x1, $y1, $x2, $y2, $coul, 1) }
+fn pline2($x1: entier, $y1: entier, $x2: entier, $y2: entier,
+         $coul: entier, $largeur: entier) -> entier {
+  cmovimm32(1, 0); cmovimm32(2, $largeur); cmovimm32r(8, $coul); ccall(35)
   cmovst($ui_pen, 0)                                   # CreatePen(PS_SOLID,1)
   cmovld(1, $ui_hdc); cmovld(2, $ui_pen); ccall(36)
   cmovld(1, $ui_hdc); cmovimm32(2, $x1); cmovimm32r(8, $y1)
@@ -1220,7 +1698,7 @@ fn pline($x1: entier, $y1: entier, $x2: entier, $y2: entier,
 # Rectangle à coins arrondis (RoundRect) : l,t,r,b lus DANS le RECT .data.
 fn pround($rect: entier, $brush: entier, $rad: entier) -> entier {
   cmovld(1, $ui_hdc); cmovld(2, $brush); ccall(36)
-  cmovld(1, $ui_hdc); cmovld(2, $ui_pen); ccall(36)
+  cmovld(1, $ui_hdc); cmovld(2, $ui_pen_bord); ccall(36)
   cmovld(1, $ui_hdc)
   clea(0, $rect); cldmem32(2, 0, 0)                    # left
   clea(0, $rect); cldmem32(8, 0, 4)                    # top
@@ -1282,24 +1760,99 @@ fn pround_sel3($rect: entier, $bn: entier, $bh: entier, $bp: entier,
   retour 0
 }
 
+fn ppastille($x: entier, $y: entier, $dib: entier) -> entier {
+  # Pastille ANTIALIASEE : DIB 112x112 (x4) reduit a 28x28 par StretchDIBits
+  # en HALFTONE (16 echantillons par pixel), au lieu d'une Ellipse binaire.
+  cmovld(1, $ui_hdc); cmovimm32(2, 4); ccall(60)          # SetStretchBltMode(HALFTONE)
+  cmovld(1, $ui_hdc); cxor(2); cxor(8); cxor(9); ccall(61) # SetBrushOrgEx
+  clea(0, $dib); cmovstk(80, 0)                          # lpbmi = dib
+  clea(0, $dib); cadd64(0, 40); cmovstk(72, 0)           # lpBits = dib + 40
+  cmovld(1, $ui_hdc)
+  cmovimm32(2, $x); cmovimm32r(8, $y); cmovimm32r(9, 28)
+  cmovstk32(32, 28); cmovstk32(40, 0); cmovstk32(48, 0)
+  cmovstk32(56, 28); cmovstk32(64, 28)
+  cmovstk32(88, 0); cmovstk32(96, 13369376)
+  ccall(42)                                              # StretchDIBits
+  retour 0
+}
 # ── Logo : DIB 32 bits (RCDATA 10) par StretchDIBits ─────────────────────
 # lpBits = pointeur de ressource + 40 (taille du BITMAPINFOHEADER) ; lpBMI =
 # pointeur de ressource. Largeur/hauteur source sont LUES dans l'en-tête.
 fn plogo($x: entier, $y: entier, $w: entier, $h: entier) -> entier {
-  cmovld(0, $ui_ptr); cldmem32(0, 0, 4); cmovstk(56, 0)   # SrcWidth
-  cmovld(0, $ui_ptr); cldmem32(0, 0, 8); cmovstk(64, 0)   # SrcHeight
-  cmovld(0, $ui_ptr); cadd64(0, 40); cmovstk(72, 0)       # lpBits
-  cmovld(0, $ui_ptr); cmovstk(80, 0)                      # lpbmi
+  # Le DIB peut être ABSENT (ressource 10 non embarquée) : sans ce test,
+  # cldmem32 lisait [0+4] et la fenêtre mourait au premier paint.
+  $sd_d = drydebut()
+  $m_d = mdebut()
+  cmovld(0, $ui_ptr_logo); cldmem32(0, 0, 4); cmovstk(56, 0)   # SrcWidth
+  cmovld(0, $ui_ptr_logo); cldmem32(0, 0, 8); cmovstk(64, 0)   # SrcHeight
+  cmovld(0, $ui_ptr_logo); cadd64(0, 40); cmovstk(72, 0)       # lpBits
+  cmovld(0, $ui_ptr_logo); cmovstk(80, 0)                      # lpbmi
   cmovstk32(88, 0)                                       # DIB_RGB_COLORS
   cmovstk32(96, 13369376)                                 # SRCCOPY
+  cmovld(1, $ui_hdc); cmovimm32(2, 4); ccall(60)      # SetStretchBltMode(HALFTONE)
+  cmovld(1, $ui_hdc); cxor(2); cxor(8); cxor(9); ccall(61)  # SetBrushOrgEx
   cmovld(1, $ui_hdc)
   cmovimm32(2, $x); cmovimm32r(8, $y); cmovimm32r(9, $w)
   cmovstk32(32, $h); cmovstk32(40, 0); cmovstk32(48, 0)
   ccall(42); cmovst($ui_stretch_res, 0)                   # StretchDIBits
+  $ldib = mfin($m_d)
+  dryfin($sd_d)
+  # Repli vectoriel GDI (même boîte) si le DIB manque ou si StretchDIBits
+  # échoue (0 ou GDI_ERROR) : le logo ne doit jamais DISPARAÎTRE.
+  $sd = drydebut()
+  $m = mdebut()
+  $q = partie_entiere($w / 4)
+  pellipse($x, $y, $x + $w, $y + $h, $ui_b_rouge)
+  pellipse($x + $q, $y + $q, $x + $w - $q, $y + $h - $q, $ui_b_rouge_clair)
+  $l = mfin($m)
+  dryfin($sd)
+  cmovld(0, $ui_ptr_logo); ctestrax64(); cjz32($ldib + 18)
+  cmovld(0, $ui_ptr_logo); cldmem32(0, 0, 4); cmovstk(56, 0)   # SrcWidth
+  cmovld(0, $ui_ptr_logo); cldmem32(0, 0, 8); cmovstk(64, 0)   # SrcHeight
+  cmovld(0, $ui_ptr_logo); cadd64(0, 40); cmovstk(72, 0)       # lpBits
+  cmovld(0, $ui_ptr_logo); cmovstk(80, 0)                      # lpbmi
+  cmovstk32(88, 0)
+  cmovstk32(96, 13369376)
+  cmovld(1, $ui_hdc); cmovimm32(2, 4); ccall(60)
+  cmovld(1, $ui_hdc); cxor(2); cxor(8); cxor(9); ccall(61)
+  cmovld(1, $ui_hdc)
+  cmovimm32(2, $x); cmovimm32r(8, $y); cmovimm32r(9, $w)
+  cmovstk32(32, $h); cmovstk32(40, 0); cmovstk32(48, 0)
+  ccall(42); cmovst($ui_stretch_res, 0)
+  cmovld(0, $ui_stretch_res); ccmp32(0, 0); cjg32($l)
+  pellipse($x, $y, $x + $w, $y + $h, $ui_b_rouge)
+  pellipse($x + $q, $y + $q, $x + $w - $q, $y + $h - $q, $ui_b_rouge_clair)
   retour 0
 }
 
 # ── Initialisation des objets GDI (une fois, après hInstance) ───────────
+# charger_police(rid, slot) : ajoute une FONT embarquée (type 8) à la
+# session GDI et stocke dans `slot` le nombre de polices ajoutées (0 =
+# échec). La ressource absente est un cas normal (repli) : le bloc est sauté,
+# aucune API n'est appelée avec un pointeur NULL.
+fn charger_police($hinst: entier, $rid: entier, $slot: entier) -> entier {
+  cmovld(1, $hinst); cmovimm32(2, $rid); cmovimm32r(8, 8); ccall(25)
+  cmovst($ui_hres, 0)                                  # FindResourceW(., rid, FONT)
+  $sd = drydebut()
+  $m = mdebut()
+  cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
+  cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(28); cmovst($ui_fsz, 0)
+  cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ptr, 0)
+  cmovld(1, $ui_ptr); cmovld(2, $ui_fsz); cxor(8); clea(9, $slot)
+  ccall(45)                                           # AddFontMemResourceEx
+  $l = mfin($m)
+  dryfin($sd)
+  # Ressource ABSENTE (hres == 0) : sauter l'émission réelle. Le test était
+  # inversé (cjnz) : FONT 2 existe toujours, donc AddFontMemResourceEx n'était
+  # JAMAIS appelé et Kare/JetBrains Mono n'étaient jamais enregistrées.
+  cmovld(0, $ui_hres); ctestrax64(); cjz32($l)
+  cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
+  cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(28); cmovst($ui_fsz, 0)
+  cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ptr, 0)
+  cmovld(1, $ui_ptr); cmovld(2, $ui_fsz); cxor(8); clea(9, $slot)
+  ccall(45)
+  retour 0
+}
 fn choisir_face() -> entier {
   # Kare par défaut ; si AddFontMemResourceEx n'a rien ajouté (TTF absente ou
   # illisible), on retombe sur la famille système Segoe UI.
@@ -1307,6 +1860,15 @@ fn choisir_face() -> entier {
   $sd = drydebut(); $m = mdebut(); clea(0, $ui_face); cmovst($ui_face_choisie, 0); $l = mfin($m); dryfin($sd)
   cmovld(0, $ui_font_count); ccmp32(0, 0); cjne32($l)
   clea(0, $ui_face); cmovst($ui_face_choisie, 0)
+  retour 0
+}
+# choisir_corps() : JetBrains Mono pour le CORPS si elle a été enregistrée,
+# sinon Segoe UI (repli propre : l'interface reste lisible partout).
+fn choisir_corps() -> entier {
+  clea(0, $ui_face); cmovst($ui_face_corps, 0)
+  $sd = drydebut(); $m = mdebut(); clea(0, $ui_face_jbm); cmovst($ui_face_corps, 0); $l = mfin($m); dryfin($sd)
+  cmovld(0, $ui_font_jbm); ccmp32(0, 0); cjz32($l)
+  clea(0, $ui_face_jbm); cmovst($ui_face_corps, 0)
   retour 0
 }
 
@@ -1323,7 +1885,7 @@ fn echec_fatal($ptxt: entier, $ptitre: entier) -> entier {
   clea(2, $ui_err)
   cmovimm32r(8, 4)
   clea(9, $ui_wr)
-  cmovstk32(32, 0)
+  cmovstkz(32)
   ccall(23)                                  # WriteFile (4 octets)
   clea(1, $ui_hf); cldmem(1, 1, 0); ccall(24) # CloseHandle
   cxor(1); clea(2, $ptxt); clea(8, $ptitre); cmovimm32r(9, 16)
@@ -1352,6 +1914,7 @@ fn ui_init($hinst: entier) -> entier {
   ppinceau($ui_b_carte, $ui_C_CARTE)
   ppinceau($ui_b_rouge, $ui_C_ROUGE)
   ppinceau($ui_b_rouge_clair, $ui_C_ROUGE_CLAIR)
+  ppinceau($ui_b_rouge_vif, $ui_C_ROUGE_VIF)
   ppinceau($ui_b_vert, $ui_C_VERT)
   ppinceau($ui_b_puce, $ui_C_FOND_PUCE)
   ppinceau($ui_b_texte, $ui_C_TEXTE)
@@ -1365,46 +1928,98 @@ fn ui_init($hinst: entier) -> entier {
   ppinceau($ui_b_vert_p, $ui_C_VERT_P)
   ppinceau($ui_b_rouge_p, $ui_C_ROUGE_P)
   cmovimm32(1, 5); cmovimm32(2, 0); cmovimm32r(8, 0); ccall(35)
-  cmovst($ui_pen, 0)                                   # PS_NULL
+  cmovst($ui_pen, 0)                                   # PS_NULL (traits)
+  # Pinceau de bordure des cartes, lignes de version et boutons : créé UNE
+  # fois, donc la bordure ne dépend plus du dernier trait dessiné (avant ce
+  # correctif, le premier WM_PAINT n'avait aucune bordure et les suivants une
+  # bordure grise : rendu non déterministe).
+  cmovimm32(1, 0); cmovimm32(2, 1); cmovimm32r(8, $ui_C_LIGNE_FORTE); ccall(35)
+  cmovst($ui_pen_bord, 0)                              # CreatePen(PS_SOLID,1)
   # Kare (FONT 2) : la police est ajoutée à la session GDI ; CreateFontW
   # avec la famille « Kare » la trouve. Si l'appel échoue, Windows rend la
   # police système : l'interface reste lisible.
-  cmovld(1, $hinst); cmovimm32(2, 2); cmovimm32r(8, 8); ccall(25)
-  cmovst($ui_hres, 0)                                  # FindResourceW(., 2, FONT)
-  cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
-  cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(28); cmovst($ui_fsz, 0)
-  cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ptr, 0)
-  cmovld(1, $ui_ptr); cmovld(2, $ui_fsz); cxor(8); clea(9, $ui_font_count)
-  ccall(45)                                           # AddFontMemResourceEx
+  charger_police($hinst, 2, $ui_font_count)
   choisir_face()                                      # Kare, ou Segoe UI si échec
+  # JetBrains Mono (FONT 13 Regular, 14 Bold) : police du corps de texte.
+  charger_police($hinst, 13, $ui_font_jbm)
+  charger_police($hinst, 14, $ui_font_jbm)
+  choisir_corps()                                     # JBM, ou Segoe UI si échec
   # Logo : RCDATA 10 = DIB 32 bits (BITMAPINFOHEADER + pixels BGRA).
   cmovld(1, $hinst); cmovimm32(2, 10); cmovimm32r(8, 10); ccall(25)
   cmovst($ui_hres, 0)                                  # FindResourceW
   cmovld(1, $hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
   cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ptr, 0)   # LockResource
-  ppolice($ui_f_barre, -22, 400)
-  ppolice($ui_f_marque, -36, 400)
-  ppolice($ui_f_tete, -30, 700)
-  ppolice($ui_f_corps, -19, 400)
-  ppolice($ui_f_petit, -15, 400)
-  ppolice($ui_f_gras, -19, 700)
+  cmovst($ui_ptr_logo, 0)                               # le logo garde SON pointeur
+  ppolice($ui_f_barre, -22, 400, $ui_face_choisie)   # Kare : marque
+  ppolice($ui_f_marque, -36, 400, $ui_face_choisie)  # Kare : marque latérale
+  ppolice($ui_f_tete, -30, 700, $ui_face_choisie)    # Kare : titres de vue
+  ppolice($ui_f_corps, -19, 400, $ui_face_corps)     # JBM : corps
+  ppolice($ui_f_petit, -15, 400, $ui_face_corps)     # JBM : petit
+  ppolice($ui_f_gras, -19, 700, $ui_face_corps)      # JBM : gras
   retour 0
 }
 
 # ── Aides runtime (état, souris, invalidation) ───────────────────────────
 fn invalider() -> entier {
-  cmovld(1, $ui_hwnd); cxor(2); cmovimm32r(8, 1); ccall(30)
+  # bErase = FALSE : le WM_PAINT repeint TOUTE la fenetre en double buffer ;
+  # effacer le fond d'abord ne sert a rien et fait clignoter l'ecran.
+  cmovld(1, $ui_hwnd); cxor(2); cxor(8); ccall(30)
   retour 0
 }
 fn maj_ecran() -> entier {
-  cmovld(1, $ui_hwnd); cxor(2); cmovimm32r(8, 1); ccall(30)
+  cmovld(1, $ui_hwnd); cxor(2); cxor(8); ccall(30)
   cmovld(1, $ui_hwnd); ccall(9)
   retour 0
 }
 fn fermer() -> entier { cxor(1); ccall(7); retour 0 }
+# pomper() : traite les messages EN ATTENTE sans bloquer (WM_PAINT,
+# WM_SETCURSOR, WM_MOUSEMOVE...). Utilisé pendant les attentes réseau et
+# entre deux fichiers copiés : sans lui, la fenêtre ne répond plus et Windows
+# affiche le curseur « occupé » (cercle bleu) au survol.
+fn pomper() -> entier {
+  $debut = clen()
+  clea(1, $ui_msg); cxor(2); cmovimm32r(8, 0); cmovimm32r(9, 0)
+  cmovstk32(32, 1)                     # PM_REMOVE
+  ccall(55)                           # PeekMessageW
+  ctestrax()
+  $sd = drydebut()
+  $m = mdebut(); clea(1, $ui_msg); ccall(5); clea(1, $ui_msg); ccall(6); $l = mfin($m)
+  dryfin($sd)
+  # Saut de $l + 5 : le jmp arrière de 5 octets suit le bloc de dispatch ;
+  # sans le +5, le saut atterrissait SUR ce jmp = boucle infinie à file vide.
+  cjz32($l + 5)
+  clea(1, $ui_msg); ccall(5)           # TranslateMessage
+  clea(1, $ui_msg); ccall(6)           # DispatchMessageW
+  cjmpback32($debut)
+  retour 0
+}
+fn origine() -> entier {
+  # Le contenu 1120x780 est ETIRE a toute la zone client (aucune marge
+  # laterale : les colonnes grandissent avec la fenetre). aff_l/aff_h =
+  # taille client, dx/dy = 0. Le mapping est pose dans wp_paint.
+  clea(1, $ui_hwnd); cldmem(1, 1, 0)
+  clea(2, $ui_rect); ccall(15)                     # GetClientRect
+  clea(0, $ui_rect); cldmem32(0, 0, 8); cmovst($ui_largeur, 0)
+  clea(0, $ui_rect); cldmem32(0, 0, 12); cmovst($ui_hauteur, 0)
+  cmovld(0, $ui_largeur); cmovst($ui_aff_l, 0)
+  cmovld(0, $ui_hauteur); cmovst($ui_aff_h, 0)
+  cmovimm32(0, 0); cmovst($ui_dx, 0)
+  cmovimm32(0, 0); cmovst($ui_dy, 0)
+  retour 0
+}
+fn soustraire_origine() -> entier {
+  # coordonnee client -> coordonnee du contenu (inverse de l'echelle)
+  cmovld(0, $st_mx); cmovld(1, $ui_dx); csubrr(0, 1)
+  cimul32(0, 1120); cmovld(1, $ui_aff_l); cdiv32(1); cmovst($st_mx, 0)
+  cmovld(0, $st_my); cmovld(1, $ui_dy); csubrr(0, 1)
+  cimul32(0, 780); cmovld(1, $ui_aff_h); cdiv32(1); cmovst($st_my, 0)
+  retour 0
+}
 fn extraire_xy() -> entier {
   cmovrrx(0, 9); cand32(0, 65535); cmovst($st_mx, 0)   # x = lParam & 0xFFFF
   cmovrrx(0, 9); cshr32(0, 16); cand32(0, 65535); cmovst($st_my, 0)
+  origine()
+  soustraire_origine()
   retour 0
 }
 # cappelvers(pos) : call rel32 vers un bloc ÉMIS AVANT (disp signé).
@@ -1445,27 +2060,30 @@ fn paint_fond() -> entier {
   pfill($ui_r_pastille, $ui_b_barre)
   pframe($ui_r_pastille, $ui_b_ligne_forte)
   pfill_sel3($ui_r_close, $ui_b_barre, $ui_b_rouge_h, $ui_b_rouge_p, 3)
+  pfill_sel3($ui_r_min, $ui_b_barre, $ui_b_ligne, $ui_b_ligne_forte, 4)
+  pfill_sel3($ui_r_max_hit, $ui_b_barre, $ui_b_ligne, $ui_b_ligne_forte, 5)
   retour 0
 }
 fn paint_entete() -> entier {
+  plogo(14, 12, 32, 32)                              # logo dans la barre de titre
   ptext($ui_t_marque, $ui_r_marque, 32804, $ui_C_TEXTE, $ui_f_barre)
   ptext($ui_t_sous_titre, $ui_r_sous, 32804, $ui_C_TEXTE_DOUX, $ui_f_petit)
   ptext($ui_t_pastille, $ui_r_pastille_txt, 32805, $ui_C_VERT, $ui_f_gras)
-  pline(1000, 28, 1010, 28, $ui_C_TEXTE_DOUX)          # réduire
+  pline2(1000, 28, 1010, 28, $ui_C_TEXTE_DOUX, 2)      # réduire
   pframe($ui_r_max, $ui_b_texte_doux)                  # agrandir
-  pline(1092, 23, 1102, 33, $ui_C_TEXTE_DOUX)          # fermer
-  pline(1092, 33, 1102, 23, $ui_C_TEXTE_DOUX)
+  pline2(1092, 23, 1102, 33, $ui_C_TEXTE_DOUX, 2)      # fermer
+  pline2(1092, 33, 1102, 23, $ui_C_TEXTE_DOUX, 2)
   retour 0
 }
 fn etape_active($i: entier) -> entier {
-  pellipse(34, 379 + 44 * $i - 14, 62, 379 + 44 * $i + 14, $ui_b_rouge_clair)
-  ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 32805, $ui_C_TEXTE, $ui_f_petit)
+  ppastille(34, 379 + 44 * $i - 14, $ui_dib_past_r)
+  ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 32805, $ui_C_BLANC, $ui_f_gras)
   ptext($ui_t_etapes[$i + 1], $ui_r_lab[$i + 1], 32804, $ui_C_TEXTE, $ui_f_corps)
   retour 0
 }
 fn etape_inactive($i: entier) -> entier {
-  pellipse(34, 379 + 44 * $i - 14, 62, 379 + 44 * $i + 14, $ui_b_puce)
-  ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 32805, $ui_C_TEXTE_FAIBLE, $ui_f_petit)
+  ppastille(34, 379 + 44 * $i - 14, $ui_dib_past_g)
+  ptext($ui_t_nums[$i + 1], $ui_r_num[$i + 1], 32805, $ui_C_TEXTE_FAIBLE, $ui_f_gras)
   ptext($ui_t_etapes[$i + 1], $ui_r_lab[$i + 1], 32804, $ui_C_TEXTE_FAIBLE, $ui_f_corps)
   retour 0
 }
@@ -1486,6 +2104,17 @@ fn vue0() -> entier {
   ptext($ui_v_titre[1], $ui_r_tete, 32804, $ui_C_TEXTE, $ui_f_tete)
   ptext($ui_v_sous[1], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
   ptext($ui_v_corps[1], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
+  # Installation déjà présente : sa version, dans la bande de statut
+  # (vert = coherente, rouge = marqueur present mais fichiers differents).
+  $sd = drydebut()
+  $m = mdebut(); ptext($ui_ver_inst_txt, $ui_r_statut, 2064, $ui_C_VERT, $ui_f_petit); $lg = mfin($m)
+  $m = mdebut(); ptext($ui_ver_inst_txt, $ui_r_statut, 2064, $ui_C_ROUGE, $ui_f_petit); $lr = mfin($m)
+  $m = mdebut(); cmovld(0, $ui_installe); ccmp32(0, 2); $lt = mfin($m)
+  dryfin($sd)
+  cmovld(0, $ui_installe); ccmp32(0, 1); cjne32($lg + $lt)
+  ptext($ui_ver_inst_txt, $ui_r_statut, 2064, $ui_C_VERT, $ui_f_petit)
+  cmovld(0, $ui_installe); ccmp32(0, 2); cjne32($lr)
+  ptext($ui_ver_inst_txt, $ui_r_statut, 2064, $ui_C_ROUGE, $ui_f_petit)
   ptext($ui_v_note[1], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
   ptext($ui_v_lb1[1], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
   ptext($ui_v_lb2[1], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
@@ -1500,19 +2129,139 @@ fn vue1() -> entier {
   ptext($ui_v_lb2[2], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
   retour 0
 }
+# Corps de la release SÉLECTIONNÉE dans la bande de note (nom et corps de
+# release viennent de GitHub) ; à défaut, la note statique de la vue.
+fn note_desc() -> entier {
+  # st_vsel borne : une fiche hors liste ferait lire des pointeurs arbitraires.
+  $m_b = mdebut(); cmovimm32(0, 0); cmovst($st_vsel, 0); $l_b = mfin($m_b)
+  cmovld(0, $st_vsel); cmovld(1, $st_nvers); ccmprr(0, 1)
+  cjb32($l_b)
+  cmovimm32(0, 0); cmovst($st_vsel, 0)
+  cmovld(0, $st_vsel); cimul32(0, $REC_VERS)
+  cmovld(1, $ui_vers_ptr); caddrr(0, 1); cmovst($ui_fiche, 0)
+  cmovld(1, $ui_fiche); cadd64(1, 160); cmovst($ui_ptxt3, 1)
+  ptextp($ui_ptxt3, $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  trace($ui_tr_note)
+  retour 0
+}
 fn vue2() -> entier {
   ptext($ui_v_titre[3], $ui_r_tete, 32804, $ui_C_TEXTE, $ui_f_tete)
   ptext($ui_v_sous[3], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
-  ptext($ui_v_corps[3], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
-  ptext($ui_v_note[3], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  paint_versions()
+  ptext($ui_txt_ver, $ui_r_statut2, 2064, $ui_C_VERT, $ui_f_petit)
+  note_desc()
   ptext($ui_v_lb1[3], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
   ptext($ui_v_lb2[3], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
+  retour 0
+}
+# Liste des versions : 8 lignes visibles, défilement par $st_vscroll, sélection
+# par $st_vsel. Chaque ligne est peinte seulement si son index < $st_nvers
+# (saut MESURÉ sur un bloc pur, sans mesure imbriquée entre fonctions).
+fn paint_versions() -> entier {
+  pfill($ui_r_liste, $ui_b_lateral)
+  pframe($ui_r_liste, $ui_b_ligne_forte)
+  $i = 0
+  tant_que ($i < 8) {
+    cmovld(0, $st_vscroll); cadd32(0, $i); cmovst($ui_vindex, 0)
+    cmovld(0, $ui_vindex); cimul32(0, $REC_VERS)
+    cmovld(1, $ui_vers_ptr); caddrr(0, 1); cmovst($ui_ptxt, 0)
+    # Nom de release : champ WCHAR à +32 de la fiche (pointeur sûr).
+    cmovld(0, $ui_ptxt); cadd64(0, 32); cmovst($ui_ptxt2, 0)
+    $sd = drydebut()
+    $m = mdebut()
+    pround($ui_r_vligne[$i + 1], $ui_b_carte, 4)
+    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_BLANC, $ui_f_corps)
+    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_TEXTE_DOUX, $ui_f_petit)
+    $l = mfin($m)
+    dryfin($sd)
+    cmovld(0, $ui_vindex); cmovld(1, $st_nvers); ccmprr(0, 1); cjae32($l)
+    pround($ui_r_vligne[$i + 1], $ui_b_carte, 4)
+    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_BLANC, $ui_f_corps)
+    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_TEXTE_DOUX, $ui_f_petit)
+    $sd2 = drydebut()
+    $m2 = mdebut()
+    pround($ui_r_vligne[$i + 1], $ui_b_vert_lime, 4)
+    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_NOIR_DOUX, $ui_f_gras)
+    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_NOIR_DOUX, $ui_f_petit)
+    $l2 = mfin($m2)
+    dryfin($sd2)
+    cmovld(0, $ui_vindex); cmovld(1, $st_vsel); ccmprr(0, 1); cjne32($l2)
+    pround($ui_r_vligne[$i + 1], $ui_b_vert_lime, 4)
+    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_NOIR_DOUX, $ui_f_gras)
+    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_NOIR_DOUX, $ui_f_petit)
+    # Version DEJA INSTALLEE : cadre vert sur la ligne (rouge si le marqueur
+    # ne correspond pas aux fichiers reellement installes).
+    $sd_hl = drydebut()
+    $m_v = mdebut(); pframe($ui_r_vligne[$i + 1], $ui_b_vert); $l_v = mfin($m_v)
+    $m_r = mdebut(); pframe($ui_r_vligne[$i + 1], $ui_b_rouge); $l_r = mfin($m_r)
+    $m_t = mdebut(); cmovld(0, $ui_installe); ccmp32(0, 2); $l_t = mfin($m_t)
+    dryfin($sd_hl)
+    cmovld(1, $ui_ptxt); cmovld(2, $ui_ver_inst); ccall(66); ctestrax()
+    cjne32($l_v + $l_t + $l_r)
+    pframe($ui_r_vligne[$i + 1], $ui_b_vert)
+    cmovld(0, $ui_installe); ccmp32(0, 2); cjne32($l_r)
+    pframe($ui_r_vligne[$i + 1], $ui_b_rouge)
+    $i = $i + 1
+  }
+  ptext($ui_t_fleche_h, $ui_r_fleche_h, 32805, $ui_C_TEXTE_DOUX, $ui_f_gras)
+  ptext($ui_t_fleche_b, $ui_r_fleche_b, 32805, $ui_C_TEXTE_DOUX, $ui_f_gras)
+  pround_sel3($ui_r_desinst, $ui_b_ligne_forte, $ui_b_rouge_h, $ui_b_rouge_p, 4, 6)
+  ptext($ui_t_desinst, $ui_r_desinst_txt, 32805, $ui_C_TEXTE, $ui_f_gras)
+  trace($ui_tr_vers)
+  retour 0
+}
+# chercher_embarquee() : sélectionne la fiche de la version EMBARQUÉE (la
+# seule installable sans téléchargement) dès que la liste vient de GitHub :
+# la plus récente peut être plus récente que ce setup, et INSTALLER la
+# refuserait alors que l'utilisateur n'a rien fait de faux.
+fn chercher_embarquee() -> entier {
+  cmovimm32(0, 0); cmovst($ui_vindex, 0)
+  $sd = drydebut()
+  $m = mdebut()
+  cmovld(0, $ui_vindex); cimul32(0, $REC_VERS); cmovld(1, $ui_vers_ptr)
+  caddrr(0, 1); cmovst($ui_ptxt, 0)
+  cmovld(1, $ui_ptxt); cmovld(2, $ui_ver_emb); ccall(66); ctestrax()
+  $m2 = mdebut(); cmovld(0, $ui_vindex); cmovst($st_vsel, 0); $ls = mfin($m2)
+  cjnz32($ls)
+  cmovld(0, $ui_vindex); cmovst($st_vsel, 0)
+  $lcorps = mfin($m)
+  $m = mdebut(); cmovld(0, $ui_vindex); cadd32(0, 1); cmovst($ui_vindex, 0); $linc = mfin($m)
+  dryfin($sd)
+  $boucle = clen()
+  cmovld(0, $ui_vindex); cmovld(1, $st_nvers); ccmprr(0, 1); cjae32($lcorps + $linc + 5)
+  cmovld(0, $ui_vindex); cimul32(0, $REC_VERS); cmovld(1, $ui_vers_ptr)
+  caddrr(0, 1); cmovst($ui_ptxt, 0)
+  cmovld(1, $ui_ptxt); cmovld(2, $ui_ver_emb); ccall(66); ctestrax()
+  cjnz32($ls)
+  cmovld(0, $ui_vindex); cmovst($st_vsel, 0)
+  cmovld(0, $ui_vindex); cadd32(0, 1); cmovst($ui_vindex, 0)
+  cjmpback32($boucle)
+  retour 0
+}
+
+# Barre de progression : un segment allumé par étape terminée.
+fn paint_progress() -> entier {
+  $k = 0
+  tant_que ($k < 8) {
+    pfill($ui_r_prog[$k + 1], $ui_b_lateral)
+    $sd = drydebut()
+    $m = mdebut(); pfill($ui_r_prog[$k + 1], $ui_b_vert); $l = mfin($m)
+    dryfin($sd)
+    cmovld(0, $st_prog); ccmp32(0, $k); cjbe32($l)
+    pfill($ui_r_prog[$k + 1], $ui_b_vert)
+    $k = $k + 1
+  }
+  retour 0
+}
+fn progres() -> entier {
+  cmovld(0, $st_prog); cadd32(0, 1); cmovst($st_prog, 0)
   retour 0
 }
 fn vue3() -> entier {
   ptext($ui_v_titre[4], $ui_r_tete, 32804, $ui_C_TEXTE, $ui_f_tete)
   ptext($ui_v_sous[4], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
   ptext($ui_v_corps[4], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
+  paint_progress()
   ptext($ui_txt, $ui_r_statut, 2064, $ui_C_VERT, $ui_f_corps)
   ptext($ui_v_note[4], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
   ptext($ui_v_lb1[4], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
@@ -1523,6 +2272,7 @@ fn vue4() -> entier {
   ptext($ui_v_titre[5], $ui_r_tete, 32804, $ui_C_TEXTE, $ui_f_tete)
   ptext($ui_v_sous[5], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
   ptext($ui_v_corps[5], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
+  ptext($ui_dir, $ui_r_statut, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
   ptext($ui_v_note[5], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
   ptext($ui_v_lb1[5], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
   ptext($ui_v_lb2[5], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
@@ -1532,13 +2282,15 @@ fn vue4() -> entier {
 # $st_vue et saute le bloc s'il ne correspond pas (puis saute la suite s'il
 # correspond).
 fn paint_vues() -> entier {
-  $sd19 = drydebut()
-  $m = mdebut(); vue0(); $l0 = mfin($m)
-  $m = mdebut(); vue1(); $l1 = mfin($m)
-  $m = mdebut(); vue2(); $l2 = mfin($m)
-  $m = mdebut(); vue3(); $l3 = mfin($m)
-  $m = mdebut(); vue4(); $l4 = mfin($m)
-  dryfin($sd19)
+  # Longueurs EXACTES par comptage (voir mc_debut/mc_fin) : la soustraction
+  # des longueurs de sonde se trompait d'un bloc sur la vue OPTIONS, et le
+  # saut atterrissait dans la vue suivante (textes superposés).
+  $sdv = isdry()
+  $p = mc_debut(); vue0(); $l0 = mc_fin($p, $sdv)
+  $p = mc_debut(); vue1(); $l1 = mc_fin($p, $sdv)
+  $p = mc_debut(); vue2(); $l2 = mc_fin($p, $sdv)
+  $p = mc_debut(); vue3(); $l3 = mc_fin($p, $sdv)
+  $p = mc_debut(); vue4(); $l4 = mc_fin($p, $sdv)
   # Chaque test NE SAUTE QUE son bloc : après un bloc exécuté, les tests
   # suivants échouent forcément (une seule vue), donc aucun saut de fin
   # n'est nécessaire et aucun décalage n'est à calculer.
@@ -1552,7 +2304,7 @@ fn paint_vues() -> entier {
 
 # ── Installation autonome (déclenchée par INSTALLER, vue 3) ─────────────
 $ui_hinst = dzero(8)
-$ui_dir = dzero(520)              # dossier du setup (260 WCHAR)
+$ui_dir = dzero(520)              # dossier d'INSTALLATION (260 WCHAR)
 $ui_path_rose = dzero(520)
 $ui_path_shell = dzero(520)
 $ui_path_tray = dzero(520)
@@ -1566,8 +2318,8 @@ $ui_jardins_rel = dstrw("\\jardins")
 # ⚠ Cette liste DOIT être dans le même ordre que $jardin_ids et que les
 # ressources RCDATA ajoutées par scripts/build-sans-cargo.sh (ordre
 # alphabétique de jardins/*.rose, IDs 20..).
-$jardin_noms = ["ascii.rose", "ascii_exact.rose", "ascii_legacy.rose", "ascii_ui.rose", "asciiverse.rose", "asciiverse_briques.rose", "asciiverse_donnees.rose", "base.rose", "bigint.rose", "casse.rose", "chaines.rose", "conversion.rose", "formel.rose", "gui.rose", "gui_native.rose", "hachage.rose", "listes.rose", "math.rose", "os_natif.rose", "os_syscalls.rose", "premiers.rose", "texte.rose"]
-$jardin_ids = [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41]
+$jardin_noms = ["ascii.rose", "ascii_exact.rose", "ascii_legacy.rose", "ascii_ui.rose", "asciiverse.rose", "asciiverse_briques.rose", "asciiverse_donnees.rose", "base.rose", "bigint.rose", "casse.rose", "chaines.rose", "conversion.rose", "formel.rose", "graphique.rose", "gui.rose", "gui_native.rose", "hachage.rose", "listes.rose", "math.rose", "menus.rose", "os_natif.rose", "os_syscalls.rose", "premiers.rose", "texte.rose"]
+$jardin_ids = [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]
 $ui_jardin_rel = [ dstrw("\\" + $jardin_noms[0]) ]
 $ji = 1
 tant_que ($ji < longueur($jardin_noms)) {
@@ -1602,24 +2354,278 @@ $ui_ico3_rel = dstrw("\\rose_shell.ico")
 $ui_args_update = dstrw("")
 $ui_verbe_open = dstrw("open")
 
-fn installer() -> entier {
+# ── Actualisation de la liste des versions depuis GitHub ───────────────
+# charger_versions() : lit rose_versions.dat (même format binaire que le
+# manifeste embarqué : en-tête u32 + fiches de 168 octets) et remplace la
+# liste affichée. Les gardes sont des blocs MESURÉS : un handle invalide
+# n'appelle jamais ReadFile.
+# borne_versions() : plafonne le nombre de fiches lues a la capacite du
+# tampon ($ui_rel_buf = 16384 o) : (16384 - 8 en-tete) / 424 = 38 fiches.
+# L'ancien code masquait par & 15 : 28 versions devenaient 12 (et 33 -> 1).
+fn borner_versions() -> entier {
+  $sd = drydebut()
+  $m = mdebut(); cmovimm32(0, 38); cmovst($st_nvers, 0); $l = mfin($m)
+  dryfin($sd)
+  cmovld(0, $st_nvers); ccmp32(0, 38); cjb32($l)
+  cmovimm32(0, 38); cmovst($st_nvers, 0)
+  retour 0
+}
+fn charger_versions() -> entier {
+  clea(1, $ui_rel_path); cmovimm32(2, 2147483648); cmovimm32r(8, 3); cxor(9)
+  cmovstk32(32, 3); cmovstk32(40, 128); cmovstkz(48)
+  ccall(22); cmovst($ui_rel_hf, 0)             # CreateFileW(GENERIC_READ, OPEN_EXISTING)
+  $sd = isdry()
+  $p = mc_debut()
+  cmovld(1, $ui_rel_hf); clea(2, $ui_rel_buf); cmovimm32r(8, 16384)
+  clea(9, $ui_rel_lu); cmovstkz(32); ccall(67)  # ReadFile
+  cmovld(1, $ui_rel_hf); ccall(24)              # CloseHandle
+  clea(0, $ui_rel_buf); cldmem32(0, 0, 0); cmovst($st_nvers, 0)
+  borner_versions()
+  clea(0, $ui_rel_buf); cadd64(0, 8); cmovst($ui_vers_ptr, 0)
+  clea(0, $ui_rel_buf); cldmem32(0, 0, 4); cmovst($ui_pool_off, 0)
+  clea(0, $ui_rel_buf); cmovld(1, $ui_pool_off); caddrr(0, 1); cmovst($ui_pool, 0)
+  cmovimm32(0, 0); cmovst($st_vscroll, 0)
+  cmovimm32(0, 0); cmovst($st_vsel, 0)
+  cmovimm32(0, 1); cmovst($ui_rel_online, 0)
+  clea(1, $ui_txt_ver); clea(2, $ui_t_online); ccall(29)
+  $lf = mc_fin($p, $sd)
+  cmovld(0, $ui_rel_hf); ccmp32(0, 4294967295); cje32($lf)
+  cmovld(1, $ui_rel_hf); clea(2, $ui_rel_buf); cmovimm32r(8, 16384)
+  clea(9, $ui_rel_lu); cmovstkz(32); ccall(67)  # ReadFile
+  cmovld(1, $ui_rel_hf); ccall(24)              # CloseHandle
+  clea(0, $ui_rel_buf); cldmem32(0, 0, 0); cmovst($st_nvers, 0)
+  borner_versions()
+  clea(0, $ui_rel_buf); cadd64(0, 8); cmovst($ui_vers_ptr, 0)
+  clea(0, $ui_rel_buf); cldmem32(0, 0, 4); cmovst($ui_pool_off, 0)
+  clea(0, $ui_rel_buf); cmovld(1, $ui_pool_off); caddrr(0, 1); cmovst($ui_pool, 0)
+  cmovimm32(0, 0); cmovst($st_vscroll, 0)
+  cmovimm32(0, 0); cmovst($st_vsel, 0)
+  cmovimm32(0, 1); cmovst($ui_rel_online, 0)
+  clea(1, $ui_txt_ver); clea(2, $ui_t_online); ccall(29)
+  # Assainit les fiches lues : un champ PLEIN n'a pas de NUL final et
+  # DrawTextW/lstrcmpW liraient au-dela. On force le dernier WCHAR de chaque
+  # champ (version +30, nom +158, corps +414) a 0.
+  cmovimm32(0, 0); cmovst($ui_k, 0)
+  $debut_s = clen()
+  $sd_s = drydebut()
+  $m_s = mdebut()
+  clea(0, $ui_rel_buf); cadd64(0, 8)
+  cmovld(1, $ui_k); cimul32(1, $REC_VERS); caddrr(0, 1)
+  cstmem32d(0, 30, 0); cstmem32d(0, 158, 0); cstmem32d(0, 414, 0)
+  cmovld(0, $ui_k); cadd32(0, 1); cmovst($ui_k, 0)
+  cjmpback32($debut_s)
+  $l_s = mfin($m_s)
+  dryfin($sd_s)
+  cmovld(0, $ui_k); cmovld(1, $st_nvers); ccmprr(0, 1); cjae32($l_s)
+  clea(0, $ui_rel_buf); cadd64(0, 8)
+  cmovld(1, $ui_k); cimul32(1, $REC_VERS); caddrr(0, 1)
+  cstmem32d(0, 30, 0); cstmem32d(0, 158, 0); cstmem32d(0, 414, 0)
+  cmovld(0, $ui_k); cadd32(0, 1); cmovst($ui_k, 0)
+  cjmpback32($debut_s)
+  retour 0
+}
+# actualiser_versions() : lance PowerShell (API GitHub publique) vers
+# rose_versions.dat puis attend le fichier au plus 4 s. En cas d'échec, la
+# liste EMBARQUÉE reste affichée et l'écran dit explicitement « hors ligne ».
+fn actualiser_versions() -> entier {
+  cmovld(0, $ui_rel_fait); ccmp32(0, 0); cje32(1); cret()
+  cmovimm32(0, 1); cmovst($ui_rel_fait, 0)
+  clea(1, $ui_txt_ver); clea(2, $ui_t_offline); ccall(29)
+  clea(1, $ui_rel_path); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_rel_path); clea(2, $ui_rel_rel); ccall(18)
+  cdel($ui_rel_path)
+  clea(1, $ui_rel_cmd); clea(2, $ui_rel_cmd_a); ccall(29)
+  clea(1, $ui_rel_cmd); clea(2, $ui_rel_path); ccall(18)
+  clea(1, $ui_rel_cmd); clea(2, $ui_rel_cmd_b); ccall(18)
+  cxor(1); clea(2, $ui_verbe_open); clea(8, $ui_rel_ps); clea(9, $ui_rel_cmd)
+  cmovstkz(32); cmovstk32(40, 0); ccall(20)     # ShellExecuteW(..., SW_HIDE)
+  cmovimm32(0, 0); cmovst($ui_rel_tries, 0)
+  $sd = isdry()
+  $p = mc_debut()
+  pomper(); cmovimm32(1, 20); ccall(31)        # pompe + Sleep(20)
+  cmovld(0, $ui_rel_tries); cadd32(0, 1); cmovst($ui_rel_tries, 0)
+  cmovld(0, $ui_rel_tries); ccmp32(0, 40)
+  cjae32(6)
+  cjblvers(0)
+  $lb = mc_fin($p, $sd)
+  $debut = clen()
+  clea(1, $ui_rel_path); ccall(57); cmovst($ui_rel_attr, 0)  # GetFileAttributesW
+  cmovld(0, $ui_rel_attr); ccmp32(0, 4294967295); cjnz32($lb)
+  pomper(); cmovimm32(1, 20); ccall(31)
+  cmovld(0, $ui_rel_tries); cadd32(0, 1); cmovst($ui_rel_tries, 0)
+  cmovld(0, $ui_rel_tries); ccmp32(0, 40)
+  cjae32(6)
+  cjblvers($debut)
+  charger_versions()
+  chercher_embarquee()
+  invalider()
+  retour 0
+}
+
+# ── Version installée (marqueur <installation>\rose_version.txt) ──────
+fn chemin_marker() -> entier {
+  clea(1, $ui_path_marker); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_path_marker); clea(2, $ui_version_rel); ccall(18)
+  retour 0
+}
+# Lit la version posée par une installation précédente (16 WCHAR max) et
+# prépare son texte d'affichage. Absente = cas normal : rien n'est affiché.
+fn lire_version_installee() -> entier {
+  # Une SEULE ouverture. Le marqueur contient la version (32 o) et la TAILLE
+  # de rose.exe au moment de l'installation (u32) : si la taille sur disque
+  # differe, la version annoncee serait differente de celle reellement
+  # installee - on affiche alors « Installation differente ».
+  chemin_marker()
+  clea(1, $ui_ver_inst); clea(2, $ui_vide); ccall(29)
+  cmovimm32(0, 0); cmovst($ui_installe, 0)
+  clea(1, $ui_path_marker); cmovimm32(2, 2147483648); cmovimm32r(8, 3); cxor(9)
+  cmovstk32(32, 3); cmovstk32(40, 128); cmovstkz(48); ccall(22)
+  cmovst($ui_hf, 0)                                  # CreateFileW (GENERIC_READ)
+  cmovld(1, $ui_hf); clea(2, $ui_marqueur_buf); cmovimm32r(8, 64)
+  clea(9, $ui_wr); cmovstkz(32); ccall(67)            # ReadFile
+  cmovld(1, $ui_hf); ccall(24)                        # CloseHandle
+  clea(0, $ui_marqueur_buf); cmovimm32(2, 0); cstmem32(0, 28, 0)  # NUL garanti
+  clea(1, $ui_ver_inst); clea(2, $ui_marqueur_buf); ccall(29)     # version
+  # taille REELLE actuelle de rose.exe
+  clea(1, $ui_path_rose); cmovimm32(2, 2147483648); cmovimm32r(8, 3); cxor(9)
+  cmovstk32(32, 3); cmovstk32(40, 128); cmovstkz(48); ccall(22)
+  cmovst($ui_hf_taille, 0)
+  cmovld(1, $ui_hf_taille); cxor(2); ccall(75); cand32(0, 4294967295); cmovst($ui_taille_actuelle, 0)
+  cmovld(1, $ui_hf_taille); ccall(24)
+  clea(0, $ui_ver_inst); cldmem32(0, 0, 0); cmovst($ui_lval, 0)
+  $sd = drydebut()
+  $m1 = mdebut()
+  clea(1, $ui_ver_inst_txt); clea(2, $ui_t_inst_detectee); ccall(29)
+  clea(1, $ui_ver_inst_txt); clea(2, $ui_ver_inst); ccall(18)
+  $l_det = mfin($m1)
+  $m2 = mdebut()
+  clea(1, $ui_ver_inst_txt); clea(2, $ui_t_inst_differente); ccall(29)
+  clea(1, $ui_ver_inst_txt); clea(2, $ui_ver_inst); ccall(18)
+  $l_diff = mfin($m2)
+  $m3 = mdebut(); cmovimm32(0, 1); cmovst($ui_installe, 0); $l_un = mfin($m3)
+  $m4 = mdebut(); cmovimm32(0, 2); cmovst($ui_installe, 0); $l_deux = mfin($m4)
+  $m5 = mdebut()
+  clea(2, $ui_marqueur_buf); cadd64(2, 32); cldmem32(0, 2, 0)
+  cmovld(1, $ui_taille_actuelle); ccmprr(0, 1)
+  $l_cmp = mfin($m5)
+  dryfin($sd)
+  cmovld(0, $ui_lval); ccmp32(0, 0)
+  cje32($l_cmp + 6 + $l_det + $l_un + 5 + $l_diff + $l_deux)  # rien d'installe
+  clea(2, $ui_marqueur_buf); cadd64(2, 32); cldmem32(0, 2, 0)
+  cmovld(1, $ui_taille_actuelle); ccmprr(0, 1)
+  cjne32($l_det + $l_un + 5)                          # different -> sauter EGAL
+  clea(1, $ui_ver_inst_txt); clea(2, $ui_t_inst_detectee); ccall(29)
+  clea(1, $ui_ver_inst_txt); clea(2, $ui_ver_inst); ccall(18)
+  cmovimm32(0, 1); cmovst($ui_installe, 0)
+  cjmpfwd32($l_diff + $l_deux)
+  clea(1, $ui_ver_inst_txt); clea(2, $ui_t_inst_differente); ccall(29)
+  clea(1, $ui_ver_inst_txt); clea(2, $ui_ver_inst); ccall(18)
+  cmovimm32(0, 2); cmovst($ui_installe, 0)
+  retour 0
+}
+# Écrit la version choisie (32 octets de la fiche : NUL comprise).
+fn ecrire_version_installee() -> entier {
+  chemin_marker()
+  cmovld(0, $st_vsel); cimul32(0, $REC_VERS)
+  cmovld(1, $ui_vers_ptr); caddrr(0, 1); cmovst($ui_fiche, 0)
+  clea(1, $ui_path_marker); cmovimm32(2, 1073741824); cmovimm32r(8, 3); cxor(9)
+  cmovstk32(32, 2); cmovstk32(40, 128); cmovstkz(48); ccall(22)
+  cmovst($ui_hf, 0)                                  # CreateFileW (CREATE_ALWAYS)
+  cmovld(1, $ui_hf); cmovld(2, $ui_fiche); cmovimm32r(8, 32)
+  clea(9, $ui_wr); cmovstkz(32); ccall(23)            # WriteFile
+  # Taille REELLE du rose.exe pose : la detection ne doit pas annoncer la
+  # version du marqueur si les fichiers sur disque ne correspondent pas.
+  clea(1, $ui_path_rose); cmovimm32(2, 2147483648); cmovimm32r(8, 3); cxor(9)
+  cmovstk32(32, 3); cmovstk32(40, 128); cmovstkz(48); ccall(22)
+  cmovst($ui_hf_taille, 0)                            # CreateFileW (GENERIC_READ)
+  cmovld(1, $ui_hf_taille); cxor(2); ccall(75); cmovst($ui_taille_reelle, 0)  # GetFileSize
+  cmovld(1, $ui_hf_taille); ccall(24)                 # CloseHandle
+  cmovld(1, $ui_hf); clea(2, $ui_taille_reelle); cmovimm32r(8, 4)
+  clea(9, $ui_wr); cmovstkz(32); ccall(23)            # WriteFile (taille u32)
+  cmovld(1, $ui_hf); ccall(24)                        # CloseHandle
+  retour 0
+}
+
+# garde_occupee() : appele apres supprimer_fichiers() dans le bloc
+# d'installation. Si un fichier cible n'a pas pu etre supprime (Rose encore
+# ouvert), affiche le message, revient a la vue OPTIONS et rend la main au
+# bloc appelant (cadre de 56 octets equilibre).
+fn garde_occupee() -> entier {
+  $sd_e = drydebut()
+  $m_e = mdebut()
+  clea(1, $ui_txt_ver); clea(2, $ui_t_occupe); ccall(29)
+  cmovimm32(0, 2); cmovst($st_vue, 0)
+  cmovimm32(0, 0); cmovst($st_occupe, 0)   # sinon toute l'UI resterait morte
+  cmovimm32(0, 0); cmovst($st_pressed, 0)
+  invalider()
+  caddrsp(56); cret()
+  $le = mfin($m_e)
+  dryfin($sd_e)
+  cmovld(0, $ui_supp_echec); ccmp32(0, 0); cje32($le)
+  clea(1, $ui_txt_ver); clea(2, $ui_t_occupe); ccall(29)
+  cmovimm32(0, 2); cmovst($st_vue, 0)
+  cmovimm32(0, 0); cmovst($st_occupe, 0)   # sinon toute l'UI resterait morte
+  cmovimm32(0, 0); cmovst($st_pressed, 0)
+  invalider()
+  caddrsp(56); cret()
+  retour 0
+}
+fn installer($pext: entier, $pdl: entier, $plog: entier) -> entier {
+  # La version CHOISIE doit être celle embarquée dans ce setup : le payload
+  # d'une autre version n'est pas embarqué (téléchargement de nupkg = reste).
+  # UN SEUL chemin d'installation (l'ancien code en avait DEUX copies : le
+  # journal listait donc tout en double quand la seconde s'exécutait).
+  $sd_d = drydebut()
+  $m_d = mdebut()
+  clea(1, $ui_txt_ver); clea(2, $ui_t_autre_version); ccall(29)
+  cmovimm32(0, 2); cmovst($st_vue, 0)
+  invalider()
+  caddrsp(56); cret()
+  $lref = mfin($m_d)
+  $m_d = mdebut()
+  clea(1, $ui_txt_ver); clea(2, $ui_t_echec_copie); ccall(29)
+  cmovimm32(0, 2); cmovst($st_vue, 0)
+  invalider()
+  caddrsp(56); cret()
+  $lech = mfin($m_d)
+  dryfin($sd_d)
+
+  # st_vsel borne avant toute lecture de fiche.
+  $m_b = mdebut(); cmovimm32(0, 0); cmovst($st_vsel, 0); $l_b = mfin($m_b)
+  cmovld(0, $st_vsel); cmovld(1, $st_nvers); ccmprr(0, 1)
+  cjb32($l_b)
+  cmovimm32(0, 0); cmovst($st_vsel, 0)
+
+  cmovld(0, $st_vsel); cimul32(0, $REC_VERS); cmovld(1, $ui_vers_ptr); caddrr(0, 1)
+  cmovst($ui_ptxt, 0)
+  cmovld(1, $ui_ptxt); cmovld(2, $ui_ver_emb); ccall(66); ctestrax()
+  cjz32($lref)                    # versions égales : sauter le refus
+  clea(1, $ui_txt_ver); clea(2, $ui_t_autre_version); ccall(29)
+  cmovimm32(0, 2); cmovst($st_vue, 0)
+  invalider()
+  caddrsp(56); cret()
+
+  cmovimm32(0, 0); cmovst($ui_pose_echec, 0)
+  cstat($ui_txt, $ui_hwnd, $ui_txt_jardins)
+  supprimer_fichiers()                 # remplacement : l'ancienne installation part d'abord
+  garde_occupee()
   cstat($ui_txt, $ui_hwnd, $ui_txt_rose)
-  cdl_or_extract($ui_url_rose_site, $ui_url_rose_gh, $ui_path_rose, 3,
-                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+  cposer($ui_path_rose, 3, $ui_url_rose_site, $ui_url_rose_gh, $pext, $pdl, $plog)
+  progres()
   cstat($ui_txt, $ui_hwnd, $ui_txt_shell)
-  cdl_or_extract($ui_url_shell_site, $ui_url_shell_gh, $ui_path_shell, 5,
-                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+  cposer($ui_path_shell, 5, $ui_url_shell_site, $ui_url_shell_gh, $pext, $pdl, $plog)
+  progres()
   cstat($ui_txt, $ui_hwnd, $ui_txt_tray)
-  cdl_or_extract($ui_url_tray_site, $ui_url_tray_gh, $ui_path_tray, 9,
-                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+  cposer($ui_path_tray, 9, $ui_url_tray_site, $ui_url_tray_gh, $pext, $pdl, $plog)
+  progres()
   cstat($ui_txt, $ui_hwnd, $ui_txt_icons)
-  cdl_or_extract($ui_url_ico1_site, $ui_url_ico1_gh, $ui_path_ico1, 6,
-                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
-  cdl_or_extract($ui_url_ico2_site, $ui_url_ico2_gh, $ui_path_ico2, 7,
-                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
-  cdl_or_extract($ui_url_ico3_site, $ui_url_ico3_gh, $ui_path_ico3, 8,
-                 $ui_hinst, $ui_hres, $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
-  # Jardins : <dossier du setup>\jardins\*.rose, extraits des RCDATA 20..
+  cposer($ui_path_ico1, 6, $ui_url_ico1_site, $ui_url_ico1_gh, $pext, $pdl, $plog)
+  progres()
+  cposer($ui_path_ico2, 7, $ui_url_ico2_site, $ui_url_ico2_gh, $pext, $pdl, $plog)
+  progres()
+  cposer($ui_path_ico3, 8, $ui_url_ico3_site, $ui_url_ico3_gh, $pext, $pdl, $plog)
+  progres()
+  # Jardins : <dossier d'installation>\jardins\*.rose, extraits des RCDATA 20..
   cstat($ui_txt, $ui_hwnd, $ui_txt_jardins)
   clea(1, $ui_path_jardins); clea(2, $ui_dir); ccall(29)       # lstrcpyW
   clea(1, $ui_path_jardins); clea(2, $ui_jardins_rel); ccall(18)  # lstrcatW
@@ -1628,11 +2634,23 @@ fn installer() -> entier {
   tant_que ($ji < longueur($jardin_ids)) {
     clea(1, $ui_path_jardin); clea(2, $ui_path_jardins); ccall(29)
     clea(1, $ui_path_jardin); clea(2, $ui_jardin_rel[$ji]); ccall(18)
-    cextract($jardin_ids[$ji], $ui_path_jardin, $ui_hinst, $ui_hres,
-             $ui_hgbl, $ui_ptr, $ui_szres, $ui_wr, $ui_hf)
+    cposer_extrait($ui_path_jardin, $jardin_ids[$ji], $pext, $plog)
     $ji = $ji + 1
   }
+  progres()
   cstat($ui_txt, $ui_hwnd, $ui_txt_fini)
+  creer_raccourcis()
+  progres()
+  # Aucun marqueur ni « terminé » si un fichier n'a pas pu être posé : sinon
+  # l'écran annonce une installation qui n'a rien remplacé.
+  cmovld(0, $ui_pose_echec); ctestrax64()
+  cjz32($lech)
+  clea(1, $ui_txt_ver); clea(2, $ui_t_echec_copie); ccall(29)
+  cmovimm32(0, 2); cmovst($st_vue, 0)
+  invalider()
+  caddrsp(56); cret()
+  ecrire_version_installee()
+  cmovimm32(0, 4); cmovst($st_vue, 0)
   retour 0
 }
 
@@ -1653,6 +2671,42 @@ fn set_hover($n: entier) -> entier {
   cmovimm32(0, $n); cmovst($st_hover, 0)
   retour 0
 }
+# Réduire : ShowWindow(hwnd, SW_MINIMIZE=6). La classe reçoit WS_EX_APPWINDOW
+# pour que la fenêtre réduite garde son bouton dans la barre des tâches.
+fn action_minimiser() -> entier {
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 6); ccall(8)
+  retour 0
+}
+# Plein écran : bascule maximiser (SW_MAXIMIZE=3) / restaurer. La restauration
+# passe par MoveWindow(40,40,1120,780) : SW_RESTORE ne ramène pas la fenêtre à
+# sa taille d'origine sous Wine (mesuré), MoveWindow est déterministe.
+fn action_maximiser() -> entier {
+  $sd = drydebut()
+  $m1 = mdebut()
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 9); ccall(8)   # SW_RESTORE
+  clea(1, $ui_hwnd); cldmem(1, 1, 0)
+  cmovimm32(2, 40); cmovimm32r(8, 40); cmovimm32r(9, 1120)
+  cmovstk32(32, 780); cmovstk32(40, 1); ccall(73)   # MoveWindow
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)  # InvalidateRect
+  cmovimm32(0, 0); cmovst($st_hover, 0)
+  $lr = mfin($m1)
+  $m2 = mdebut()
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 3); ccall(8)
+  $lm = mfin($m2)
+  dryfin($sd)
+  origine()
+  cmovld(0, $ui_largeur); ccmp32(0, 1120)
+  cjbe32($lr + 5)                                   # normale : aller a maximiser
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 9); ccall(8)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0)
+  cmovimm32(2, 40); cmovimm32r(8, 40); cmovimm32r(9, 1120)
+  cmovstk32(32, 780); cmovstk32(40, 1); ccall(73)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)
+  cmovimm32(0, 0); cmovst($st_hover, 0)
+  cjmpfwd32($lm)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 3); ccall(8)
+  retour 0
+}
 fn lancer_rose() -> entier {
   cxor(1)
   clea(2, $ui_verbe_open)
@@ -1664,6 +2718,7 @@ fn lancer_rose() -> entier {
   retour 0
 }
 fn entrer_installation() -> entier {
+  cmovimm32(0, 0); cmovst($st_prog, 0)
   cmovimm32(0, 3); cmovst($st_vue, 0); maj_ecran()
   retour 0
 }
@@ -1694,67 +2749,122 @@ fn suivant($p_entrer: entier, $p_avancer: entier) -> entier {
   cappelvers($p_avancer)
   retour 0
 }
-fn calculer_hover($p1: entier, $p2: entier, $p3: entier) -> entier {
+fn calculer_hover($p1: entier, $p2: entier, $p3: entier, $p4: entier,
+                  $p5: entier) -> entier {
   cmovimm32(0, 0); cmovst($st_hover, 0)
   zone(348, 690, 538, 734, $p1)
   zone(902, 690, 1092, 734, $p2)
   zone(1078, 10, 1116, 46, $p3)
+  zone(986, 14, 1026, 44, $p4)          # réduire
+  zone(1040, 16, 1062, 40, $p5)         # plein écran
   retour 0
 }
 
 # ── Blocs du WndProc ────────────────────────────────────────────────────
+# trace(texte) : ecrit UN marqueur dans rose_setup.log (open/append/flush a
+# chaque ligne) - le dernier marqueur du journal indique l'etape atteinte
+# avant un plantage.
+fn trace($t: entier) -> entier {
+  clea(0, $t); cmovst($ui_trace_txt, 0)
+  cappelvers($pos_trace[1])
+  retour 0
+}
+# trace_val(texte, valeur) : comme trace(), mais le "code" joint au marqueur
+# est la VALEUR REELLE (vue courante, $l_z, etat du bouton, ...), pas 0.
+# Rend le journal diagnostiquable : on voit ce que le setup a fait avant de
+# planter, au lieu d'une suite de " 0" inutilisables.
+fn trace_val($t: entier, $v: entier) -> entier {
+  cmovld(0, $v); cmovst($ui_trace_zero, 0)
+  clea(0, $t); cmovst($ui_trace_txt, 0)
+  cappelvers($pos_trace[1])
+  retour 0
+}
 fn wp_paint($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
              $wh: entier) -> entier {
   cmovst($ui_wh, 1)
   clea(2, $ps); ccall(12)                  # BeginPaint(hwnd, &ps)
   cmovst($ui_hdc_ecran, 0)
-  # ── double buffer ──
+  # ⚠ la trace est APRES BeginPaint : le bloc de trace ecrase les registres
+  # volatils (RCX...), et BeginPaint/EndPaint ont besoin du HWND d'origine.
+  # Placee avant, elle faisait peindre un HWND invalide : la region de mise a
+  # jour n'etait jamais validee et WM_PAINT se repostait a l'infini.
+  trace($ui_tr_paint)
+  origine()                               # taille client + centrage
+  trace($ui_tr_org)
+  # ── double buffer À LA TAILLE CLIENT (pas 1120x780 en dur) ──
   cmovld(1, $ui_hdc_ecran); ccall(46); cmovst($ui_dc_mem, 0)
-  cmovld(1, $ui_hdc_ecran); cmovimm32(2, 1120); cmovimm32r(8, 780); ccall(47)
+  cmovld(1, $ui_hdc_ecran); cmovld(2, $ui_largeur); cmovld(8, $ui_hauteur)
+  ccall(47)
   cmovst($ui_bmp_mem, 0)
   cmovld(1, $ui_dc_mem); cmovld(2, $ui_bmp_mem); ccall(36)
   cmovst($ui_old_bmp, 0)
+  # fond sur TOUTE la surface client (la marge autour du contenu 1120x780)
+  cmovld(1, $ui_dc_mem); clea(2, $ui_rect); cmovld(8, $ui_b_fond); ccall(32)
+  # Echelle : le contenu 1120x780 est etire a la taille affichee (aff_l x
+  # aff_h) par le mapping du DC, puis centre.
+  cmovld(1, $ui_dc_mem); cmovimm32(2, 8); ccall(76)             # MM_ANISOTROPIC
+  cmovld(1, $ui_dc_mem); cmovimm32(2, 1120); cmovimm32r(8, 780); cxor(9)
+  ccall(77)                                                     # SetWindowExtEx
+  cmovld(1, $ui_dc_mem); cmovld(2, $ui_aff_l); cmovld(8, $ui_aff_h); cxor(9)
+  ccall(78)                                                     # SetViewportExtEx
+  cmovld(1, $ui_dc_mem); cmovld(2, $ui_dx); cmovld(8, $ui_dy); cxor(9)
+  ccall(71)                                     # SetViewportOrgEx
   cmovld(0, $ui_dc_mem); cmovst($ui_hdc, 0)
+  trace($ui_tr_dc)
   # ── contenu ──
   paint_fond()
+  trace($ui_tr_fond)
   paint_entete()
+  trace($ui_tr_ent)
   paint_etapes()
+  trace($ui_tr_etap)
   plogo(100, 76, 120, 120)
   ptext($ui_t_marque_side, $ui_r_rose_titre, 32805, $ui_C_TEXTE, $ui_f_marque)
   ptext($ui_t_accroche, $ui_r_accroche, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
   ptext($ui_t_carte1, $ui_r_carte1, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
   ptext($ui_t_carte2, $ui_r_carte2, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
+  trace($ui_tr_vues)
   paint_vues()
   pellipse(11, 759, 21, 769, $ui_b_vert)
-  ptext($ui_t_etat, $ui_r_etat_txt, 32804, $ui_C_TEXTE_DOUX, $ui_f_petit)
+  ptext($ui_etat_txt, $ui_r_etat_txt, 32804, $ui_C_TEXTE_DOUX, $ui_f_petit)
   ptext($ui_t_droite, $ui_r_droite_txt, 32806, $ui_C_TEXTE_FAIBLE, $ui_f_petit)
   # ── blit + libération ──
-  cmovld(1, $ui_hdc_ecran); cxor(2); cmovimm32r(8, 0); cmovimm32r(9, 1120)
-  cmovstk32(32, 780)
+  # mapping remis a zero : le blit copie la surface, pas une vue transformee.
+  cmovld(1, $ui_dc_mem); cmovimm32(2, 1); ccall(76)   # MM_TEXT
+  cmovld(1, $ui_dc_mem); cxor(2); cxor(8); cxor(9); ccall(71)
+  cmovld(1, $ui_hdc_ecran); cxor(2); cxor(8); cmovld(9, $ui_largeur)
+  cmovld(0, $ui_hauteur); cmovstk(32, 0)
   cmovld(0, $ui_dc_mem); cmovstk(40, 0)
   cmovstk32(48, 0); cmovstk32(56, 0); cmovstk32(64, 13369376)
   ccall(48)                               # BitBlt
+  trace($ui_tr_blit)
   cmovld(1, $ui_dc_mem); cmovld(2, $ui_old_bmp); ccall(36)
   cmovld(1, $ui_bmp_mem); ccall(37)        # DeleteObject
   cmovld(1, $ui_dc_mem); ccall(49)         # DeleteDC
   cmovld(1, $ui_wh); clea(2, $ps); ccall(13)   # EndPaint
+  trace($ui_tr_fin)
   cxor(0); caddrsp(120); cret()
   retour 0
 }
-fn wp_lbdown($p1: entier, $p2: entier, $p3: entier) -> entier {
+fn wp_lbdown($p1: entier, $p2: entier, $p3: entier, $p4: entier,
+             $p5: entier, $pdrag: entier) -> entier {
   cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
   extraire_xy()
-  calculer_hover($p1, $p2, $p3)
+  calculer_hover($p1, $p2, $p3, $p4, $p5)
+  trace($ui_tr_clic)
+  # glisser seulement si le clic n'est PAS sur un bouton de la barre
+  cmovld(0, $st_hover); ccmp32(0, 0); cjnz32(5); cappelvers($pdrag)
   cmovld(1, $st_hover); cmovst($st_pressed, 1)   # mémorise le bouton enfoncé
   invalider()
   caddrsp(120); cret()
   retour 0
 }
 fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
-           $p1: entier, $p2: entier, $p3: entier, $p_inv: entier) -> entier {
+           $p1: entier, $p2: entier, $p3: entier, $p4: entier, $p5: entier,
+           $p_inv: entier, $pz: liste<entier>) -> entier {
   cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
   extraire_xy()
-  calculer_hover($p1, $p2, $p3)
+  calculer_hover($p1, $p2, $p3, $p4, $p5)
   # Un clic ne déclenche que si le bouton a été ENFONCÉ sur la même zone :
   # un relâchement sans enfoncement (clic pendant la copie, second clic d'un
   # double clic) est ignoré. Toutes les longueurs sont MESURÉES : un saut qui
@@ -1766,36 +2876,86 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(902, 690, 1092, 734, $p_suivant)
   zone(348, 690, 538, 734, $p_retour)
   zone(1078, 10, 1116, 46, $p_fermer)
+  zone(986, 14, 1026, 44, $p4)
+  zone(1040, 16, 1062, 40, $p5)
   $lz = mfin($m)
   dryfin($sd)
   cmovld(0, $st_pressed); cmovld(1, $st_hover); ccmprr(0, 1)
   cjne32($lt + $lr + $lz)
   cmovld(0, $st_pressed); ccmp32(0, 0); cje32($lr + $lz)
   cmovimm32(1, 0); cmovst($st_pressed, 1)        # remis à zéro AVANT l'action
+  trace_val($ui_tr_zone, $st_vue)   # LOG poussé : vue courante au clic
   zone(902, 690, 1092, 734, $p_suivant)
   zone(348, 690, 538, 734, $p_retour)
   zone(1078, 10, 1116, 46, $p_fermer)
+  zone(986, 14, 1026, 44, $p4)
+  zone(1040, 16, 1062, 40, $p5)
+  # Zones du menu des versions (vue 2 seulement) : 8 lignes, 2 flèches,
+  # désinstaller. CORRECTIF crash « Suivant » depuis la vue 1 :
+  #   Avant, le bloc mesuré (drydebut/mdebut, sans les trace) était PLUS
+  #   COURT que le bloc réel émis (avec les trace) ; cjne32($l_z) atterrissait
+  #   au milieu du bloc réel → exécution de hasard → plantage.
+  #   On mesure maintenant le BLOC REEL EXACT (avec ses trace) et on utilise
+  #   le pattern éprouvé de calculer_hover : cje32(5) puis cjmpfwd32($l_z).
+  $sd_z = drydebut()
+  $m_z = mdebut()
+  trace($ui_tr_apres_saut)
+  $k = 0
+  tant_que ($k < 8) {
+    zone(404, 228 + 33 * $k, 1012, 228 + 33 * $k + 31, $pz[$k + 1])
+    $k = $k + 1
+  }
+  trace($ui_tr_zones_8)
+  zone(1018, 228, 1040, 258, $pz[9])
+  zone(1018, 462, 1040, 492, $pz[10])
+  zone(760, 540, 1032, 588, $pz[11])
+  trace($ui_tr_zones_11)
+  $l_z = mfin($m_z)
+  dryfin($sd_z)
+  trace_val($ui_tr_zrend, $l_z)   # LOG poussé : longueur mesuree du bloc zones
+  cmovld(0, $st_vue); ccmp32(0, 2); cje32(5)
+  cjmpfwd32($l_z)
+  trace($ui_tr_apres_saut)
+  $k = 0
+  tant_que ($k < 8) {
+    zone(404, 228 + 33 * $k, 1012, 228 + 33 * $k + 31, $pz[$k + 1])
+    $k = $k + 1
+  }
+  trace($ui_tr_zones_8)
+  zone(1018, 228, 1040, 258, $pz[9])
+  zone(1018, 462, 1040, 492, $pz[10])
+  zone(760, 540, 1032, 588, $pz[11])
+  trace($ui_tr_zones_11)
   cmovimm32(0, 0); cmovst($st_pressed, 0)
+  trace($ui_tr_lignes)
   cappelvers($p_inv)
+  trace($ui_tr_lbupfin)
   caddrsp(120); cret()
   retour 0
 }
-fn wp_mm($p1: entier, $p2: entier, $p3: entier, $p_inv: entier) -> entier {
+fn wp_mm($p1: entier, $p2: entier, $p3: entier, $p4: entier, $p5: entier,
+         $p_inv: entier) -> entier {
   cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
   extraire_xy()
   cmovld(1, $st_hover)                 # ancien survol dans RCX
-  calculer_hover($p1, $p2, $p3)
+  calculer_hover($p1, $p2, $p3, $p4, $p5)
   cmovld(0, $st_hover); ccmprr(0, 1); cje32(5)
   cappelvers($p_inv)                   # repeindre seulement si changé
   caddrsp(120); cret()
   retour 0
 }
 fn wp_hit() -> entier {
-  # lParam : x = mot bas, y = mot haut. La barre de titre est HTCAPTION pour
-  # glisser la fenêtre, SAUF la croix de fermeture qui doit rester cliquable
-  # (sinon Windows ne l'envoie jamais en WM_LBUTTONUP).
-  cmovrrx(0, 9); cand32(0, 65535); cmovst($st_mx, 0)
-  cmovrrx(0, 9); cshr32(0, 16); cand32(0, 65535); cmovst($st_my, 0)
+  # lParam de WM_NCHITTEST = coordonnées ÉCRAN, pas client : sans
+  # ScreenToClient, la zone glissable était décalée de la position de la
+  # fenêtre (seuls les 16 premiers pixels de la barre répondaient).
+  cmovrrx(0, 9); cmovst($ui_pt, 0)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0)
+  clea(2, $ui_pt)
+  ccall(59)                                  # ScreenToClient(hwnd, &pt)
+  clea(2, $ui_pt); cldmem32(0, 2, 0); cmovst($st_mx, 0)
+  clea(2, $ui_pt); cldmem32(0, 2, 4); cmovst($st_my, 0)
+  origine()
+  soustraire_origine()
   $sd = drydebut()
   $m = mdebut(); cmovimm32(0, 2); caddrsp(120); cret(); $lc = mfin($m)
   $m = mdebut(); cmovimm32(0, 1); caddrsp(120); cret(); $lcl = mfin($m)
@@ -1814,7 +2974,47 @@ fn wp_default() -> entier {
   retour 0
 }
 fn wp_quit() -> entier {
+  trace($ui_tr_close)
   cxor(1); ccall(7)
+  caddrsp(120); cret()
+  retour 0
+}
+fn wp_size() -> entier {
+  # WM_SIZE : la fenetre maximisee doit perdre sa region arrondie (sinon elle
+  # resterait bornee a 1121x781) ; restauree, elle la retrouve. Le critere est
+  # la taille CLIENT (IsZoomed n'est pas fiable sous Wine).
+  cmovld(0, $ui_hwnd); ctestrax64(); cjnz(5); caddrsp(120); cret()
+  origine()
+  $sd = drydebut()
+  $m1 = mdebut()
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cmovimm32r(8, 1); ccall(52)
+  $l1 = mfin($m1)
+  $m2 = mdebut()
+  cmovimm32(1, 0); cmovimm32(2, 0); cmovimm32r(8, 1121); cmovimm32r(9, 781)
+  cmovstk32(32, 20); cmovstk32(40, 20); ccall(51)
+  cmovrr(2, 0); clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32r(8, 1); ccall(52)
+  $l2 = mfin($m2)
+  dryfin($sd)
+  cmovld(0, $ui_largeur); ccmp32(0, 1120)
+  cjbe32($l1 + 5)                                  # normale : poser la region
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cmovimm32r(8, 1); ccall(52)
+  cjmpfwd32($l2)
+  cmovimm32(1, 0); cmovimm32(2, 0); cmovimm32r(8, 1121); cmovimm32r(9, 781)
+  cmovstk32(32, 20); cmovstk32(40, 20); ccall(51)
+  cmovrr(2, 0); clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32r(8, 1); ccall(52)
+  caddrsp(120); cret()
+  retour 0
+}
+fn wp_erase() -> entier {
+  # WM_ERASEBKGND : wParam (RDX) = HDC. On remplit la zone client avec la
+  # brosse de fond de l'interface et on rend 1 (traite) : DefWindowProc
+  # n'efface plus la fenetre avec la brosse systeme, donc plus de
+  # clignotement a chaque repeint.
+  cmovrrx(0, 2); cmovst($ui_erase_hdc, 0)
+  origine()
+  cmovld(1, $ui_erase_hdc); clea(2, $ui_rect); cmovld(8, $ui_b_fond)
+  ccall(32)                                # FillRect
+  cmovimm32(0, 1)
   caddrsp(120); cret()
   retour 0
 }
@@ -1833,44 +3033,177 @@ fn vider_souris() -> entier {
 }
 $pos_actions = [0]
 $pos_installe = [0]
+$pos_trace = [0]                 # position du bloc d'ecriture des traces
+$ui_trace_txt = dzero(8)          # texte de la prochaine trace
+$ui_trace_zero = dzero(8)         # "code" toujours nul joint a la trace
+$ui_k = dzero(8)                 # compteur de boucle
+# Marqueurs d'etape ecrits dans rose_setup.log (diagnostic du crash Windows).
+$ui_tr_clic = dstrw("TRACE clic barre")
+$ui_tr_zone = dstrw("TRACE zone test")
+$ui_tr_lignes = dstrw("TRACE lignes rendues")
+$ui_tr_lbupfin = dstrw("TRACE lbup fin")
+$ui_tr_close = dstrw("TRACE WM_CLOSE recu")
+$ui_tr_zrend = dstrw("TRACE zone rendue")
+$ui_tr_appel = dstrw("TRACE appel action")
+$ui_tr_suivant = dstrw("TRACE suivant")
+$ui_tr_avancer = dstrw("TRACE avancer")
+$ui_tr_incr = dstrw("TRACE vue+")
+$ui_tr_decr = dstrw("TRACE vue-")
+$ui_tr_paint = dstrw("TRACE paint debut")
+$ui_tr_org = dstrw("TRACE origine")
+$ui_tr_dc = dstrw("TRACE dc pret")
+$ui_tr_fond = dstrw("TRACE fond")
+$ui_tr_ent = dstrw("TRACE entete")
+$ui_tr_etap = dstrw("TRACE etapes")
+$ui_tr_vues = dstrw("TRACE vues")
+$ui_tr_vers = dstrw("TRACE versions fin")
+$ui_tr_note = dstrw("TRACE note fin")
+$ui_tr_blit = dstrw("TRACE blit")
+$ui_tr_fin = dstrw("TRACE paint fin")
+$ui_tr_apres_saut = dstrw("TRACE apres saut zones")
+$ui_tr_zones_8 = dstrw("TRACE zones 8 terminees")
+$ui_tr_zones_11 = dstrw("TRACE zones 11 terminees")
+# Glissement par la barre de titre : bloc appelé à chaque clic gauche. Sort
+# tôt si hors barre (y >= 56) ou sur la croix de fermeture (x >= 1078). Les
+# sauts longs sont mesurés sur place (aucune mesure imbriquée entre fonctions).
+fn emit_pdrag() -> entier {
+  csubrsp(56)
+  $sd = drydebut()
+  $mb = mdebut()
+  ccall(62)                                # ReleaseCapture
+  clea(1, $ui_hwnd); cldmem(1, 1, 0)
+  cmovimm32(2, 161)                         # WM_NCLBUTTONDOWN
+  cmovimm32r(8, 2)                          # HTCAPTION
+  cxor(9)
+  ccall(63)                                # SendMessageW : boucle de déplacement
+  caddrsp(56); cret()
+  $lb = mfin($mb)
+  $mc = mdebut(); cmovld(0, $st_mx); ccmp32(0, 1078); $lc = mfin($mc)
+  dryfin($sd)
+  cmovld(0, $st_my); ccmp32(0, 56); cjae32($lc + 6 + $lb)
+  cmovld(0, $st_mx); ccmp32(0, 1078); cjae32($lb)
+  ccall(62)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0)
+  cmovimm32(2, 161); cmovimm32r(8, 2); cxor(9)
+  ccall(63)
+  caddrsp(56); cret()
+  caddrsp(56); cret()
+  retour 0
+}
+
 fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
                 $wh: entier) -> entier {
   # Blocs d'action émis en ordre de DÉPENDANCE : chaque bloc ne reçoit que
   # des positions déjà connues (pas de liste incomplète).
-  $p_incr = clen(); incr_vue(); cret()
-  $p_decr = clen(); decr_vue(); cret()
-  $p_fer = clen(); fermer(); cret()
-  $p_h1 = clen(); set_hover(1); cret()
-  $p_h2 = clen(); set_hover(2); cret()
-  $p_h3 = clen(); set_hover(3); cret()
-  $p_inv = clen(); invalider(); cret()
-  $p_ent = clen(); entrer_installation(); cret()
-  $p_lan = clen(); lancer_rose(); cret()
-  $p_ava = clen(); avancer($p_incr, $p_lan, $p_fer); cret()
-  $p_sui = clen(); suivant($p_ent, $p_ava); cret()
-  $p_ret = clen(); retour_vue($p_fer, $p_decr); cret()
+  # ⚠ ALIGNEMENT DE PILE (12/12) : ces blocs sont appelés par `call` depuis le
+  # WndProc ou la boucle principale, qui ont déjà rsp ≡ 0 (mod 16) après leur
+  # `sub rsp,120`. À l'entrée d'un bloc APPELÉ, rsp ≡ 8 : sans le `sub rsp,8`
+  # ci-dessous, chaque appel Win32 du bloc (URLMON, CreateFileW, WriteFile,
+  # ShellExecuteW...) part avec une pile MAL ALIGNÉE et meurt dans un movaps
+  # de kernel32. Mesuré sous Wine : « Unhandled illegal instruction » à
+  # 00006FFFFFAB0E4B = kernel32+0x30E4B (deux signaux différents selon le
+  # run), avec l'exe publié COMME avec un exe reconstruit depuis la source.
+  $p_incr = clen(); csubrsp(56); incr_vue(); caddrsp(56); cret()
+  $p_decr = clen(); csubrsp(56); decr_vue(); caddrsp(56); cret()
+  $p_fer = clen(); csubrsp(56); fermer(); caddrsp(56); cret()
+  $p_h1 = clen(); csubrsp(56); set_hover(1); caddrsp(56); cret()
+  $p_h2 = clen(); csubrsp(56); set_hover(2); caddrsp(56); cret()
+  $p_h3 = clen(); csubrsp(56); set_hover(3); caddrsp(56); cret()
+  $p_h4 = clen(); csubrsp(56); set_hover(4); caddrsp(56); cret()
+  $p_h5 = clen(); csubrsp(56); set_hover(5); caddrsp(56); cret()
+  $p_min = clen(); csubrsp(56); action_minimiser(); caddrsp(56); cret()
+  $p_max = clen(); csubrsp(56); action_maximiser(); caddrsp(56); cret()
+  $p_inv = clen(); csubrsp(56); invalider(); caddrsp(56); cret()
+  $p_ent = clen(); csubrsp(56); entrer_installation(); caddrsp(56); cret()
+  $p_lan = clen(); csubrsp(56); lancer_rose(); caddrsp(56); cret()
+  $p_ava = clen(); csubrsp(56); avancer($p_incr, $p_lan, $p_fer); caddrsp(56); cret()
+  $p_sui = clen(); csubrsp(56); suivant($p_ent, $p_ava); caddrsp(56); cret()
+  $p_ret = clen(); csubrsp(56); retour_vue($p_fer, $p_decr); caddrsp(56); cret()
+  # Sous-programmes GÉNÉRIQUES d'extraction et de téléchargement : émis AVANT
+  # le bloc d'installation, donc leur position est connue quand les `call`
+  # sont émis. Ils prennent leurs paramètres dans des slots .data
+  # ($ui_dl_rid/$ui_dl_path/$ui_dl_url1/$ui_dl_url2).
+  $p_drag = clen(); emit_pdrag()
+  $p_log = clen(); emit_plog()
+  joindre($pos_trace, clen())
+  csubrsp(56)
+  cmovld(0, $ui_trace_txt); cmovst($ui_log_txt, 0)
+  clea(0, $ui_trace_zero); cmovst($ui_log_slot, 0)
+  cappelvers($p_log)
+  caddrsp(56); cret()
+  $p_dl = clen()
+  csubrsp(56)
+  cdownload($ui_dl_url1, $ui_dl_path)
+  cdownload($ui_dl_url2, $ui_dl_path)
+  caddrsp(56); cret()
+  $p_ext = clen()
+  csubrsp(56)
+  cextract($ui_dl_rid, $ui_dl_path, $ui_hinst, $ui_hres, $ui_hgbl,
+           $ui_ptr, $ui_szres, $ui_wr, $ui_hf, $p_log)
+  clogv($ui_txt_xh, $ui_hf, $p_log)
+  caddrsp(56); cret()
+  # Blocs d'action du MENU DES VERSIONS : défilement + sélection d'une ligne.
+  $p_vup = clen()
+  csubrsp(56)
+  $sdv = drydebut()
+  $mvv = mdebut(); invalider(); $lvv = mfin($mvv)
+  dryfin($sdv)
+  cmovld(0, $st_vscroll); ccmp32(0, 0); cje32($lvv)
+  cmovld(0, $st_vscroll); cadd32(0, -1); cmovst($st_vscroll, 0)
+  invalider()
+  caddrsp(56); cret()
+  $p_vdn = clen()
+  csubrsp(56)
+  cmovld(0, $st_vscroll); cadd32(0, 8); cmovld(1, $st_nvers); ccmprr(0, 1); cjae32($lvv)
+  cmovld(0, $st_vscroll); cadd32(0, 1); cmovst($st_vscroll, 0)
+  invalider()
+  caddrsp(56); cret()
+  $p_des = clen(); csubrsp(56); desinstaller(); caddrsp(56); cret()
+  $pz = [0]
+  $i = 0
+  tant_que ($i < 8) {
+    joindre($pz, clen())
+    csubrsp(56)
+    # Une ligne VIDE (au-dela de la derniere version) n'est pas cliquable :
+    # avant, elle posait un st_vsel hors liste et la peinture suivante
+    # dereferencait un pointeur nul (fermeture de l'application).
+    $sd_z = drydebut()
+    $m_z = mdebut(); invalider(); $l_z = mfin($m_z)
+    dryfin($sd_z)
+    cmovld(0, $st_vscroll); cadd32(0, $i); cmovld(1, $st_nvers); ccmprr(0, 1)
+    cjae32($l_z)
+    cmovld(0, $st_vscroll); cadd32(0, $i); cmovst($st_vsel, 0)
+    invalider()
+    caddrsp(56); cret()
+    $i = $i + 1
+  }
+  joindre($pz, $p_vup); joindre($pz, $p_vdn); joindre($pz, $p_des)
   joindre($pos_installe, clen())
+  csubrsp(56)
   cmovimm32(0, 1); cmovst($st_occupe, 0)
-  installer()
-  cmovimm32(0, 4); cmovst($st_vue, 0)
+  installer($p_ext, $p_dl, $p_log)
   cmovimm32(0, 0); cmovst($st_occupe, 0)
   vider_souris()                       # les clics faits pendant la copie
   cmovimm32(0, 0); cmovst($st_pressed, 0)   # sont jetés, pas rejoués
   invalider()
-  cret()
+  caddrsp(56); cret()
   # Les blocs sont émis D'ABORD (leur position est donc connue), la table de
   # dispatch est émise EN DERNIER et saute EN ARRIÈRE : aucun décalage n'a
   # besoin d'être mesuré.
   $pos_quit = clen(); wp_quit()
+  $pos_erase = clen(); wp_erase()
+  $pos_size = clen(); wp_size()
   $pos_paint = clen(); wp_paint($ps, $rect, $txt, $hdc, $wh)
-  $pos_lbd = clen(); wp_lbdown($p_h1, $p_h2, $p_h3)
-  $pos_lbu = clen(); wp_lbup($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_inv)
-  $pos_mm = clen(); wp_mm($p_h1, $p_h2, $p_h3, $p_inv)
+  $pos_lbd = clen(); wp_lbdown($p_h1, $p_h2, $p_h3, $p_h4, $p_h5, $p_drag)
+  $pos_lbu = clen(); wp_lbup($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_min, $p_max, $p_inv, $pz)
+  $pos_mm = clen(); wp_mm($p_h1, $p_h2, $p_h3, $p_h4, $p_h5, $p_inv)
   $pos_hit = clen(); wp_hit()
   $wp = clen()
   csubrsp(120)
   dcmpedx(2); cjevers($pos_quit)                      # WM_DESTROY
   dcmpedx(16); cjevers($pos_quit)                     # WM_CLOSE
+  dcmpedx(5); cjevers($pos_size)                      # WM_SIZE
+  dcmpedx(20); cjevers($pos_erase)                    # WM_ERASEBKGND
   dcmpedx(15); cjevers($pos_paint)                    # WM_PAINT
   dcmpedx(513); cjevers($pos_lbd)                     # WM_LBUTTONDOWN
   dcmpedx(514); cjevers($pos_lbu)                     # WM_LBUTTONUP
@@ -1946,6 +3279,29 @@ fn setup_gui() -> entier {
   joindre($impnoms, "GetLastError"); joindre($impdll, 2)         # 54
   joindre($impnoms, "PeekMessageW"); joindre($impdll, 1)         # 55
   joindre($impnoms, "CreateDirectoryW"); joindre($impdll, 2)    # 56
+  joindre($impnoms, "GetFileAttributesW"); joindre($impdll, 2)  # 57
+  joindre($impnoms, "lstrlenW"); joindre($impdll, 2)             # 58
+  joindre($impnoms, "ScreenToClient"); joindre($impdll, 1)       # 59
+  joindre($impnoms, "SetStretchBltMode"); joindre($impdll, 6)    # 60
+  joindre($impnoms, "SetBrushOrgEx"); joindre($impdll, 6)        # 61
+  joindre($impnoms, "ReleaseCapture"); joindre($impdll, 1)       # 62
+  joindre($impnoms, "SendMessageW"); joindre($impdll, 1)         # 63
+  joindre($impnoms, "DeleteFileW"); joindre($impdll, 2)           # 64
+  joindre($impnoms, "RemoveDirectoryW"); joindre($impdll, 2)      # 65
+  joindre($impnoms, "lstrcmpW"); joindre($impdll, 2)              # 66
+  joindre($impnoms, "ReadFile"); joindre($impdll, 2)              # 67
+  joindre($impnoms, "LoadCursorW"); joindre($impdll, 1)           # 68
+  joindre($impnoms, "GetEnvironmentVariableW"); joindre($impdll, 2)  # 69
+  joindre($impnoms, "IsZoomed"); joindre($impdll, 1)              # 70
+  joindre($impnoms, "SetViewportOrgEx"); joindre($impdll, 6)      # 71
+  joindre($impnoms, "wsprintfW"); joindre($impdll, 1)             # 72
+  joindre($impnoms, "MoveWindow"); joindre($impdll, 1)            # 73
+  joindre($impnoms, "MoveFileW"); joindre($impdll, 2)             # 74
+  joindre($impnoms, "GetFileSize"); joindre($impdll, 2)           # 75
+  joindre($impnoms, "SetMapMode"); joindre($impdll, 6)            # 76
+  joindre($impnoms, "SetWindowExtEx"); joindre($impdll, 6)        # 77
+  joindre($impnoms, "SetViewportExtEx"); joindre($impdll, 6)      # 78
+  joindre($impnoms, "WideCharToMultiByte"); joindre($impdll, 2)   # 79
   gimports()
 
   $wc = dzero(80)               # WNDCLASSEXW
@@ -1975,6 +3331,10 @@ fn setup_gui() -> entier {
                                         # (CS_DBLCLKS : le 2e clic d'un double clic
                                         #  arrive en WM_LBUTTONDBLCLK, non traité,
                                         #  donc une seule action par double clic)
+  # Curseur de la classe : SANS hCursor, Windows hérite du curseur précédent
+  # (cercle « occupé ») au survol de la fenêtre. IDC_ARROW = 32512.
+  cxor(1); cmovimm32r(2, 32512); ccall(68)   # LoadCursorW(NULL, IDC_ARROW)
+  cmovrr(1, 0); cstmem(3, 40, 1)             # wc.hCursor
   cmovrr(1, 3); ccall(1)                # RegisterClassExW
   # Mesures des blocs de secours AU MÊME NIVEAU que leur émission (une mesure
   # traversant un appel de fonction n'est pas vue par l'appelant sous C0).
@@ -1987,10 +3347,10 @@ fn setup_gui() -> entier {
   cjnz32($lf)
   echec_fatal($ui_err_reg, $ui_err_titre)
 
-  cxor(1)
+  cmovimm32(1, 262144)                 # WS_EX_APPWINDOW : bouton dans la barre des taches (reduire)
   clea(2, $cls)
   clea(8, $titre)
-  cmovimm32r(9, 2147483648)             # WS_POPUP
+  cmovimm32r(9, 2147680256)             # WS_POPUP | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
   cmovstk64(32, 40); cmovstk64(40, 40)
   cmovstk64(48, 1120); cmovstk64(56, 780)
   cmovstkz(64); cmovstkz(72)
@@ -2012,14 +3372,30 @@ fn setup_gui() -> entier {
   clea(2, $hwnd); cldmem(1, 2, 0); cmovimm32(2, 1); ccall(8)   # ShowWindow
   clea(2, $hwnd); cldmem(1, 2, 0); ccall(9)   # UpdateWindow
 
-  # Dossier d'installation = dossier du setup lui-même (calculé au démarrage,
-  # utilisé seulement quand INSTALLER est cliqué).
+  # Dossier du setup (journal, fichier de versions) PUIS dossier
+  # d'INSTALLATION FIXE %LOCALAPPDATA%\Rose : lancer le setup depuis
+  # Téléchargements ne doit pas installer Rose dans Téléchargements, et une
+  # nouvelle version doit REMPLACER l'ancienne au même endroit (Velopack
+  # fait pareil avec %LocalAppData%\<Application>).
   cxor(1)
-  clea(2, $ui_dir)
+  clea(2, $ui_dir_setup)
   cmovimm32r(8, 260)
   ccall(17)                     # GetModuleFileNameW
-  clea(1, $ui_dir)
+  clea(1, $ui_dir_setup)
   ccall(19)                     # PathRemoveFileSpecW
+  clea(1, $ui_dir); clea(2, $ui_dir_setup); ccall(29)   # repli : dossier du setup
+  clea(1, $ui_env); clea(2, $ui_local); cmovimm32r(8, 260); ccall(69)
+  ctestrax()                    # longueur 0 = variable absente
+  $sd_l = drydebut()
+  $m_l = mdebut()
+  clea(1, $ui_dir); clea(2, $ui_local); ccall(29)
+  clea(1, $ui_dir); clea(2, $ui_rose_sub); ccall(18)
+  $ll = mfin($m_l)
+  dryfin($sd_l)
+  cjz32($ll)
+  clea(1, $ui_dir); clea(2, $ui_local); ccall(29)
+  clea(1, $ui_dir); clea(2, $ui_rose_sub); ccall(18)
+  clea(1, $ui_dir); cxor(2); ccall(56)           # CreateDirectoryW (déjà là = ok)
   clea(1, $ui_path_rose); clea(2, $ui_dir); ccall(29)
   clea(1, $ui_path_rose); clea(2, $ui_rose_rel); ccall(18)
   clea(1, $ui_path_shell); clea(2, $ui_dir); ccall(29)
@@ -2032,8 +3408,75 @@ fn setup_gui() -> entier {
   clea(1, $ui_path_ico2); clea(2, $ui_ico2_rel); ccall(18)
   clea(1, $ui_path_ico3); clea(2, $ui_dir); ccall(29)
   clea(1, $ui_path_ico3); clea(2, $ui_ico3_rel); ccall(18)
+  clea(1, $ui_path_log); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_path_log); clea(2, $ui_log_rel); ccall(18)
+  # ── Manifeste des versions (RCDATA 12) + version embarquée (RCDATA 11) ──
+  # Défauts sûrs AVANT tout chargement : liste vide et pointeurs valides.
+  # Pointeur sûr par défaut : un tampon de zéros (une fiche vide ne fait
+  # jamais suivre un offset arbitraire) et un pool sur la chaîne vide.
+  clea(0, $ui_rel_buf); cmovst($ui_vers_ptr, 0)
+  clea(0, $ui_vide); cmovst($ui_pool, 0)
+  cmovld(1, $ui_hinst); cmovimm32r(2, 12); cmovimm32r(8, 10); ccall(25); cmovst($ui_hres, 0)
+  $sd_v = drydebut()
+  $mv = mdebut()
+  cmovld(1, $ui_hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
+  cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_vers_base, 0)
+  cmovld(1, $ui_vers_base); cldmem32(1, 1, 0); cmovst($st_nvers, 1)
+  cmovld(0, $ui_vers_base); cadd64(0, 8); cmovst($ui_vers_ptr, 0)
+  cmovld(1, $ui_vers_base); cldmem32(1, 1, 4); cmovst($ui_pool_off, 0)
+  cmovld(0, $ui_vers_base); cmovld(1, $ui_pool_off); caddrr(0, 1); cmovst($ui_pool, 0)
+  $lv = mfin($mv)
+  dryfin($sd_v)
+  cmovld(0, $ui_hres); ctestrax64(); cjz32($lv)
+  cmovld(1, $ui_hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
+  cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_vers_base, 0)
+  cmovld(1, $ui_vers_base); cldmem32(1, 1, 0); cmovst($st_nvers, 1)
+  cmovld(0, $ui_vers_base); cadd64(0, 8); cmovst($ui_vers_ptr, 0)
+  cmovld(1, $ui_vers_base); cldmem32(1, 1, 4); cmovst($ui_pool_off, 0)
+  cmovld(0, $ui_vers_base); cmovld(1, $ui_pool_off); caddrr(0, 1); cmovst($ui_pool, 0)
+  # version du payload embarqué : première fiche du manifeste affichée comme
+  # référence quand RCDATA 11 est absent ($ui_ver_emb pointe alors sur "?").
+  cmovld(1, $ui_hinst); cmovimm32r(2, 11); cmovimm32r(8, 10); ccall(25); cmovst($ui_hres, 0)
+  $sd_v2 = drydebut()
+  $mv2 = mdebut()
+  cmovld(1, $ui_hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
+  cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ver_emb, 0)
+  $lv2 = mfin($mv2)
+  dryfin($sd_v2)
+  cmovld(0, $ui_hres); ctestrax64(); cjz32($lv2)
+  cmovld(1, $ui_hinst); cmovld(2, $ui_hres); ccall(26); cmovst($ui_hgbl, 0)
+  cmovld(1, $ui_hgbl); ccall(27); cmovst($ui_ver_emb, 0)
+  # version affichée dans la barre : celle du payload embarqué.
+  clea(0, $ui_ver_emb); cldmem(0, 0, 0); cmovst($ui_cur_ver, 0)
+  chercher_embarquee()
 
+  lire_version_installee()
   cstat($ui_txt, $hwnd, $ui_txt_pret)
+  # Liste des versions : tentative GitHub (PowerShell, API publique sans
+  # clé) ; repli embarqué si le fichier n'arrive pas en 4 s.
+  actualiser_versions()
+  # La version déjà installée est ANNONCÉE sur la ligne d'état de la liste
+  # (et dans la vue BIENVENUE) : l'utilisateur voit s'il remplace quelque chose.
+  $sd_iv = drydebut()
+  $m_iv = mdebut()
+  clea(1, $ui_txt_ver); clea(2, $ui_t_sep_inst); ccall(18)
+  clea(1, $ui_txt_ver); clea(2, $ui_ver_inst); ccall(18)
+  $l_iv = mfin($m_iv)
+  dryfin($sd_iv)
+  cmovld(0, $ui_installe); ccmp32(0, 0); cje32($l_iv)
+  clea(1, $ui_txt_ver); clea(2, $ui_t_sep_inst); ccall(18)
+  clea(1, $ui_txt_ver); clea(2, $ui_ver_inst); ccall(18)
+  # La barre d'état du bas annonce aussi l'installation détectée.
+  clea(1, $ui_etat_txt); clea(2, $ui_t_etat); ccall(29)
+  $sd_et = drydebut()
+  $m_et = mdebut()
+  clea(1, $ui_etat_txt); clea(2, $ui_t_sep_inst); ccall(18)
+  clea(1, $ui_etat_txt); clea(2, $ui_ver_inst); ccall(18)
+  $l_et = mfin($m_et)
+  dryfin($sd_et)
+  cmovld(0, $ui_installe); ccmp32(0, 0); cje32($l_et)
+  clea(1, $ui_etat_txt); clea(2, $ui_t_sep_inst); ccall(18)
+  clea(1, $ui_etat_txt); clea(2, $ui_ver_inst); ccall(18)
 
   $sd47 = drydebut(); $m = mdebut(); cxor(1); ccall(16); cret()
   $dex = mfin($m); dryfin($sd47)
