@@ -57,13 +57,14 @@ jobs:
         shell: pwsh
         run: |
           Write-Host ("CWD : " + (Get-Location).Path)
-          Get-ChildItem -Recurse -Filter 'Rose-win-Setup.exe' -File | ForEach-Object { Write-Host ("trouve : " + $_.FullName) }
-          $artefact = Get-ChildItem -Path '.' -Recurse -Filter 'Rose-win-Setup.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          $candidat = Join-Path (Get-Location) 'artefact_setup\Rose-win-Setup.exe'
           if (${{ inputs.setup_source == 'artefact_du_run' }}) {
-            if (-not $artefact) { throw "Aucun Rose-win-Setup.exe dans la release draft ${{ inputs.setup_artifact }}" }
-            Write-Host ("copie de " + $artefact.FullName + " vers " + (Join-Path (Get-Location) 'Rose-win-Setup.exe'))
-            Copy-Item -LiteralPath $artefact.FullName -Destination (Join-Path (Get-Location) 'Rose-win-Setup.exe') -Force
-            if (-not (Test-Path '.\Rose-win-Setup.exe')) { throw "Copy-Item n'a pas cree Rose-win-Setup.exe" }
+            if (-not (Test-Path -LiteralPath $candidat)) {
+              Get-ChildItem -Recurse -Filter 'Rose-win-Setup.exe' -File | ForEach-Object { Write-Host ("trouve : " + $_.FullName) }
+              throw "Aucun Rose-win-Setup.exe dans artefact_setup (release draft ${{ inputs.setup_artifact }})"
+            }
+            Write-Host ("copie de " + $candidat)
+            Copy-Item -LiteralPath $candidat -Destination (Join-Path (Get-Location) 'Rose-win-Setup.exe') -Force
           }
           if (-not (Test-Path '.\Rose-win-Setup.exe')) { throw "Rose-win-Setup.exe absent" }
           $sha = (Get-FileHash '.\Rose-win-Setup.exe' -Algorithm SHA256).Hash
