@@ -12,18 +12,59 @@ name: test-setup-interactif
 
 on:
   workflow_dispatch:
+    inputs:
+      setup_source:
+        description: "Source du setup a tester"
+        type: choice
+        required: true
+        default: artefact_du_run
+        options:
+          - artefact_du_run
+          - derniere_release
+      setup_artifact:
+        description: "Artefact contenant Rose-win-Setup.exe (mode artefact_du_run)"
+        type: string
+        required: false
+        default: rose-setup-candidate
+      setup_sha256:
+        description: "SHA256 attendu du setup (facultatif mais recommande)"
+        type: string
+        required: false
+        default: ""
 
 jobs:
   tester:
     runs-on: windows-latest
     steps:
+      - name: Recuperer l'artefact de test
+        if: ${{ inputs.setup_source == 'artefact_du_run' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.setup_artifact }}
+          path: artefact_setup
+
       - name: Recuperer le setup publie (latest)
+        if: ${{ inputs.setup_source != 'artefact_du_run' }}
         shell: pwsh
         run: |
           $base = 'https://github.com/Stef302/Rose/releases/latest/download'
           Invoke-WebRequest -Uri "$base/Rose-win-Setup.exe" -OutFile Rose-win-Setup.exe -MaximumRetryCount 3
-          Write-Host ("setup : " + (Get-Item Rose-win-Setup.exe).Length + " o")
-          Write-Host ("sha256 : " + (Get-FileHash Rose-win-Setup.exe -Algorithm SHA256).Hash)
+
+      - name: Choisir et verifier le setup
+        shell: pwsh
+        run: |
+          $artefact = Get-ChildItem -Path '.\artefact_setup' -Recurse -Filter 'Rose-win-Setup.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (${{ inputs.setup_source == 'artefact_du_run' }}) {
+            if (-not $artefact) { throw "Aucun Rose-win-Setup.exe dans l'artefact ${{ inputs.setup_artifact }}" }
+            Copy-Item $artefact.FullName '.\Rose-win-Setup.exe' -Force
+          }
+          if (-not (Test-Path '.\Rose-win-Setup.exe')) { throw "Rose-win-Setup.exe absent" }
+          $sha = (Get-FileHash '.\Rose-win-Setup.exe' -Algorithm SHA256).Hash
+          $attendu = '${{ inputs.setup_sha256 }}'.Trim()
+          if ($attendu -and $sha -ine $attendu) { throw "SHA256 inattendu : recu $sha, attendu $attendu" }
+          Write-Host ("setup : " + (Get-Item '.\Rose-win-Setup.exe').Length + " o")
+          Write-Host ("sha256 : " + $sha)
+          if ($attendu) { Write-Host "SHA256 confirme" }
 
       - name: Aides de clic souris (SendInput via user32)
         shell: pwsh

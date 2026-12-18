@@ -1286,7 +1286,12 @@ fn cecrit_ecrit($ptr: entier, $sz: entier, $wr: entier, $hf: entier) -> entier {
   cmovld(1, $hf)
   cmovld(2, $ptr)
   cmovld(0, $sz); cmovrr2(8, 0)
-  cmovld(0, $wr); cmovrr2(9, 0)
+  # ⚠ lpNumberOfBytesWritten est un POINTUR (LPDWORD), pas une valeur : il
+  # fallait l'ADRESSE du slot (clea), pas son contenu. Le contenu héritait des
+  # octets d'un ReadFile/WriteFile précédent (ex. 36 = taille du marqueur
+  # rose_version.txt lu par lire_version_installee) -> WriteFile écrivait le
+  # compte à l'adresse 0x24 -> violation d'accès en ÉCRITURE sur INSTALLER.
+  clea(9, $wr)
   cmovstkz(32)                   # lpOverlapped = NULL (POINTEUR 64 bits)
   ccall(23)                       # WriteFile
   cmovld(0, $hf)
@@ -2469,26 +2474,15 @@ fn borner_versions() -> entier {
   cmovimm32(0, 38); cmovst($st_nvers, 0)
   retour 0
 }
-fn charger_versions() -> entier {
+# Corps de charger_versions() : lit rose_versions.dat et remplace la liste.
+# SEPARÉ en propre pour pouvoir être ÉMIS DEUX FOIS (mesure par comptage puis
+# code réel) par le garde-fou « fichier absent » de charger_versions() : le
+# code émetteur inline n'a PAS de cadre de pile (retour = saut vers une cible
+# mesurée, JAMAIS un `ret` qui dépilerait de la pile => violation d'accès).
+fn charger_corps() -> entier {
   clea(1, $ui_rel_path); cmovimm32(2, 2147483648); cmovimm32r(8, 3); cxor(9)
   cmovstk32(32, 3); cmovstk32(40, 128); cmovstkz(48)
   ccall(22); cmovst($ui_rel_hf, 0)             # CreateFileW(GENERIC_READ, OPEN_EXISTING)
-  $sd = isdry()
-  $p = mc_debut()
-  cmovld(1, $ui_rel_hf); clea(2, $ui_rel_buf); cmovimm32r(8, 16384)
-  clea(9, $ui_rel_lu); cmovstkz(32); ccall(67)  # ReadFile
-  cmovld(1, $ui_rel_hf); ccall(24)              # CloseHandle
-  clea(0, $ui_rel_buf); cldmem32(0, 0, 0); cmovst($st_nvers, 0)
-  borner_versions()
-  clea(0, $ui_rel_buf); cadd64(0, 8); cmovst($ui_vers_ptr, 0)
-  clea(0, $ui_rel_buf); cldmem32(0, 0, 4); cmovst($ui_pool_off, 0)
-  clea(0, $ui_rel_buf); cmovld(1, $ui_pool_off); caddrr(0, 1); cmovst($ui_pool, 0)
-  cmovimm32(0, 0); cmovst($st_vscroll, 0)
-  cmovimm32(0, 0); cmovst($st_vsel, 0)
-  cmovimm32(0, 1); cmovst($ui_rel_online, 0)
-  clea(1, $ui_txt_ver); clea(2, $ui_t_online); ccall(29)
-  $lf = mc_fin($p, $sd)
-  cmovld(0, $ui_rel_hf); ccmp32(0, 4294967295); cje32($lf)
   cmovld(1, $ui_rel_hf); clea(2, $ui_rel_buf); cmovimm32r(8, 16384)
   clea(9, $ui_rel_lu); cmovstkz(32); ccall(67)  # ReadFile
   cmovld(1, $ui_rel_hf); ccall(24)              # CloseHandle
@@ -2523,9 +2517,31 @@ fn charger_versions() -> entier {
   cjmpback32($debut_s)
   retour 0
 }
+fn charger_versions() -> entier {
+  # ⚠ GARDE FICHIER ABSENT : CreateFileW sur un fichier absent rend
+  # INVALID_HANDLE_VALUE (-1), PAS NULL — un test rax==0 ne l'attrape pas, et
+  # ReadFile(-1) laisse $ui_rel_buf avec des octets arbitraires -> $st_nvers /
+  # $ui_vers_ptr corrompus -> plantage lstrcmpW sur INSTALLER. GetFileAttributesW
+  # AVANT CreateFileW : fichier absent = le corps est SAUTÉ (liste EMBARQUÉE
+  # conservée). Le saut est MESURÉ (comptage) car le code émetteur inline n'a
+  # pas de cadre de pile : un `ret` y dépilerait de la pile => violation d'accès.
+  clea(1, $ui_rel_path); ccall(57); cmovst($ui_rel_attr, 0)  # GetFileAttributesW
+  cmovld(0, $ui_rel_attr); ccmp32(0, 4294967295)
+  $sdv = isdry()
+  $p = mc_debut()
+  charger_corps()
+  $l = mc_fin($p, $sdv)
+  $vs_p = clen(); cje32($l)      # absent (ZF=1) : saute le corps émis ci-dessous
+  charger_corps()                 # present : lit vraiment le fichier
+  verif_saut($vs_p, 6, clen())
+  retour 0
+}
 # actualiser_versions() : lance PowerShell (API GitHub publique) vers
-# rose_versions.dat puis attend le fichier au plus 4 s. En cas d'échec, la
-# liste EMBARQUÉE reste affichée et l'écran dit explicitement « hors ligne ».
+# rose_versions.dat puis attend le fichier au plus 6 s (300 x 20 ms : le
+# démarrage de PowerShell + l'appel API GitHub durent souvent plus de 4 s ;
+# l'ancien délai de 800 ms expirait toujours -> « hors ligne » alors que la
+# machine était en ligne). En cas d'échec, la liste EMBARQUÉE reste affichée
+# et l'écran dit explicitement « hors ligne ».
 fn actualiser_versions() -> entier {
   cmovld(0, $ui_rel_fait); ccmp32(0, 0); cje32(1); cret()
   cmovimm32(0, 1); cmovst($ui_rel_fait, 0)
@@ -2543,7 +2559,7 @@ fn actualiser_versions() -> entier {
   $p = mc_debut()
   pomper(); cmovimm32(1, 20); ccall(31)        # pompe + Sleep(20)
   cmovld(0, $ui_rel_tries); cadd32(0, 1); cmovst($ui_rel_tries, 0)
-  cmovld(0, $ui_rel_tries); ccmp32(0, 40)
+  cmovld(0, $ui_rel_tries); ccmp32(0, 300)
   cjae32(6)
   cjblvers(0)
   $lb = mc_fin($p, $sd)
@@ -2552,7 +2568,7 @@ fn actualiser_versions() -> entier {
   cmovld(0, $ui_rel_attr); ccmp32(0, 4294967295); cjnz32($lb)
   pomper(); cmovimm32(1, 20); ccall(31)
   cmovld(0, $ui_rel_tries); cadd32(0, 1); cmovst($ui_rel_tries, 0)
-  cmovld(0, $ui_rel_tries); ccmp32(0, 40)
+  cmovld(0, $ui_rel_tries); ccmp32(0, 300)
   cjae32(6)
   cjblvers($debut)
   trace_val($ui_tr_vers, $ui_rel_tries)   # 40 = delai epuise (liste embarquee)
@@ -3256,7 +3272,13 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   cmovimm32(0, 0); cmovst($st_dl_res, 0)
   # CreateThread(NULL, 0, base+$p_thr, NULL, 0, NULL) : l'adresse du thread
   # est ABSOLUE (ASLR) : base reelle + position dans le code.
-  cxor(1); ccall(28); cadd64(0, $p_thr); cmovrr2(8, 0)
+  # ⚠ DEUX correctifs cumulés :
+  #  (a) ccall(11) = GetModuleHandleW (PAS ccall(28) = SizeofResource).
+  #  (b) $p_thr = clen() est un OFFSET dans le code ; le code vit en RVA 0x1000
+  #      (debut de .text). L'adresse reelle = base + 0x1000 + $p_thr. L'ancien
+  #      code passait base + $p_thr = base + 0x512 (page non executable) ->
+  #      0xC0000005 des l'INSTALLER.
+  cxor(1); ccall(11); cadd64(0, 4096 + $p_thr); cmovrr2(8, 0)
   cxor(1); cxor(2); cxor(9); cmovstkz(32); cmovstkz(40)
   ccall(81)                                   # CreateThread
   cmovst($ui_hf_taille, 0)                     # hThread
@@ -3532,7 +3554,12 @@ fn setup_gui() -> entier {
   $ll = mfin($m_l)
   dryfin($sd_l)
   cmovld(0, $ui_ln); ccmp32(0, 0)
-  cje32(5)
+  # ⚠ CONDITION INVERSÉE (corrigée) : cjne32 saute vers le bloc %LOCALAPPDATA%
+  # quand la variable EST PRÉSENTE ($ui_ln != 0, ZF=0) ; absent ($ui_ln == 0)
+  # on tombe dans cjmpfwd32 qui saute le bloc et GARDE le repli (dossier du
+  # setup). L'ancien cje32 faisait l'inverse : LOCALAPPDATA présent -> bloc
+  # sauté -> installation à côté du setup au lieu de %LOCALAPPDATA%\Rose.
+  cjne32(5)
   $vs_p = clen(); cjmpfwd32($ll)     # variable absente : garde le repli setup
   clea(1, $ui_dir); clea(2, $ui_local); ccall(29)
   clea(1, $ui_dir); clea(2, $ui_rose_sub); ccall(18)
@@ -3598,18 +3625,16 @@ fn setup_gui() -> entier {
 
   lire_version_installee()
   cstat($ui_txt, $hwnd, $ui_txt_pret)
-  # Version déjà installée : elle est PRÉ-SÉLECTIONNÉE dans la liste (copiée
-  # dans le tampon de recherche) au lieu de forcer la première entrée.
-  $sd_ii = drydebut()
-  $m_ii = mdebut()
-  clea(1, $ui_ver_emb); clea(2, $ui_ver_inst); ccall(29)
-  $l_ii = mfin($m_ii)
-  dryfin($sd_ii)
-  cmovld(0, $ui_installe); ccmp32(0, 0)
-  cjne32(5)
-  $vs_p = clen(); cjmpfwd32($l_ii)      # aucune installation : garde l'embarquee
-  clea(1, $ui_ver_emb); clea(2, $ui_ver_inst); ccall(29)
-  verif_saut($vs_p, 5, clen())
+  # ⚠ ANCIENNE PRÉ-SÉLECTION DE LA VERSION INSTALLÉE SUPPRIMÉE : elle faisait
+  # `lstrcpyW($ui_ver_emb, $ui_ver_inst)`, c.-à-d. ÉCRIRE LA CHAÎNE dans le slot
+  # qui doit contenir un POINTEUR (LockResource de RCDATA 11). Le slot héritait
+  # des octets UTF-16 de la version (ex. "0.1." = 0x2E0031002E0030) ; le prochain
+  # chercher_embarquee()/installer() passait ce « faux pointeur » à lstrcmpW ->
+  # violation d'accès en LECTURE (plantages fix32/fix33 sous Wine et Windows).
+  # $ui_ver_emb doit RESTER le pointeur de la version EMBARQUÉE : c'est lui que
+  # installer() compare à la version choisie pour décider embarqué vs GitHub.
+  # La pré-sélection se fait par chercher_embarquee() (version embarquée) ; une
+  # pré-sélection « version installée » correcte exigerait un slot séparé.
   # Liste des versions : tentative GitHub (PowerShell, API publique sans
   # clé) ; repli embarqué si le fichier n'arrive pas en 4 s.
   actualiser_versions()
