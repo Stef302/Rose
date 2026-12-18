@@ -41,12 +41,24 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+            [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             public static void Clique(int x, int y) {
               SetCursorPos(x, y);
               var down = new INPUT { type = 0, mi = new MOUSEINPUT { flags = 0x0002 } };
               var up   = new INPUT { type = 0, mi = new MOUSEINPUT { flags = 0x0004 } };
               SendInput(1, new[]{down}, Marshal.SizeOf(typeof(INPUT)));
               SendInput(1, new[]{up}, Marshal.SizeOf(typeof(INPUT)));
+            }
+            // Envoie WM_LBUTTONDOWN/UP a la fenetre avec des coordonnees CLIENT
+            // (independantes de la taille de l'ecran du runner).
+            public static void CliqueClient(IntPtr h, int cx, int cy) {
+              SetForegroundWindow(h);
+              ShowWindow(h, 5);   // SW_RESTORE : la fenetre redevient cliquable
+              IntPtr lParam = (IntPtr)((cy << 16) | (cx & 0xFFFF));
+              SendMessageW(h, 0x0201, IntPtr.Zero, lParam);   // WM_LBUTTONDOWN
+              SendMessageW(h, 0x0202, IntPtr.Zero, lParam);   // WM_LBUTTONUP
             }
             public static IntPtr FenetreRose() {
               return FindWindowW(null, "ROSE - Programme d'installation");
@@ -111,12 +123,11 @@ jobs:
           if ($h -eq [IntPtr]::Zero) { throw "Pas de fenetre Rose pour la navigation" }
           $r = New-Object Clic+RECT
           [void][Clic]::GetWindowRect($h, [ref]$r)
-          # bouton SUIVANT : centre du rectangle (902,690,1092,734) dans la
-          # fenetre 1120x780, mis a l'echelle de la fenetre reelle.
-          $w = $r.R - $r.L; $hh = $r.B - $r.T
-          $sx = $r.L + [int](997.0 * $w / 1120); $sy = $r.T + [int](712.0 * $hh / 780)
+          # bouton SUIVANT : centre du rectangle client (902,690,1092,734) -> (997,712).
+          # Envoye en WM_LBUTTONDOWN/UP avec coordonnees CLIENT : independant de
+          # la taille de l'ecran du runner (le bouton peut etre hors ecran visible).
           for ($i = 0; $i -lt 2; $i++) {
-            [Clic]::Clique($sx, $sy)
+            [Clic]::CliqueClient($h, 997, 712)
             Start-Sleep -Seconds 3
             $p.Refresh()
             if ($p.HasExited) { throw "Setup CRASH au clic Suivant n°$($i+1), code $($p.ExitCode)" }
@@ -159,9 +170,8 @@ jobs:
           if ($h -eq [IntPtr]::Zero) { Write-Host "Pas de fenetre, installation non testee"; exit 0 }
           $r = New-Object Clic+RECT
           [void][Clic]::GetWindowRect($h, [ref]$r)
-          # INSTALLER = meme bouton que SUIVANT (centre du rect 902,690,1092,734)
-          $w = $r.R - $r.L; $hh = $r.B - $r.T
-          [Clic]::Clique($r.L + [int](997.0 * $w / 1120), $r.T + [int](712.0 * $hh / 780))
+          # INSTALLER = meme bouton que SUIVANT (centre client 997,712)
+          [Clic]::CliqueClient($h, 997, 712)
           Start-Sleep -Seconds 12
           . .\capture.ps1; Capture 'etape4_installation.png'
           $p.Refresh()
