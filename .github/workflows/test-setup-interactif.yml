@@ -472,6 +472,14 @@ jobs:
           $p = [Environment]::GetEnvironmentVariable('Path','User')
           if($p -notlike ('*'+$d+'*')){ if([string]::IsNullOrEmpty($p)){ $p=$d } else { $p=$p+';'+$d }; [Environment]::SetEnvironmentVariable('Path',$p,'User') }
           Write-Host ("PATH utilisateur apres la sonde directe : " + [Environment]::GetEnvironmentVariable('Path','User'))
+          # On retire l'entree posee par la sonde, puis on teste WINDOWS
+          # POWERSHELL 5.1 (celui que le setup lance) avec la meme commande.
+          $p2 = [Environment]::GetEnvironmentVariable('Path','User')
+          $p2 = (($p2 -split ';') | Where-Object { $_ -ne $roseDir }) -join ';'
+          [Environment]::SetEnvironmentVariable('Path',$p2,'User')
+          $ps51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+          & $ps51 -NoProfile -Command "`$d='$roseDir'; `$p=[Environment]::GetEnvironmentVariable('Path','User'); if(`$p -notlike ('*'+`$d+'*')){ if([string]::IsNullOrEmpty(`$p)){ `$p=`$d } else { `$p=`$p+';'+`$d }; [Environment]::SetEnvironmentVariable('Path',`$p,'User') }"
+          Write-Host ("PATH apres powershell 5.1 synchrone : " + [Environment]::GetEnvironmentVariable('Path','User'))
           $out = cmd /c "set ""PATH=%PATH%;$roseDir"" && rose --version" 2>&1 | Out-String
           Write-Host ("rose --version depuis le terminal : [" + $out.Trim() + "]")
           # Relance du setup pour tester DESINSTALLER (vue OPTIONS).
