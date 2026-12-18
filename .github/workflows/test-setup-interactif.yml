@@ -271,17 +271,18 @@ jobs:
             }
             if (($t+1) % 6 -eq 0) { Write-Host ("  ...telechargement en cours a " + (($t+1)*5) + " s") }
           }
-          # Capture de l'ecran TERMINE du launcher. On utilise le handle du
-          # processus (encore valide : la GUI reste ouverte apres installation)
-          # et NON FindWindowW (qui peut ne plus trouver la fenetre si le titre
-          # a change ou si elle n'est plus au premier plan).
+          # Capture de l'ecran TERMINE du launcher. On utilise FindWindowW avec
+          # le titre EXACT de la fenetre Rose ("ROSE - Programme d'installation")
+          # : PrintWindow capture la fenetre meme si elle n'est pas au premier
+          # plan, et le titre ne change pas apres installation.
           try {
             Add-Type -Path Clic.cs
-            $p.Refresh()
-            $h_term = $p.MainWindowHandle
+            $h_term = [Clic]::FenetreRose()
             if ($h_term -eq [IntPtr]::Zero) {
-              # Repli : FindWindowW par titre.
-              $h_term = [Clic]::FenetreRose()
+              # Repli : handle du processus (si la fenetre a un titre legerement
+              # different, on prend la fenetre principale du processus).
+              $p.Refresh()
+              $h_term = $p.MainWindowHandle
             }
             if ($h_term -ne [IntPtr]::Zero) {
               Add-Type -AssemblyName System.Drawing
