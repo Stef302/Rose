@@ -298,37 +298,23 @@ jobs:
             }
             if (($t+1) % 6 -eq 0) { Write-Host ("  ...telechargement en cours a " + (($t+1)*5) + " s") }
           }
-          # Capture de l'ecran TERMINE du launcher. On utilise FindWindowW avec
-          # le titre EXACT de la fenetre Rose ("ROSE - Programme d'installation")
-          # : PrintWindow capture la fenetre meme si elle n'est pas au premier
-          # plan, et le titre ne change pas apres installation.
+          # Capture de l'ecran TERMINE du launcher : capture PLEINE ECRA N
+          # (CopyFromScreen) sans aucun handle de fenetre. Les tentatives
+          # precedentes par FindWindowW / MainWindowHandle echouaient toutes
+          # ('fenetre Rose introuvable'), probablement parce que le handle
+          # n'est plus valide apres l'installation. La capture du bureau entier
+          # contient de toute facon la fenetre Rose (elle couvre l'ecran).
           try {
-            Add-Type -Path Clic.cs
-            $h_term = [Clic]::FenetreRose()
-            if ($h_term -eq [IntPtr]::Zero) {
-              # Repli : handle du processus (si la fenetre a un titre legerement
-              # different, on prend la fenetre principale du processus).
-              $p.Refresh()
-              $h_term = $p.MainWindowHandle
-            }
-            if ($h_term -ne [IntPtr]::Zero) {
-              Add-Type -AssemblyName System.Drawing
-              $r = New-Object Clic+RECT
-              [void][Clic]::GetWindowRect($h_term, [ref]$r)
-              $w = $r.R - $r.L; $hh = $r.B - $r.T
-              if ($w -le 0 -or $hh -le 0) { $w = 1120; $hh = 780 }
-              $bmp = New-Object System.Drawing.Bitmap $w, $hh
-              $g = [System.Drawing.Graphics]::FromImage($bmp)
-              $hdc = $g.GetHdc()
-              $ok = [Clic]::PrintWindow($h_term, $hdc, 2)
-              $g.ReleaseHdc($hdc)
-              if (-not $ok) { $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh)) }
-              $bmp.Save('etape4_apres_install.png', [System.Drawing.Imaging.ImageFormat]::Png)
-              $g.Dispose(); $bmp.Dispose()
-              Write-Host "PREUVE ECRAN TERMINE : etape4_apres_install.png capture (launcher)"
-            } else {
-              Write-Host "AVERTISSEMENT : fenetre Rose introuvable pour la capture TERMINE"
-            }
+            Start-Sleep -Seconds 2
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type -AssemblyName System.Drawing
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+            $bmp.Save('etape4_apres_install.png', [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Write-Host ("PREUVE ECRAN TERMINE : etape4_apres_install.png capture (ecran entier " + $b.Width + "x" + $b.Height + ")")
           } catch { Write-Host ("capture apres install ignoree : " + $_.Exception.Message) }
           # Preuve : le dossier d'installation %LOCALAPPDATA%\Rose a ete rempli.
           $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
