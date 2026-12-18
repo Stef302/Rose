@@ -81,7 +81,7 @@ jobs:
             $g = [System.Drawing.Graphics]::FromImage($bmp)
             $hdc = $g.GetHdc()
             $ok = [Clic]::PrintWindow($h, $hdc, 2)
-            [void][System.Runtime.InteropServices.Marshal]::ReleaseHdc($hdc)
+            $g.ReleaseHdc($hdc)
             if (-not $ok) { $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh)) }
             $bmp.Save($chemin, [System.Drawing.Imaging.ImageFormat]::Png)
             $g.Dispose(); $bmp.Dispose()
