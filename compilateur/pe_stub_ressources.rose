@@ -1188,6 +1188,9 @@ $ui_titre_err = dstrw("ROSE Setup")
 $ui_url_nupkg = dstrw("https://stef302.github.io/Rose/telechargements/")
 $ui_derreur = dzero(8)
 $ui_ps = dstrw("powershell.exe")
+$ui_sysroot = dstrw("SystemRoot")
+$ui_ps_suffixe = dstrw("\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
+$ui_ps_plein = dzero(520)
 $ui_cmd = dzero(1024)
 $ui_cmd_a = dstrw("-NoProfile -Command $w=New-Object -ComObject WScript.Shell; foreach($p in @($env:USERPROFILE+'\\Desktop\\Rose.lnk',$env:APPDATA+'\\Microsoft\\Windows\\Start Menu\\Programs\\Rose.lnk')){$s=$w.CreateShortcut($p);$s.TargetPath='")
 $ui_cmd_b = dstrw("\\rose.exe';$s.WorkingDirectory='")
@@ -1195,9 +1198,19 @@ $ui_cmd_c = dstrw("';$s.Save()}")
 # Ajout du dossier d'installation au PATH utilisateur (HKCU\Environment) via
 # l'API .NET - meme mecanisme PowerShell que les raccourcis, aucun import
 # supplementaire. Le test Contains evite les doublons a chaque relance.
-$ui_cmd_pa = dstrw("-NoProfile -Command $p=[Environment]::GetEnvironmentVariable('Path','User'); if(-not $p.Contains('")
-$ui_cmd_pb = dstrw("')){ [Environment]::SetEnvironmentVariable('Path', $p + ';")
-$ui_cmd_pc = dstrw("', 'User') }")
+$ui_cmd_pa = dstrw("-NoProfile -Command $d='")
+$ui_cmd_pb = dstrw("'; $p=[Environment]::GetEnvironmentVariable('Path','User'); if($p -notlike ('*'+$d+'*')){ if([string]::IsNullOrEmpty($p)){ $p=$d } else { $p=$p+';'+$d }; [Environment]::SetEnvironmentVariable('Path',$p,'User') }")
+$ui_cmd_pc = dstrw("")
+$ui_se_ret = dzero(8)   # code retour de ShellExecuteW (journalise)
+$ui_ps1 = dzero(520)            # chemin du script .ps1 lance
+$ui_ps1_racc = dstrw("\\set_raccourcis.ps1")
+$ui_ps1_path = dstrw("\\set_path.ps1")
+$ui_cmd_file = dstrw("-NoProfile -ExecutionPolicy Bypass -File ")
+$ui_ps1_buf = dzero(2100)       # BOM + contenu du script
+$ui_hf2 = dzero(8)             # handle d'ecriture du .ps1
+$ui_wr2 = dzero(8)
+$ui_tmp_ptr = dzero(8)
+$ui_ln2 = dzero(8)
 $ui_cmd_des = dstrw("-NoProfile -Command Remove-Item -Force -ErrorAction SilentlyContinue ($env:USERPROFILE+'\\Desktop\\Rose.lnk'),($env:APPDATA+'\\Microsoft\\Windows\\Start Menu\\Programs\\Rose.lnk')")
 
 # Étapes du panneau latéral : puce (cercle) + libellé, tous les 44 px.
@@ -1472,28 +1485,54 @@ fn desinstaller() -> entier {
   invalider()
   retour 0
 }
-fn creer_raccourcis() -> entier {
+fn creer_raccourcis($plog: entier) -> entier {
+  # ⚠ ShellExecuteW("open","powershell.exe") echantait avec le code 2
+  # (ERROR_FILE_NOT_FOUND : powershell.exe n'est pas dans le PATH de la
+  # session). On utilise le chemin COMPLET, construit depuis %SystemRoot%
+  # (toujours defini) : %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe
+  clea(1, $ui_ps_plein); clea(2, $ui_sysroot); cmovimm32r(8, 260); ccall(69)
+  clea(1, $ui_ps_plein); clea(2, $ui_ps_suffixe); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_cmd_a); ccall(29)
   clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_cmd_b); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_cmd_c); ccall(18)
-  # ⚠ ShellExecuteW(hwnd, lpOperation, lpFile, lpParameters, lpDirectory, nShowCmd)
-  # : lpOperation=NULL (verbe "open" par defaut), lpFile = powershell.exe,
-  # lpParameters = la commande. L'ancien code passait "powershell.exe" comme
-  # OPERATION et la commande comme lpFile : rien ne s'executait (les
-  # raccourcis et le PATH n'etaient jamais poses).
-  cxor(1); cxor(2); clea(8, $ui_ps); clea(9, $ui_cmd)
-  cmovstkz(32); cmovstk32(40, 0); ccall(20)
+  lancer_script_ps($ui_ps1_racc, $plog)
   # `rose` dans le terminal : ajoute le dossier d'installation au PATH
-  # utilisateur (sans doublon). Les nouveaux terminaux le voient aussitot.
+  # utilisateur (sans doublon, robuste au PATH vide). Les nouveaux terminaux
+  # le voient aussitot.
   clea(1, $ui_cmd); clea(2, $ui_cmd_pa); ccall(29)
   clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_cmd_pb); ccall(18)
-  clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
-  clea(1, $ui_cmd); clea(2, $ui_cmd_pc); ccall(18)
-  cxor(1); cxor(2); clea(8, $ui_ps); clea(9, $ui_cmd)
+  lancer_script_ps($ui_ps1_path, $plog)
+  retour 0
+}
+# lancer_script_ps(rel, plog) : ecrit $ui_cmd dans <installation>\<rel> en
+# UTF-16LE avec BOM, puis lance `powershell -File <rel>`.
+# ⚠ Pourquoi un fichier : la commande geante passee en lpParameters a
+# ShellExecuteW ne s'executait pas (rapport : 42 = lance, PATH jamais pose),
+# alors que le MEME appel avec une commande courte ecrit bien son temoin.
+# L'ecriture de fichiers du setup est, elle, prouvee fiable.
+# ⚠ Le BOM est obligatoire : sans lui, PowerShell 5.1 lit le .ps1 en ANSI.
+fn lancer_script_ps($rel: entier, $plog: entier) -> entier {
+  clea(1, $ui_ps1); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_ps1); clea(2, $rel); ccall(18)
+  # contenu = BOM (FF FE) + $ui_cmd
+  clea(0, $ui_ps1_buf); cstmem16d(0, 0, 0xFEFF)
+  clea(1, $ui_ps1_buf); cadd32(1, 2); clea(2, $ui_cmd); ccall(29)
+  clea(1, $ui_ps1_buf); ccall(58); cmovst($ui_ln2, 0)   # lstrlenW
+  cmovld(0, $ui_ln2); cshl32(0, 1); cmovst($ui_ln2, 0)  # octets
+  cecrit_ouvre($ui_ps1, $ui_hf2)
+  cmovld(0, $ui_hf2); ccmp32(0, 4294967295); cjnz(5); cret()
+  clea(0, $ui_ps1_buf); cmovst($ui_tmp_ptr, 0)
+  cecrit_ecrit($ui_tmp_ptr, $ui_ln2, $ui_wr2, $ui_hf2)
+  # commande courte : -NoProfile -ExecutionPolicy Bypass -File <chemin>
+  clea(1, $ui_cmd); clea(2, $ui_cmd_file); ccall(29)
+  clea(1, $ui_cmd); clea(2, $ui_ps1); ccall(18)
+  cxor(1); cxor(2); clea(8, $ui_ps_plein); clea(9, $ui_cmd)
   cmovstkz(32); cmovstk32(40, 0); ccall(20)
+  cmovst($ui_se_ret, 0)
+  clogv($ui_cmd, $ui_se_ret, $plog)       # commande + code retour ShellExecute
   retour 0
 }
 
@@ -2815,7 +2854,7 @@ fn installer($pext: entier, $pdl: entier, $plog: entier) -> entier {
   }
   progres()
   cstat($ui_txt, $ui_hwnd, $ui_txt_fini)
-  creer_raccourcis()
+  creer_raccourcis($plog)
   progres()
   # Aucun marqueur ni « terminé » si un fichier n'a pas pu être posé : sinon
   # l'écran annonce une installation qui n'a rien remplacé.
