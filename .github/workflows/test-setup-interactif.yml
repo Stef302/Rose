@@ -271,7 +271,36 @@ jobs:
             }
             if (($t+1) % 6 -eq 0) { Write-Host ("  ...telechargement en cours a " + (($t+1)*5) + " s") }
           }
-          try { . .\capture.ps1; Capture 'etape4_apres_install.png' } catch { Write-Host ("capture apres install ignoree : " + $_.Exception.Message) }
+          # Capture de l'ecran TERMINE du launcher. La fenetre Rose peut avoir
+          # un handle invalide apres l'installation : on la RETROUVE par titre
+          # (FindWindowW) et on capture la fenetre au premier plan en repli.
+          try {
+            Add-Type -Path Clic.cs
+            $h_term = [Clic]::FenetreRose()
+            if ($h_term -eq [IntPtr]::Zero) {
+              # Repli : processus Rose-win-Setup encore vivant, fenetre par titre.
+              $p_term = Get-Process -Name 'Rose-win-Setup' -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($p_term) { $p_term.Refresh(); $h_term = $p_term.MainWindowHandle }
+            }
+            if ($h_term -ne [IntPtr]::Zero) {
+              Add-Type -AssemblyName System.Drawing
+              $r = New-Object Clic+RECT
+              [void][Clic]::GetWindowRect($h_term, [ref]$r)
+              $w = $r.R - $r.L; $hh = $r.B - $r.T
+              if ($w -le 0 -or $hh -le 0) { $w = 1120; $hh = 780 }
+              $bmp = New-Object System.Drawing.Bitmap $w, $hh
+              $g = [System.Drawing.Graphics]::FromImage($bmp)
+              $hdc = $g.GetHdc()
+              $ok = [Clic]::PrintWindow($h_term, $hdc, 2)
+              $g.ReleaseHdc($hdc)
+              if (-not $ok) { $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh)) }
+              $bmp.Save('etape4_apres_install.png', [System.Drawing.Imaging.ImageFormat]::Png)
+              $g.Dispose(); $bmp.Dispose()
+              Write-Host "PREUVE ECRAN TERMINE : etape4_apres_install.png capture (launcher)"
+            } else {
+              Write-Host "AVERTISSEMENT : fenetre Rose introuvable pour la capture TERMINE"
+            }
+          } catch { Write-Host ("capture apres install ignoree : " + $_.Exception.Message) }
           # Preuve : le dossier d'installation %LOCALAPPDATA%\Rose a ete rempli.
           $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
           Write-Host ("dossier installation : " + $roseDir + " existe=" + (Test-Path $roseDir))
