@@ -239,22 +239,38 @@ jobs:
           Write-Host "ETAPE 4a OK : clic sur une version (ligne 1), setup vivant"
           # INSTALLER = meme bouton que SUIVANT (centre client 997,712)
           [Clic]::CliqueClient($h, 997, 712)
-          Start-Sleep -Seconds 15
-          $p.Refresh()
-          if ($p.HasExited) { Write-Host ("Setup termine pendant l'installation, code " + $p.ExitCode) }
-          else { Write-Host "ETAPE 4b OK : installation/telechargement en cours, setup vivant" }
+          Write-Host "INSTALLER clique ; attente de la FIN du telechargement..."
+          # Attente REELLE de la fin : le telechargement d'une version distante
+          # (rose.exe ~3,5 Mo + shell + tray) dure plus de 15 s. On attend que
+          # le processus se termine (installation finie) ou 150 s max.
+          $fini = $false
+          for ($t = 0; $t -lt 30; $t++) {
+            Start-Sleep -Seconds 5
+            $p.Refresh()
+            if ($p.HasExited) { Write-Host ("installation TERMINEE a " + (($t+1)*5) + " s, code " + $p.ExitCode); $fini = $true; break }
+            if (($t+1) % 4 -eq 0) { Write-Host ("  ...encore en cours a " + (($t+1)*5) + " s") }
+          }
+          if (-not $fini) { Write-Host "AVERTISSEMENT : installation toujours en cours apres 150 s" }
+          . .\capture.ps1; Capture 'etape4_apres_install.png'
           # Preuve : le dossier d'installation %LOCALAPPDATA%\Rose a ete rempli.
           $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
           Write-Host ("dossier installation : " + $roseDir + " existe=" + (Test-Path $roseDir))
           if (Test-Path $roseDir) {
             Get-ChildItem -Path $roseDir -Recurse -File | Select-Object -First 40 | ForEach-Object { Write-Host ("  installe : " + $_.FullName.Substring($roseDir.Length) + " (" + $_.Length + " o)") }
+            # La version INSTALLEE doit correspondre a la version CHOISIE (ligne 1).
+            $marker = Join-Path $roseDir 'rose_version.txt'
+            if (Test-Path $marker) {
+              $vb = [System.IO.File]::ReadAllBytes($marker)
+              $ver = [System.Text.Encoding]::Unicode.GetString($vb).Split("`0")[0].Trim()
+              Write-Host ("VERSION INSTALLEE (marqueur) : [" + $ver + "]")
+            }
             $log = Join-Path $roseDir 'rose_setup.log'
             if (Test-Path $log) {
               Write-Host "--- journal d'installation (extrait) ---"
               $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
               try { $o = New-Object byte[] $fs.Length; [void]$fs.Read($o, 0, $o.Length) } finally { $fs.Close() }
               $txt = [System.Text.Encoding]::Unicode.GetString($o)
-              ($txt -split "`n" | Select-Object -Last 25) | ForEach-Object { Write-Host $_ }
+              ($txt -split "`n" | Select-Object -Last 30) | ForEach-Object { Write-Host $_ }
             }
           }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
@@ -279,3 +295,4 @@ jobs:
             etape2_apres_clic1.png
             etape2_apres_clic2.png
             etape4_version_selectionnee.png
+            etape4_apres_install.png
