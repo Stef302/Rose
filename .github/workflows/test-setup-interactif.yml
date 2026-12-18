@@ -400,11 +400,13 @@ jobs:
             }
             $log = Join-Path $roseDir 'rose_setup.log'
             if (Test-Path $log) {
-              Write-Host "--- journal d'installation (extrait) ---"
+              Write-Host "--- journal d'installation (COMPLET) ---"
               $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
               try { $o = New-Object byte[] $fs.Length; [void]$fs.Read($o, 0, $o.Length) } finally { $fs.Close() }
               $txt = [System.Text.Encoding]::Unicode.GetString($o)
-              ($txt -split "`n" | Select-Object -Last 30) | ForEach-Object { Write-Host $_ }
+              ($txt -split "`n") | ForEach-Object { Write-Host $_ }
+              # Copie dans le dossier du run pour l'upload d'artefact.
+              Copy-Item $log '.\rose_setup.log' -Force
             }
           }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
