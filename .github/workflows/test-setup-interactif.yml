@@ -31,6 +31,8 @@ jobs:
           @'
           using System;
           using System.Runtime.InteropServices;
+          using System.Drawing;
+          using System.Drawing.Imaging;
           public class Clic {
             [StructLayout(LayoutKind.Sequential)]
             public struct INPUT { public uint type; public MOUSEINPUT mi; }
@@ -52,8 +54,25 @@ jobs:
               System.Threading.Thread.Sleep(200);
             }
             public static IntPtr FenetreRose() {
-              // la fenetre s'appelle "ROSE - Programme d'installation"
               return FindWindowW(null, "ROSE - Programme d'installation");
+            }
+            // Capture la fenetre Rose (ou tout l'ecran si pas de fenetre) en PNG.
+            public static void Capture(string chemin) {
+              IntPtr h = FenetreRose();
+              Rectangle zone;
+              if (h != IntPtr.Zero) {
+                RECT r; GetWindowRect(h, out r);
+                zone = new Rectangle(r.L, r.T, r.R - r.L, r.B - r.T);
+              } else {
+                zone = System.Windows.Forms.SystemInformation.VirtualScreen;
+              }
+              if (zone.Width <= 0 || zone.Height <= 0) zone = new Rectangle(0, 0, 1280, 800);
+              using (var bmp = new Bitmap(zone.Width, zone.Height)) {
+                using (var g = Graphics.FromImage(bmp)) {
+                  g.CopyFromScreen(zone.Location, Point.Empty, zone.Size);
+                }
+                bmp.Save(chemin, ImageFormat.Png);
+              }
             }
           }
           '@ | Set-Content -Path Clic.cs
@@ -81,6 +100,7 @@ jobs:
           Write-Host ("fenetre Rose : " + ($r.R-$r.L) + "x" + ($r.B-$r.T) + " a " + $r.L + "," + $r.T)
           # on ne sauvegarde que le PID : un Process deserialise n'a ni Refresh ni MainWindowHandle.
           Set-Content -Path setup_pid.txt -Value $p.Id
+          [Clic]::Capture('etape1_bienvenue.png')
           Write-Host "ETAPE 1 OK : setup vivant, fenetre Rose visible (pid $($p.Id))"
 
       - name: 2. Navigation Suivant vers LICENCE puis OPTIONS
@@ -102,6 +122,7 @@ jobs:
             Start-Sleep -Seconds 3
             $p.Refresh()
             if ($p.HasExited) { throw "Setup CRASH au clic Suivant n°$($i+1), code $($p.ExitCode)" }
+            [Clic]::Capture("etape2_apres_clic$($i+1).png")
             Write-Host ("clic Suivant n°" + ($i+1) + " : setup vivant")
           }
           Write-Host "ETAPE 2 OK : navigation Suivant sans crash"
@@ -142,6 +163,7 @@ jobs:
           # INSTALLER = meme bouton que SUIVANT (bas droite) en vue OPTIONS
           [Clic]::Clique($r.R - 160, $r.B - 40)
           Start-Sleep -Seconds 12
+          [Clic]::Capture('etape4_installation.png')
           $p.Refresh()
           if ($p.HasExited) { Write-Host ("Setup termine pendant l'installation, code " + $p.ExitCode) }
           else { Write-Host "ETAPE 4 OK : installation en cours, setup vivant"; Stop-Process -Id $p.Id -Force }
@@ -161,4 +183,8 @@ jobs:
           name: setup-test
           path: |
             rose_setup.log
-            setup_pid.xml
+            setup_pid.txt
+            etape1_bienvenue.png
+            etape2_apres_clic1.png
+            etape2_apres_clic2.png
+            etape4_installation.png
