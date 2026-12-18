@@ -2970,7 +2970,7 @@ fn wp_paint($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
 }
 fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
              $p1: entier, $p2: entier, $p3: entier, $p4: entier, $p5: entier,
-             $pdrag: entier, $pz: liste<entier>) -> entier {
+             $pdrag: entier, $pz: liste<entier>, $p_vmenu: entier) -> entier {
   cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
   extraire_xy()
   calculer_hover($p1, $p2, $p3, $p4, $p5)
@@ -2986,10 +2986,16 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(1078, 10, 1116, 46, $p_fermer)
   zone(986, 14, 1026, 44, $p4)
   zone(1040, 16, 1062, 40, $p5)
-  # Menu des versions : AFFICHAGE seul (les zones interactives du menu ont
-  # ete retirees du chemin de clic : elles ont cause plusieurs crashes non
-  # localisables sans poste Windows). L'installation utilise la version
-  # preselectionnee (installee detectee, sinon embarquee).
+  # Menu des versions : SEULEMENT dans la vue OPTIONS (vue 2). Le bloc
+  # $p_vmenu (emis avant le WndProc) teste les 8 lignes de version + les 2
+  # fleches de defilement + DESINSTALLER ; chaque zone saute vers un bloc
+  # $pz[i] qui borne vscroll+i < nvers (ligne vide = non cliquable). Avant,
+  # ces zones etaient retirees du clic (crashs non localisables) : des
+  # lors que la selection est cablee ici, l'utilisateur peut choisir une
+  # version et INSTALLER telecharge celle-ci depuis GitHub.
+  cmovld(0, $st_vue); ccmp32(0, 2)
+  cjne32(5)
+  cappelvers($p_vmenu)
   cmovimm32(0, 0); cmovst($st_pressed, 0)
   # glisser seulement si le clic n'est PAS sur un bouton de la barre
   cmovld(0, $st_hover); ccmp32(0, 0); cjnz32(5); cappelvers($pdrag)
@@ -3334,6 +3340,23 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
     $i = $i + 1
   }
   joindre($pz, $p_vup); joindre($pz, $p_vdn); joindre($pz, $p_des)
+  # Bloc $p_vmenu : teste les zones du MENU DES VERSIONS (appele depuis
+  # wp_lbdown seulement quand st_vue == 2). 8 lignes de version (selection
+  # de $st_vsel = vscroll+i), 2 fleches de defilement, DESINSTALLER. Les
+  # zones sautent vers les blocs $pz[i] (bornes vscroll+i < nvers). Eemis
+  # AVANT le WndProc pour que wp_lbdown connaisse sa position.
+  $p_vmenu = clen()
+  csubrsp(56)
+  $iv = 0
+  tant_que ($iv < 8) {
+    # $pz[0] = 0 (sentinelle d'init) ; les 8 blocs de ligne sont $pz[1..8].
+    zone(404, 228 + 33 * $iv, 1012, 228 + 33 * $iv + 31, $pz[$iv + 1])
+    $iv = $iv + 1
+  }
+  zone(1018, 228, 1040, 258, $p_vup)     # fleche haut : defilement -1
+  zone(1018, 462, 1040, 492, $p_vdn)     # fleche bas  : defilement +1
+  zone(760, 546, 1032, 588, $p_des)      # DESINSTALLER
+  caddrsp(56); cret()
   joindre($pos_installe, clen())
   csubrsp(56)
   cmovimm32(0, 1); cmovst($st_occupe, 0)
@@ -3350,7 +3373,7 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   $pos_erase = clen(); wp_erase()
   $pos_size = clen(); wp_size()
   $pos_paint = clen(); wp_paint($ps, $rect, $txt, $hdc, $wh)
-  $pos_lbd = clen(); wp_lbdown($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_min, $p_max, $p_drag, $pz)
+  $pos_lbd = clen(); wp_lbdown($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_min, $p_max, $p_drag, $pz, $p_vmenu)
   $pos_lbu = clen(); wp_lbup($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_min, $p_max, $p_inv, $pz)
   $pos_mm = clen(); wp_mm($p_h1, $p_h2, $p_h3, $p_h4, $p_h5, $p_inv)
   $pos_hit = clen(); wp_hit()
