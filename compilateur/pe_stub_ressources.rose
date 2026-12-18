@@ -2711,10 +2711,14 @@ fn installer($pext: entier, $pdl: entier, $plog: entier) -> entier {
   $lech = mfin($m_d)
   dryfin($sd_d)
 
-  # st_vsel borne avant toute lecture de fiche.
-  $m_b = mdebut(); cmovimm32(0, 0); cmovst($st_vsel, 0); $l_b = mfin($m_b)
+  # st_vsel borne avant toute lecture de fiche : si la selection courante est
+  # hors liste (>= nvers), on la remet a 0. ⚠ Le saut saute L'AFFECTATION
+  # (12 octets : mov eax,0 = 5 + mov [slot],eax = 7) ; il ne faut surtout PAS
+  # émettre l'affectation avant la comparaison (ancien bug : $st_vsel etait
+  # toujours remis a 0, donc la version CHOISIE par l'utilisateur etait
+  # ignoree et l'installation prenait toujours la fiche 0).
   cmovld(0, $st_vsel); cmovld(1, $st_nvers); ccmprr(0, 1)
-  cjb32($l_b)
+  cjb32(12)
   cmovimm32(0, 0); cmovst($st_vsel, 0)
 
   cmovld(0, $st_vsel); cimul32(0, $REC_VERS); cmovld(1, $ui_vers_ptr); caddrr(0, 1)
