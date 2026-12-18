@@ -57,8 +57,10 @@ jobs:
         shell: pwsh
         run: |
           Write-Host ("CWD : " + (Get-Location).Path)
+          Write-Host ("setup_source = '${{ inputs.setup_source }}'")
           $candidat = Join-Path (Get-Location) 'artefact_setup\Rose-win-Setup.exe'
-          if (${{ inputs.setup_source == 'artefact_du_run' }}) {
+          Write-Host ("candidat = " + $candidat + " existe=" + (Test-Path -LiteralPath $candidat))
+          if ('${{ inputs.setup_source }}' -eq 'artefact_du_run') {
             if (-not (Test-Path -LiteralPath $candidat)) {
               Get-ChildItem -Recurse -Filter 'Rose-win-Setup.exe' -File | ForEach-Object { Write-Host ("trouve : " + $_.FullName) }
               throw "Aucun Rose-win-Setup.exe dans artefact_setup (release draft ${{ inputs.setup_artifact }})"
