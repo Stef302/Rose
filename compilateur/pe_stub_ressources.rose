@@ -1424,6 +1424,11 @@ fn supprimer_fichiers() -> entier {
   cmovimm32(0, 0); cmovst($ui_supp_echec, 0)
   cdel($ui_path_rose); cdel($ui_path_shell); cdel($ui_path_tray)
   cdel($ui_path_ico1); cdel($ui_path_ico2); cdel($ui_path_ico3)
+  # Marqueur de version : doit disparaitre avec l'installation. Sans lui, la
+  # desinstallation laissait rose_version.txt sur disque et le setup croyait
+  # qu'une version etait encore installee. Pendant l'installation, il est
+  # reecrit a la fin par ecrire_version_installee().
+  cdel($ui_path_marker)
   $ji = 0
   tant_que ($ji < longueur($jardin_ids)) {
     clea(1, $ui_path_jardin); clea(2, $ui_path_jardins); ccall(29)
