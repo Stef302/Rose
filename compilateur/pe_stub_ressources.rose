@@ -156,6 +156,13 @@ fn c32($v: entier) -> entier {
   c8(partie_entiere($u / 16777216) % 256)
   retour 0
 }
+fn c16($v: entier) -> entier {
+  $u = $v % 65536
+  si ($u < 0) { $u = $u + 65536 }
+  c8($u % 256)
+  c8(partie_entiere($u / 256) % 256)
+  retour 0
+}
 fn c64($v: entier) -> entier {
   $u = $v % 4294967296
   si ($u < 0) { $u = $u + 4294967296 }
@@ -227,6 +234,15 @@ fn cstmem($base: entier, $off: entier, $val: entier) -> entier {
 # mov dword [base+disp32], imm32 (champ eloigne).
 fn cstmem32d($base: entier, $off: entier, $imm: entier) -> entier {
   c8(199); c8(128 + $base); c32($off); c32($imm)
+  retour 0
+}
+# Store WORD (2 octets) a [base + disp32] : 66 C7 /0 disp32 imm16.
+# NECESSAIRE pour le sanitize des fiches : un store DWORD a la fin d'un
+# champ debordait de 2 octets dans le champ suivant (le premier WCHAR du
+# nom/corps devenait NUL -> champ vide). Le store WORD n'ecrit que le
+# dernier WCHAR du champ, sans toucher au champ suivant.
+fn cstmem16d($base: entier, $off: entier, $imm: entier) -> entier {
+  c8(102); c8(199); c8(128 + $base); c32($off); c16($imm)
   retour 0
 }
 fn cstmem32($base: entier, $off: entier, $imm: entier) -> entier {
@@ -2509,7 +2525,7 @@ fn charger_corps() -> entier {
   $m_s = mdebut()
   clea(0, $ui_rel_buf); cadd64(0, 8)
   cmovld(1, $ui_k); cimul32(1, $REC_VERS); caddrr(0, 1)
-  cstmem32d(0, 30, 0); cstmem32d(0, 158, 0); cstmem32d(0, 414, 0)
+  cstmem16d(0, 30, 0); cstmem16d(0, 158, 0); cstmem16d(0, 414, 0)
   cmovld(0, $ui_k); cadd32(0, 1); cmovst($ui_k, 0)
   cjmpback32($debut_s)
   $l_s = mfin($m_s)
@@ -2517,7 +2533,7 @@ fn charger_corps() -> entier {
   cmovld(0, $ui_k); cmovld(1, $st_nvers); ccmprr(0, 1); cjae32($l_s)
   clea(0, $ui_rel_buf); cadd64(0, 8)
   cmovld(1, $ui_k); cimul32(1, $REC_VERS); caddrr(0, 1)
-  cstmem32d(0, 30, 0); cstmem32d(0, 158, 0); cstmem32d(0, 414, 0)
+  cstmem16d(0, 30, 0); cstmem16d(0, 158, 0); cstmem16d(0, 414, 0)
   cmovld(0, $ui_k); cadd32(0, 1); cmovst($ui_k, 0)
   cjmpback32($debut_s)
   retour 0
