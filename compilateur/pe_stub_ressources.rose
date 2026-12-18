@@ -1518,7 +1518,7 @@ fn lancer_script_ps($rel: entier, $plog: entier) -> entier {
   clea(1, $ui_ps1); clea(2, $ui_dir); ccall(29)
   clea(1, $ui_ps1); clea(2, $rel); ccall(18)
   # contenu = BOM (FF FE) + $ui_cmd
-  clea(0, $ui_ps1_buf); cstmem16d(0, 0, 0xFEFF)
+  clea(0, $ui_ps1_buf); cstmem16d(0, 0, 65279)   # BOM UTF-16LE (FF FE)
   clea(1, $ui_ps1_buf); cadd32(1, 2); clea(2, $ui_cmd); ccall(29)
   clea(1, $ui_ps1_buf); ccall(58); cmovst($ui_ln2, 0)   # lstrlenW
   cmovld(0, $ui_ln2); cshl32(0, 1); cmovst($ui_ln2, 0)  # octets
