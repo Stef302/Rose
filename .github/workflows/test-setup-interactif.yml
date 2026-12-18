@@ -31,8 +31,6 @@ jobs:
           @'
           using System;
           using System.Runtime.InteropServices;
-          using System.Drawing;
-          using System.Drawing.Imaging;
           public class Clic {
             [StructLayout(LayoutKind.Sequential)]
             public struct INPUT { public uint type; public MOUSEINPUT mi; }
@@ -53,38 +51,33 @@ jobs:
             public static IntPtr FenetreRose() {
               return FindWindowW(null, "ROSE - Programme d'installation");
             }
-            // Capture la fenetre Rose en PNG (ou l'ecran primaire si pas de fenetre).
-            public static void Capture(string chemin) {
-              IntPtr h = FenetreRose();
-              Rectangle zone;
-              if (h != IntPtr.Zero) {
-                RECT r; GetWindowRect(h, out r);
-                zone = new Rectangle(r.L, r.T, r.R - r.L, r.B - r.T);
-              } else {
-                // ecran primaire via user32 (pas de reference a Forms)
-                zone = new Rectangle(0, 0, 1280, 800);
-              }
-              if (zone.Width <= 0 || zone.Height <= 0) zone = new Rectangle(0, 0, 1280, 800);
-              using (var bmp = new Bitmap(zone.Width, zone.Height)) {
-                using (var g = Graphics.FromImage(bmp)) {
-                  g.CopyFromScreen(zone.Location, Point.Empty, zone.Size);
-                }
-                bmp.Save(chemin, ImageFormat.Png);
-              }
-            }
           }
           '@ | Set-Content -Path Clic.cs
-          Add-Type -AssemblyName System.Drawing
-          Add-Type -AssemblyName System.Windows.Forms
           Add-Type -Path Clic.cs
+          Set-Content -Path capture.ps1 -Value @'
+          function Capture($chemin) {
+            Add-Type -AssemblyName System.Drawing
+            $h = [Clic]::FenetreRose()
+            if ($h -ne [IntPtr]::Zero) {
+              $r = New-Object Clic+RECT
+              [void][Clic]::GetWindowRect($h, [ref]$r)
+              $x = $r.L; $y = $r.T; $w = $r.R - $r.L; $hh = $r.B - $r.T
+            } else { $x = 0; $y = 0; $w = 1280; $hh = 800 }
+            if ($w -le 0 -or $hh -le 0) { $w = 1280; $hh = 800 }
+            $bmp = New-Object System.Drawing.Bitmap $w, $hh
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size $w, $hh))
+            $bmp.Save($chemin, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+          }
+          '@
           Write-Host "aides de clic compilees"
 
       - name: 1. Le setup demarre (fenetre Rose visible)
         shell: pwsh
         run: |
-          Add-Type -AssemblyName System.Drawing
-          Add-Type -AssemblyName System.Windows.Forms
           Add-Type -Path Clic.cs
+          . .\capture.ps1
           $p = Start-Process -FilePath '.\Rose-win-Setup.exe' -PassThru
           Start-Sleep -Seconds 8
           if ($p.HasExited) { throw "Setup termine des le lancement, code $($p.ExitCode)" }
@@ -102,15 +95,14 @@ jobs:
           Write-Host ("fenetre Rose : " + ($r.R-$r.L) + "x" + ($r.B-$r.T) + " a " + $r.L + "," + $r.T)
           # on ne sauvegarde que le PID : un Process deserialise n'a ni Refresh ni MainWindowHandle.
           Set-Content -Path setup_pid.txt -Value $p.Id
-          [Clic]::Capture('etape1_bienvenue.png')
+          . .\capture.ps1; Capture 'etape1_bienvenue.png'
           Write-Host "ETAPE 1 OK : setup vivant, fenetre Rose visible (pid $($p.Id))"
 
       - name: 2. Navigation Suivant vers LICENCE puis OPTIONS
         shell: pwsh
         run: |
-          Add-Type -AssemblyName System.Drawing
-          Add-Type -AssemblyName System.Windows.Forms
           Add-Type -Path Clic.cs
+          . .\capture.ps1
           $pid_setup = [int](Get-Content setup_pid.txt)
           $p = Get-Process -Id $pid_setup -ErrorAction SilentlyContinue
           if (-not $p) { throw "Setup mort avant la navigation" }
@@ -126,7 +118,7 @@ jobs:
             Start-Sleep -Seconds 3
             $p.Refresh()
             if ($p.HasExited) { throw "Setup CRASH au clic Suivant n°$($i+1), code $($p.ExitCode)" }
-            [Clic]::Capture("etape2_apres_clic$($i+1).png")
+            . .\capture.ps1; Capture "etape2_apres_clic$($i+1).png"
             Write-Host ("clic Suivant n°" + ($i+1) + " : setup vivant")
           }
           Write-Host "ETAPE 2 OK : navigation Suivant sans crash"
@@ -155,9 +147,8 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: |
-          Add-Type -AssemblyName System.Drawing
-          Add-Type -AssemblyName System.Windows.Forms
           Add-Type -Path Clic.cs
+          . .\capture.ps1
           $pid_setup = [int](Get-Content setup_pid.txt)
           $p = Get-Process -Id $pid_setup -ErrorAction SilentlyContinue
           if (-not $p) { Write-Host "Setup deja mort, installation non testee"; exit 0 }
@@ -169,7 +160,7 @@ jobs:
           # INSTALLER = meme bouton que SUIVANT (bas droite) en vue OPTIONS
           [Clic]::Clique($r.R - 160, $r.B - 40)
           Start-Sleep -Seconds 12
-          [Clic]::Capture('etape4_installation.png')
+          . .\capture.ps1; Capture 'etape4_installation.png'
           $p.Refresh()
           if ($p.HasExited) { Write-Host ("Setup termine pendant l'installation, code " + $p.ExitCode) }
           else { Write-Host "ETAPE 4 OK : installation en cours, setup vivant"; Stop-Process -Id $p.Id -Force }
