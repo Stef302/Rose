@@ -228,15 +228,30 @@ jobs:
           $p.Refresh()
           $h = $p.MainWindowHandle
           if ($h -eq [IntPtr]::Zero) { Write-Host "Pas de fenetre, installation non testee"; exit 0 }
-          $r = New-Object Clic+RECT
-          [void][Clic]::GetWindowRect($h, [ref]$r)
+          # capture AVANT le clic (la fenetre OPTIONS est encore la) : evite le
+          # handle null si la fenetre change pendant l'installation.
+          . .\capture.ps1; Capture 'etape4_avant_install.png'
           # INSTALLER = meme bouton que SUIVANT (centre client 997,712)
           [Clic]::CliqueClient($h, 997, 712)
-          Start-Sleep -Seconds 12
-          . .\capture.ps1; Capture 'etape4_installation.png'
+          Start-Sleep -Seconds 15
           $p.Refresh()
           if ($p.HasExited) { Write-Host ("Setup termine pendant l'installation, code " + $p.ExitCode) }
-          else { Write-Host "ETAPE 4 OK : installation en cours, setup vivant"; Stop-Process -Id $p.Id -Force }
+          else { Write-Host "ETAPE 4 OK : installation en cours, setup vivant" }
+          # Preuve : le dossier d'installation %LOCALAPPDATA%\Rose a ete rempli.
+          $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
+          Write-Host ("dossier installation : " + $roseDir + " existe=" + (Test-Path $roseDir))
+          if (Test-Path $roseDir) {
+            Get-ChildItem -Path $roseDir -Recurse -File | Select-Object -First 40 | ForEach-Object { Write-Host ("  installe : " + $_.FullName.Substring($roseDir.Length) + " (" + $_.Length + " o)") }
+            $log = Join-Path $roseDir 'rose_setup.log'
+            if (Test-Path $log) {
+              Write-Host "--- journal d'installation (extrait) ---"
+              $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+              try { $o = New-Object byte[] $fs.Length; [void]$fs.Read($o, 0, $o.Length) } finally { $fs.Close() }
+              $txt = [System.Text.Encoding]::Unicode.GetString($o)
+              ($txt -split "`n" | Select-Object -Last 25) | ForEach-Object { Write-Host $_ }
+            }
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 
       - name: 5. Arreter le setup s'il tourne encore
         shell: pwsh
@@ -257,4 +272,4 @@ jobs:
             etape1_bienvenue.png
             etape2_apres_clic1.png
             etape2_apres_clic2.png
-            etape4_installation.png
+            etape4_avant_install.png
