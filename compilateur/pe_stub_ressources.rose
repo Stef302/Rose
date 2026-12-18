@@ -1192,13 +1192,13 @@ $ui_sysroot = dstrw("SystemRoot")
 $ui_ps_suffixe = dstrw("\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
 $ui_ps_plein = dzero(520)
 $ui_cmd = dzero(1024)
-$ui_cmd_a = dstrw("-NoProfile -Command $w=New-Object -ComObject WScript.Shell; foreach($p in @($env:USERPROFILE+'\\Desktop\\Rose.lnk',$env:APPDATA+'\\Microsoft\\Windows\\Start Menu\\Programs\\Rose.lnk')){$s=$w.CreateShortcut($p);$s.TargetPath='")
+$ui_cmd_a = dstrw("$w=New-Object -ComObject WScript.Shell; foreach($p in @($env:USERPROFILE+'\\Desktop\\Rose.lnk',$env:APPDATA+'\\Microsoft\\Windows\\Start Menu\\Programs\\Rose.lnk')){$s=$w.CreateShortcut($p);$s.TargetPath='")
 $ui_cmd_b = dstrw("\\rose.exe';$s.WorkingDirectory='")
 $ui_cmd_c = dstrw("';$s.Save()}")
 # Ajout du dossier d'installation au PATH utilisateur (HKCU\Environment) via
 # l'API .NET - meme mecanisme PowerShell que les raccourcis, aucun import
 # supplementaire. Le test Contains evite les doublons a chaque relance.
-$ui_cmd_pa = dstrw("-NoProfile -Command $d='")
+$ui_cmd_pa = dstrw("$d='")
 $ui_cmd_pb = dstrw("'; $p=[Environment]::GetEnvironmentVariable('Path','User'); if($p -notlike ('*'+$d+'*')){ if([string]::IsNullOrEmpty($p)){ $p=$d } else { $p=$p+';'+$d }; [Environment]::SetEnvironmentVariable('Path',$p,'User') }")
 $ui_cmd_pc = dstrw("")
 $ui_se_ret = dzero(8)   # code retour de ShellExecuteW (journalise)
