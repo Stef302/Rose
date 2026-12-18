@@ -1,0 +1,40 @@
+name: upload-candidate
+
+# Televerse l'exe candidat (dépose dans une release DRAFT) comme artefact
+# `rose-setup-candidate`, consomme ensuite par test-setup-interactif.yml en
+# mode `artefact_du_run`. Permet de tester un build LOCAL sur un vrai runner
+# Windows AVANT toute publication. Ne publie rien.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag de la release DRAFT contenant Rose-win-Setup.exe"
+        type: string
+        required: true
+        default: "v0.1.98-fix33-candidate"
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  televerser:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer l'exe candidat depuis la release draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download '${{ inputs.release_tag }}' \
+            --repo '${{ github.repository }}' \
+            --pattern 'Rose-win-Setup.exe' \
+            --dir candidate
+          ls -la candidate/
+          sha256sum candidate/Rose-win-Setup.exe
+
+      - name: Publier l'artefact rose-setup-candidate
+        uses: actions/upload-artifact@v7
+        with:
+          name: rose-setup-candidate
+          path: candidate/Rose-win-Setup.exe
