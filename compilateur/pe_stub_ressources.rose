@@ -1529,7 +1529,11 @@ fn lancer_script_ps($rel: entier, $plog: entier) -> entier {
   clea(1, $ui_ps1_buf); ccall(58); cmovst($ui_ln2, 0)   # lstrlenW
   cmovld(0, $ui_ln2); cshl32(0, 1); cmovst($ui_ln2, 0)  # octets
   cecrit_ouvre($ui_ps1, $ui_hf2)
-  cmovld(0, $ui_hf2); ccmp32(0, 4294967295); cjnz(5); cret()
+  # ⚠ Le bloc saute ne fait QU'UN octet (cret) : cjne32(1), pas cjnz(5) comme
+  # dans cextract (ou le bloc est 'caddrsp(56); cret()' = 5 octets). Avec
+  # cjnz(5), un handle VALIDE sautait 4 octets trop loin, au milieu de
+  # l'instruction suivante : l'ecriture du .ps1 ne s'executait jamais.
+  cmovld(0, $ui_hf2); ccmp32(0, 4294967295); cjne32(1); cret()
   clea(0, $ui_ps1_buf); cmovst($ui_tmp_ptr, 0)
   cecrit_ecrit($ui_tmp_ptr, $ui_ln2, $ui_wr2, $ui_hf2)
   # Diagnostic : longueur demandee et octets ecrits du .ps1.

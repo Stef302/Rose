@@ -499,6 +499,20 @@ jobs:
           Start-Sleep -Seconds 5
           Write-Host ("fichier temoin present : " + (Test-Path $temoin))
           if (Test-Path $temoin) { Get-Content $temoin | ForEach-Object { Write-Host ("  contenu: " + $_) } }
+          # Inspection des scripts poses par le setup (taille, contenu) et
+          # execution synchrone du script PATH pour verifier son contenu.
+          foreach ($ps in 'set_raccourcis.ps1','set_path.ps1') {
+            $f = Join-Path $roseDir $ps
+            if (Test-Path $f) {
+              Write-Host ("--- " + $ps + " (" + (Get-Item $f).Length + " o) ---")
+              Get-Content $f | ForEach-Object { Write-Host ("  ps1: " + $_) }
+            } else { Write-Host ("--- " + $ps + " ABSENT ---") }
+          }
+          $fpath = Join-Path $roseDir 'set_path.ps1'
+          if (Test-Path $fpath) {
+            & $ps51 -NoProfile -ExecutionPolicy Bypass -File $fpath
+            Write-Host ("PATH apres execution synchrone du ps1 : " + [Environment]::GetEnvironmentVariable('Path','User'))
+          }
           $out = cmd /c "set ""PATH=%PATH%;$roseDir"" && rose --version" 2>&1 | Out-String
           Write-Host ("rose --version depuis le terminal : [" + $out.Trim() + "]")
           # Relance du setup pour tester DESINSTALLER (vue OPTIONS).
@@ -520,20 +534,6 @@ jobs:
             $reste | Select-Object -First 5 | ForEach-Object { Write-Host ("  reste : " + $_.Name) }
           }
           Stop-Process -Id $p2.Id -Force -ErrorAction SilentlyContinue
-          # Inspection des scripts poses par le setup (taille, contenu) et
-          # execution synchrone du script PATH pour verifier son contenu.
-          foreach ($ps in 'set_raccourcis.ps1','set_path.ps1') {
-            $f = Join-Path $roseDir $ps
-            if (Test-Path $f) {
-              Write-Host ("--- " + $ps + " (" + (Get-Item $f).Length + " o) ---")
-              Get-Content $f | ForEach-Object { Write-Host ("  ps1: " + $_) }
-            } else { Write-Host ("--- " + $ps + " ABSENT ---") }
-          }
-          $fpath = Join-Path $roseDir 'set_path.ps1'
-          if (Test-Path $fpath) {
-            & $ps51 -NoProfile -ExecutionPolicy Bypass -File $fpath
-            Write-Host ("PATH apres execution synchrone du ps1 : " + [Environment]::GetEnvironmentVariable('Path','User'))
-          }
 
       - name: Publier les artefacts (journal + captures)
         if: always()
