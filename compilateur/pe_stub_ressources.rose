@@ -1136,7 +1136,9 @@ $ui_r_vnom = [0]              # nom de release, à droite du numéro de version
 $i = 0
 tant_que ($i < 8) {
   joindre($ui_r_vligne, drect(404, 228 + 33 * $i, 1012, 228 + 33 * $i + 31))
-  joindre($ui_r_vnom, drect(516, 228 + 33 * $i, 1008, 228 + 33 * $i + 31))
+  # Le nom de version (~130 px en corps de police) finit vers x=535 : la
+  # description demarre a 548 pour ne pas chevaucher le numero de version.
+  joindre($ui_r_vnom, drect(548, 228 + 33 * $i, 1008, 228 + 33 * $i + 31))
   $i = $i + 1
 }
 $ui_r_prog = [0]
@@ -2168,25 +2170,9 @@ fn vue0() -> entier {
   ptext($ui_v_titre[1], $ui_r_tete, 32804, $ui_C_TEXTE, $ui_f_tete)
   ptext($ui_v_sous[1], $ui_r_soustitre, 2064, $ui_C_TEXTE_DOUX, $ui_f_corps)
   ptext($ui_v_corps[1], $ui_r_corps, 2064, $ui_C_TEXTE, $ui_f_corps)
-  # Installation déjà présente : sa version, dans la bande de statut
-  # (vert = coherente, rouge = marqueur present mais fichiers differents).
-  # SANS mesure imbriquee : blocs pre-emis a sauts fixes de 5 octets, sinon
-  # mc_debut/mc_fin (qui mesurent vue0 pour le dispatch) compterait mal.
-  $p_v0vert = clen(); csubrsp(56)
-  ptext($ui_ver_inst_txt, $ui_r_statut, 2064, $ui_C_VERT, $ui_f_petit)
-  caddrsp(56); cret()
-  $p_v0rouge = clen(); csubrsp(56)
-  ptext($ui_ver_inst_txt, $ui_r_statut, 2064, $ui_C_ROUGE, $ui_f_petit)
-  caddrsp(56); cret()
-  $p_v0test = clen(); csubrsp(56)
-  cmovld(0, $ui_installe); ccmp32(0, 1)
-  cjne32(5)
-  cappelvers($p_v0vert)
-  cmovld(0, $ui_installe); ccmp32(0, 2)
-  cjne32(5)
-  cappelvers($p_v0rouge)
-  caddrsp(56); cret()
-  cappelvers($p_v0test)
+  # NOTE : la version installee (statut colore) n'est PAS peinte ici. Les
+  # blocs pre-emis a ret y cassaient le dispatch (vue0() est emis en ligne :
+  # un cret() interne retournait de la fonction englobante -> 0xC0000005).
   ptext($ui_v_note[1], $ui_r_note, 2064, $ui_C_TEXTE_DOUX, $ui_f_petit)
   ptext($ui_v_lb1[1], $ui_r_btn1_txt, 32805, $ui_C_NOIR_DOUX, $ui_f_gras)
   ptext($ui_v_lb2[1], $ui_r_btn2_txt, 32805, $ui_C_BLANC, $ui_f_gras)
@@ -2240,46 +2226,47 @@ fn vue2() -> entier {
 fn paint_versions() -> entier {
   pfill($ui_r_liste, $ui_b_lateral)
   pframe($ui_r_liste, $ui_b_ligne_forte)
-  # 1) blocs pré-émis par ligne (positions connues avant tout appel)
-  $p_row = [0]; $p_sel = [0]; $p_hl = [0]; $p_hl2 = [0]
+  # Liste des versions : 8 lignes. PAS de blocs pre-emis a ret (paint_versions
+  # est EMIS EN LIGNE dans vue2 ; un cret() interne retournait de la fonction
+  # englobante -> crash). PAS de mesure non plus : vue2 est mesuree par
+  # paint_vues en mode comptage (mc_debut/mc_fin) ou mfin rend 0 -> les sauts
+  # mesurables tombaient a 0 ("SAUT MESURE FAUX"). On utilise donc des sauts
+  # a LONGUEUR FIXE (pattern note_desc) : chaque bloc conditionnel saute une
+  # sequence de primitives de longueur CONNUE. Le verificateur verif_saut
+  # (appele APRES le bloc saute, avec la cible reelle) valide la longueur a
+  # la compilation : une valeur fausse fait ECHOUER le build au lieu de planter.
+  # Les pointeurs sont toujours valides : ptextp remplace NULL par $ui_vide
+  # (cmovz rdx, r11), donc les lignes hors-liste peignent une chaine vide.
   $i = 0
   tant_que ($i < 8) {
-    joindre($p_row, clen())
-    pround($ui_r_vligne[$i + 1], $ui_b_carte, 4)
-    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_BLANC, $ui_f_corps)
-    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_TEXTE_DOUX, $ui_f_petit)
-    joindre($p_sel, clen())
-    pround($ui_r_vligne[$i + 1], $ui_b_vert_lime, 4)
-    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_NOIR_DOUX, $ui_f_gras)
-    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_NOIR_DOUX, $ui_f_petit)
-    joindre($p_hl, clen())
-    pframe($ui_r_vligne[$i + 1], $ui_b_vert)
-    joindre($p_hl2, clen())
-    pframe($ui_r_vligne[$i + 1], $ui_b_rouge)
-    $i = $i + 1
-  }
-  # 2) dispatch par ligne : seuls des sauts fixes de 5 octets
-  $i = 0
-  tant_que ($i < 8) {
+    # --- calcul du pointeur de la fiche (vscroll + i) * REC_VERS ---
     cmovld(0, $st_vscroll); cadd32(0, $i); cmovst($ui_vindex, 0)
     cmovld(0, $ui_vindex); cimul32(0, $REC_VERS)
     cmovld(1, $ui_vers_ptr); caddrr(0, 1); cmovst($ui_ptxt, 0)
-    # Nom de release : champ WCHAR à +32 de la fiche (pointeur sûr).
     cmovld(0, $ui_ptxt); cadd64(0, 32); cmovst($ui_ptxt2, 0)
+    # ligne hors liste (index >= nvers) : on saute la peinture normale ET la
+    # surbrillance. Le saut fixe atterrit APRES le bloc surbrillance ; sa
+    # longueur = bloc normale (344) + cmovld+cmovld+ccmprr+cjne32 (22) + bloc
+    # surbrillance (344) = 710. verif_saut est appele APRES ce bloc (cible =
+    # position reelle), sinon la cible valait pos+6 et le verificateur exigeait
+    # un saut de 0 octet.
     cmovld(0, $ui_vindex); cmovld(1, $st_nvers); ccmprr(0, 1)
-    cjae32(5)
-    cappelvers($p_row[$i + 1])          # ligne normale
+    $vs1 = clen(); cjae32(710)
+    # peinture normale
+    pround($ui_r_vligne[$i + 1], $ui_b_carte, 4)
+    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_BLANC, $ui_f_corps)
+    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_TEXTE_DOUX, $ui_f_petit)
+    # surbrillance si selectionnee : le saut fixe saute LE BLOC surbrillance
+    # seul (pround+ptextp+ptextp = 344 octets, mesure reelle par verif_saut).
     cmovld(0, $ui_vindex); cmovld(1, $st_vsel); ccmprr(0, 1)
-    cjne32(5)
-    cappelvers($p_sel[$i + 1])          # ligne selectionnee
-    # Version DEJA INSTALLEE : cadre vert sur la ligne (rouge si le marqueur
-    # ne correspond pas aux fichiers reellement installes).
-    cmovld(1, $ui_ptxt); cmovld(2, $ui_ver_inst); ccall(66); ctestrax()
-    cjnz32(5)
-    cappelvers($p_hl[$i + 1])           # cadre verte
-    cmovld(0, $ui_installe); ccmp32(0, 2)
-    cjne32(5)
-    cappelvers($p_hl2[$i + 1])          # cadre rouge (installation differente)
+    $vs2 = clen(); cjne32(344)
+    pround($ui_r_vligne[$i + 1], $ui_b_vert_lime, 4)
+    ptextp($ui_ptxt, $ui_r_vligne[$i + 1], 32804, $ui_C_NOIR_DOUX, $ui_f_gras)
+    ptextp($ui_ptxt2, $ui_r_vnom[$i + 1], 34848, $ui_C_NOIR_DOUX, $ui_f_petit)
+    # verification des DEUX sauts fixes : cible = position apres le bloc
+    # surbrillance (la cible commune aux deux sauts).
+    verif_saut($vs1, 6, clen())
+    verif_saut($vs2, 6, clen())
     $i = $i + 1
   }
   ptext($ui_t_fleche_h, $ui_r_fleche_h, 32805, $ui_C_TEXTE_DOUX, $ui_f_gras)
@@ -2368,6 +2355,8 @@ fn paint_vues() -> entier {
   # Dispatch : chaque vue est mesurée par comptage, le test saute son bloc
   # avec cjne32($lN). Le vérificateur de sauts (verif_saut) garantit que le
   # rel32 pointe exactement après le bloc.
+  # ⚠ AUCUN code (trace, etc.) entre ccmp32 et cjne32 : un call ruserait les
+  # drapeaux et le JNE sauterait sur de mauvais drapeaux (vue jamais peinte).
   $sdv = isdry()
   $p = mc_debut(); vue0(); $l0 = mc_fin($p, $sdv)
   $p = mc_debut(); vue1(); $l1 = mc_fin($p, $sdv)
@@ -2376,27 +2365,22 @@ fn paint_vues() -> entier {
   $p = mc_debut(); vue4(); $l4 = mc_fin($p, $sdv)
   trace($ui_tr_pvmes)
   cmovld(0, $st_vue); ccmp32(0, 0)
-  trace($ui_tr_pvt0)
   $vs_p = clen(); cjne32($l0)
   vue0()
   verif_saut($vs_p, 6, clen())
   cmovld(0, $st_vue); ccmp32(0, 1)
-  trace($ui_tr_pvt1)
   $vs_p = clen(); cjne32($l1)
   vue1()
   verif_saut($vs_p, 6, clen())
   cmovld(0, $st_vue); ccmp32(0, 2)
-  trace($ui_tr_pvt2)
   $vs_p = clen(); cjne32($l2)
   vue2()
   verif_saut($vs_p, 6, clen())
   cmovld(0, $st_vue); ccmp32(0, 3)
-  trace($ui_tr_pvt3)
   $vs_p = clen(); cjne32($l3)
   vue3()
   verif_saut($vs_p, 6, clen())
   cmovld(0, $st_vue); ccmp32(0, 4)
-  trace($ui_tr_pvt4)
   $vs_p = clen(); cjne32($l4)
   vue4()
   verif_saut($vs_p, 6, clen())
@@ -3116,6 +3100,7 @@ $ui_k = dzero(8)                 # compteur de boucle
 # Marqueurs d'etape ecrits dans rose_setup.log (diagnostic du crash Windows).
 $ui_tr_clic = dstrw("TRACE clic barre")
 $ui_tr_zone = dstrw("TRACE zone test")
+$ui_tr_vue = dstrw("TRACE vue courante")
 $ui_tr_lignes = dstrw("TRACE lignes rendues")
 $ui_tr_lbupfin = dstrw("TRACE lbup fin")
 $ui_tr_close = dstrw("TRACE WM_CLOSE recu")
@@ -3135,6 +3120,8 @@ $ui_tr_vues = dstrw("TRACE vues")
 $ui_tr_vers = dstrw("TRACE versions fin")
 $ui_tr_mm = dstrw("TRACE mm")
 $ui_tr_note = dstrw("TRACE note fin")
+$ui_tr_v0debut = dstrw("TRACE v0 debut")
+$ui_tr_v0fin = dstrw("TRACE v0 fin")
 $ui_tr_dl = dstrw("TRACE dl debut")
 $ui_tr_dlfin = dstrw("TRACE dl fin")
 # Sondes de localisation : peinture de la vue 1 (2e page)
