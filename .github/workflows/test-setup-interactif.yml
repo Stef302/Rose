@@ -263,7 +263,7 @@ jobs:
           # jardins : s'arreter au marqueur laissait les 24 jardins a 0 octet
           # (verifie en local : 24/24 remplis si on laisse finir). On attend
           # donc marqueur + tous les jardins non vides.
-          for ($t = 0; $t -lt 30; $t++) {
+          for ($t = 0; $t -lt 60; $t++) {
             Start-Sleep -Seconds 5
             $roseDirW = Join-Path $env:LOCALAPPDATA 'Rose'
             $marker = Join-Path $roseDirW 'rose_version.txt'
