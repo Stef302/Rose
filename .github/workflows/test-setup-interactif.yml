@@ -240,6 +240,19 @@ jobs:
           # INSTALLER = meme bouton que SUIVANT (centre client 997,712)
           [Clic]::CliqueClient($h, 997, 712)
           Write-Host "INSTALLER clique ; attente de la FIN du telechargement..."
+          # Diagnostic : journal d'installation apres 30 s (ou etat du dossier).
+          Start-Sleep -Seconds 30
+          $roseDir0 = Join-Path $env:LOCALAPPDATA 'Rose'
+          if (Test-Path $roseDir0) {
+            $log0 = Join-Path $roseDir0 'rose_setup.log'
+            if (Test-Path $log0) {
+              Write-Host "--- journal apres 30 s ---"
+              $fs0 = [System.IO.File]::Open($log0, 'Open', 'Read', 'ReadWrite')
+              try { $o0 = New-Object byte[] $fs0.Length; [void]$fs0.Read($o0, 0, $o0.Length) } finally { $fs0.Close() }
+              ([System.Text.Encoding]::Unicode.GetString($o0) -split "`n" | Select-Object -Last 20) | ForEach-Object { Write-Host $_ }
+            }
+            Get-ChildItem -Path $roseDir0 -File | ForEach-Object { Write-Host ("  present: " + $_.Name + " (" + $_.Length + " o)") }
+          }
           # Attente REELLE de la fin : le telechargement d'une version distante
           # (rose.exe ~3,5 Mo + shell + tray) dure plus de 15 s. On attend que
           # le processus se termine (installation finie) ou 150 s max.
@@ -247,8 +260,8 @@ jobs:
           for ($t = 0; $t -lt 30; $t++) {
             Start-Sleep -Seconds 5
             $p.Refresh()
-            if ($p.HasExited) { Write-Host ("installation TERMINEE a " + (($t+1)*5) + " s, code " + $p.ExitCode); $fini = $true; break }
-            if (($t+1) % 4 -eq 0) { Write-Host ("  ...encore en cours a " + (($t+1)*5) + " s") }
+            if ($p.HasExited) { Write-Host ("installation TERMINEE a " + ((30 + ($t+1)*5)) + " s, code " + $p.ExitCode); $fini = $true; break }
+            if (($t+1) % 6 -eq 0) { Write-Host ("  ...encore en cours a " + ((30 + ($t+1)*5)) + " s") }
           }
           if (-not $fini) { Write-Host "AVERTISSEMENT : installation toujours en cours apres 150 s" }
           . .\capture.ps1; Capture 'etape4_apres_install.png'
