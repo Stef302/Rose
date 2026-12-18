@@ -465,6 +465,11 @@ jobs:
           $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
           $up = [Environment]::GetEnvironmentVariable('Path','User')
           Write-Host ("PATH utilisateur contient le dossier : " + ($up -like "*$roseDir*"))
+          # Les raccourcis sont crees par le MEME mecanisme .ps1 : s'ils existent,
+          # PowerShell a bien execute les scripts et seul le SetEnvironmentVariable
+          # echoue ; s'ils manquent, PowerShell n'execute rien du tout.
+          Write-Host ("raccourci Bureau : " + (Test-Path (Join-Path $env:USERPROFILE 'Desktop\Rose.lnk')))
+          Write-Host ("raccourci Menu demarrer : " + (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Rose.lnk')))
           # Sonde : la MEME commande que le setup, executee DIRECTEMENT ici.
           # Si elle pose le PATH, la logique PowerShell est bonne et le defaut
           # est dans la livraison via ShellExecuteW ; sinon, c'est l'environnement.
