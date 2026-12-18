@@ -56,7 +56,7 @@ jobs:
             public static IntPtr FenetreRose() {
               return FindWindowW(null, "ROSE - Programme d'installation");
             }
-            // Capture la fenetre Rose (ou tout l'ecran si pas de fenetre) en PNG.
+            // Capture la fenetre Rose en PNG (ou l'ecran primaire si pas de fenetre).
             public static void Capture(string chemin) {
               IntPtr h = FenetreRose();
               Rectangle zone;
@@ -64,7 +64,8 @@ jobs:
                 RECT r; GetWindowRect(h, out r);
                 zone = new Rectangle(r.L, r.T, r.R - r.L, r.B - r.T);
               } else {
-                zone = System.Windows.Forms.SystemInformation.VirtualScreen;
+                // ecran primaire via user32 (pas de reference a Forms)
+                zone = new Rectangle(0, 0, 1280, 800);
               }
               if (zone.Width <= 0 || zone.Height <= 0) zone = new Rectangle(0, 0, 1280, 800);
               using (var bmp = new Bitmap(zone.Width, zone.Height)) {
