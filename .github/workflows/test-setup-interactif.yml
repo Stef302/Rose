@@ -457,6 +457,36 @@ jobs:
             }
           }
 
+      - name: 6. PATH du terminal et DESINSTALLER
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -Path Clic.cs
+          $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
+          $up = [Environment]::GetEnvironmentVariable('Path','User')
+          Write-Host ("PATH utilisateur contient le dossier : " + ($up -like "*$roseDir*"))
+          $out = cmd /c "set ""PATH=%PATH%;$roseDir"" && rose --version" 2>&1 | Out-String
+          Write-Host ("rose --version depuis le terminal : [" + $out.Trim() + "]")
+          # Relance du setup pour tester DESINSTALLER (vue OPTIONS).
+          $p2 = Start-Process -FilePath (Join-Path (Get-Location) 'Rose-win-Setup.exe') -PassThru
+          $h2 = [IntPtr]::Zero
+          for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Seconds 2
+            $h2 = [Clic]::FenetreRose()
+            if ($h2 -ne [IntPtr]::Zero) { break }
+          }
+          if ($h2 -eq [IntPtr]::Zero) { Write-Host "AVERTISSEMENT : fenetre Rose introuvable (relance)" }
+          else {
+            [Clic]::CliqueClient($h2, 997, 712); Start-Sleep -Seconds 3
+            [Clic]::CliqueClient($h2, 997, 712); Start-Sleep -Seconds 3
+            [Clic]::CliqueClient($h2, 896, 567)   # DESINSTALLER
+            Start-Sleep -Seconds 6
+            $reste = @(Get-ChildItem -Path $roseDir -ErrorAction SilentlyContinue)
+            Write-Host ("apres DESINSTALLER : " + $reste.Count + " elements restants dans " + $roseDir)
+            $reste | Select-Object -First 5 | ForEach-Object { Write-Host ("  reste : " + $_.Name) }
+          }
+          Stop-Process -Id $p2.Id -Force -ErrorAction SilentlyContinue
+
       - name: Publier les artefacts (journal + captures)
         if: always()
         continue-on-error: true
