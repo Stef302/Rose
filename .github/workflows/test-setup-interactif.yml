@@ -41,8 +41,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.CANDIDATE_PAT }}
         run: |
-          gh release download '${{ inputs.setup_artifact }}' --repo '${{ github.repository }}' --pattern 'Rose-win-Setup.exe' --dir artefact_setup
-          ls -la artefact_setup/
+          mkdir -p "$GITHUB_WORKSPACE/artefact_setup"
+          gh release download '${{ inputs.setup_artifact }}' --repo '${{ github.repository }}' --pattern 'Rose-win-Setup.exe' --dir "$GITHUB_WORKSPACE/artefact_setup"
+          ls -la "$GITHUB_WORKSPACE/artefact_setup/"
         shell: bash
 
       - name: Recuperer le setup publie (latest)
@@ -55,7 +56,9 @@ jobs:
       - name: Choisir et verifier le setup
         shell: pwsh
         run: |
-          $artefact = Get-ChildItem -Path '.\artefact_setup' -Recurse -Filter 'Rose-win-Setup.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          Write-Host ("CWD : " + (Get-Location).Path)
+          Get-ChildItem -Recurse -Filter 'Rose-win-Setup.exe' -File | ForEach-Object { Write-Host ("trouve : " + $_.FullName) }
+          $artefact = Get-ChildItem -Path '.' -Recurse -Filter 'Rose-win-Setup.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
           if (${{ inputs.setup_source == 'artefact_du_run' }}) {
             if (-not $artefact) { throw "Aucun Rose-win-Setup.exe dans la release draft ${{ inputs.setup_artifact }}" }
             Copy-Item $artefact.FullName '.\Rose-win-Setup.exe' -Force
