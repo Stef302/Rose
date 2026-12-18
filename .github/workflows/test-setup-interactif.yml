@@ -277,6 +277,30 @@ jobs:
           Write-Host ("dossier installation : " + $roseDir + " existe=" + (Test-Path $roseDir))
           if (Test-Path $roseDir) {
             Get-ChildItem -Path $roseDir -Recurse -File | Select-Object -First 40 | ForEach-Object { Write-Host ("  installe : " + $_.FullName.Substring($roseDir.Length) + " (" + $_.Length + " o)") }
+            # PREUVE VISUELLE du dossier : on genere une image PNG listant le
+            # contenu reel (nom + taille) de %LOCALAPPDATA%\Rose, puis on
+            # l'ouvre dans l'explorateur Windows pour une capture d'ecran.
+            $liste = Get-ChildItem -Path $roseDir -Recurse -File | ForEach-Object {
+              $_.FullName.Substring($roseDir.Length) + "   (" + $_.Length + " o)"
+            }
+            $entete = "CONTENU DE $roseDir  (" + $liste.Count + " fichiers installes)"
+            $png = $entete + "`r`n" + ($liste -join "`r`n")
+            Add-Type -AssemblyName System.Drawing
+            $bmp = New-Object System.Drawing.Bitmap 1100, (40 + 22 * [Math]::Min($liste.Count, 55))
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.Clear([System.Drawing.Color]::FromArgb(24, 24, 24))
+            $f_titre = New-Object System.Drawing.Font('Consolas', 13, [System.Drawing.FontStyle]::Bold)
+            $f_corps = New-Object System.Drawing.Font('Consolas', 10)
+            $b = [System.Drawing.Brushes]::White
+            $g.DrawString($entete, $f_titre, $b, 12, 8)
+            $y = 40
+            foreach ($l in ($liste | Select-Object -First 55)) { $g.DrawString($l, $f_corps, $b, 12, $y); $y += 22 }
+            $g.Dispose()
+            $bmp.Save('etape5_dossier_installe.png', [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "PREUVE VISUELLE : etape5_dossier_installe.png genere (contenu du dossier)"
+            # On ouvre aussi le dossier dans l'explorateur (capture optionnelle).
+            try { Start-Process explorer.exe -ArgumentList "`"$roseDir`"" -ErrorAction SilentlyContinue } catch {}
             # La version INSTALLEE doit correspondre a la version CHOISIE (ligne 1).
             $marker = Join-Path $roseDir 'rose_version.txt'
             if (Test-Path $marker) {
@@ -316,3 +340,4 @@ jobs:
             etape2_apres_clic2.png
             etape4_version_selectionnee.png
             etape4_apres_install.png
+            etape5_dossier_installe.png
