@@ -300,7 +300,7 @@ jobs:
               IntPtr trouve = IntPtr.Zero;
               EnumWindows(delegate(IntPtr h, IntPtr l) {
                 uint pid; GetWindowThreadProcessId(h, out pid);
-                if (pid == cible && IsWindowVisible(h)) { trouve = h; return false; }
+                if (pid == cible) { trouve = h; return false; }
                 return true;
               }, IntPtr.Zero);
               return trouve;
@@ -324,9 +324,11 @@ jobs:
             Write-Host "--- fenetres visibles au moment de la capture ---"
             [WinEnum]::Dump() | ForEach-Object { Write-Host ("  fenetre: " + $_) }
             if ($h_term -ne [IntPtr]::Zero) {
-              [void][WinEnum]::ShowWindow($h_term, 9)      # SW_RESTORE
+              # La fenetre Rose est CACHEE apres l'installation (mesure : visible=False) :
+              # on la FORCE a s'afficher (SW_SHOW) avant la capture.
+              [void][WinEnum]::ShowWindow($h_term, 5)      # SW_SHOW
               [void][WinEnum]::SetForegroundWindow($h_term)
-              Start-Sleep -Seconds 2
+              Start-Sleep -Seconds 3
               Add-Type -AssemblyName System.Windows.Forms
               Add-Type -AssemblyName System.Drawing
               $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
