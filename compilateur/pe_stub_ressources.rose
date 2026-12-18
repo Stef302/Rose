@@ -1085,6 +1085,7 @@ $ui_ver_inst_txt = dzero(160)     # « Installation detectee : » + version
 $ui_installe = dzero(8)           # 1 si une installation a été trouvée
 $ui_supp_echec = dzero(8)         # 1 si un fichier n'a pas pu être supprimé
 $ui_ext_ok = dzero(8)             # 1 si l'extraction RCDATA a réellement écrit
+$ui_wr_err = dzero(8)             # GetLastError immediat apres WriteFile
 $st_prog = dzero(8)               # progression de l'installation (0..8)
 $ui_t_inst_detectee = dstrw("Installation detectee : ")
 $ui_t_sep_inst = dstrw(" - ")
@@ -1279,6 +1280,12 @@ fn cextract($rid: entier, $path: entier, $hinst: entier, $hres: entier,
   cecrit_ouvre($path, $hf)
   cmovld(0, $hf); ccmp32(0, 4294967295); cjnz(5); caddrsp(56); cret()
   cecrit_ecrit($ptr, $sz, $wr, $hf)
+  # Diagnostic (jardins a 0 octet sur Windows, remplis sous Wine) : on
+  # journalise la taille demandee, les octets REELLEMENT ecrits et le code
+  # d'erreur Win32 immediat du WriteFile.
+  clogv($path, $sz, $plog)
+  clogv($path, $wr, $plog)
+  clogv($path, $ui_wr_err, $plog)
   cmovimm32(0, 1); cmovst($ui_ext_ok, 0)
   retour 0
 }
@@ -1310,6 +1317,7 @@ fn cecrit_ecrit($ptr: entier, $sz: entier, $wr: entier, $hf: entier) -> entier {
   clea(9, $wr)
   cmovstkz(32)                   # lpOverlapped = NULL (POINTEUR 64 bits)
   ccall(23)                       # WriteFile
+  ccall(54); cmovst($ui_wr_err, 0) # GetLastError IMMEDIAT (avant CloseHandle)
   cmovld(0, $hf)
   ccall(24)                       # CloseHandle
   retour 0
@@ -1470,7 +1478,12 @@ fn creer_raccourcis() -> entier {
   clea(1, $ui_cmd); clea(2, $ui_cmd_b); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_cmd_c); ccall(18)
-  cxor(1); clea(2, $ui_ps); clea(8, $ui_cmd); cxor(9)
+  # ⚠ ShellExecuteW(hwnd, lpOperation, lpFile, lpParameters, lpDirectory, nShowCmd)
+  # : lpOperation=NULL (verbe "open" par defaut), lpFile = powershell.exe,
+  # lpParameters = la commande. L'ancien code passait "powershell.exe" comme
+  # OPERATION et la commande comme lpFile : rien ne s'executait (les
+  # raccourcis et le PATH n'etaient jamais poses).
+  cxor(1); cxor(2); clea(8, $ui_ps); clea(9, $ui_cmd)
   cmovstkz(32); cmovstk32(40, 0); ccall(20)
   # `rose` dans le terminal : ajoute le dossier d'installation au PATH
   # utilisateur (sans doublon). Les nouveaux terminaux le voient aussitot.
@@ -1479,7 +1492,7 @@ fn creer_raccourcis() -> entier {
   clea(1, $ui_cmd); clea(2, $ui_cmd_pb); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_cmd_pc); ccall(18)
-  cxor(1); clea(2, $ui_ps); clea(8, $ui_cmd); cxor(9)
+  cxor(1); cxor(2); clea(8, $ui_ps); clea(9, $ui_cmd)
   cmovstkz(32); cmovstk32(40, 0); ccall(20)
   retour 0
 }
