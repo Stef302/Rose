@@ -271,7 +271,7 @@ jobs:
             }
             if (($t+1) % 6 -eq 0) { Write-Host ("  ...telechargement en cours a " + (($t+1)*5) + " s") }
           }
-          . .\capture.ps1; Capture 'etape4_apres_install.png'
+          try { . .\capture.ps1; Capture 'etape4_apres_install.png' } catch { Write-Host ("capture apres install ignoree : " + $_.Exception.Message) }
           # Preuve : le dossier d'installation %LOCALAPPDATA%\Rose a ete rempli.
           $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
           Write-Host ("dossier installation : " + $roseDir + " existe=" + (Test-Path $roseDir))
