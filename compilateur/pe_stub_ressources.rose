@@ -1331,7 +1331,13 @@ fn cecrit_ecrit($ptr: entier, $sz: entier, $wr: entier, $hf: entier) -> entier {
   cmovstkz(32)                   # lpOverlapped = NULL (POINTEUR 64 bits)
   ccall(23)                       # WriteFile
   ccall(54); cmovst($ui_wr_err, 0) # GetLastError IMMEDIAT (avant CloseHandle)
-  cmovld(0, $hf)
+  # ⚠ CloseHandle prend son handle en RCX : clea(1, ...), PAS cmovld(0, ...).
+  # L'ancien code chargeait dans rax ; sous Wine rcx contenait encore le
+  # handle par chance, mais sous Windows rcx est ecrase par WriteFile ->
+  # CloseHandle echoue, le handle reste ouvert et la taille du fichier
+  # n'est visible qu'a la mort du processus (mesure : jardins 0 o pendant
+  # l'installation, 24/24 pleins apres arret ; .ps1 a 0 o).
+  clea(1, $hf)
   ccall(24)                       # CloseHandle
   retour 0
 }
@@ -1425,7 +1431,7 @@ fn emit_plog() -> entier {
   clea(2, $ui_crlf)
   cmovimm32r(8, 4)
   clea(9, $ui_lwr); cmovstkz(32); ccall(23)   # CRLF
-  cmovld(0, $ui_lf); ccall(24)                # CloseHandle
+  clea(1, $ui_lf); ccall(24)                  # CloseHandle (handle en RCX)
   caddrsp(56); cret()
   retour 0
 }
