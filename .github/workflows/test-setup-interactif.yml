@@ -77,13 +77,13 @@ jobs:
             }
           }
           '@ | Set-Content -Path Clic.cs
-          Add-Type -Path Clic.cs
+          Add-Type -Path Clic.cs -ReferencedAssemblies @('System.Drawing.Common','System.Windows.Forms')
           Write-Host "aides de clic compilees"
 
       - name: 1. Le setup demarre (fenetre Rose visible)
         shell: pwsh
         run: |
-          Add-Type -Path Clic.cs
+          Add-Type -Path Clic.cs -ReferencedAssemblies @('System.Drawing.Common','System.Windows.Forms')
           $p = Start-Process -FilePath '.\Rose-win-Setup.exe' -PassThru
           Start-Sleep -Seconds 8
           if ($p.HasExited) { throw "Setup termine des le lancement, code $($p.ExitCode)" }
@@ -107,7 +107,7 @@ jobs:
       - name: 2. Navigation Suivant vers LICENCE puis OPTIONS
         shell: pwsh
         run: |
-          Add-Type -Path Clic.cs
+          Add-Type -Path Clic.cs -ReferencedAssemblies @('System.Drawing.Common','System.Windows.Forms')
           $pid_setup = [int](Get-Content setup_pid.txt)
           $p = Get-Process -Id $pid_setup -ErrorAction SilentlyContinue
           if (-not $p) { throw "Setup mort avant la navigation" }
@@ -152,7 +152,7 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: |
-          Add-Type -Path Clic.cs
+          Add-Type -Path Clic.cs -ReferencedAssemblies @('System.Drawing.Common','System.Windows.Forms')
           $pid_setup = [int](Get-Content setup_pid.txt)
           $p = Get-Process -Id $pid_setup -ErrorAction SilentlyContinue
           if (-not $p) { Write-Host "Setup deja mort, installation non testee"; exit 0 }
