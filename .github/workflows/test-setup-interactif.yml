@@ -443,6 +443,19 @@ jobs:
             Write-Host ("jardins APRES arret : " + $pleins.Count + "/24 non vides")
             $pleins | Select-Object -First 5 | ForEach-Object { Write-Host ("  " + $_.Name + " " + $_.Length + " o") }
           }
+          # Sonde : le rose.exe INSTALLE execute-t-il un programme ?
+          $roseExe = Join-Path $roseDirF 'rose.exe'
+          if (Test-Path $roseExe) {
+            Set-Content -Path 'C:\probe.rose' -Value 'afficher(2 + 3 * 4)' -Encoding ascii
+            $pr = Start-Process -FilePath $roseExe -ArgumentList 'C:\probe.rose' -NoNewWindow -PassThru `
+              -RedirectStandardOutput 'C:\probe_out.txt' -RedirectStandardError 'C:\probe_err.txt'
+            if (-not $pr.WaitForExit(60000)) {
+              $pr.Kill(); Write-Host "EXECUTION rose.exe : TIMEOUT 60 s"
+            } else {
+              Write-Host ("EXECUTION rose.exe : rc=" + $pr.ExitCode)
+              Get-Content 'C:\probe_out.txt', 'C:\probe_err.txt' -ErrorAction SilentlyContinue | Select-Object -First 5 | ForEach-Object { Write-Host ("  sortie: " + $_) }
+            }
+          }
 
       - name: Publier les artefacts (journal + captures)
         if: always()
