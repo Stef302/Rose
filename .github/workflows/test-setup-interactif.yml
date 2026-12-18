@@ -305,10 +305,24 @@ jobs:
               }, IntPtr.Zero);
               return trouve;
             }
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+            public static string[] Dump() {
+              var liste = new System.Collections.Generic.List<string>();
+              EnumWindows(delegate(IntPtr h, IntPtr l) {
+                uint pid; GetWindowThreadProcessId(h, out pid);
+                var sb = new System.Text.StringBuilder(256);
+                GetWindowTextW(h, sb, 256);
+                liste.Add("pid=" + pid + " visible=" + IsWindowVisible(h) + " [" + sb.ToString() + "]");
+                return true;
+              }, IntPtr.Zero);
+              return liste.ToArray();
+            }
           }
           '@
             }
             $h_term = [WinEnum]::ParPid([uint32]$p.Id)
+            Write-Host "--- fenetres visibles au moment de la capture ---"
+            [WinEnum]::Dump() | ForEach-Object { Write-Host ("  fenetre: " + $_) }
             if ($h_term -ne [IntPtr]::Zero) {
               [void][WinEnum]::ShowWindow($h_term, 9)      # SW_RESTORE
               [void][WinEnum]::SetForegroundWindow($h_term)
@@ -417,6 +431,16 @@ jobs:
         run: |
           Get-Process -Name 'Rose-win-Setup' -ErrorAction SilentlyContinue | Stop-Process -Force
           Write-Host "setup arrete"
+          # Apres l'arret : les tailles des jardins sont-elles enfin visibles ?
+          # (hypothese : tant que le setup vit, les ecritures en cache ne sont
+          # pas refletees dans la taille du repertoire).
+          $roseDirF = Join-Path $env:LOCALAPPDATA 'Rose'
+          $jdir = Join-Path $roseDirF 'jardins'
+          if (Test-Path $jdir) {
+            $pleins = @(Get-ChildItem -Path $jdir -Filter *.rose | Where-Object { $_.Length -gt 0 })
+            Write-Host ("jardins APRES arret : " + $pleins.Count + "/24 non vides")
+            $pleins | Select-Object -First 5 | ForEach-Object { Write-Host ("  " + $_.Name + " " + $_.Length + " o") }
+          }
 
       - name: Publier les artefacts (journal + captures)
         if: always()
