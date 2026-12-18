@@ -520,6 +520,20 @@ jobs:
             $reste | Select-Object -First 5 | ForEach-Object { Write-Host ("  reste : " + $_.Name) }
           }
           Stop-Process -Id $p2.Id -Force -ErrorAction SilentlyContinue
+          # Inspection des scripts poses par le setup (taille, contenu) et
+          # execution synchrone du script PATH pour verifier son contenu.
+          foreach ($ps in 'set_raccourcis.ps1','set_path.ps1') {
+            $f = Join-Path $roseDir $ps
+            if (Test-Path $f) {
+              Write-Host ("--- " + $ps + " (" + (Get-Item $f).Length + " o) ---")
+              Get-Content $f | ForEach-Object { Write-Host ("  ps1: " + $_) }
+            } else { Write-Host ("--- " + $ps + " ABSENT ---") }
+          }
+          $fpath = Join-Path $roseDir 'set_path.ps1'
+          if (Test-Path $fpath) {
+            & $ps51 -NoProfile -ExecutionPolicy Bypass -File $fpath
+            Write-Host ("PATH apres execution synchrone du ps1 : " + [Environment]::GetEnvironmentVariable('Path','User'))
+          }
 
       - name: Publier les artefacts (journal + captures)
         if: always()
