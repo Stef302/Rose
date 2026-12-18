@@ -24,7 +24,7 @@ jobs:
     steps:
       - name: Recuperer l'exe candidat depuis la release draft
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.CANDIDATE_PAT }}
         run: |
           gh release download '${{ inputs.release_tag }}' \
             --repo '${{ github.repository }}' \
