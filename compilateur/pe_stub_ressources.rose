@@ -2721,6 +2721,11 @@ fn installer($pext: entier, $pdl: entier, $plog: entier) -> entier {
   cjb32(12)
   cmovimm32(0, 0); cmovst($st_vsel, 0)
 
+  # Diagnostic : l'installation a ete appelee ; on journalise la fiche choisie
+  # ($st_vsel) pour comprendre un echec de telechargement sur la machine de
+  # l'utilisateur (le journal sinon ne montre jamais l'installation).
+  trace_val($ui_tr_inst_deb, $st_vsel)
+
   cmovld(0, $st_vsel); cimul32(0, $REC_VERS); cmovld(1, $ui_vers_ptr); caddrr(0, 1)
   cmovst($ui_ptxt, 0)
   cmovld(1, $ui_ptxt); cmovld(2, $ui_ver_emb); ccall(66); ctestrax()
@@ -2730,6 +2735,9 @@ fn installer($pext: entier, $pdl: entier, $plog: entier) -> entier {
   cmovimm32(0, 0); cmovst($ui_dyn, 0)
   cjz32(12)                       # egale : dyn reste 0 (saute 5 + 7 octets)
   cmovimm32(0, 1); cmovst($ui_dyn, 0)
+  # Diagnostic : 1 = la version choisie sera TELECHARGEE depuis GitHub, 0 =
+  # version embarquee (extraction). Revele si le telechargement est declenche.
+  trace_val($ui_tr_dyn, $ui_dyn)
 
   cmovimm32(0, 0); cmovst($ui_pose_echec, 0)
   cstat($ui_txt, $ui_hwnd, $ui_txt_jardins)
@@ -3155,6 +3163,8 @@ $ui_tr_v0debut = dstrw("TRACE v0 debut")
 $ui_tr_v0fin = dstrw("TRACE v0 fin")
 $ui_tr_dl = dstrw("TRACE dl debut")
 $ui_tr_dlfin = dstrw("TRACE dl fin")
+$ui_tr_inst_deb = dstrw("TRACE installer debut")
+$ui_tr_dyn = dstrw("TRACE dyn")
 # Sondes de localisation : peinture de la vue 1 (2e page)
 $ui_tr_pvmes = dstrw("TRACE pv mesures ok")
 $ui_tr_pvdis = dstrw("TRACE pv dispatch ok")
