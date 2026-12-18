@@ -111,8 +111,10 @@ jobs:
           if ($h -eq [IntPtr]::Zero) { throw "Pas de fenetre Rose pour la navigation" }
           $r = New-Object Clic+RECT
           [void][Clic]::GetWindowRect($h, [ref]$r)
-          # bouton SUIVANT en bas a droite de la fenetre (relatif au rect)
-          $sx = $r.R - 160; $sy = $r.B - 40
+          # bouton SUIVANT : centre du rectangle (902,690,1092,734) dans la
+          # fenetre 1120x780, mis a l'echelle de la fenetre reelle.
+          $w = $r.R - $r.L; $hh = $r.B - $r.T
+          $sx = $r.L + [int](997.0 * $w / 1120); $sy = $r.T + [int](712.0 * $hh / 780)
           for ($i = 0; $i -lt 2; $i++) {
             [Clic]::Clique($sx, $sy)
             Start-Sleep -Seconds 3
@@ -157,8 +159,9 @@ jobs:
           if ($h -eq [IntPtr]::Zero) { Write-Host "Pas de fenetre, installation non testee"; exit 0 }
           $r = New-Object Clic+RECT
           [void][Clic]::GetWindowRect($h, [ref]$r)
-          # INSTALLER = meme bouton que SUIVANT (bas droite) en vue OPTIONS
-          [Clic]::Clique($r.R - 160, $r.B - 40)
+          # INSTALLER = meme bouton que SUIVANT (centre du rect 902,690,1092,734)
+          $w = $r.R - $r.L; $hh = $r.B - $r.T
+          [Clic]::Clique($r.L + [int](997.0 * $w / 1120), $r.T + [int](712.0 * $hh / 780))
           Start-Sleep -Seconds 12
           . .\capture.ps1; Capture 'etape4_installation.png'
           $p.Refresh()
