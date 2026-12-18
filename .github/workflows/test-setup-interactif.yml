@@ -240,6 +240,33 @@ jobs:
           # INSTALLER = meme bouton que SUIVANT (centre client 997,712)
           [Clic]::CliqueClient($h, 997, 712)
           Write-Host "INSTALLER clique ; attente de la FIN du telechargement..."
+          # Capture IMMEDIATE de l'ecran pendant l'installation (la fenetre est
+          # encore valide ici, juste apres le clic). On la capture des que
+          # possible pour montrer l'etat du launcher pendant le telechargement.
+          Start-Sleep -Seconds 2
+          try {
+            Add-Type -Path Clic.cs
+            $h_inst = [Clic]::FenetreRose()
+            if ($h_inst -eq [IntPtr]::Zero) { $p.Refresh(); $h_inst = $p.MainWindowHandle }
+            if ($h_inst -ne [IntPtr]::Zero) {
+              Add-Type -AssemblyName System.Drawing
+              $r = New-Object Clic+RECT
+              [void][Clic]::GetWindowRect($h_inst, [ref]$r)
+              $w = $r.R - $r.L; $hh = $r.B - $r.T
+              if ($w -le 0 -or $hh -le 0) { $w = 1120; $hh = 780 }
+              $bmp = New-Object System.Drawing.Bitmap $w, $hh
+              $g = [System.Drawing.Graphics]::FromImage($bmp)
+              $hdc = $g.GetHdc()
+              $ok = [Clic]::PrintWindow($h_inst, $hdc, 2)
+              $g.ReleaseHdc($hdc)
+              if (-not $ok) { $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh)) }
+              $bmp.Save('etape4_apres_install.png', [System.Drawing.Imaging.ImageFormat]::Png)
+              $g.Dispose(); $bmp.Dispose()
+              Write-Host "PREUVE ECRAN INSTALLATION : etape4_apres_install.png capture (launcher pendant telechargement)"
+            } else {
+              Write-Host "AVERTISSEMENT : fenetre Rose introuvable pour la capture installation"
+            }
+          } catch { Write-Host ("capture installation ignoree : " + $_.Exception.Message) }
           # Diagnostic : journal d'installation apres 30 s (ou etat du dossier).
           Start-Sleep -Seconds 30
           $roseDir0 = Join-Path $env:LOCALAPPDATA 'Rose'
