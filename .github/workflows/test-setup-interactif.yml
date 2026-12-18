@@ -299,8 +299,44 @@ jobs:
             $bmp.Save('etape5_dossier_installe.png', [System.Drawing.Imaging.ImageFormat]::Png)
             $bmp.Dispose()
             Write-Host "PREUVE VISUELLE : etape5_dossier_installe.png genere (contenu du dossier)"
-            # On ouvre aussi le dossier dans l'explorateur (capture optionnelle).
-            try { Start-Process explorer.exe -ArgumentList "`"$roseDir`"" -ErrorAction SilentlyContinue } catch {}
+            # On ouvre le dossier dans l'EXPLORATEUR Windows et on le CAPTURE
+            # reellement (PrintWindow sur la fenetre de l'explorateur), pour
+            # montrer l'interface du gestionnaire de fichiers avec les fichiers
+            # a l'interieur. L'explorateur est ouvert AVANT la capture.
+            try {
+              Start-Process explorer.exe -ArgumentList "`"$roseDir`""
+              Start-Sleep -Seconds 6
+              # Capture de la fenetre de l'explorateur (la fenetre au premier
+              # plan dont le titre contient le nom du dossier).
+              Add-Type -AssemblyName System.Drawing
+              $expl = Get-Process explorer -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.MainWindowTitle -like '*Rose*' } |
+                Select-Object -First 1
+              if (-not $expl) {
+                # Repli : toute fenetre explorer au premier plan.
+                $expl = Get-Process explorer -ErrorAction SilentlyContinue |
+                  Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } |
+                  Select-Object -First 1
+              }
+              if ($expl) {
+                $h = $expl.MainWindowHandle
+                $r = New-Object Clic+RECT
+                [void][Clic]::GetWindowRect($h, [ref]$r)
+                $w = $r.R - $r.L; $hh = $r.B - $r.T
+                if ($w -le 0 -or $hh -le 0) { $w = 1024; $hh = 768 }
+                $bmp = New-Object System.Drawing.Bitmap $w, $hh
+                $g = [System.Drawing.Graphics]::FromImage($bmp)
+                $hdc = $g.GetHdc()
+                $ok = [Clic]::PrintWindow($h, $hdc, 2)
+                $g.ReleaseHdc($hdc)
+                if (-not $ok) { $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh)) }
+                $bmp.Save('etape5_explorateur.png', [System.Drawing.Imaging.ImageFormat]::Png)
+                $g.Dispose(); $bmp.Dispose()
+                Write-Host ("PREUVE EXPLORATEUR : etape5_explorateur.png capture (" + $w + "x" + $hh + ", fenetre [" + $expl.MainWindowTitle + "])")
+              } else {
+                Write-Host "AVERTISSEMENT : aucune fenetre explorateur trouvee a capturer"
+              }
+            } catch { Write-Host ("capture explorateur ignoree : " + $_.Exception.Message) }
             # La version INSTALLEE doit correspondre a la version CHOISIE (ligne 1).
             $marker = Join-Path $roseDir 'rose_version.txt'
             if (Test-Path $marker) {
@@ -341,3 +377,4 @@ jobs:
             etape4_version_selectionnee.png
             etape4_apres_install.png
             etape5_dossier_installe.png
+            etape5_explorateur.png
