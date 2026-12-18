@@ -465,6 +465,13 @@ jobs:
           $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
           $up = [Environment]::GetEnvironmentVariable('Path','User')
           Write-Host ("PATH utilisateur contient le dossier : " + ($up -like "*$roseDir*"))
+          # Sonde : la MEME commande que le setup, executee DIRECTEMENT ici.
+          # Si elle pose le PATH, la logique PowerShell est bonne et le defaut
+          # est dans la livraison via ShellExecuteW ; sinon, c'est l'environnement.
+          $d = $roseDir
+          $p = [Environment]::GetEnvironmentVariable('Path','User')
+          if($p -notlike ('*'+$d+'*')){ if([string]::IsNullOrEmpty($p)){ $p=$d } else { $p=$p+';'+$d }; [Environment]::SetEnvironmentVariable('Path',$p,'User') }
+          Write-Host ("PATH utilisateur apres la sonde directe : " + [Environment]::GetEnvironmentVariable('Path','User'))
           $out = cmd /c "set ""PATH=%PATH%;$roseDir"" && rose --version" 2>&1 | Out-String
           Write-Host ("rose --version depuis le terminal : [" + $out.Trim() + "]")
           # Relance du setup pour tester DESINSTALLER (vue OPTIONS).
