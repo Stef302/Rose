@@ -22,10 +22,10 @@ on:
           - artefact_du_run
           - derniere_release
       setup_artifact:
-        description: "Artefact contenant Rose-win-Setup.exe (mode artefact_du_run)"
+        description: "Tag de la release DRAFT contenant Rose-win-Setup.exe (mode artefact_du_run)"
         type: string
         required: false
-        default: rose-setup-candidate
+        default: "v0.1.98-fix33-candidate"
       setup_sha256:
         description: "SHA256 attendu du setup (facultatif mais recommande)"
         type: string
@@ -36,12 +36,14 @@ jobs:
   tester:
     runs-on: windows-latest
     steps:
-      - name: Recuperer l'artefact de test
+      - name: Recuperer l'exe candidat (release draft)
         if: ${{ inputs.setup_source == 'artefact_du_run' }}
-        uses: actions/download-artifact@v8
-        with:
-          name: ${{ inputs.setup_artifact }}
-          path: artefact_setup
+        env:
+          GH_TOKEN: ${{ secrets.CANDIDATE_PAT }}
+        run: |
+          gh release download '${{ inputs.setup_artifact }}' --repo '${{ github.repository }}' --pattern 'Rose-win-Setup.exe' --dir artefact_setup
+          ls -la artefact_setup/
+        shell: bash
 
       - name: Recuperer le setup publie (latest)
         if: ${{ inputs.setup_source != 'artefact_du_run' }}
@@ -55,7 +57,7 @@ jobs:
         run: |
           $artefact = Get-ChildItem -Path '.\artefact_setup' -Recurse -Filter 'Rose-win-Setup.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
           if (${{ inputs.setup_source == 'artefact_du_run' }}) {
-            if (-not $artefact) { throw "Aucun Rose-win-Setup.exe dans l'artefact ${{ inputs.setup_artifact }}" }
+            if (-not $artefact) { throw "Aucun Rose-win-Setup.exe dans la release draft ${{ inputs.setup_artifact }}" }
             Copy-Item $artefact.FullName '.\Rose-win-Setup.exe' -Force
           }
           if (-not (Test-Path '.\Rose-win-Setup.exe')) { throw "Rose-win-Setup.exe absent" }
