@@ -67,28 +67,26 @@ jobs:
           }
           '@ | Set-Content -Path Clic.cs
           Add-Type -Path Clic.cs
-           Set-Content -Path capture.ps1 -Value @'
-           function Capture($chemin) {
-             Add-Type -AssemblyName System.Drawing
-             $h = [Clic]::FenetreRose()
-             if ($h -eq [IntPtr]::Zero) { $h = (Get-Process | Where-Object { $_.MainWindowTitle -like '*Rose*' } | Select-Object -First 1).MainWindowHandle }
-             if ($h -eq [IntPtr]::Zero) { Write-Host "capture : pas de fenetre"; return }
-             $r = New-Object Clic+RECT
-             [void][Clic]::GetWindowRect($h, [ref]$r)
-             $w = $r.R - $r.L; $hh = $r.B - $r.T
-             if ($w -le 0 -or $hh -le 0) { $w = 1120; $hh = 780 }
-             $bmp = New-Object System.Drawing.Bitmap $w, $hh
-             $g = [System.Drawing.Graphics]::FromImage($bmp)
-             $hdc = $g.GetHdc()
-             # PrintWindow (PW_RENDERFULLCONTENT=2) capture la fenetre MEME si
-             # elle depasse de l'ecran du runner ; repli sur CopyFromScreen.
-             $ok = [Clic]::PrintWindow($h, $hdc, 2)
-             [void][System.Runtime.InteropServices.Marshal]::ReleaseHdc($hdc)
-             if (-not $ok) { $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh)) }
-             $bmp.Save($chemin, [System.Drawing.Imaging.ImageFormat]::Png)
-             $g.Dispose(); $bmp.Dispose()
-           }
-           '@
+          Set-Content -Path capture.ps1 -Value @'
+          function Capture($chemin) {
+            Add-Type -AssemblyName System.Drawing
+            $h = [Clic]::FenetreRose()
+            if ($h -eq [IntPtr]::Zero) { $h = (Get-Process | Where-Object { $_.MainWindowTitle -like '*Rose*' } | Select-Object -First 1).MainWindowHandle }
+            if ($h -eq [IntPtr]::Zero) { Write-Host "capture : pas de fenetre"; return }
+            $r = New-Object Clic+RECT
+            [void][Clic]::GetWindowRect($h, [ref]$r)
+            $w = $r.R - $r.L; $hh = $r.B - $r.T
+            if ($w -le 0 -or $hh -le 0) { $w = 1120; $hh = 780 }
+            $bmp = New-Object System.Drawing.Bitmap $w, $hh
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $hdc = $g.GetHdc()
+            $ok = [Clic]::PrintWindow($h, $hdc, 2)
+            [void][System.Runtime.InteropServices.Marshal]::ReleaseHdc($hdc)
+            if (-not $ok) { $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh)) }
+            $bmp.Save($chemin, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+          }
+          '@
           Write-Host "aides de clic compilees"
 
       - name: 1. Le setup demarre (fenetre Rose visible)
