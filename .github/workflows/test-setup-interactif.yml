@@ -240,33 +240,6 @@ jobs:
           # INSTALLER = meme bouton que SUIVANT (centre client 997,712)
           [Clic]::CliqueClient($h, 997, 712)
           Write-Host "INSTALLER clique ; attente de la FIN du telechargement..."
-          # Capture IMMEDIATE de l'ecran pendant l'installation (la fenetre est
-          # encore valide ici, juste apres le clic). On la capture des que
-          # possible pour montrer l'etat du launcher pendant le telechargement.
-          Start-Sleep -Seconds 2
-          try {
-            Add-Type -Path Clic.cs
-            $h_inst = [Clic]::FenetreRose()
-            if ($h_inst -eq [IntPtr]::Zero) { $p.Refresh(); $h_inst = $p.MainWindowHandle }
-            if ($h_inst -ne [IntPtr]::Zero) {
-              Add-Type -AssemblyName System.Drawing
-              $r = New-Object Clic+RECT
-              [void][Clic]::GetWindowRect($h_inst, [ref]$r)
-              $w = $r.R - $r.L; $hh = $r.B - $r.T
-              if ($w -le 0 -or $hh -le 0) { $w = 1120; $hh = 780 }
-              $bmp = New-Object System.Drawing.Bitmap $w, $hh
-              $g = [System.Drawing.Graphics]::FromImage($bmp)
-              $hdc = $g.GetHdc()
-              $ok = [Clic]::PrintWindow($h_inst, $hdc, 2)
-              $g.ReleaseHdc($hdc)
-              if (-not $ok) { $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh)) }
-              $bmp.Save('etape4_apres_install.png', [System.Drawing.Imaging.ImageFormat]::Png)
-              $g.Dispose(); $bmp.Dispose()
-              Write-Host "PREUVE ECRAN INSTALLATION : etape4_apres_install.png capture (launcher pendant telechargement)"
-            } else {
-              Write-Host "AVERTISSEMENT : fenetre Rose introuvable pour la capture installation"
-            }
-          } catch { Write-Host ("capture installation ignoree : " + $_.Exception.Message) }
           # Diagnostic : journal d'installation apres 30 s (ou etat du dossier).
           Start-Sleep -Seconds 30
           $roseDir0 = Join-Path $env:LOCALAPPDATA 'Rose'
@@ -286,35 +259,72 @@ jobs:
           # donec pas attend la mort du processus ; on attend que les fichiers
           # soient posés (marqueur rose_version.txt ecrit = installation finie).
           $marker = $null
-          for ($t = 0; $t -lt 24; $t++) {
+          # ⚠ Le marqueur rose_version.txt est ecrit AVANT la copie des
+          # jardins : s'arreter au marqueur laissait les 24 jardins a 0 octet
+          # (verifie en local : 24/24 remplis si on laisse finir). On attend
+          # donc marqueur + tous les jardins non vides.
+          for ($t = 0; $t -lt 30; $t++) {
             Start-Sleep -Seconds 5
             $roseDirW = Join-Path $env:LOCALAPPDATA 'Rose'
             $marker = Join-Path $roseDirW 'rose_version.txt'
             if (Test-Path $marker) {
               $p.Refresh()
               if ($p.HasExited) { Write-Host ("processus termine a " + (($t+1)*5) + " s"); break }
-              Write-Host ("installation TERMINEE a " + (($t+1)*5) + " s : marqueur rose_version.txt present, GUI ouverte (normal)")
-              break
-            }
-            if (($t+1) % 6 -eq 0) { Write-Host ("  ...telechargement en cours a " + (($t+1)*5) + " s") }
+              $jardinsOk = @(Get-ChildItem -Path (Join-Path $roseDirW 'jardins') -Filter *.rose -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 }).Count
+              Write-Host ("  marqueur present a " + (($t+1)*5) + " s, jardins non vides : " + $jardinsOk + "/24")
+              if ($jardinsOk -ge 24) {
+                Write-Host ("installation TERMINEE a " + (($t+1)*5) + " s : marqueur + 24 jardins non vides, GUI ouverte (normal)")
+                break
+              }
+            } elseif (($t+1) % 6 -eq 0) { Write-Host ("  ...telechargement en cours a " + (($t+1)*5) + " s") }
           }
-          # Capture de l'ecran TERMINE du launcher : capture PLEINE ECRA N
-          # (CopyFromScreen) sans aucun handle de fenetre. Les tentatives
-          # precedentes par FindWindowW / MainWindowHandle echouaient toutes
-          # ('fenetre Rose introuvable'), probablement parce que le handle
-          # n'est plus valide apres l'installation. La capture du bureau entier
-          # contient de toute facon la fenetre Rose (elle couvre l'ecran).
+          # Capture de l'ecran TERMINE du launcher. Les handles par titre /
+          # MainWindowHandle echouaient ('fenetre Rose introuvable').
+          # Nouvelle approche : ENUMERER les fenetres du processus (EnumWindows
+          # + GetWindowThreadProcessId), amener la fenetre Rose au premier plan
+          # (ShowWindow SW_RESTORE + SetForegroundWindow), puis capture pleine
+          # ecran : la fenetre est alors visible a coup sur.
           try {
-            Start-Sleep -Seconds 2
-            Add-Type -AssemblyName System.Windows.Forms
-            Add-Type -AssemblyName System.Drawing
-            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
-            $bmp.Save('etape4_apres_install.png', [System.Drawing.Imaging.ImageFormat]::Png)
-            $g.Dispose(); $bmp.Dispose()
-            Write-Host ("PREUVE ECRAN TERMINE : etape4_apres_install.png capture (ecran entier " + $b.Width + "x" + $b.Height + ")")
+            if (-not ('WinEnum' -as [type])) {
+              Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class WinEnum {
+            public delegate bool EnumProc(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            public static IntPtr ParPid(uint cible) {
+              IntPtr trouve = IntPtr.Zero;
+              EnumWindows(delegate(IntPtr h, IntPtr l) {
+                uint pid; GetWindowThreadProcessId(h, out pid);
+                if (pid == cible && IsWindowVisible(h)) { trouve = h; return false; }
+                return true;
+              }, IntPtr.Zero);
+              return trouve;
+            }
+          }
+          '@
+            }
+            $h_term = [WinEnum]::ParPid([uint32]$p.Id)
+            if ($h_term -ne [IntPtr]::Zero) {
+              [void][WinEnum]::ShowWindow($h_term, 9)      # SW_RESTORE
+              [void][WinEnum]::SetForegroundWindow($h_term)
+              Start-Sleep -Seconds 2
+              Add-Type -AssemblyName System.Windows.Forms
+              Add-Type -AssemblyName System.Drawing
+              $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+              $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+              $g = [System.Drawing.Graphics]::FromImage($bmp)
+              $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+              $bmp.Save('etape4_apres_install.png', [System.Drawing.Imaging.ImageFormat]::Png)
+              $g.Dispose(); $bmp.Dispose()
+              Write-Host ("PREUVE ECRAN TERMINE : etape4_apres_install.png capture (fenetre Rose au premier plan, ecran " + $b.Width + "x" + $b.Height + ")")
+            } else {
+              Write-Host "AVERTISSEMENT : aucune fenetre visible pour le PID du setup"
+            }
           } catch { Write-Host ("capture apres install ignoree : " + $_.Exception.Message) }
           # Preuve : le dossier d'installation %LOCALAPPDATA%\Rose a ete rempli.
           $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
