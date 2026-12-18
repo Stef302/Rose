@@ -216,7 +216,7 @@ jobs:
             Write-Host "AVERTISSEMENT : rose_setup.log absent"
           }
 
-      - name: 4. Installation (clic INSTALLER) - le processus reste vivant
+      - name: 4. Selection d'une version puis installation (telechargement GitHub)
         shell: pwsh
         continue-on-error: true
         run: |
@@ -228,15 +228,21 @@ jobs:
           $p.Refresh()
           $h = $p.MainWindowHandle
           if ($h -eq [IntPtr]::Zero) { Write-Host "Pas de fenetre, installation non testee"; exit 0 }
-          # capture AVANT le clic (la fenetre OPTIONS est encore la) : evite le
-          # handle null si la fenetre change pendant l'installation.
-          . .\capture.ps1; Capture 'etape4_avant_install.png'
+          # La version embarquee est la plus recente (ligne 0 = fix33). On
+          # selectionne la LIGNE 1 (une version ANTERIEURE, ex. fix31) pour
+          # forcer le telechargement GitHub : ligne 1 = y client 228+33+15=276.
+          [Clic]::CliqueClient($h, 700, 276)
+          Start-Sleep -Seconds 2
+          $p.Refresh()
+          if ($p.HasExited) { throw "Setup CRASH au clic sur une version, code $($p.ExitCode)" }
+          . .\capture.ps1; Capture 'etape4_version_selectionnee.png'
+          Write-Host "ETAPE 4a OK : clic sur une version (ligne 1), setup vivant"
           # INSTALLER = meme bouton que SUIVANT (centre client 997,712)
           [Clic]::CliqueClient($h, 997, 712)
           Start-Sleep -Seconds 15
           $p.Refresh()
           if ($p.HasExited) { Write-Host ("Setup termine pendant l'installation, code " + $p.ExitCode) }
-          else { Write-Host "ETAPE 4 OK : installation en cours, setup vivant" }
+          else { Write-Host "ETAPE 4b OK : installation/telechargement en cours, setup vivant" }
           # Preuve : le dossier d'installation %LOCALAPPDATA%\Rose a ete rempli.
           $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
           Write-Host ("dossier installation : " + $roseDir + " existe=" + (Test-Path $roseDir))
@@ -272,4 +278,4 @@ jobs:
             etape1_bienvenue.png
             etape2_apres_clic1.png
             etape2_apres_clic2.png
-            etape4_avant_install.png
+            etape4_version_selectionnee.png
