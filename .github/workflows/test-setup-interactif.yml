@@ -74,20 +74,20 @@ jobs:
             $h = [Clic]::FenetreRose()
             if ($h -eq [IntPtr]::Zero) { $h = (Get-Process | Where-Object { $_.MainWindowTitle -like '*Rose*' } | Select-Object -First 1).MainWindowHandle }
             if ($h -eq [IntPtr]::Zero) { Write-Host "capture : pas de fenetre"; return }
-            # Redimensionne la fenetre pour qu'elle tienne dans l'ecran du runner
-            # (~892x550) : le setup gere WM_SIZE (mapping du contenu 1120x780).
-            [Clic]::ShowWindow($h, 9)   # SWP_NOZORDER via MoveWindow ci-dessous
-            [Clic]::MoveWindow($h, 5, 5, 880, 540, 1)
-            Start-Sleep -Milliseconds 800
+            # PAS de redimensionnement : la fenetre garde 1120x780 (les clics
+            # utilisent des coordonnees CLIENT, independantes de l'ecran).
+            # PrintWindow capture la fenetre complete MEME si elle depasse de
+            # l'ecran du runner ; repli sur CopyFromScreen.
             $r = New-Object Clic+RECT
             [void][Clic]::GetWindowRect($h, [ref]$r)
             $w = $r.R - $r.L; $hh = $r.B - $r.T
-            if ($w -le 0 -or $hh -le 0) { $w = 880; $hh = 540 }
+            if ($w -le 0 -or $hh -le 0) { $w = 1120; $hh = 780 }
             $bmp = New-Object System.Drawing.Bitmap $w, $hh
             $g = [System.Drawing.Graphics]::FromImage($bmp)
-            # CopyFromScreen capture le BLIT (double buffer deja copie a l'ecran),
-            # contrairement a PrintWindow qui ne voit pas le DC memoire.
-            $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh))
+            $hdc = $g.GetHdc()
+            $ok = [Clic]::PrintWindow($h, $hdc, 2)   # PW_RENDERFULLCONTENT
+            $g.ReleaseHdc($hdc)
+            if (-not $ok) { $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh)) }
             $bmp.Save($chemin, [System.Drawing.Imaging.ImageFormat]::Png)
             $g.Dispose(); $bmp.Dispose()
           }
