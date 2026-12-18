@@ -253,17 +253,24 @@ jobs:
             }
             Get-ChildItem -Path $roseDir0 -File | ForEach-Object { Write-Host ("  present: " + $_.Name + " (" + $_.Length + " o)") }
           }
-          # Attente REELLE de la fin : le telechargement d'une version distante
-          # (rose.exe ~3,5 Mo + shell + tray) dure plus de 15 s. On attend que
-          # le processus se termine (installation finie) ou 150 s max.
-          $fini = $false
-          for ($t = 0; $t -lt 30; $t++) {
+          # L'installation d'une version distante telecharge rose.exe (~3,5 Mo)
+          # + shell + tray depuis GitHub. La GUI RESTE OUVERTE apres (vue
+          # TERMINE) : c'est le comportement normal d'un assistant. On ne
+          # donec pas attend la mort du processus ; on attend que les fichiers
+          # soient posés (marqueur rose_version.txt ecrit = installation finie).
+          $marker = $null
+          for ($t = 0; $t -lt 24; $t++) {
             Start-Sleep -Seconds 5
-            $p.Refresh()
-            if ($p.HasExited) { Write-Host ("installation TERMINEE a " + ((30 + ($t+1)*5)) + " s, code " + $p.ExitCode); $fini = $true; break }
-            if (($t+1) % 6 -eq 0) { Write-Host ("  ...encore en cours a " + ((30 + ($t+1)*5)) + " s") }
+            $roseDirW = Join-Path $env:LOCALAPPDATA 'Rose'
+            $marker = Join-Path $roseDirW 'rose_version.txt'
+            if (Test-Path $marker) {
+              $p.Refresh()
+              if ($p.HasExited) { Write-Host ("processus termine a " + (($t+1)*5) + " s"); break }
+              Write-Host ("installation TERMINEE a " + (($t+1)*5) + " s : marqueur rose_version.txt present, GUI ouverte (normal)")
+              break
+            }
+            if (($t+1) % 6 -eq 0) { Write-Host ("  ...telechargement en cours a " + (($t+1)*5) + " s") }
           }
-          if (-not $fini) { Write-Host "AVERTISSEMENT : installation toujours en cours apres 150 s" }
           . .\capture.ps1; Capture 'etape4_apres_install.png'
           # Preuve : le dossier d'installation %LOCALAPPDATA%\Rose a ete rempli.
           $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
