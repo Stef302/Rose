@@ -727,8 +727,8 @@ add(10, 11, out / "version.txt")    # version du payload embarqué
 add(10, 12, out / "versions.dat")   # menu des versions publiées
 add(24, 1, out / "rose-setup.manifest")
 for i in range(1, 8):
-    add(3, i, out / ("icone%d.bin" % i))
-add(14, 1, out / "icone_groupe.bin")
+    add(3, i, out / "icones" / ("icone%d.bin" % i))
+add(14, 1, out / "icones" / "icone_groupe.bin")
 # Jardins Rose (bibliothèques Rose pures) : RCDATA 20.. dans l'ORDRE
 # ALPHABÉTIQUE de jardins/*.rose. Cet ordre est la clé de $jardin_ids /
 # $jardin_noms dans compilateur/pe_stub_ressources.rose : les deux listes
