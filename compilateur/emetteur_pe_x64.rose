@@ -1465,17 +1465,35 @@ fn x_emit_strcmp($lbl: entier) -> entier {
 # Détruit rcx, rdx, r10, r11 (et r9 via strcmp) : le demandeur sauve r9.
 fn xk_eq($strcmp: entier) -> entier {
   $Lraw = x_new()
+  $Lnull = x_new()
   $Ldone = x_new()
+  # Vérifier que A est une chaîne (tag 1)
   x_mov(11, 0); xb(73); xb(131); xb(227); xb(7)   # r11 = A & 7
   xb(73); xb(131); xb(251); xb(1)                 # cmp r11, 1
-  x_branch(133, $Lraw)                           # jne : pas deux chaînes
+  x_branch(133, $Lraw)                           # jne : pas une chaîne
+  # Vérifier que A n'est pas nul (descripteur non nul)
+  x_mov(11, 0); xb(73); xb(131); xb(227); xb(248) # r11 = A & -8 (descripteur)
+  xb(72); xb(133); xb(219)                        # test r11, r11
+  x_branch(133, $Lnull)                          # je : descripteur nul
+  # Vérifier que B est une chaîne (tag 1)
   x_mov(11, 10); xb(73); xb(131); xb(227); xb(7)  # r11 = B & 7
   xb(73); xb(131); xb(251); xb(1)                 # cmp r11, 1
   x_branch(133, $Lraw)
+  # Vérifier que B n'est pas nul (descripteur non nul)
+  x_mov(11, 10); xb(73); xb(131); xb(227); xb(248) # r11 = B & -8 (descripteur)
+  xb(72); xb(133); xb(219)                        # test r11, r11
+  x_branch(133, $Lnull)                          # je : descripteur nul
+  # Les deux sont des chaînes non nulles : appel strcmp
   x_mov(1, 0)                                    # rcx = A
   x_mov(2, 10)                                   # rdx = B
   x_call_lbl($strcmp)
   xb(72); xb(133); xb(192)                        # test rax, rax
+  xb(15); xb(148); xb(192)                        # sete al
+  xb(15); xb(182); xb(192)                        # movzx eax, al
+  x_branch(233, $Ldone)
+  # Descripteur nul ou pas deux chaînes : comparaison brute
+  x_mark($Lnull)
+  x_cmp(0, 10)
   xb(15); xb(148); xb(192)                        # sete al
   xb(15); xb(182); xb(192)                        # movzx eax, al
   x_branch(233, $Ldone)
