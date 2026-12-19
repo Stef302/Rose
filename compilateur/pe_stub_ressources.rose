@@ -1496,7 +1496,7 @@ fn creer_raccourcis($plog: entier) -> entier {
   # (ERROR_FILE_NOT_FOUND : powershell.exe n'est pas dans le PATH de la
   # session). On utilise le chemin COMPLET, construit depuis %SystemRoot%
   # (toujours defini) : %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe
-  clea(1, $ui_ps_plein); clea(2, $ui_sysroot); cmovimm32r(8, 260); ccall(69)
+  clea(1, $ui_sysroot); clea(2, $ui_ps_plein); cmovimm32r(8, 260); ccall(69)
   clea(1, $ui_ps_plein); clea(2, $ui_ps_suffixe); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_cmd_a); ccall(29)
   clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
@@ -1525,7 +1525,7 @@ fn lancer_script_ps($rel: entier, $plog: entier) -> entier {
   clea(1, $ui_ps1); clea(2, $rel); ccall(18)
   # contenu = BOM (FF FE) + $ui_cmd
   clea(0, $ui_ps1_buf); cstmem16d(0, 0, 65279)   # BOM UTF-16LE (FF FE)
-  clea(1, $ui_ps1_buf); cadd32(1, 2); clea(2, $ui_cmd); ccall(29)
+  clea(1, $ui_ps1_buf); cadd64(1, 2); clea(2, $ui_cmd); ccall(29)
   clea(1, $ui_ps1_buf); ccall(58); cmovst($ui_ln2, 0)   # lstrlenW
   cmovld(0, $ui_ln2); cshl32(0, 1); cmovst($ui_ln2, 0)  # octets
   cecrit_ouvre($ui_ps1, $ui_hf2)
