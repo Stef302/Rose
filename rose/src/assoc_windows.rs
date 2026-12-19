@@ -258,6 +258,12 @@ pub fn entrees_reg(scope: Scope, exe: &Path, lang: Lang) -> Vec<EntreeReg> {
             valeur: None,
             donnees: commande("console"),
         },
+        // Nouveau fichier .rose dans le Explorateur (menu Nouveau -> fichier .rose)
+        EntreeReg {
+            cle: format!("{racine}\\{EXTENSION}\\ShellNew"),
+            valeur: Some("NullFile"),
+            donnees: String::new(),
+        },
     ]
 }
 
@@ -277,7 +283,7 @@ pub fn cles_a_supprimer(scope: Scope) -> Vec<String> {
 /// C'est la convention de `cmd.exe` (pas les antislashs de POSIX). Elle rend
 /// les lignes `--dry-run` directement copiables dans une invite de commandes.
 fn jeton_cmd(arg: &str) -> String {
-    if arg.chars().any(|c| c == ' ' || c == '\t' || c == '"') {
+    if arg.is_empty() || arg.chars().any(|c| c == ' ' || c == '\t' || c == '"') {
         format!("\"{}\"", arg.replace('"', "\"\""))
     } else {
         arg.to_string()
@@ -536,7 +542,7 @@ mod tests {
     #[test]
     fn entrees_reg_hkcu_fr_exactes() {
         let entrees = entrees_reg(Scope::User, &exe_test(), Lang::Fr);
-        assert_eq!(entrees.len(), 9);
+        assert_eq!(entrees.len(), 10);
         let p = "HKCU\\Software\\Classes";
         assert_eq!(entrees[0].cle, format!("{p}\\.rose"));
         assert_eq!(entrees[0].donnees, "Rose.Source.1");
@@ -569,6 +575,7 @@ mod tests {
             r#"reg add HKCU\Software\Classes\Rose.Source.1\shell\open\command /ve /t REG_SZ /d """C:\Program Files\Rose\rose.exe"" run ""%1""" /f"#,
             r#"reg add HKCU\Software\Classes\Rose.Source.1\shell\console /ve /t REG_SZ /d "Éditer avec le shell Rose" /f"#,
             r#"reg add HKCU\Software\Classes\Rose.Source.1\shell\console\command /ve /t REG_SZ /d """C:\Program Files\Rose\rose.exe"" console ""%1""" /f"#,
+            r#"reg add HKCU\Software\Classes\.rose\ShellNew /v NullFile /t REG_SZ /d "" /f"#,
         ];
         assert_eq!(lignes, attendu);
     }

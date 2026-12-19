@@ -660,10 +660,10 @@ function v_action(v_etat, v_fichiers, v_id, v_valeur) {
   }
   if (rEq(v_id, "btn_nouveau")) {
     rSet(v_etat, "code", "");
-    rSet(v_etat, "nomfichier", rAdd("nouveau-", rGet(v_etat, "fichiers_stats")));
+    rSet(v_etat, "nomfichier", "nouveau.rose");
     rSet(v_etat, "fichiercourant", "");
     rSet(v_etat, "ecran", 0n);
-    rSet(v_etat, "fstatut", "Nouveau fichier : l'éditeur est vide ; Enregistrer pour le nommer.");
+    rSet(v_etat, "fstatut", "Nouveau fichier .rose : l'éditeur est vide ; Enregistrer pour le nommer.");
     return v_intention("nouveau", "", "", "");
   }
   if (rEq(v_id, "btn_renommer")) {
