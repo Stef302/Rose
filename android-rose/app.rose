@@ -484,10 +484,10 @@ fn action(etat: table, fichiers: table, id: chaine, valeur: chaine) -> table {
   }
   si (id == "btn_nouveau") {
     inserer(etat, "code", "")
-    inserer(etat, "nomfichier", "nouveau-" + $etat["fichiers_stats"])
+    inserer(etat, "nomfichier", "nouveau.rose")
     inserer(etat, "fichiercourant", "")
     inserer(etat, "ecran", 0)
-    inserer(etat, "fstatut", "Nouveau fichier : l'éditeur est vide ; Enregistrer pour le nommer.")
+    inserer(etat, "fstatut", "Nouveau fichier .rose : l'éditeur est vide ; Enregistrer pour le nommer.")
     retour intention("nouveau", "", "", "")
   }
   si (id == "btn_renommer") {

@@ -660,10 +660,10 @@ function v_action(v_etat, v_fichiers, v_id, v_valeur) {
   }
   if (rEq(v_id, "btn_nouveau")) {
     rSet(v_etat, "code", "");
-    rSet(v_etat, "nomfichier", rAdd("nouveau-", rGet(v_etat, "fichiers_stats")));
+    rSet(v_etat, "nomfichier", "nouveau.rose");
     rSet(v_etat, "fichiercourant", "");
     rSet(v_etat, "ecran", 0n);
-    rSet(v_etat, "fstatut", "Nouveau fichier : l'éditeur est vide ; Enregistrer pour le nommer.");
+    rSet(v_etat, "fstatut", "Nouveau fichier .rose : l'éditeur est vide ; Enregistrer pour le nommer.");
     return v_intention("nouveau", "", "", "");
   }
   if (rEq(v_id, "btn_renommer")) {
@@ -1505,8 +1505,14 @@ rSet(v_etat, "navvisible", true);
         v_definir_stats_fichiers(v_etat, 'Renommage impossible : sélectionnez un fichier et donnez un nouveau nom.');
       }
     } else if (type === 'nouveau') {
-      v_definir_fichier_courant(v_etat, '');
+      var objN = lireStockage();
+      var nomN = String(rGet(v_etat, 'nomfichier'));
+      if (!nomN) nomN = 'nouveau.rose';
+      objN[nomN] = '';
+      ecrireStockage(objN);
       synchroniserFichiers();
+      v_definir_fichier_courant(v_etat, nomN);
+      v_definir_stats_fichiers(v_etat, 'Nouveau fichier .rose créé : ' + nomN);
     } else if (type === 'copier') {
       copierCode(String(rGet(intention, 'code')));
     } else if (type === 'rechercher') {

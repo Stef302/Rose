@@ -695,8 +695,14 @@
         v_definir_stats_fichiers(v_etat, 'Renommage impossible : sélectionnez un fichier et donnez un nouveau nom.');
       }
     } else if (type === 'nouveau') {
-      v_definir_fichier_courant(v_etat, '');
+      var objN = lireStockage();
+      var nomN = String(rGet(v_etat, 'nomfichier'));
+      if (!nomN) nomN = 'nouveau.rose';
+      objN[nomN] = '';
+      ecrireStockage(objN);
       synchroniserFichiers();
+      v_definir_fichier_courant(v_etat, nomN);
+      v_definir_stats_fichiers(v_etat, 'Nouveau fichier .rose créé : ' + nomN);
     } else if (type === 'copier') {
       copierCode(String(rGet(intention, 'code')));
     } else if (type === 'rechercher') {
