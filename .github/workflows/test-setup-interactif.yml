@@ -97,6 +97,7 @@ jobs:
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
             [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+            [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
             public static void Clique(int x, int y) {
               SetCursorPos(x, y);
               var down = new INPUT { type = 0, mi = new MOUSEINPUT { flags = 0x0002 } };
@@ -240,9 +241,14 @@ jobs:
           [void][Clic]::GetWindowRect($h, [ref]$r)
           $w1 = $r.R - $r.L; $h1 = $r.B - $r.T
           Write-Host ("apres clic plein ecran : fenetre " + $w1 + "x" + $h1)
-          if ($w1 -le 1120) { throw "Bouton plein ecran : fenetre NOT maximiser (w=$w1, avant=$w0)" }
+          # ⚠ Le runner Windows a un ecran 1024x768, plus petit que la fenetre
+          # normale 1120x780 : une fenetre MAXIMISEE sur cet ecran devient
+          # 1024x768 (w diminue !). Le critere de comparaison w1<=1120 est donc
+          # INVALID sur cet ecran. On verifie le ETAT reel de Zoomed avec
+          # user32!IsZoomed (c'est le seul fait qui compte pour « plein ecran »).
+          if (-not [Clic]::IsZoomed($h)) { throw "Bouton plein ecran : fenetre NOT maximiser (IsZoomed=false, w=$w1, avant=$w0)" }
           . .\capture.ps1; Capture 'etape4b_plein_ecran.png'
-          Write-Host "ETAPE 4b-a OK : clic plein ecran MAXIMISE la fenetre sans crash"
+          Write-Host "ETAPE 4b-a OK : clic plein ecran MAXIMISE la fenetre sans crash (IsZoomed=true)"
           # second clic : doit restaurer la taille d'origine
           [Clic]::CliqueClient($h, 1051, 28)
           Start-Sleep -Seconds 3
@@ -251,6 +257,7 @@ jobs:
           [void][Clic]::GetWindowRect($h, [ref]$r)
           $w2 = $r.R - $r.L; $h2 = $r.B - $r.T
           Write-Host ("apres second clic plein ecran : fenetre " + $w2 + "x" + $h2)
+          if ([Clic]::IsZoomed($h)) { throw "Bouton plein ecran : fenetre TOUJOURS zoomee (IsZoomed=true, w=$w2)" }
           if ($w2 -ne 1120 -and $w2 -ne 1121) { throw "Bouton plein ecran : fenetre NOT restauree (w=$w2)" }
           . .\capture.ps1; Capture 'etape4b_restaurer.png'
           Write-Host "ETAPE 4b-b OK : second clic RESTAURE la fenetre sans crash"
