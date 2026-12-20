@@ -251,7 +251,7 @@ jobs:
               try { $o = New-Object byte[] $fs.Length; [void]$fs.Read($o, 0, $o.Length) } finally { $fs.Close() }
               $txt = [System.Text.Encoding]::Unicode.GetString($o)
               ($txt -split "`n" | Select-Object -Last 15) | ForEach-Object { Write-Host ("  LOG: " + $_) }
-($txt -split "`n" | Where-Object { $_ -match 'TRACE zoom|TRACE clic barre|TRACE zone test|TRACE appel|TRACE lbup fin|TRACE mm' } | Select-Object -Last 12) | ForEach-Object { Write-Host ("  ZOOMLOG: " + $_) }
+              ($txt -split "`n" | Where-Object { $_ -match 'TRACE zoom|TRACE clic barre|TRACE zone test|TRACE appel|TRACE lbup fin|TRACE mm' } | Select-Object -Last 12) | ForEach-Object { Write-Host ("  ZOOMLOG: " + $_) }
             } catch { Write-Host ("journal lecture : " + $_.Exception.Message) }
           } else { Write-Host "journal absent pour lire after click" }
           $p.Refresh()
