@@ -1542,11 +1542,14 @@ fn lancer_script_ps($rel: entier, $plog: entier) -> entier {
   # commande courte : -NoProfile -ExecutionPolicy Bypass -File <chemin>
   clea(1, $ui_cmd); clea(2, $ui_cmd_file); ccall(29)
   clea(1, $ui_cmd); clea(2, $ui_ps1); ccall(18)
-  # Motif EXACT de l'appel PowerShell qui fonctionne deja pour la liste
-  # GitHub (actualiser_versions) : lpOperation = "open" et non NULL. Tous les
-  # essais precedents passaient lpOperation=NULL -> retour 42 (lance) mais
-  # rien ne s'executait (ni raccourci, ni PATH, ps_log absent).
-  cxor(1); clea(2, $ui_verbe_open); clea(8, $ui_ps_plein); clea(9, $ui_cmd)
+  # ⚠ lpOperation = NULL (PAS "open") : c'est le motif PROUVÉ sur le runner
+  # Windows réel (test-setup-interactif #14) — la sonde ShellExecuteW avec
+  # lpOperation=NULL + `-Command` écrit bien son fichier témoin (sonde_ok).
+  # Avec "open", le setup renvoie 42 (lance) mais le `-File` ne s'execute pas
+  # -> PATH et raccourcis restent absents. Le correctif fix61 ("open") etait
+  # une mauvaise conclusion prise quand les .ps1 etaient vides (2 octets) :
+  # la vraie cause etait cadd32 sur un pointeur 64 bits (corrigé en fix63).
+  cxor(1); cxor(2); clea(8, $ui_ps_plein); clea(9, $ui_cmd)
   cmovstkz(32); cmovstk32(40, 0); ccall(20)
   cmovst($ui_se_ret, 0)
   clogv($ui_cmd, $ui_se_ret, $plog)       # commande + code retour ShellExecute
