@@ -512,6 +512,19 @@ jobs:
           Start-Sleep -Seconds 5
           Write-Host ("fichier temoin present : " + (Test-Path $temoin))
           if (Test-Path $temoin) { Get-Content $temoin | ForEach-Object { Write-Host ("  contenu: " + $_) } }
+          # SONDE CIBLEE : reproduire EXACTEMENT l'appel du setup (-File sur un
+          # .ps1 ecrit en UTF-16LE avec BOM, comme le fait pe_stub_ressources.rose)
+          # pour isoler la cause : BOM, -File, ou chemin PowerShell.
+          $temoin2 = Join-Path $env:TEMP 'se_probe_file.txt'
+          Remove-Item $temoin2 -ErrorAction SilentlyContinue
+          $scriptSon = Join-Path $env:TEMP 'sonde_file.ps1'
+          $codeSon = 'Set-Content -Encoding utf8 -Path "' + $temoin2 + '" -Value file_ok'
+          [System.IO.File]::WriteAllText($scriptSon, $codeSon, (New-Object System.Text.UnicodeEncoding($false, $true)))
+          $cmdse2 = '-NoProfile -ExecutionPolicy Bypass -File ' + $scriptSon
+          $rse2 = [SE]::ShellExecuteW([IntPtr]::Zero, $null, $ps51, $cmdse2, $null, 0)
+          Start-Sleep -Seconds 6
+          Write-Host ("SONDE -File : retour=" + $rse2 + " temoin=" + (Test-Path $temoin2) + " octets=" + (Get-Item $scriptSon).Length)
+          if (Test-Path $temoin2) { Get-Content $temoin2 | ForEach-Object { Write-Host ("  contenu2: " + $_) } }
           # Inspection des scripts poses par le setup (taille, contenu) et
           # execution synchrone du script PATH pour verifier son contenu.
           foreach ($ps in 'set_raccourcis.ps1','set_path.ps1') {
