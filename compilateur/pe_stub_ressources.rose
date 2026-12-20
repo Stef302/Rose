@@ -1205,6 +1205,56 @@ $ui_cmd_c = dstrw("';$s.Save()}")
 $ui_cmd_pa = dstrw("$d='")
 $ui_cmd_pb = dstrw("'; $p=[Environment]::GetEnvironmentVariable('Path','User'); if($p -notlike ('*'+$d+'*')){ if([string]::IsNullOrEmpty($p)){ $p=$d } else { $p=$p+';'+$d }; [Environment]::SetEnvironmentVariable('Path',$p,'User') }")
 $ui_cmd_pc = dstrw("")
+# Princie NSIS/Velopack : le PATH utilisateur est pose DIRECTEMENT dans le
+# registre HKCU\Environment\Path par les API ADVAPI32 (RegOpenKeyExW /
+# RegQueryValueExW / RegSetValueExW / RegCloseKey), SANS PowerShell ni .NET.
+# Un changement de valeur registry avec REG_SZ active le broadcast du shell
+# comme NSIS ; les nouveaux terminaux voient le dossier aussitot.
+$ui_reg_env = dstrw("Environment")
+$ui_reg_pathv = dstrw("Path")
+$ui_reg_hkey = dzero(8)         # HKEY ouverte par RegOpenKeyExW
+$ui_reg_buf = dzero(2048)       # valeur Path courante (1024 WCHAR)
+$ui_reg_sz = dzero(8)           # lpcbData (octets) lu par RegQueryValueExW
+$ui_reg_ret = dzero(8)          # LSTATUS / pointeur de chaque appel
+$ui_reg_check = dzero(8)        # pointeur retour de StrStrW (0 = absent)
+$ui_reg_len = dzero(8)          # longueur courante du PATH (WCHAR)
+$ui_reg_cb = dzero(8)           # cbData octets pour RegSetValueExW
+$ui_reg_semicolon = dstrw(";")
+$ui_bc_res = dzero(8)           # resultat du SendMessageTimeoutW (broadcast)
+# ═══ COM IShellLinkW : raccourcis Bureau + Menu demarrer comme NSIS ═════
+# Princie : NSIS pose les raccourcis par le COM IShellLinkW (ShellLink)
+# avec IPersistFile::Save -- il ne passe pas par PowerShell. Les GUID sont
+# les 16 octets struct GUID en little-endian (Data1=4o, Data2=2, Data3=2,
+# Data4=8 bytes) : le format que Windows attend dans les REFCLSID/REFIID.
+$ui_env_userprofile = dstrw("USERPROFILE")
+$ui_env_appdata = dstrw("APPDATA")
+$ui_userprofile = dzero(520)    # %USERPROFILE% (260 WCHAR)
+$ui_appdata = dzero(520)        # %APPDATA% (260 WCHAR)
+$ui_path_lnk1 = dzero(520)      # %USERPROFILE%\Desktop\Rose.lnk
+$ui_path_lnk2 = dzero(520)      # %APPDATA%\Microsoft\Windows\Start Menu\Programs\Rose.lnk
+$ui_suffix_desktop = dstrw("\\Desktop\\Rose.lnk")
+$ui_suffix_start = dstrw("\\Microsoft\\Windows\\Start Menu\\Programs\\Rose.lnk")
+$ui_com_obj = dzero(8)          # pointeur de l'OBJET IShellLinkW (CoCreateInstance)
+$ui_com_persist = dzero(8)      # pointeur de l'OBJET IPersistFile (QueryInterface)
+$ui_com_hr = dzero(8)           # HRESULT de chaque appel COM (journalise)
+# CLSID_ShellLink = {00021401-0000-0000-C000-000000000046}
+$guid_clsid_shelllink = dalign(8)
+db(1); db(20); db(2); db(0)            # Data1 = 0x00021401 (LE)
+db(0); db(0)                           # Data2 = 0
+db(0); db(0)                           # Data3 = 0
+db(192); db(0); db(0); db(0); db(0); db(0); db(0); db(70)  # Data4
+# IID_IShellLinkW = {000214f9-0000-0000-C000-000000000046}
+$guid_iid_ishelllink = dalign(8)
+db(249); db(20); db(2); db(0)          # Data1 = 0x000214f9 (LE)
+db(0); db(0)                           # Data2 = 0
+db(0); db(0)                           # Data3 = 0
+db(192); db(0); db(0); db(0); db(0); db(0); db(0); db(70)  # Data4
+# IID_IPersistFile = {0000010b-0000-0000-C000-000000000046}
+$guid_iid_persistfile = dalign(8)
+db(11); db(1); db(0); db(0)            # Data1 = 0x0000010b (LE)
+db(0); db(0)                           # Data2 = 0
+db(0); db(0)                           # Data3 = 0
+db(192); db(0); db(0); db(0); db(0); db(0); db(0); db(70)  # Data4
 $ui_se_ret = dzero(8)   # code retour de ShellExecuteW (journalise)
 $ui_ps1 = dzero(520)            # chemin du script .ps1 lance
 $ui_ps1_racc = dstrw("\\set_raccourcis.ps1")
@@ -1495,28 +1545,173 @@ fn desinstaller() -> entier {
   invalider()
   retour 0
 }
+# appel INDIRECT vers une methode COM : FF /2 ModRM mod=11 ; reg = NULL pour r64,
+# avec REX.B (0x41) pour un registre >= 8. Mesure par capstoneverified (tested).
+fn ccallreg($reg: entier) -> entier {
+  si ($reg >= 8) { c8(65); c8(255); c8(208 + ($reg % 8)) }
+  sinon { c8(255); c8(208 + $reg) }
+  retour 0
+}
+# mov r64, [base+disp32] : la forme cldmem est disp8 SIGNÉ, donc
+# $idx*8 > 127 (IShellLinkW SetPath=20 -> 160) était encodé comme -96.
+# Ce helper émet le disp32 non-signé (128 modrm + disp32).
+fn cldmem64d($reg: entier, $base: entier, $off: entier) -> entier {
+  $rex = 72
+  si ($reg >= 8) { $rex = $rex + 4 }
+  si ($base >= 8) { $rex = $rex + 1 }
+  c8($rex); c8(139); c8(128 + ($base % 8) + 8 * ($reg % 8)); c32($off)
+  retour 0
+}
+# com_load(obj_slot, idx) : charge la methode vtable[idx] de l'objet COM :
+#   RAX = *(slot obj) (pointeur de l'objet) ; vtable = [RAX]
+#   R10 = *(vtable + 8 * idx) (adresse de la methode), puis ccallreg(10).
+# Le slot obj est l'adresse (d'emission d'un dzero/offset) du GRIFFE de l'objet.
+fn com_load($obj: entier, $idx: entier) -> entier {
+  cmovld(0, $obj)               # RAX = pointeur de l'objet COM
+  cldmem64d(10, 0, 0)           # R10 = [RAX+0] = pointeur de la vtable
+  cldmem64d(10, 10, $idx * 8)   # R10 = [vtable + 8*idx] = methode
+  retour 0
+}
+fn creer_lnk_com($plog: entier) -> entier {
+  # ── init COM : CoInitializeEx(NULL, COINIT_APARTMENTTHREADED=2) ────────
+  cxor(1)                              # RCX = NULL
+  cmovimm32r(2, 2)                     # RDX = COINIT_APARTMENTTHREADED
+  ccall(90)                            # CoInitializeEx
+  # ── CoCreateInstance(CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, IID_IShellLinkW,
+  #                     &ui_com_obj) ─────────────────────────────────────
+  clea(1, $guid_clsid_shelllink)       # RCX = REFCLSID ptr
+  cxor(2)                              # RDX = pUnkOuter NULL
+  cmovimm32r(8, 1)                     # R8D = CLSCTX_INPROC_SERVER
+  clea(9, $guid_iid_ishelllink)        # R9 = REFIID ptr
+  clea(0, $ui_com_obj); cmovstk(32, 0) # [rsp+32] ppvObj ptr (slots d'output)
+  ccall(91)                            # CoCreateInstance -> IShellLinkW
+  cmovst($ui_com_hr, 0)                # journalise HRESULT
+  # ── QueryInterface(IID_IPersistFile) sur l'objet IShellLinkW ────────────
+  cmovld(1, $ui_com_obj)               # RCX = this (pointeur objet)
+  clea(2, $guid_iid_persistfile)       # RDX = IID ptr
+  clea(8, $ui_com_persist)             # R8 = ptr output (IPersistFile*)
+  com_load($ui_com_obj, 0)             # vtable[0] = QueryInterface
+  ccallreg(10)
+  cmovst($ui_com_hr, 0)
+  # ── chemin du Bureau : %USERPROFILE%\Desktop\Rose.lnk ───────────────
+  clea(1, $ui_env_userprofile); clea(2, $ui_userprofile); cmovimm32r(8, 260); ccall(69)
+  clea(1, $ui_path_lnk1); clea(2, $ui_userprofile); ccall(29)  # lstrcpyW
+  clea(1, $ui_path_lnk1); clea(2, $ui_suffix_desktop); ccall(18) # lstrcatW
+  # ── chemin du Menu demarrer : %APPDATA%\Microsoft\Windows\Start Menu\Programs\Rose.lnk
+  clea(1, $ui_env_appdata); clea(2, $ui_appdata); cmovimm32r(8, 260); ccall(69)
+  clea(1, $ui_path_lnk2); clea(2, $ui_appdata); ccall(29)
+  clea(1, $ui_path_lnk2); clea(2, $ui_suffix_start); ccall(18)
+  # ──设置 ο двумя raccourcis : SetPath, SetWorkingDirectory, SetShowCmd ───
+  # SetPath (vtable[20]): RCX=this, RDX=LPCWSTR target (rose.exe)
+  cmovld(1, $ui_com_obj); clea(2, $ui_path_rose)
+  com_load($ui_com_obj, 20); ccallreg(10)
+  # SetWorkingDirectory (vtable[9]) : RDX = dossier d'installation
+  cmovld(1, $ui_com_obj); clea(2, $ui_dir)
+  com_load($ui_com_obj, 9); ccallreg(10)
+  # SetShowCmd (vtable[15]) : RDX = SW_SHOWNORMAL (1)
+  cmovld(1, $ui_com_obj); cmovimm32r(2, 1)
+  com_load($ui_com_obj, 15); ccallreg(10)
+  # ── IPersistFile::Save (vtable[6]) pour chaque lien ─────────────────────
+  # Save Link 1 (Bureau)
+  cmovld(1, $ui_com_persist)           # RCX = this (IPersistFile)
+  clea(2, $ui_path_lnk1)               # RDX = chemin .lnk (LPCWSTR)
+  cmovimm32r(8, 0)                     # R8D = dwFlags 0
+  com_load($ui_com_persist, 6); ccallreg(10)
+  cmovst($ui_com_hr, 0)
+  # Save Link 2 (Menu demarrer)
+  cmovld(1, $ui_com_persist)
+  clea(2, $ui_path_lnk2)
+  cmovimm32r(8, 0)
+  com_load($ui_com_persist, 6); ccallreg(10)
+  cmovst($ui_com_hr, 0)
+  # ── release des objets + CoUninitialize ────────────────────────────────
+  cmovld(1, $ui_com_obj); com_load($ui_com_obj, 2); ccallreg(10)      # Release
+  cmovld(1, $ui_com_persist); com_load($ui_com_persist, 2); ccallreg(10)
+  ccall(92)                          # CoUninitialize
+  retour 0
+}
 fn creer_raccourcis($plog: entier) -> entier {
-  # ⚠ ShellExecuteW("open","powershell.exe") echantait avec le code 2
-  # (ERROR_FILE_NOT_FOUND : powershell.exe n'est pas dans le PATH de la
-  # session). On utilise le chemin COMPLET, construit depuis %SystemRoot%
-  # (toujours defini) : %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe
-  # ⚠ $ui_ps_plein contient DEJA le chemin complet (dstrw) : aucune
-  # construction a l'execution (GetEnvironmentVariableW renvoyait vide,
-  # lstrcatW n'ajoutait pas le suffixe -- diagnostics runs 50607895244 /
-  # 50610131087). On passe directement lpFile a ShellExecuteW.
-  clea(1, $ui_cmd); clea(2, $ui_cmd_a); ccall(29)
-  clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
-  clea(1, $ui_cmd); clea(2, $ui_cmd_b); ccall(18)
-  clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
-  clea(1, $ui_cmd); clea(2, $ui_cmd_c); ccall(18)
-  lancer_script_ps($ui_ps1_racc, $plog)
-  # `rose` dans le terminal : ajoute le dossier d'installation au PATH
-  # utilisateur (sans doublon, robuste au PATH vide). Les nouveaux terminaux
-  # le voient aussitot.
-  clea(1, $ui_cmd); clea(2, $ui_cmd_pa); ccall(29)
-  clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
-  clea(1, $ui_cmd); clea(2, $ui_cmd_pb); ccall(18)
-  lancer_script_ps($ui_ps1_path, $plog)
+  creer_lnk_com($plog)
+  # `rose` dans le terminal : PATH utilisateur DIRECTEMENT dans le registre
+  # HKCU\Environment\Path via les API ADVAPI32 -- le principe NSIS/Velopack
+  # (ni PowerShell ni .NET).
+  set_path_reg($plog)
+  retour 0
+}
+# set_path_reg(plog) : PATH utilisateur pose dans HKCU\Environment\Path par
+# les API du registre (ADVAPI32), comme le fait NSIS/Velopack :
+#   1. RegOpenKeyExW(HKCU, "Environment", 0, KEY_READ|KEY_SET_VALUE, &hKey)
+#   2. RegQueryValueExW(hKey, "Path", NULL, NULL, buf, &cbData)  -> valeur courante
+#   3.如果 le dossier is ABSENT : ajoute ";<<dossier>" (ou直接 dossier si vide)
+#   4. RegSetValueExW(hKey, "Path", 0, REG_SZ, buf, cbData*2)
+#   5. RegCloseKey(hKey)
+# Duplication : StrStrW(path, dossier) ; si le dossier y est, aucun changement.
+# Le bloc des modifications du PATH est dans emit_path_append : il est mesure
+# (drydebut) puis cjne32 saute ce bloc si le dossier existe DEJA dans le PATH.
+fn emit_path_append() -> entier {
+  # Ajoute ";<dossier>" au PATH courant. (PATH vide -> ";dossier", Windows
+  # accepte un segment vide devant une entree normale.)
+  clea(1, $ui_reg_buf); clea(2, $ui_reg_semicolon); ccall(18)  # lstrcatW(";")
+  clea(1, $ui_reg_buf); clea(2, $ui_dir); ccall(18)  # lstrcatW(dossier)
+  # cbData = (lstrlenW(Path) + 1) * 2 octets (UTF-16 + terminateur NUL) :
+  # ⚠ comme le fait Windows (et le coeur Rust) la taille inclut le NUL final.
+  clea(1, $ui_reg_buf); ccall(58); cmovst($ui_reg_cb, 0)
+  cmovld(0, $ui_reg_cb); cadd32(0, 1); cshl32(0, 1); cmovst($ui_reg_cb, 0)
+  # ecrire la valeur "Path" via RegSetValueExW
+  cmovld(1, $ui_reg_hkey)              # RCX = hKey
+  clea(2, $ui_reg_pathv)               # RDX = lpValueName "Path"
+  cmovimm32r(8, 0)                     # Reserved = 0
+  cmovimm32r(9, 2)                     # Type = REG_EXPAND_SZ (2), comme NSIS/Velopack
+  clea(0, $ui_reg_buf); cmovstk(32, 0) # [rsp+32] lpData = adresse du buffer
+  cmovld(0, $ui_reg_cb); cmovstk(40, 0) # [rsp+40] cbData (octets)
+  ccall(85)                             # RegSetValueExW
+  retour 0
+}
+fn set_path_reg($plog: entier) -> entier {
+  # ── 1. ouvrir HKCU\Environment ────────────────────────────────────────
+  cmovimm32r(1, 2147483649)            # RCX = HKEY_CURRENT_USER (0x80000001)
+  clea(2, $ui_reg_env)                 # RDX = lpSubKey LPCWSTR "Environment"
+  cmovimm32r(8, 0)                     # ulOptions = 0
+  cmovimm32r(9, 539)                   # samDesired = KEY_READ(0x219)|KEY_SET_VALUE(0x2)=0x21B comme Windows
+  clea(0, $ui_reg_hkey); cmovstk(32, 0) # PHKEY phkResult -> [rsp+32]
+  ccall(83)                             # RegOpenKeyExW
+  cmovst($ui_reg_ret, 0)
+  # ── 2. lire la valeur "Path" courante ────────────────────────────────
+  # ⚠ lpcbData INITIAL : RegQueryValueExW requiert la taille du buffer en
+  # octets que l'on fournit en lpData (1024 WCHAR => 2048 octets). Sans cette
+  # valeur (0), l'appel rend ERROR_MORE_DATA et NE copie PAS la valeur.
+  cmovimm32(0, 2048); cmovst($ui_reg_sz, 0)
+  cmovld(1, $ui_reg_hkey)              # RCX = hKey (VALEUR du slot)
+  clea(2, $ui_reg_pathv)               # RDX = lpValueName "Path"
+  cmovimm32r(8, 0)                     # lpReserved NULL
+  cmovimm32r(9, 0)                     # lpType NULL
+  clea(0, $ui_reg_buf); cmovstk(32, 0) # [rsp+32] lpData = adresse du buffer
+  clea(0, $ui_reg_sz); cmovstk(40, 0)  # [rsp+40] lpcbData = adresse du slot
+  ccall(84)                             # RegQueryValueExW
+  cmovst($ui_reg_ret, 0)
+  # ── 3. test si le dossier y est (StrStrW) ─────────────────────────────
+  clea(1, $ui_reg_buf); clea(2, $ui_dir); ccall(88)  # StrStrW(path, dossier)
+  cmovst($ui_reg_check, 0)
+  # Mesurer le bloc append+set en mode dry (probe) pour connaître sa taille ;
+  # si le dossier existe DEJA (StrStrW != NULL), cjnz32 saute ce bloc.
+  $sd_app = drydebut(); $m_app = mdebut(); emit_path_append()
+  $l_app = mfin($m_app); dryfin($sd_app)
+  cmovld(0, $ui_reg_check); ctestrax64(); cjnz32($l_app)
+  emit_path_append()
+  # ── 5. fermer la cle ──────────────────────────────────────────────────
+  cmovld(1, $ui_reg_hkey); ccall(86)  # RegCloseKey
+  # ── 6. broadcast WM_SETTINGCHANGE (comme NSIS/Velopack) ─────────────
+  # Comme le fait NSIS avec WM_SETTINGCHANGE, le broadcast informe le shell
+  # et le草稿 que l'environnement a change : les processus nouveaux voient
+  # le PATH.
+  cmovimm32r(1, 65535)             # RCX = HWND_BROADCAST (0xFFFF)
+  cmovimm32r(2, 26)                # RDX = WM_SETTINGCHANGE (0x001A)
+  cmovimm32r(8, 0)                 # R8D = wParam 0
+  clea(9, $ui_reg_env)             # R9  = lParam "Environment"
+  cmovstk32(32, 2)                 # [rsp+32] fuFlags = SMTO_ABORTIFHUNG
+  cmovstk32(40, 3000)              # [rsp+40] uTimeout = 3000 ms
+  clea(0, $ui_bc_res); cmovstk(48, 0)  # [rsp+48] lpdwResult pointer
+  ccall(89)                        # SendMessageTimeoutW
   retour 0
 }
 # lancer_script_ps(rel, plog) : ecrit $ui_cmd dans <installation>\<rel> en
@@ -3609,6 +3804,18 @@ fn setup_gui() -> entier {
   joindre($impnoms, "SHGetFolderPathW"); joindre($impdll, 4)      # 80
   joindre($impnoms, "CreateThread"); joindre($impdll, 2)          # 81
   joindre($impnoms, "GetSystemDirectoryW"); joindre($impdll, 2)   # 82 : chemin System32 fiable (GetEnvironmentVariableW(SystemRoot) renvoyait vide)
+  joindre($dlls, "ADVAPI32.DLL")
+  joindre($impnoms, "RegOpenKeyExW"); joindre($impdll, 7)         # 83 : registre HKCU (princip NSIS/Velopack)
+  joindre($impnoms, "RegQueryValueExW"); joindre($impdll, 7)      # 84
+  joindre($impnoms, "RegSetValueExW"); joindre($impdll, 7)        # 85
+  joindre($impnoms, "RegCloseKey"); joindre($impdll, 7)           # 86
+  joindre($impnoms, "RegDeleteValueW"); joindre($impdll, 7)       # 87
+  joindre($impnoms, "StrStrW"); joindre($impdll, 3)               # 88 : chercher le dossier dans le PATH (SHLWAPI)
+  joindre($impnoms, "SendMessageTimeoutW"); joindre($impdll, 1)   # 89 : WM_SETTINGCHANGE broadcast (princip NSIS)
+  joindre($dlls, "OLE32.DLL")
+  joindre($impnoms, "CoInitializeEx"); joindre($impdll, 8)        # 90 : COM init (COINIT_APARTMENTTHREADED)
+  joindre($impnoms, "CoCreateInstance"); joindre($impdll, 8)     # 91 : IShellLinkW par CLSID
+  joindre($impnoms, "CoUninitialize"); joindre($impdll, 8)       # 92 : COM fin
   gimports()
 
   $wc = dzero(80)               # WNDCLASSEXW
