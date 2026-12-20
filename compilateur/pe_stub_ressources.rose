@@ -1553,6 +1553,10 @@ fn lancer_script_ps($rel: entier, $plog: entier) -> entier {
   cmovstkz(32); cmovstk32(40, 0); ccall(20)
   cmovst($ui_se_ret, 0)
   clogv($ui_cmd, $ui_se_ret, $plog)       # commande + code retour ShellExecute
+  # Diagnostic : chemin COMPLET passe a ShellExecuteW comme lpFile. Sans cela
+  # on ne peut pas distinguer un chemin PowerShell mal construit d'un -File
+  # qui ne s'execute pas (les sondes du workflow prouvent que -File+BOM marche).
+  clogv($ui_ps_plein, $ui_se_ret, $plog)  # chemin PowerShell + retour
   retour 0
 }
 
