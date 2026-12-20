@@ -463,6 +463,14 @@ jobs:
         run: |
           Add-Type -Path Clic.cs
           $roseDir = Join-Path $env:LOCALAPPDATA 'Rose'
+          # ⚠ Les scripts .ps1 sont lances par le setup via ShellExecuteW, qui est
+          # ASYNCHRONE : le processus PowerShell demarre et finit plus tard. Le
+          # verification precedente etait faite ~1 s apres le lancement (avant la
+          # fin des scripts) puis la "sonde directe" modifiait le PATH, rendant
+          # tous les checks suivants non significatifs. On attend maintenant que
+          # les scripts aient terminer AVANT le premier relevé, et on ne touche
+          # au PATH qu'APRES avoir constate son etat reel.
+          Start-Sleep -Seconds 10
           $up = [Environment]::GetEnvironmentVariable('Path','User')
           Write-Host ("PATH utilisateur contient le dossier : " + ($up -like "*$roseDir*"))
           # Les raccourcis sont crees par le MEME mecanisme .ps1 : s'ils existent,
@@ -520,6 +528,10 @@ jobs:
           }
           $out = cmd /c "set ""PATH=%PATH%;$roseDir"" && rose --version" 2>&1 | Out-String
           Write-Host ("rose --version depuis le terminal : [" + $out.Trim() + "]")
+          # Sortie de PowerShell redirigee par le setup : pourquoi les scripts ne
+          # s'executaient pas quand le setup les lancait.
+          $plogf = Join-Path $roseDir 'ps_log.txt'
+          if (Test-Path $plogf) { Write-Host "--- ps_log.txt ---"; Get-Content $plogf | ForEach-Object { Write-Host ("  pslog: " + $_) } } else { Write-Host "--- ps_log.txt ABSENT ---" }
           # Relance du setup pour tester DESINSTALLER (vue OPTIONS).
           $p2 = Start-Process -FilePath (Join-Path (Get-Location) 'Rose-win-Setup.exe') -PassThru
           $h2 = [IntPtr]::Zero
