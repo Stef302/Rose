@@ -1536,9 +1536,19 @@ fn x_emit_bin_helper($code: entier, $lbl: entier, $truth: entier, $concat: entie
     x_mov(10, 1); xb(73); xb(131); xb(226); xb(7)
     xb(73); xb(131); xb(250); xb(1)
     x_branch(133, $Lint)
+    # ⚠ garde du descripteur nul (mirror de xk_eq) : un tag 1 avec un
+    # descripteur 0 (valeur non initialisée) fait dereferencer [0+16] dans
+    # $strcmp -> ACCESS_VIOLATION 0xC0000005. On renvoie vers $Lint (comparaison
+    # brute des valeurs) si le descripteur est nul.
+    x_mov(11, 1); xb(73); xb(131); xb(227); xb(248) # r11 = A & -8 (descripteur)
+    xb(72); xb(133); xb(219)                        # test r11, r11
+    x_branch(133, $Lint)                           # descripteur nul -> comparaison brute
     x_mov(10, 2); xb(73); xb(131); xb(226); xb(7)
     xb(73); xb(131); xb(250); xb(1)
     x_branch(133, $Lint)
+    x_mov(11, 2); xb(73); xb(131); xb(227); xb(248) # r11 = B & -8 (descripteur)
+    xb(72); xb(133); xb(219)                        # test r11, r11
+    x_branch(133, $Lint)                           # descripteur nul -> comparaison brute
     x_mem(139, 1, -8)
     x_mem(139, 2, -16)
     x_call_lbl($strcmp)
