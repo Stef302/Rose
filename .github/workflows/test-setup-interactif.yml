@@ -232,6 +232,8 @@ jobs:
           [void][Clic]::GetWindowRect($h, [ref]$r)
           $w0 = $r.R - $r.L; $h0 = $r.B - $r.T
           Write-Host ("avant plein ecran : fenetre " + $w0 + "x" + $h0)
+          $z0 = [Clic]::IsZoomed($h)
+          Write-Host ("avant plein ecran : IsZoomed=" + $z0)
           if ($w0 -ne 1120 -and $w0 -ne 1121) { Write-Host ("AVERTISSEMENT : taille normale inattendue " + $w0) }
           # zone plein ecran = (1040,16,1062,40) hit rect ; centre (1051,28)
           [Clic]::CliqueClient($h, 1051, 28)
