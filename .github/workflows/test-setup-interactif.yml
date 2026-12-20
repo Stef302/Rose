@@ -216,6 +216,45 @@ jobs:
             Write-Host "AVERTISSEMENT : rose_setup.log absent"
           }
 
+      - name: 4b. Bouton plein ecran - maximiser puis restaurer sans crash
+        shell: pwsh
+        run: |
+          Add-Type -Path Clic.cs
+          . .\capture.ps1
+          $pid_setup = [int](Get-Content setup_pid.txt)
+          $p = Get-Process -Id $pid_setup -ErrorAction SilentlyContinue
+          if (-not $p) { throw "Setup mort avant le test plein ecran" }
+          $p.Refresh()
+          $h = $p.MainWindowHandle
+          if ($h -eq [IntPtr]::Zero) { throw "Pas de fenetre Rose pour le plein ecran" }
+          $r = New-Object Clic+RECT
+          [void][Clic]::GetWindowRect($h, [ref]$r)
+          $w0 = $r.R - $r.L; $h0 = $r.B - $r.T
+          Write-Host ("avant plein ecran : fenetre " + $w0 + "x" + $h0)
+          if ($w0 -ne 1120 -and $w0 -ne 1121) { Write-Host ("AVERTISSEMENT : taille normale inattendue " + $w0) }
+          # zone plein ecran = (1040,16,1062,40) hit rect ; centre (1051,28)
+          [Clic]::CliqueClient($h, 1051, 28)
+          Start-Sleep -Seconds 3
+          $p.Refresh()
+          if ($p.HasExited) { throw "Setup CRASH au clic plein ecran, code $($p.ExitCode)" }
+          [void][Clic]::GetWindowRect($h, [ref]$r)
+          $w1 = $r.R - $r.L; $h1 = $r.B - $r.T
+          Write-Host ("apres clic plein ecran : fenetre " + $w1 + "x" + $h1)
+          if ($w1 -le 1120) { throw "Bouton plein ecran : fenetre NOT maximiser (w=$w1, avant=$w0)" }
+          . .\capture.ps1; Capture 'etape4b_plein_ecran.png'
+          Write-Host "ETAPE 4b-a OK : clic plein ecran MAXIMISE la fenetre sans crash"
+          # second clic : doit restaurer la taille d'origine
+          [Clic]::CliqueClient($h, 1051, 28)
+          Start-Sleep -Seconds 3
+          $p.Refresh()
+          if ($p.HasExited) { throw "Setup CRASH au clic retour plein ecran, code $($p.ExitCode)" }
+          [void][Clic]::GetWindowRect($h, [ref]$r)
+          $w2 = $r.R - $r.L; $h2 = $r.B - $r.T
+          Write-Host ("apres second clic plein ecran : fenetre " + $w2 + "x" + $h2)
+          if ($w2 -ne 1120 -and $w2 -ne 1121) { throw "Bouton plein ecran : fenetre NOT restauree (w=$w2)" }
+          . .\capture.ps1; Capture 'etape4b_restaurer.png'
+          Write-Host "ETAPE 4b-b OK : second clic RESTAURE la fenetre sans crash"
+
       - name: 4. Selection d'une version puis installation (telechargement GitHub)
         shell: pwsh
         continue-on-error: true

@@ -1237,6 +1237,7 @@ $ui_suffix_start = dstrw("\\Microsoft\\Windows\\Start Menu\\Programs\\Rose.lnk")
 $ui_com_obj = dzero(8)          # pointeur de l'OBJET IShellLinkW (CoCreateInstance)
 $ui_com_persist = dzero(8)      # pointeur de l'OBJET IPersistFile (QueryInterface)
 $ui_com_hr = dzero(8)           # HRESULT de chaque appel COM (journalise)
+$ui_t_comhr = dstrw("HRESULT COM")
 # CLSID_ShellLink = {00021401-0000-0000-C000-000000000046}
 $guid_clsid_shelllink = dalign(8)
 db(1); db(20); db(2); db(0)            # Data1 = 0x00021401 (LE)
@@ -1572,20 +1573,7 @@ fn com_load($obj: entier, $idx: entier) -> entier {
   cldmem64d(10, 10, $idx * 8)   # R10 = [vtable + 8*idx] = methode
   retour 0
 }
-fn creer_lnk_com($plog: entier) -> entier {
-  # ── init COM : CoInitializeEx(NULL, COINIT_APARTMENTTHREADED=2) ────────
-  cxor(1)                              # RCX = NULL
-  cmovimm32r(2, 2)                     # RDX = COINIT_APARTMENTTHREADED
-  ccall(90)                            # CoInitializeEx
-  # ── CoCreateInstance(CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, IID_IShellLinkW,
-  #                     &ui_com_obj) ─────────────────────────────────────
-  clea(1, $guid_clsid_shelllink)       # RCX = REFCLSID ptr
-  cxor(2)                              # RDX = pUnkOuter NULL
-  cmovimm32r(8, 1)                     # R8D = CLSCTX_INPROC_SERVER
-  clea(9, $guid_iid_ishelllink)        # R9 = REFIID ptr
-  clea(0, $ui_com_obj); cmovstk(32, 0) # [rsp+32] ppvObj ptr (slots d'output)
-  ccall(91)                            # CoCreateInstance -> IShellLinkW
-  cmovst($ui_com_hr, 0)                # journalise HRESULT
+fn com_rest($plog: entier) -> entier {
   # ── QueryInterface(IID_IPersistFile) sur l'objet IShellLinkW ────────────
   cmovld(1, $ui_com_obj)               # RCX = this (pointeur objet)
   clea(2, $guid_iid_persistfile)       # RDX = IID ptr
@@ -1593,6 +1581,7 @@ fn creer_lnk_com($plog: entier) -> entier {
   com_load($ui_com_obj, 0)             # vtable[0] = QueryInterface
   ccallreg(10)
   cmovst($ui_com_hr, 0)
+  clogv($ui_t_comhr, $ui_com_hr, $plog)
   # ── chemin du Bureau : %USERPROFILE%\Desktop\Rose.lnk ───────────────
   clea(1, $ui_env_userprofile); clea(2, $ui_userprofile); cmovimm32r(8, 260); ccall(69)
   clea(1, $ui_path_lnk1); clea(2, $ui_userprofile); ccall(29)  # lstrcpyW
@@ -1601,7 +1590,7 @@ fn creer_lnk_com($plog: entier) -> entier {
   clea(1, $ui_env_appdata); clea(2, $ui_appdata); cmovimm32r(8, 260); ccall(69)
   clea(1, $ui_path_lnk2); clea(2, $ui_appdata); ccall(29)
   clea(1, $ui_path_lnk2); clea(2, $ui_suffix_start); ccall(18)
-  # ──设置 ο двумя raccourcis : SetPath, SetWorkingDirectory, SetShowCmd ───
+  # ──设置 ο deux raccourcis : SetPath, SetWorkingDirectory, SetShowCmd ───
   # SetPath (vtable[20]): RCX=this, RDX=LPCWSTR target (rose.exe)
   cmovld(1, $ui_com_obj); clea(2, $ui_path_rose)
   com_load($ui_com_obj, 20); ccallreg(10)
@@ -1618,16 +1607,46 @@ fn creer_lnk_com($plog: entier) -> entier {
   cmovimm32r(8, 0)                     # R8D = dwFlags 0
   com_load($ui_com_persist, 6); ccallreg(10)
   cmovst($ui_com_hr, 0)
+  clogv($ui_t_comhr, $ui_com_hr, $plog)
   # Save Link 2 (Menu demarrer)
   cmovld(1, $ui_com_persist)
   clea(2, $ui_path_lnk2)
   cmovimm32r(8, 0)
   com_load($ui_com_persist, 6); ccallreg(10)
   cmovst($ui_com_hr, 0)
+  clogv($ui_t_comhr, $ui_com_hr, $plog)
   # ── release des objets + CoUninitialize ────────────────────────────────
   cmovld(1, $ui_com_obj); com_load($ui_com_obj, 2); ccallreg(10)      # Release
   cmovld(1, $ui_com_persist); com_load($ui_com_persist, 2); ccallreg(10)
   ccall(92)                          # CoUninitialize
+  retour 0
+}
+fn creer_lnk_com($plog: entier) -> entier {
+  # ── init COM : CoInitializeEx(NULL, COINIT_APARTMENTTHREADED=2) ────────
+  cxor(1)                              # RCX = NULL
+  cmovimm32r(2, 2)                     # RDX = COINIT_APARTMENTTHREADED
+  ccall(90)                            # CoInitializeEx
+  # ── CoCreateInstance(CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, IID_IShellLinkW,
+  #                     &ui_com_obj) ─────────────────────────────────────
+  clea(1, $guid_clsid_shelllink)       # RCX = REFCLSID ptr
+  cxor(2)                              # RDX = pUnkOuter NULL
+  cmovimm32r(8, 1)                     # R8D = CLSCTX_INPROC_SERVER
+  clea(9, $guid_iid_ishelllink)        # R9 = REFIID ptr
+  clea(0, $ui_com_obj); cmovstk(32, 0) # [rsp+32] ppvObj ptr (slots d'output)
+  ccall(91)                            # CoCreateInstance -> IShellLinkW
+  cmovst($ui_com_hr, 0)                # journalise HRESULT
+  clogv($ui_t_comhr, $ui_com_hr, $plog)
+  # ── garde : CoCreateInstance echoue (HR != S_OK) => SAUTER le corps COM :
+  # sans cette garde ui_com_obj vaut NULL et le premier com_load dereference
+  # l'objet -> violation d'acces (crash reel sur la machine utilisateur,
+  # journal s'arretait juste apres les jardins, avant creer_raccourcis).
+  # Le bloc com_rest est MESURE en mode dry puis RE-EMIT ; aucun mdebut/mfin
+  # interne dans com_rest => la longueur mesuree est exacte (prouve par
+  # l'alignement du saut dans le PE).
+  $sd_c = drydebut(); $m_c = mdebut(); com_rest($plog)
+  $l_c = mfin($m_c); dryfin($sd_c)
+  cmovld(0, $ui_com_hr); ccmp32(0, 0); cjnz32($l_c)
+  com_rest($plog)
   retour 0
 }
 fn creer_raccourcis($plog: entier) -> entier {
@@ -3131,7 +3150,12 @@ fn action_maximiser() -> entier {
   cmovimm32(0, 0); cmovst($st_hover, 0)
   $lr = mfin($m1)
   $m2 = mdebut()
-  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 3); ccall(8)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 3); ccall(8)   # SW_MAXIMIZE
+  # Repaint : SW_MAXIMIZE seul ne demande PAS de WM_PAINT (le bouton
+  # plein ecran restait visuellement bugge, sans repaint). Invalider puis
+  # UpdateWindow comme le chemin restaurer et comme la vue normale.
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)  # InvalidateRect
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(9)                     # UpdateWindow
   $lm = mfin($m2)
   dryfin($sd)
   origine()
@@ -3144,7 +3168,9 @@ fn action_maximiser() -> entier {
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)
   cmovimm32(0, 0); cmovst($st_hover, 0)
   cjmpfwd32($lm)
-  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 3); ccall(8)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 3); ccall(8)   # SW_MAXIMIZE
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)  # InvalidateRect
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(9)                     # UpdateWindow
   retour 0
 }
 fn lancer_rose() -> entier {
