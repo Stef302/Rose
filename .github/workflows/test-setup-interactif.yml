@@ -251,7 +251,7 @@ jobs:
               try { $o = New-Object byte[] $fs.Length; [void]$fs.Read($o, 0, $o.Length) } finally { $fs.Close() }
               $txt = [System.Text.Encoding]::Unicode.GetString($o)
               ($txt -split "`n" | Select-Object -Last 15) | ForEach-Object { Write-Host ("  LOG: " + $_) }
-              $zoomL = @($txt -split "`n" | Where-Object { $_ -match 'TRACE zoom' })
+              $zoomL = @($txt -split "`n" | Where-Object { $_ -match 'TRACE plein ecran zoom|TRACE zoom' })
               Write-Host ("TRACE zoom count : " + $zoomL.Count)
               $zoomL | Select-Object -Last 20 | ForEach-Object { Write-Host ("  ZOOMLOG: " + $_) }
               ($txt -split "`n" | Where-Object { $_ -match 'TRACE clic barre|TRACE zone test|TRACE appel|TRACE lbup fin|TRACE mm' } | Select-Object -Last 12) | ForEach-Object { Write-Host ("  ZOOMLOG: " + $_) }
