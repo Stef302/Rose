@@ -200,7 +200,9 @@ jobs:
       - name: 3. Le journal trace la peinture des vues (OPTIONS = liste des versions)
         shell: pwsh
         run: |
-          $log = '.\rose_setup.log'
+          $log = Join-Path $env:LOCALAPPDATA 'Rose\rose_setup.log'
+          if (-not (Test-Path $log)) { $log = '.\rose_setup.log' }
+          Write-Host ("journal cherche : " + $log + " existe=" + (Test-Path $log))
           if (Test-Path $log) {
             Write-Host "--- journal : $log ---"
             # le setup tourne encore et garde le fichier : lecture en partage.
@@ -240,7 +242,9 @@ jobs:
           Start-Sleep -Seconds 3
           # Diagnostic journal : les derniers TRACE montrent si le clic
           # a atteint le WndProc et si le bloc plein ecran a urle.
-          $logfile = Join-Path (Get-Location) 'rose_setup.log'
+          $logfile = Join-Path $env:LOCALAPPDATA 'Rose\rose_setup.log'
+          if (-not (Test-Path $logfile)) { $logfile = Join-Path (Get-Location) 'rose_setup.log' }
+          Write-Host ("journal cherche : " + $logfile + " existe=" + (Test-Path $logfile))
           if (Test-Path $logfile) {
             try {
               $fs = [System.IO.File]::Open($logfile, 'Open', 'Read', 'ReadWrite')
