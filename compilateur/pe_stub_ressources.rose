@@ -3323,6 +3323,7 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   calculer_hover($p1, $p2, $p3, $p4, $p5)
   trace($ui_tr_clic)
   trace_val($ui_tr_zone, $st_vue)   # LOG poussé : vue courante au clic
+  trace_val($ui_tr_appel, $st_hover) # diagnostic : hover réel au clic (5 = plein ecran)
   # Actions du clic : les zones vérifient ELLES-MÊMES la position de la
   # souris (mêmes rectangles que calculer_hover). Faites à l'ENFONCEMENT :
   # c'est le seul chemin dont le matching est prouvé au journal (hover=2
