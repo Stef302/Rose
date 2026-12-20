@@ -292,6 +292,17 @@ jobs:
           # le bouton est etire -> CliqueButtonScaled rend les coords CLIENT reels.
           [Clic]::CliqueButtonScaled($h, 1051, 28)
           Start-Sleep -Seconds 3
+          # Diagnostic journal apres le 2e clic : l'aire reel du clic est dans le journal.
+          $logf2 = Join-Path $env:LOCALAPPDATA 'Rose\rose_setup.log'
+          if (-not (Test-Path $logf2)) { $logf2 = Join-Path (Get-Location) 'rose_setup.log' }
+          if (Test-Path $logf2) {
+            try {
+              $fs = [System.IO.File]::Open($logf2, 'Open', 'Read', 'ReadWrite')
+              try { $o = New-Object byte[] $fs.Length; [void]$fs.Read($o, 0, $o.Length) } finally { $fs.Close() }
+              $txt = [System.Text.Encoding]::Unicode.GetString($o)
+              ($txt -split "`n" | Where-Object { $_ -match 'TRACE mx|TRACE my|TRACE affl|TRACE affh|TRACE zone test|TRACE appel|TRACE plein ecran zoom|TRACE mm|TRACE lbup fin' } | Select-Object -Last 30) | ForEach-Object { Write-Host ("  ZOOMLOG2: " + $_) }
+            } catch { Write-Host ("journal lecture2 : " + $_.Exception.Message) }
+          }
           $p.Refresh()
           if ($p.HasExited) { throw "Setup CRASH au clic retour plein ecran, code $($p.ExitCode)" }
           [void][Clic]::GetWindowRect($h, [ref]$r)
