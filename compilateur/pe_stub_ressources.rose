@@ -1936,6 +1936,7 @@ $ui_r_max_hit = drect(1040, 16, 1062, 40)  # bouton plein ecran (zone de clic)
 $ui_dx = dzero(8)                        # origine du dessin dans la fenetre
 $ui_dy = dzero(8)                        # (contenu 1120x780 centre)
 $ui_largeur = dzero(8)                   # largeur client courante
+$ui_zoomed = dzero(8)                    # BOOL retour de IsZoomed (avant plein ecran)
 $ui_hauteur = dzero(8)                   # hauteur client courante
 $ui_aff_l = dzero(8)                    # taille affichee du contenu (mise a l'echelle)
 $ui_aff_h = dzero(8)
@@ -3159,8 +3160,9 @@ fn action_maximiser() -> entier {
   $lm = mfin($m2)
   dryfin($sd)
   origine()
-  cmovld(0, $ui_largeur); ccmp32(0, 1120)
-  cjbe32($lr + 5)                                   # normale : aller a maximiser
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(70); cmovst($ui_zoomed, 0)  # IsZoomed(hwnd)
+  cmovld(0, $ui_zoomed); ccmp32(0, 0)
+  cjz32($lr + 5)                                    # non zoome : aller a maximiser
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 9); ccall(8)
   clea(1, $ui_hwnd); cldmem(1, 1, 0)
   cmovimm32(2, 40); cmovimm32r(8, 40); cmovimm32r(9, 1120)
@@ -3421,8 +3423,9 @@ fn wp_size() -> entier {
   cmovrr(2, 0); clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32r(8, 1); ccall(52)
   $l2 = mfin($m2)
   dryfin($sd)
-  cmovld(0, $ui_largeur); ccmp32(0, 1120)
-  cjbe32($l1 + 5)                                  # normale : poser la region
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(70); cmovst($ui_zoomed, 0)  # IsZoomed(hwnd)
+  cmovld(0, $ui_zoomed); ccmp32(0, 0)
+  cjz32($l1 + 5)                                   # non zoome : poser la region
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cmovimm32r(8, 1); ccall(52)
   cjmpfwd32($l2)
   cmovimm32(1, 0); cmovimm32(2, 0); cmovimm32r(8, 1121); cmovimm32r(9, 781)
