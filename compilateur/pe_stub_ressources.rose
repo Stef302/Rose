@@ -1189,7 +1189,10 @@ $ui_url_nupkg = dstrw("https://stef302.github.io/Rose/telechargements/")
 $ui_derreur = dzero(8)
 $ui_ps = dstrw("powershell.exe")
 $ui_sysroot = dstrw("SystemRoot")
-$ui_ps_suffixe = dstrw("\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
+# GetSystemDirectoryW renvoie deja <racine>\System32 : le suffixe ne contient
+# PAS de second System32 (contrairement a l'ancien chemin construit depuis
+# %SystemRoot% qui etait vide au moment de l'installation).
+$ui_ps_suffixe = dstrw("\\WindowsPowerShell\\v1.0\\powershell.exe")
 $ui_ps_plein = dzero(520)
 $ui_cmd = dzero(1024)
 $ui_cmd_a = dstrw("$w=New-Object -ComObject WScript.Shell; foreach($p in @($env:USERPROFILE+'\\Desktop\\Rose.lnk',$env:APPDATA+'\\Microsoft\\Windows\\Start Menu\\Programs\\Rose.lnk')){$s=$w.CreateShortcut($p);$s.TargetPath='")
@@ -1496,7 +1499,10 @@ fn creer_raccourcis($plog: entier) -> entier {
   # (ERROR_FILE_NOT_FOUND : powershell.exe n'est pas dans le PATH de la
   # session). On utilise le chemin COMPLET, construit depuis %SystemRoot%
   # (toujours defini) : %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe
-  clea(1, $ui_sysroot); clea(2, $ui_ps_plein); cmovimm32r(8, 260); ccall(69)
+  # ⚠ GetEnvironmentVariableW("SystemRoot") renvoyait un buffer VIDE pendant
+  # l'installation (diagnostic run 50607895244 : lpFile=""). On utilise
+  # GetSystemDirectoryW(RCX=buffer, RDX=260) qui renvoie <racine>\System32.
+  clea(1, $ui_ps_plein); cmovimm32r(2, 260); ccall(82)
   clea(1, $ui_ps_plein); clea(2, $ui_ps_suffixe); ccall(18)
   clea(1, $ui_cmd); clea(2, $ui_cmd_a); ccall(29)
   clea(1, $ui_cmd); clea(2, $ui_dir); ccall(18)
@@ -3602,6 +3608,7 @@ fn setup_gui() -> entier {
   joindre($impnoms, "WideCharToMultiByte"); joindre($impdll, 2)   # 79
   joindre($impnoms, "SHGetFolderPathW"); joindre($impdll, 4)      # 80
   joindre($impnoms, "CreateThread"); joindre($impdll, 2)          # 81
+  joindre($impnoms, "GetSystemDirectoryW"); joindre($impdll, 2)   # 82 : chemin System32 fiable (GetEnvironmentVariableW(SystemRoot) renvoyait vide)
   gimports()
 
   $wc = dzero(80)               # WNDCLASSEXW
