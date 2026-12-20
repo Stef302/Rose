@@ -238,6 +238,17 @@ jobs:
           # zone plein ecran = (1040,16,1062,40) hit rect ; centre (1051,28)
           [Clic]::CliqueClient($h, 1051, 28)
           Start-Sleep -Seconds 3
+          # Diagnostic journal : les derniers TRACE montrent si le clic
+          # a atteint le WndProc et si le bloc plein ecran a urle.
+          $logfile = Join-Path (Get-Location) 'rose_setup.log'
+          if (Test-Path $logfile) {
+            try {
+              $fs = [System.IO.File]::Open($logfile, 'Open', 'Read', 'ReadWrite')
+              try { $o = New-Object byte[] $fs.Length; [void]$fs.Read($o, 0, $o.Length) } finally { $fs.Close() }
+              $txt = [System.Text.Encoding]::Unicode.GetString($o)
+              ($txt -split "`n" | Select-Object -Last 15) | ForEach-Object { Write-Host ("  LOG: " + $_) }
+            } catch { Write-Host ("journal lecture : " + $_.Exception.Message) }
+          } else { Write-Host "journal absent pour lire after click" }
           $p.Refresh()
           if ($p.HasExited) { throw "Setup CRASH au clic plein ecran, code $($p.ExitCode)" }
           [void][Clic]::GetWindowRect($h, [ref]$r)
