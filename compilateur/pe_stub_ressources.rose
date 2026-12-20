@@ -3316,11 +3316,16 @@ fn wp_paint($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   retour 0
 }
 fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
-             $p1: entier, $p2: entier, $p3: entier, $p4: entier, $p5: entier,
+             $p_h1: entier, $p_h2: entier, $p_h3: entier, $p_h4: entier, $p_h5: entier,
+             $p_min: entier, $p_max: entier,
              $pdrag: entier, $pz: liste<entier>, $p_vmenu: entier) -> entier {
   cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
   extraire_xy()
-  calculer_hover($p1, $p2, $p3, $p4, $p5)
+  trace_val($ui_tr_mx, $st_mx)
+  trace_val($ui_tr_my, $st_my)
+  trace_val($ui_tr_affl, $ui_aff_l)
+  trace_val($ui_tr_affh, $ui_aff_h)
+  calculer_hover($p_h1, $p_h2, $p_h3, $p_h4, $p_h5)
   trace($ui_tr_clic)
   trace_val($ui_tr_zone, $st_vue)   # LOG poussé : vue courante au clic
   trace_val($ui_tr_appel, $st_hover) # diagnostic : hover réel au clic (5 = plein ecran)
@@ -3332,8 +3337,8 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(902, 690, 1092, 734, $p_suivant)
   zone(348, 690, 538, 734, $p_retour)
   zone(1078, 10, 1116, 46, $p_fermer)
-  zone(986, 14, 1026, 44, $p4)
-  zone(1040, 16, 1062, 40, $p5)
+  zone(986, 14, 1026, 44, $p_min)
+  zone(1040, 16, 1062, 40, $p_max)
   # Menu des versions : SEULEMENT dans la vue OPTIONS (vue 2). Le bloc
   # $p_vmenu (emis avant le WndProc) teste les 8 lignes de version + les 2
   # fleches de defilement + DESINSTALLER ; chaque zone saute vers un bloc
@@ -3471,6 +3476,10 @@ $ui_k = dzero(8)                 # compteur de boucle
 # Marqueurs d'etape ecrits dans rose_setup.log (diagnostic du crash Windows).
 $ui_tr_clic = dstrw("TRACE clic barre")
 $ui_tr_zone = dstrw("TRACE zone test")
+$ui_tr_mx = dstrw("TRACE mx")
+$ui_tr_my = dstrw("TRACE my")
+$ui_tr_affl = dstrw("TRACE affl")
+$ui_tr_affh = dstrw("TRACE affh")
 $ui_tr_vue = dstrw("TRACE vue courante")
 $ui_tr_lignes = dstrw("TRACE lignes rendues")
 $ui_tr_lbupfin = dstrw("TRACE lbup fin")
@@ -3726,7 +3735,7 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   $pos_erase = clen(); wp_erase()
   $pos_size = clen(); wp_size()
   $pos_paint = clen(); wp_paint($ps, $rect, $txt, $hdc, $wh)
-  $pos_lbd = clen(); wp_lbdown($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_min, $p_max, $p_drag, $pz, $p_vmenu)
+  $pos_lbd = clen(); wp_lbdown($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_h4, $p_h5, $p_min, $p_max, $p_drag, $pz, $p_vmenu)
   $pos_lbu = clen(); wp_lbup($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_min, $p_max, $p_inv, $pz)
   $pos_mm = clen(); wp_mm($p_h1, $p_h2, $p_h3, $p_h4, $p_h5, $p_inv)
   $pos_hit = clen(); wp_hit()
