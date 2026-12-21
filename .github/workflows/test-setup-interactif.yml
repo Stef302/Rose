@@ -681,6 +681,17 @@ jobs:
           $plogf = Join-Path $roseDir 'ps_log.txt'
           if (Test-Path $plogf) { Write-Host "--- ps_log.txt ---"; Get-Content $plogf | ForEach-Object { Write-Host ("  pslog: " + $_) } } else { Write-Host "--- ps_log.txt ABSENT ---" }
           # Relance du setup pour tester DESINSTALLER (vue OPTIONS).
+          # L'explorateur ouvert sur %LOCALAPPDATA%\Rose a l'etape 4 garde un
+          # handle sur le dossier jardins : RemoveDirectoryW echoue alors
+          # (mesure : rose.exe et le marqueur supprimes, mais jardins reste).
+          # On ferme CETTE fenetre Explorer avant le desinstaller.
+          $explRose = @(Get-Process explorer -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*Rose*' })
+          foreach ($ex in $explRose) { [void]$ex.CloseMainWindow() }
+          Start-Sleep -Seconds 3
+          foreach ($ex in @(Get-Process explorer -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*Rose*' })) {
+            Stop-Process -Id $ex.Id -Force -ErrorAction SilentlyContinue
+          }
+          Write-Host ("fenetres Explorer sur Rose fermees : " + $explRose.Count)
           # FindWindowW est maintenant Unicode (voir Clic.cs) ; MainWindowHandle
           # sert de repli pour ne pas dependre du seul titre de fenetre.
           $p2 = Start-Process -FilePath (Join-Path (Get-Location) 'Rose-win-Setup.exe') -PassThru
@@ -705,7 +716,9 @@ jobs:
           $roseExeRestant = Test-Path (Join-Path $roseDir 'rose.exe')
           $markerRestant = Test-Path (Join-Path $roseDir 'rose_version.txt')
           $jardinsRestants = Test-Path (Join-Path $roseDir 'jardins')
-          Write-Host ("apres DESINSTALLER : rose.exe=" + $roseExeRestant + " rose_version.txt=" + $markerRestant + " jardins=" + $jardinsRestants)
+          $jardinsFichiers = @(Get-ChildItem -Path (Join-Path $roseDir 'jardins') -Force -ErrorAction SilentlyContinue)
+          Write-Host ("apres DESINSTALLER : rose.exe=" + $roseExeRestant + " rose_version.txt=" + $markerRestant + " jardins=" + $jardinsRestants + " fichiers jardins restants=" + $jardinsFichiers.Count)
+          $jardinsFichiers | Select-Object -First 5 | ForEach-Object { Write-Host ("    jardin reste : " + $_.Name) }
           if ($roseExeRestant -or $markerRestant -or $jardinsRestants) {
             throw "DESINSTALLER : elements d'installation restants (rose.exe / marqueur / jardins)"
           }
