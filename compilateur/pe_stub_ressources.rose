@@ -3222,7 +3222,7 @@ fn calculer_hover($p1: entier, $p2: entier, $p3: entier, $p4: entier,
   zone(902, 690, 1092, 734, $p2)
   zone(1078, 10, 1116, 46, $p3)
   zone(986, 14, 1026, 44, $p4)          # réduire
-  zone(1034, 10, 1070, 46, $p5)         # plein écran (zone 36x36, avant la croix 1078)
+  zone(1040, 16, 1062, 40, $p5)         # plein écran (zone 22x24, avant la croix 1078)
   retour 0
 }
 
@@ -3343,7 +3343,7 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(348, 690, 538, 734, $p_retour)
   zone(1078, 10, 1116, 46, $p_fermer)
   zone(986, 14, 1026, 44, $p_min)
-  zone(1034, 10, 1070, 46, $p_max)         # plein écran : même zone que hover (36x36)
+  zone(1040, 16, 1062, 40, $p_max)         # plein écran : même zone que hover (22x24)
   # Menu des versions : SEULEMENT dans la vue OPTIONS (vue 2). Le bloc
   # $p_vmenu (emis avant le WndProc) teste les 8 lignes de version + les 2
   # fleches de defilement + DESINSTALLER ; chaque zone saute vers un bloc
