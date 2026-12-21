@@ -708,6 +708,14 @@ jobs:
           [Clic]::CliqueClient($h2, 997, 712); Start-Sleep -Seconds 3   # OPTIONS
           [Clic]::CliqueClient($h2, 896, 567)                          # DESINSTALLER
           Start-Sleep -Seconds 8
+          # Journal du setup RELANCE : montre si le clic DESINSTALLER a bien
+          # atteint le WndProc et ce que le setup a fait apres.
+          $logRel = Join-Path $roseDir 'rose_setup.log'
+          if (Test-Path $logRel) {
+            Copy-Item -LiteralPath $logRel -Destination 'rose_setup_relaunch.log' -Force -ErrorAction SilentlyContinue
+            Write-Host "--- journal du setup relance apres DESINSTALLER ---"
+            (Get-Content -LiteralPath $logRel -Tail 25 -ErrorAction SilentlyContinue) | ForEach-Object { Write-Host ("  relog: " + $_) }
+          }
           $reste = @(Get-ChildItem -Path $roseDir -Force -ErrorAction SilentlyContinue)
           Write-Host ("apres DESINSTALLER : " + $reste.Count + " elements restants dans " + $roseDir)
           $reste | Select-Object -First 8 | ForEach-Object { Write-Host ("  reste : " + $_.Name) }
@@ -733,6 +741,7 @@ jobs:
           name: setup-test
           path: |
             rose_setup.log
+            rose_setup_relaunch.log
             setup_pid.txt
             etape1_bienvenue.png
             etape2_apres_clic1.png
