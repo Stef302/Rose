@@ -3596,6 +3596,22 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   # de kernel32. Mesuré sous Wine : « Unhandled illegal instruction » à
   # 00006FFFFFAB0E4B = kernel32+0x30E4B (deux signaux différents selon le
   # run), avec l'exe publié COMME avec un exe reconstruit depuis la source.
+  # ⚠ ORDRE : le bloc des traces (et le bloc p_log qu'il appelle) sont émis AVANT
+  # les actions qui utilisent trace_val. action_maximiser est appelé par $p_max et
+  # fait trace_val($ui_tr_zoom) pour une valeur : trace_val fait
+  # cappelvers(pos_trace[1]). Émis avant le joindre() de pos_trace, pos_trace[1]
+  # est la sentinelle 0 (pas encore joindre) : le call visait la suite au
+  # offset 0 du .text, qui se poursuit dans le bloc incr_vue -> vue 2->3 (vue
+  # INSTALLATION) : la boucle principale lançait l'installation, occupe=1 ->
+  # tous les clics ignorés (aucun TRACE au 2e clic plein ecran). Émis ICI,
+  # pos_trace[1] est le bloc de trace RÉEL et trace_val écrit vraiment le journal.
+  $p_log = clen(); emit_plog()
+  joindre($pos_trace, clen())
+  csubrsp(56)
+  cmovld(0, $ui_trace_txt); cmovst($ui_log_txt, 0)
+  clea(0, $ui_trace_zero); cmovst($ui_log_slot, 0)
+  cappelvers($p_log)
+  caddrsp(56); cret()
   $p_incr = clen(); csubrsp(56); incr_vue(); caddrsp(56); cret()
   $p_decr = clen(); csubrsp(56); decr_vue(); caddrsp(56); cret()
   $p_fer = clen(); csubrsp(56); fermer(); caddrsp(56); cret()
@@ -3617,13 +3633,6 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   # sont émis. Ils prennent leurs paramètres dans des slots .data
   # ($ui_dl_rid/$ui_dl_path/$ui_dl_url1/$ui_dl_url2).
   $p_drag = clen(); emit_pdrag()
-  $p_log = clen(); emit_plog()
-  joindre($pos_trace, clen())
-  csubrsp(56)
-  cmovld(0, $ui_trace_txt); cmovst($ui_log_txt, 0)
-  clea(0, $ui_trace_zero); cmovst($ui_log_slot, 0)
-  cappelvers($p_log)
-  caddrsp(56); cret()
   # Thread de telechargement : URLDownloadToFileW tourne dans un thread
   # separe et la fenetre RESTE VIVANTE (pompe a messages pendant l'attente).
   # Avant : appel synchrone = fenetre figee, boutons morts.
