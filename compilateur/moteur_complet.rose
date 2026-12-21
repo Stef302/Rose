@@ -21070,6 +21070,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       $i = 0
       tant_que ($i < $k et $i < 30) { g5_emit(ldroff($i, 31, g5_argoff($i, $d))); $i = $i + 1 }
       $lbl = -1
+      si ($nom == "afficher") { $lbl = $g5_RL[0] }
       si ($nom == "longueur") { $lbl = $g5_RL[3] }
       si ($nom == "ordre") { $lbl = $g5_RL[4] }
       si ($nom == "sous_chaine") { $lbl = $g5_RL[5] }
