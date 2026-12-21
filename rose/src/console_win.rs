@@ -123,8 +123,11 @@ pub fn preparer() {
         }
         unsafe extern "system" {
             fn SetConsoleTitleW(titre: *const u16) -> i32;
+            fn SetConsoleOutputCP(cp: u32) -> i32;
         }
         unsafe {
+            // UTF-8 (code page 65001) pour les accents français.
+            SetConsoleOutputCP(65001);
             // Titre de la fenêtre : « Rose 0.1.5 ».
             let titre: Vec<u16> = format!("Rose {} — console interactive", env!("CARGO_PKG_VERSION"))
                 .encode_utf16()
