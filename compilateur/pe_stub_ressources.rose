@@ -1792,6 +1792,7 @@ fn lancer_script_ps($rel: entier, $plog: entier) -> entier {
 $st_vue = dzero(8)             # vue courante 0..4
 $st_occupe = dzero(8)          # 1 pendant la copie : tout clic est ignoré
 $st_hover = dzero(8)           # 0 aucun, 1 bouton gauche, 2 bouton droit, 3 fermer
+$st_hoverclic = dzero(8)       # hover au clic avant les actions (sauvé avant reset)
 $st_pressed = dzero(8)         # bouton pressé (WM_LBUTTONDOWN) : doit être
                                # relâché sur la MÊME zone pour déclencher
 $st_mx = dzero(8)              # x de la souris (WM_LBUTTON*/WM_MOUSEMOVE)
@@ -3329,6 +3330,14 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   trace($ui_tr_clic)
   trace_val($ui_tr_zone, $st_vue)   # LOG poussé : vue courante au clic
   trace_val($ui_tr_appel, $st_hover) # diagnostic : hover réel au clic (5 = plein ecran)
+  # Sauve le hover du clic AVANT les actions : les actions (plein ecran /
+  # minimiser) remettent st_hover à 0 et le test « glisser seulement si le
+  # clic n'est PAS sur un bouton » de après était lu sur le hover écrasé -> le
+  # bloc $pdrag (WM_NCLBUTTONDOWN HTCAPTION) démarrait après un bouton
+  # (fenetre restait dans la boucle de déplacement : les clics suivants ne
+  # parvenaient plus au WndProc = aucun TRACE au 2e clic). On lit le hover du
+  # clic réel pour cette condition.
+  cmovld(0, $st_hover); cmovst($st_hoverclic, 0)
   # Actions du clic : les zones vérifient ELLES-MÊMES la position de la
   # souris (mêmes rectangles que calculer_hover). Faites à l'ENFONCEMENT :
   # c'est le seul chemin dont le matching est prouvé au journal (hover=2
@@ -3351,7 +3360,7 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   cappelvers($p_vmenu)
   cmovimm32(0, 0); cmovst($st_pressed, 0)
   # glisser seulement si le clic n'est PAS sur un bouton de la barre
-  cmovld(0, $st_hover); ccmp32(0, 0); cjnz32(5); cappelvers($pdrag)
+  cmovld(0, $st_hoverclic); ccmp32(0, 0); cjnz32(5); cappelvers($pdrag)
   invalider()
   caddrsp(120); cret()
   retour 0
