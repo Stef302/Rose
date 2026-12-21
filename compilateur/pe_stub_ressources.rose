@@ -1139,7 +1139,7 @@ $ui_r_marque = drect(52, 8, 150, 48)
 $ui_r_sous = drect(150, 12, 430, 44)
 $ui_r_pastille = drect(438, 16, 620, 40)
 $ui_r_pastille_txt = drect(438, 16, 620, 40)
-$ui_r_max = drect(1046, 23, 1056, 33)
+$ui_r_max = drect(1040, 16, 1062, 40)   # bouton 22x24, cliquable au centre (1051,28)
 $ui_r_rose_titre = drect(20, 243, 300, 283)
 $ui_r_accroche = drect(24, 291, 296, 351)
 $ui_r_etat_txt = drect(28, 753, 620, 777)
@@ -1407,11 +1407,14 @@ fn cposer($path: entier, $rid: entier, $url1: entier, $url2: entier,
   cmovimm32(0, $rid); cmovst($ui_dl_rid, 0)
   clea(1, $ui_dl_url1); clea(2, $url1); ccall(29)
   clogv($ui_dl_path, $ui_dl_rid, $plog)
-  # Version EMBARQUEE : extraire du setup. Version DISTANTE ($ui_dyn != 0) :
-  # telecharger - les ressources du setup ne correspondent pas a la version.
-  cmovld(0, $ui_dyn); ccmp32(0, 0)
-  cje32(5)
-  cjmpfwd32(5)                       # dyn != 0 : saute l'extraction (5 o)
+  # ⚠ On extrait TOUJOURS les binaires de CE setup (RCDATA 3/5/9). L'ancien
+  # code sautait l'extraction des que $ui_dyn != 0 (version choisie dans la
+  # liste) et telechargeait depuis une URL construite avec la version du
+  # manifeste, TRONQUEE a 15 caracteres : "0.1.98-fix68-ca" au lieu du tag
+  # reel "v0.1.98-fix68-candidate" -> 404 -> aucun binaire pose (mesure sur le
+  # journal de l'utilisateur : 20 tentatives, "dl debut/dl fin" mais jamais
+  # de ligne "fichier N" pour rose.exe / shell / tray, seulement jardins et
+  # icones). Le telechargement reste en REPLI si l'extraction echoue.
   cappelvers($pext)
   clea(1, $ui_dl_path); ccall(57); cmovst($ui_attr, 0)
   clogv($ui_txt_attr, $ui_attr, $plog)
@@ -3226,7 +3229,7 @@ fn calculer_hover($p1: entier, $p2: entier, $p3: entier, $p4: entier,
   zone(902, 690, 1092, 734, $p2)
   zone(1078, 10, 1116, 46, $p3)
   zone(986, 14, 1026, 44, $p4)          # réduire
-  zone(1040, 16, 1062, 40, $p5)         # plein écran
+  zone(1034, 10, 1070, 46, $p5)         # plein écran (zone 36x36, avant la croix 1078)
   retour 0
 }
 
