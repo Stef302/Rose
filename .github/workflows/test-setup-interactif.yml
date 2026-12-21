@@ -110,10 +110,11 @@ jobs:
             // (independantes de la taille de l'ecran du runner).
             public static void CliqueClient(IntPtr h, int cx, int cy) {
               SetForegroundWindow(h);
-              ShowWindow(h, 5);   // SW_RESTORE : la fenetre redevient cliquable
+              ShowWindow(h, 5);   // SW_SHOW : la fenetre redevient cliquable
               IntPtr lParam = (IntPtr)((cy << 16) | (cx & 0xFFFF));
-              SendMessageW(h, 0x0201, IntPtr.Zero, lParam);   // WM_LBUTTONDOWN
-              SendMessageW(h, 0x0202, IntPtr.Zero, lParam);   // WM_LBUTTONUP
+              IntPtr r1 = SendMessageW(h, 0x0201, IntPtr.Zero, lParam);   // WM_LBUTTONDOWN
+              IntPtr r2 = SendMessageW(h, 0x0202, IntPtr.Zero, lParam);   // WM_LBUTTONUP
+              Console.WriteLine("DIAG CliqueClient h=" + h.ToInt64() + " coords=" + cx + "," + cy + " downret=" + r1.ToInt64() + " upret=" + r2.ToInt64());
             }
             // Coordonnees CONTENU (1120x780) -> coords CLIENT du rect client courant :
             // la fenetre maximisée sur l'ecran du runner (1024x768) est etiree ; le bouton
