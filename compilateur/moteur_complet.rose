@@ -26406,6 +26406,9 @@ si ($mc_n >= 1) { $mc_cmd = argument(0) }
 # résolution de 1 s (sysfs RTC), ce compteur est donc indicatif.
 $mc_t0 = sc_horloge_secondes()
 
+# UTF-8 : configurer la console en UTF-8 avant d'afficher l'aide
+# (SetConsoleOutputCP(65001) est appelé par le runtime C0 au démarrage)
+
 si ($mc_n == 0) {
   ecrire_bytes("/dev/stderr", cli_aide())
   quitter(1)
