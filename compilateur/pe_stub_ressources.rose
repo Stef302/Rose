@@ -3999,6 +3999,14 @@ fn setup_gui() -> entier {
   clea(1, $ui_path_ico3); clea(2, $ui_ico3_rel); ccall(18)
   clea(1, $ui_path_log); clea(2, $ui_dir); ccall(29)
   clea(1, $ui_path_log); clea(2, $ui_log_rel); ccall(18)
+  # Sous-dossier JARDINS : doit aussi etre construit AU DEMARRAGE. Avant, il
+  # ne l'etait que dans installer() (lignes plus bas) : le desinstaller d'un
+  # setup RELANCE (vue OPTIONS, installer() jamais appele) gardait
+  # $ui_path_jardins vide et appelait DeleteFileW sur "\\ascii_exact.rose"
+  # au lieu de "<install>\jardins\ascii_exact.rose" -> les 24 jardins
+  # restaient sur disque (mesure reelle sur runner Windows).
+  clea(1, $ui_path_jardins); clea(2, $ui_dir); ccall(29)
+  clea(1, $ui_path_jardins); clea(2, $ui_jardins_rel); ccall(18)
   # ── Manifeste des versions (RCDATA 12) + version embarquée (RCDATA 11) ──
   # Défauts sûrs AVANT tout chargement : liste vide et pointeurs valides.
   # Pointeur sûr par défaut : un tampon de zéros (une fiche vide ne fait
