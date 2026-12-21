@@ -3144,40 +3144,31 @@ fn action_minimiser() -> entier {
 # Plein écran : bascule maximiser (SW_MAXIMIZE=3) / restaurer. La restauration
 # passe par MoveWindow(40,40,1120,780) : SW_RESTORE ne ramène pas la fenêtre à
 # sa taille d'origine sous Wine (mesuré), MoveWindow est déterministe.
+# ⚠ CORRECTION fix79 : une seule bascule propre. L'ancien code faisait une
+# passe 1 inconditionnelle (SW_RESTORE + MoveWindow) puis testait IsZoomed,
+# ce qui plantait le setup (trace_val appelait pos_trace[1] avant qu'il soit
+# émis). Maintenant : lire IsZoomed d'abord, puis soit SW_MAXIMIZE soit
+# SW_RESTORE + MoveWindow centré.
 fn action_maximiser() -> entier {
   $sd = drydebut()
-  $m1 = mdebut()
+  origine()
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(70); cmovst($ui_zoomed, 0)  # IsZoomed(hwnd)
+  trace_val($ui_tr_zoom, $ui_zoomed)   # diagnostic journal (valeur IsZoomed au clic)
+  cmovld(0, $ui_zoomed); ccmp32(0, 0)
+  cjz32(12)                                    # non zoome : aller a maximiser
+  # Zoome : restaurer avec MoveWindow (SW_RESTORE seul ne marche pas sous Wine)
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 9); ccall(8)   # SW_RESTORE
   clea(1, $ui_hwnd); cldmem(1, 1, 0)
   cmovimm32(2, 40); cmovimm32r(8, 40); cmovimm32r(9, 1120)
   cmovstk32(32, 780); cmovstk32(40, 1); ccall(73)   # MoveWindow
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)  # InvalidateRect
   cmovimm32(0, 0); cmovst($st_hover, 0)
-  $lr = mfin($m1)
-  $m2 = mdebut()
+  cjmpfwd32(10)
+  # Non zoome : maximiser
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 3); ccall(8)   # SW_MAXIMIZE
-  # Repaint : SW_MAXIMIZE seul ne demande PAS de WM_PAINT (le bouton
-  # plein ecran restait visuellement bugge, sans repaint). Invalider puis
-  # UpdateWindow comme le chemin restaurer et comme la vue normale.
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)  # InvalidateRect
   clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(9)                     # UpdateWindow
-  $lm = mfin($m2)
   dryfin($sd)
-  origine()
-  clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(70); cmovst($ui_zoomed, 0)  # IsZoomed(hwnd)
-  trace_val($ui_tr_zoom, $ui_zoomed)   # diagnostic journal (valeur IsZoomed au clic)
-  cmovld(0, $ui_zoomed); ccmp32(0, 0)
-  cjz32($lr + 5)                                    # non zoome : aller a maximiser
-  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 9); ccall(8)
-  clea(1, $ui_hwnd); cldmem(1, 1, 0)
-  cmovimm32(2, 40); cmovimm32r(8, 40); cmovimm32r(9, 1120)
-  cmovstk32(32, 780); cmovstk32(40, 1); ccall(73)
-  clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)
-  cmovimm32(0, 0); cmovst($st_hover, 0)
-  cjmpfwd32($lm)
-  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 3); ccall(8)   # SW_MAXIMIZE
-  clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)  # InvalidateRect
-  clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(9)                     # UpdateWindow
   retour 0
 }
 fn lancer_rose() -> entier {
@@ -3350,7 +3341,7 @@ fn wp_lbdown($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   zone(348, 690, 538, 734, $p_retour)
   zone(1078, 10, 1116, 46, $p_fermer)
   zone(986, 14, 1026, 44, $p_min)
-  zone(1040, 16, 1062, 40, $p_max)
+  zone(1034, 10, 1070, 46, $p_max)         # plein écran : même zone que hover (36x36)
   # Menu des versions : SEULEMENT dans la vue OPTIONS (vue 2). Le bloc
   # $p_vmenu (emis avant le WndProc) teste les 8 lignes de version + les 2
   # fleches de defilement + DESINSTALLER ; chaque zone saute vers un bloc
