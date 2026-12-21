@@ -882,7 +882,7 @@ fn rose_shell_win() -> entier {
   cmovrr(3, 0)                   # RBX = source
   clea(7, $cmdbuf)               # RDI = destination
   clea(6, $litprefix)            # RSI = préfixe
-  cmovimm32(1, 17)               # 16 caractères + NUL
+  cmovimm32(1, 16)               # 16 caractères sans NUL : l'espace + arguments suivent
   $copie_prefixe = clen()
   c8(102); c8(139); c8(6)        # mov ax, [rsi]
   c8(102); c8(137); c8(7)        # mov [rdi], ax
