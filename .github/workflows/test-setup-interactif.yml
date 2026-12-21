@@ -121,10 +121,11 @@ jobs:
             // (1040..1062),(16..40) du nominal. Le clic nominal 1051,28 y miss le bouton.
             public static void CliqueButtonScaled(IntPtr h, int cxContent, int cyContent) {
               var rc = new RECT();
-              GetClientRect(h, out rc);
+              bool ok = GetClientRect(h, out rc);
               int w = rc.R - rc.L; int hh = rc.B - rc.T;
               int cx = w > 0 ? (cxContent * w) / 1120 : cxContent;
               int cy = hh > 0 ? (cyContent * hh) / 780 : cyContent;
+              Console.WriteLine("DIAG CliqueButtonScaled ok=" + ok + " client " + w + "x" + hh + " -> click client " + cx + "," + cy + " (content " + cxContent + "," + cyContent + ")");
               CliqueClient(h, cx, cy);
             }
             public static IntPtr FenetreRose() {
@@ -280,6 +281,11 @@ jobs:
           [void][Clic]::GetWindowRect($h, [ref]$r)
           $w1 = $r.R - $r.L; $h1 = $r.B - $r.T
           Write-Host ("apres clic plein ecran : fenetre " + $w1 + "x" + $h1)
+          $rc3 = New-Object Clic+RECT
+          [void][Clic]::GetClientRect($h, [ref]$rc3)
+          Write-Host ("DIAG rect client apres max : " + ($rc3.R - $rc3.L) + "x" + ($rc3.B - $rc3.T))
+          Write-Host ("DIAG FenetreRose=" + [Clic]::FenetreRose().ToInt64() + " h=" + $h.ToInt64())
+          @(Get-Process -Name Rose-win-Setup -ErrorAction SilentlyContinue) | ForEach-Object { try { $_.Refresh(); Write-Host ("DIAG proc " + $_.Id + " title=[" + $_.MainWindowTitle + "] handle=" + $_.MainWindowHandle) } catch {} }
           # ⚠ Le runner Windows a un ecran 1024x768, plus petit que la fenetre
           # normale 1120x780 : une fenetre MAXIMISEE sur cet ecran devient
           # 1024x768 (w diminue !). Le critere de comparaison w1<=1120 est donc
