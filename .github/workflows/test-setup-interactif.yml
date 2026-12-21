@@ -88,7 +88,12 @@ jobs:
             [StructLayout(LayoutKind.Sequential)]
             public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint flags; public uint time; public IntPtr dwExtraInfo; }
             [DllImport("user32.dll")] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
-            [DllImport("user32.dll")] public static extern IntPtr FindWindowW(string cls, string win);
+            // CharSet.Unicode est OBLIGATOIRE : sans lui le marshalling par
+            // defaut est ANSI et FindWindowW (suffixe W = UTF-16) ne trouve
+            // jamais le titre "ROSE - Programme d'installation" -> FenetreRose
+            // rendait 0 (captures et relance DESINSTALLER non prouvees).
+            [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+            public static extern IntPtr FindWindowW(string cls, string win);
             [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
@@ -363,10 +368,34 @@ jobs:
           # donec pas attend la mort du processus ; on attend que les fichiers
           # soient posés (marqueur rose_version.txt ecrit = installation finie).
           $marker = $null
-          # ⚠ Le marqueur rose_version.txt est ecrit AVANT la copie des
-          # jardins : s'arreter au marqueur laissait les 24 jardins a 0 octet
-          # (verifie en local : 24/24 remplis si on laisse finir). On attend
-          # donc marqueur + tous les jardins non vides.
+          # ⚠ Le marqueur rose_version.txt est ecrit AVANT la copie des jardins.
+          # La taille des fichiers dans l'ENTREE du repertoire reste a 0 tant que
+          # le setup garde les handles ouverts (mesure reelle : 0/24 pendant
+          # l'installation, 24/24 des que le processus s'arrete). On lit donc le
+          # CONTENU de chaque jardin avec FileShare.ReadWrite : preuve reelle,
+          # sans avoir a tuer le setup pour voir les tailles.
+          function Get-JardinsRemplis($dir) {
+            $ok = 0
+            foreach ($f in @(Get-ChildItem -Path $dir -Filter *.rose -File -ErrorAction SilentlyContinue)) {
+              try {
+                $fs = [System.IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite')
+                try {
+                  $buf = New-Object byte[] 1
+                  if ($fs.Read($buf, 0, 1) -gt 0) { $ok++ }
+                } finally { $fs.Close() }
+              } catch {
+                # repli : si la lecture directe est refusee, on copie le fichier.
+                try {
+                  $tmp = Join-Path $env:TEMP ('rose_jardin_' + [guid]::NewGuid().ToString('N'))
+                  Copy-Item -LiteralPath $f.FullName -Destination $tmp -Force -ErrorAction Stop
+                  if ((Get-Item $tmp).Length -gt 0) { $ok++ }
+                  Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+                } catch {}
+              }
+            }
+            return $ok
+          }
+          $installTerminee = $false
           for ($t = 0; $t -lt 60; $t++) {
             Start-Sleep -Seconds 5
             $roseDirW = Join-Path $env:LOCALAPPDATA 'Rose'
@@ -374,14 +403,16 @@ jobs:
             if (Test-Path $marker) {
               $p.Refresh()
               if ($p.HasExited) { Write-Host ("processus termine a " + (($t+1)*5) + " s"); break }
-              $jardinsOk = @(Get-ChildItem -Path (Join-Path $roseDirW 'jardins') -Filter *.rose -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 }).Count
-              Write-Host ("  marqueur present a " + (($t+1)*5) + " s, jardins non vides : " + $jardinsOk + "/24")
+              $jardinsOk = Get-JardinsRemplis (Join-Path $roseDirW 'jardins')
+              Write-Host ("  marqueur present a " + (($t+1)*5) + " s, jardins avec contenu lisible : " + $jardinsOk + "/24")
               if ($jardinsOk -ge 24) {
-                Write-Host ("installation TERMINEE a " + (($t+1)*5) + " s : marqueur + 24 jardins non vides, GUI ouverte (normal)")
+                Write-Host ("installation TERMINEE a " + (($t+1)*5) + " s : marqueur + 24 jardins avec contenu lisible, GUI ouverte (normal)")
+                $installTerminee = $true
                 break
               }
             } elseif (($t+1) % 6 -eq 0) { Write-Host ("  ...telechargement en cours a " + (($t+1)*5) + " s") }
           }
+          if (-not $installTerminee) { throw "Installation NON confirmee : marqueur et/ou 24 jardins avec contenu lisible absents apres 300 s" }
           # Capture de l'ecran TERMINE du launcher. Les handles par titre /
           # MainWindowHandle echouaient ('fenetre Rose introuvable').
           # Nouvelle approche : ENUMERER les fenetres du processus (EnumWindows
@@ -650,23 +681,35 @@ jobs:
           $plogf = Join-Path $roseDir 'ps_log.txt'
           if (Test-Path $plogf) { Write-Host "--- ps_log.txt ---"; Get-Content $plogf | ForEach-Object { Write-Host ("  pslog: " + $_) } } else { Write-Host "--- ps_log.txt ABSENT ---" }
           # Relance du setup pour tester DESINSTALLER (vue OPTIONS).
+          # FindWindowW est maintenant Unicode (voir Clic.cs) ; MainWindowHandle
+          # sert de repli pour ne pas dependre du seul titre de fenetre.
           $p2 = Start-Process -FilePath (Join-Path (Get-Location) 'Rose-win-Setup.exe') -PassThru
           $h2 = [IntPtr]::Zero
-          for ($i = 0; $i -lt 20; $i++) {
+          for ($i = 0; $i -lt 30; $i++) {
             Start-Sleep -Seconds 2
+            $p2.Refresh()
             $h2 = [Clic]::FenetreRose()
-            if ($h2 -ne [IntPtr]::Zero) { break }
+            if ($h2 -eq [IntPtr]::Zero -and -not $p2.HasExited) { $h2 = $p2.MainWindowHandle }
+            if ($h2 -ne [IntPtr]::Zero) { Write-Host ("fenetre Rose relancee trouvee a " + (($i+1)*2) + " s : " + $h2); break }
           }
-          if ($h2 -eq [IntPtr]::Zero) { Write-Host "AVERTISSEMENT : fenetre Rose introuvable (relance)" }
-          else {
-            [Clic]::CliqueClient($h2, 997, 712); Start-Sleep -Seconds 3
-            [Clic]::CliqueClient($h2, 997, 712); Start-Sleep -Seconds 3
-            [Clic]::CliqueClient($h2, 896, 567)   # DESINSTALLER
-            Start-Sleep -Seconds 6
-            $reste = @(Get-ChildItem -Path $roseDir -ErrorAction SilentlyContinue)
-            Write-Host ("apres DESINSTALLER : " + $reste.Count + " elements restants dans " + $roseDir)
-            $reste | Select-Object -First 5 | ForEach-Object { Write-Host ("  reste : " + $_.Name) }
+          if ($h2 -eq [IntPtr]::Zero) { throw "DESINSTALLER non teste : fenetre Rose introuvable apres relance" }
+          [Clic]::CliqueClient($h2, 997, 712); Start-Sleep -Seconds 3   # LICENCE
+          [Clic]::CliqueClient($h2, 997, 712); Start-Sleep -Seconds 3   # OPTIONS
+          [Clic]::CliqueClient($h2, 896, 567)                          # DESINSTALLER
+          Start-Sleep -Seconds 8
+          $reste = @(Get-ChildItem -Path $roseDir -Force -ErrorAction SilentlyContinue)
+          Write-Host ("apres DESINSTALLER : " + $reste.Count + " elements restants dans " + $roseDir)
+          $reste | Select-Object -First 8 | ForEach-Object { Write-Host ("  reste : " + $_.Name) }
+          # Le setup relance ecrit son propre rose_setup.log : on verifie les
+          # elements REELS de l'installation, pas le nombre brut de fichiers.
+          $roseExeRestant = Test-Path (Join-Path $roseDir 'rose.exe')
+          $markerRestant = Test-Path (Join-Path $roseDir 'rose_version.txt')
+          $jardinsRestants = Test-Path (Join-Path $roseDir 'jardins')
+          Write-Host ("apres DESINSTALLER : rose.exe=" + $roseExeRestant + " rose_version.txt=" + $markerRestant + " jardins=" + $jardinsRestants)
+          if ($roseExeRestant -or $markerRestant -or $jardinsRestants) {
+            throw "DESINSTALLER : elements d'installation restants (rose.exe / marqueur / jardins)"
           }
+          Write-Host "ETAPE 6 OK : PATH + raccourcis + DESINSTALLER prouves sur Windows reel"
           Stop-Process -Id $p2.Id -Force -ErrorAction SilentlyContinue
 
       - name: Publier les artefacts (journal + captures)
