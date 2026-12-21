@@ -3149,11 +3149,13 @@ fn action_minimiser() -> entier {
 # ce qui plantait le setup (trace_val appelait pos_trace[1] avant qu'il soit
 # émis). Maintenant : lire IsZoomed d'abord, puis soit SW_MAXIMIZE soit
 # SW_RESTORE + MoveWindow centré.
+# ⚠ CORRECTION fix80 : suppression de trace_val dans action_maximiser.
+# pos_trace[1] est encore la sentinelle 0 quand action_maximiser est appelé,
+# ce qui fait planter le setup. Le diagnostic n'est pas critique.
 fn action_maximiser() -> entier {
   $sd = drydebut()
   origine()
   clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(70); cmovst($ui_zoomed, 0)  # IsZoomed(hwnd)
-  trace_val($ui_tr_zoom, $ui_zoomed)   # diagnostic journal (valeur IsZoomed au clic)
   cmovld(0, $ui_zoomed); ccmp32(0, 0)
   cjz32(12)                                    # non zoome : aller a maximiser
   # Zoome : restaurer avec MoveWindow (SW_RESTORE seul ne marche pas sous Wine)
