@@ -126,7 +126,7 @@ fn x_ent($s: chaine) -> entier {
   $n = longueur($t)
   si ($n == 0) { retour 0 }
   $neg = 0
-+  $pref = 0
+  $pref = 0
   $i = 0
   # Le dump RIR echappe un signe '-' initial en le doublant : --777777777
   #designe -777777777. Sans ce traitement, x_ent renvoie 0 et toute la
