@@ -2036,7 +2036,7 @@ fn graphe_cycle($nom: chaine, $edges: liste<chaine>, $visites: liste<chaine>, $p
                 } sinon {
                   >> "    " + $dname + " = rose_nb_chiffres(" + operand($argn, $flagpees) + ");"
                 }
-              } sinon si ($fname == "hasard") {
+              } sinon si ($fname == "hasard" ou $fname == "hasard_systeme") {
                 >> "    " + $dname + " = rose_hasard(" + operand($rtoks[3], $flagpees) + ");"
               } sinon si ($fname == "abs") {
                 $arga = $rtoks[3]

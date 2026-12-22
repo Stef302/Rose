@@ -2774,6 +2774,8 @@ fn lsrc_std_sig($nom: chaine) -> chaine {
   si ($nom == "fraction") { retour "rationnel|entier,entier" }
   si ($nom == "graine") { retour "vide|entier" }
   si ($nom == "hasard") { retour "entier|entier" }
+  si ($nom == "hasard_systeme") { retour "entier|entier" }
+  si ($nom == "graine_systeme") { retour "vide|entier" }
   # CORR4 — alias de `hasard` exposé par front.rs:786 (voir `type` plus haut).
   si ($nom == "prng") { retour "entier|entier" }
   si ($nom == "tampon") { retour "tampon|entier" }
@@ -7907,7 +7909,8 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
         ou $name == "ecrire_binaire" ou $name == "lire_octets") {
       $chemin = ""
       si ($rev_nb >= 1) { $chemin = vpay($a[1]) }
-      $inv_preuve = (sous_chaine($chemin, 0, 23) == "/tmp/opencode/rev_etat_")
+      $rev_pfx = dossier_temp() + "/rev_etat_"
+      $inv_preuve = (sous_chaine($chemin, 0, longueur($rev_pfx)) == $rev_pfx)
       si (sous_chaine($chemin, 0, 5) != "/dev/" et non rev_est_suivi($chemin, $rev_fichiers)
           et non $inv_preuve) {
         rev_refuser("I/O externe non suivie : " + $name + "(\"" + $chemin + "\") — déclarez rev_suivre(\"" + $chemin + "\")"); retour "v:"
@@ -8262,7 +8265,7 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
     retour vs(argument($ix))
   }
   si ($name == "nb_arguments") { retour vi(chaine(nb_arguments() - 1)) }
-  si ($name == "graine") { si ($n >= 1) { graine(entier(val_str($a[1]))) }; retour "v:" }
+  si ($name == "graine" ou $name == "graine_systeme") { si ($n >= 1) { graine(entier(val_str($a[1]))) }; retour "v:" }
   si ($name == "hasard" ou $name == "prng" ou $name == "hasard_systeme") { si ($n < 1) { retour vi("0") }; retour vi(chaine(hasard(entier(val_str($a[1]))))) }
   si ($name == "quitter") { si ($n >= 1) { quitter(entier(val_str($a[1]))) }; retour "v:" }
   si ($name == "afficher_erreur") { si ($n >= 1) { afficher_erreur(vpay($a[1])) }; retour "v:" }
@@ -21119,8 +21122,8 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       si ($nom == "min") { $lbl = $g5_RL[33] }
       si ($nom == "max") { $lbl = $g5_RL[34] }
       si ($nom == "type") { $lbl = $g5_RL[35] }
-      si ($nom == "hasard" ou $nom == "prng") { $lbl = $g5_RL[37] }
-      si ($nom == "graine") { $lbl = $g5_RL[38] }
+      si ($nom == "hasard" ou $nom == "prng" ou $nom == "hasard_systeme") { $lbl = $g5_RL[37] }
+      si ($nom == "graine" ou $nom == "graine_systeme") { $lbl = $g5_RL[38] }
       # SH12 : inserer et supprimer sont de vraies routines de table
       # (cles ET valeurs) ; plus de repli sur joindre pour inserer.
       si ($nom == "table") { $lbl = $g5_RL[16] }
@@ -23109,7 +23112,7 @@ fn js_compiler($rir: chaine) -> chaine {
 fn js_run($rir: chaine) -> entier {
   $elf = js_compiler($rir)
   si (longueur($elf) < 4 ou sous_chaine($elf, 0, 3) != "OK|") { retour 0 }
-  $chemin = "/tmp/rose_jit_self.elf"
+  $chemin = dossier_temp() + "/rose_jit_self.elf"
   ecrire_bytes($chemin, sous_chaine($elf, 3, longueur($elf)))
   chmod($chemin, 493)
   execve($chemin)
@@ -23227,18 +23230,24 @@ fn mc_hashes($src: chaine) -> chaine {
   }
   retour chaine($h1) + "-" + chaine($h2) + "-" + chaine($n)
 }
+# dossier_temp() : dossier réel des caches/JIT/AOT. Les moteurs Linux rendent
+# /tmp/opencode ; sur PE Windows le corps est REMPLACÉ par l'émetteur PE pour
+# appeler GetTempPathA et rendre %TEMP% sans séparateur final (Windows n'a pas
+# de dossier /tmp/opencode et ecrire_bytes y échouait pour tout programme lancé).
+fn dossier_temp() -> chaine { retour "/tmp/opencode" }
+
 fn mc_cache_chemin($src: chaine) -> chaine {
   # L4 : détecter un import RÉEL (scanner qui ignore commentaires et chaînes).
   # Avant, le mot « importer » dans un simple commentaire désactivait le cache.
   $r = lsrc_ls_import_suivant($src, 0)
   si (entier(lsrc_ls_champ($r, 0)) >= 0) { retour "" }
-  retour "/tmp/opencode/rircache_v2front2_" + mc_hashes($src) + ".rir"
+  retour dossier_temp() + "/rircache_v2front2_" + mc_hashes($src) + ".rir"
 }
 
 fn mc_cache_chemin_sh($src: chaine, $sh: chaine) -> chaine {
   $r = lsrc_ls_import_suivant($src, 0)
   si (entier(lsrc_ls_champ($r, 0)) >= 0) { retour "" }
-  retour "/tmp/opencode/rircache_v2front2_" + $sh + ".rir"
+  retour dossier_temp() + "/rircache_v2front2_" + $sh + ".rir"
 }
 
 # ── Cache de résultat : critère de déterminisme ─────────────────────────
@@ -26648,7 +26657,7 @@ si ($mc_cmd == "update" ou $mc_cmd == "install") {
     quitter(4)
   }
   $mc_rac = c0_valeur($mc_n, "--racine")
-  si (longueur($mc_rac) == 0) { $mc_rac = "/tmp/opencode" }
+  si (longueur($mc_rac) == 0) { $mc_rac = dossier_temp() }
   $mc_base = mc_base($mc_pkg)
   $mc_cible = $mc_rac + "/" + $mc_base
   ecrire_bytes($mc_cible, c0_octets_bruts($mc_oct))
@@ -26922,7 +26931,7 @@ si ($mc_cmd == "debug-lenteur" ou $mc_cmd == "lenteur") {
     }
     $db_i = $db_i + 1
   }
-  $db_tmp = "/tmp/opencode/rose-debug-lenteur.rose"
+  $db_tmp = dossier_temp() + "/rose-debug-lenteur.rose"
   ecrire_bytes($db_tmp, "afficher(\"bonjour\")\n")
   $db_depart = sc_horloge_secondes() - $mc_t0
   $db_t = sc_horloge_secondes()
@@ -29777,7 +29786,7 @@ tant_que ($mc_ak < $mc_n) {
   }
   $mc_ak = $mc_ak + 1
 }
-$mc_tpath = "/tmp/opencode/trace_v3_" + $mc_sh + "-" + $mc_argsig + ".txt"
+$mc_tpath = dossier_temp() + "/trace_v3_" + $mc_sh + "-" + $mc_argsig + ".txt"
 $mc_mpath = $mc_tpath + ".meta"
 $mc_trace = ""
 si ($rev_actif == 0) { $mc_trace = lire_texte($mc_tpath) }
@@ -29790,7 +29799,7 @@ si (longueur($mc_trace) > 0) {
     quitter(0)
   }
 }
-$mc_sfc = "/tmp/opencode/srcfold_v1_" + $mc_sh + ".txt"
+$mc_sfc = dossier_temp() + "/srcfold_v1_" + $mc_sh + ".txt"
 $mc_cached = ""
 si ($rev_actif == 0) { $mc_cached = lire_texte($mc_sfc) }
 si (longueur($mc_cached) > 0) {
@@ -29799,7 +29808,7 @@ si (longueur($mc_cached) > 0) {
 }
 # NOUVEAU : repli persistant des comparaisons (clé de cache dédiée). Écrit
 # une seule fois à la création du cache RIR ; aucun coût au lancement.
-$mc_cfp = "/tmp/opencode/constfold_v2_" + $mc_sh + ".txt"
+$mc_cfp = dossier_temp() + "/constfold_v2_" + $mc_sh + ".txt"
 $mc_cached = ""
 si ($rev_actif == 0) { $mc_cached = lire_texte($mc_cfp) }
 si (longueur($mc_cached) > 0) {
@@ -29841,12 +29850,12 @@ si (longueur($mc_cached) > 4 et sous_chaine($mc_cached, 0, 4) == "rir\n") {
 # execve ne revient qu'en cas d'échec : on retombe alors sur l'interprété.
 si ($rev_actif == 0 et $mc_cmd != "interprete" et mc_aot_auto_possible($mc_rir) == 1) {
   $mc_aot_cle = mc_hashes($mc_rir)
-  $mc_aot_elf_p = "/tmp/opencode/aotelf_v1_" + $mc_aot_cle + ".elf"
+  $mc_aot_elf_p = dossier_temp() + "/aotelf_v1_" + $mc_aot_cle + ".elf"
   $mc_aot_ok = 0
   si (lire_texte($mc_aot_elf_p + ".ok") == "ok") { $mc_aot_ok = 1 }
   sinon {
     $g5_run_aot = 1
-    $g5_aot_script = "/tmp/opencode/aotbail_v1_" + $mc_aot_cle + ".sh"
+    $g5_aot_script = dossier_temp() + "/aotbail_v1_" + $mc_aot_cle + ".sh"
     $mc_aot_elf = ea_rir_vers_elf($mc_rir)
     $g5_run_aot = 0
     si (longueur($mc_aot_elf) > 4 et sous_chaine($mc_aot_elf, 0, 3) == "OK|") {
@@ -29857,13 +29866,13 @@ si ($rev_actif == 0 et $mc_cmd != "interprete" et mc_aot_auto_possible($mc_rir) 
     }
   }
   si ($mc_aot_ok == 1) {
-    $mc_aot_bail = "/tmp/opencode/aotbail_v1_" + $mc_aot_cle + ".sh"
+    $mc_aot_bail = dossier_temp() + "/aotbail_v1_" + $mc_aot_cle + ".sh"
     # Chemin du moteur pour le script de repli : argv[0] quand le runtime le
     # donne ; sinon (bootstrap : C0 ne connaît pas encore la routine) on copie
     # le moteur depuis /proc/self/exe, lisible sans argv[0].
     $mc_aot_eng = mc_argv0()
     si (longueur($mc_aot_eng) == 0) {
-      $mc_aot_eng = "/tmp/opencode/aotmoteur_v1.elf"
+      $mc_aot_eng = dossier_temp() + "/aotmoteur_v1.elf"
       # Marqueur de 2 octets : vérifier par le contenu du binaire coûterait
       # la lecture de 5 Mio à CHAQUE lancement.
       si (lire_texte($mc_aot_eng + ".ok") != "ok") {
@@ -29915,7 +29924,7 @@ parse_rir($mc_rir)
 # ── RÉVERSIBILITÉ : empreinte de preuve + fichiers suivis + refus ───────
 si ($rev_actif == 1) {
   $rev_principal_fi = find_fn("$principal")
-  $rev_base = "/tmp/opencode/rev_etat_" + mc_hashes($mc_src_txt)
+  $rev_base = dossier_temp() + "/rev_etat_" + mc_hashes($mc_src_txt)
   # Extraction statique des rev_suivre("chemin") : la primitive ne peut pas
   # écrire un global depuis un appel de fonction dans le moteur G5.
   $rev_fichiers = rev_extraire_chaines($mc_src_txt, "rev_suivre(\"")

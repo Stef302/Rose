@@ -1650,6 +1650,8 @@ fn std_sig($nom: chaine) -> chaine {
   si ($nom == "fraction") { retour "rationnel|entier,entier" }
   si ($nom == "graine") { retour "vide|entier" }
   si ($nom == "hasard") { retour "entier|entier" }
+  si ($nom == "hasard_systeme") { retour "entier|entier" }
+  si ($nom == "graine_systeme") { retour "vide|entier" }
   si ($nom == "tampon") { retour "tampon|entier" }
   si ($nom == "octets") { retour "tampon|chaine" }
   si ($nom == "tampon_case") { retour "entier|tampon,entier" }
@@ -5136,7 +5138,7 @@ si (longueur($err) > 1) {
                 } sinon {
                   >> "    " + $dname + " = " + operand($argn, $flagpees) + ".to_string().len() as i64;"
                 }
-              } sinon si ($fname == "hasard") {
+              } sinon si ($fname == "hasard" ou $fname == "hasard_systeme") {
                 >> "    " + $dname + " = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64 % " + operand($rtoks[3], $flagpees) + ") + 1;"
               } sinon si ($fname == "abs") {
                 $arga = $rtoks[3]

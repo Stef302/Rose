@@ -1220,7 +1220,7 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
     retour vs(argument($ix))
   }
   si ($name == "nb_arguments") { retour vi(chaine(nb_arguments() - 1)) }
-  si ($name == "graine") { si ($n >= 1) { graine(entier(val_str($a[1]))) }; retour "v:" }
+  si ($name == "graine" ou $name == "graine_systeme") { si ($n >= 1) { graine(entier(val_str($a[1]))) }; retour "v:" }
   si ($name == "hasard" ou $name == "prng" ou $name == "hasard_systeme") { si ($n < 1) { retour vi("0") }; retour vi(chaine(hasard(entier(val_str($a[1]))))) }
   si ($name == "quitter") { si ($n >= 1) { quitter(entier(val_str($a[1]))) }; retour "v:" }
   si ($name == "afficher_erreur") { si ($n >= 1) { afficher_erreur(vpay($a[1])) }; retour "v:" }
