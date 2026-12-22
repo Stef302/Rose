@@ -127,7 +127,11 @@ fn x_ent($s: chaine) -> entier {
   si ($n == 0) { retour 0 }
   $neg = 0
   $i = 0
-  si (sous_chaine($t, 0, 1) == "-") { $neg = 1; $i = 1 }
+  # Le dump RIR echappe un signe '-' initial en le doublant : --777777777
+  #designe -777777777. Sans ce traitement, x_ent renvoie 0 et toute la
+  #mecanique de sentinel an_si/an_ni s'effondre sous PE.
+  si (sous_chaine($t, 0, 2) == "--") { $neg = 1; $i = 2
+  } sinon si (sous_chaine($t, 0, 1) == "-") { $neg = 1; $i = 1 }
   $ok = 1
   tant_que ($i < $n) {
     $c = sous_chaine($t, $i, $i + 1)
@@ -136,7 +140,7 @@ fn x_ent($s: chaine) -> entier {
   }
   si ($ok == 0) { retour 0 }
   $deb = 0
-  si ($neg == 1) { $deb = 1 }
+  si ($neg == 1) { $deb = $i }
   $v = entier(sous_chaine($t, $deb, $n))
   si ($neg == 1) { retour -$v }
   retour $v

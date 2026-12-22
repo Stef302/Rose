@@ -27076,14 +27076,18 @@ fn bu_operation(nom: chaine, args: liste<entier>) -> entier {
   retour longueur($cn_ops_idx) - 1
 }
 
-# Entier -> $nb octets little-endian, mod 2^64 (valeur Rose exacte).
+# Entier -> $nb octets little-endian, complement a 2 sur 64 bits.
+# Pas de litteral 2^64 : sous l'emetteur PE x64 (entiers etiquetes 64 bits),
+# 8 * 2^64 deborde et devient 0, provoquant un `% 0` (division par zero).
+# Le calcul octet par octet fonctionne pour tout entier, positif ou negatif.
 fn cn_le($v: entier, $nb: entier, $r: liste<entier>) -> entier {
-  $x = $v % 18446744073709551616
-  si ($x < 0) { $x = $x + 18446744073709551616 }
+  $x = $v
   $k = 0
   tant_que ($k < $nb) {
-    joindre($r, $x % 256)
-    $x = partie_entiere($x / 256)
+    $o = $x % 256
+    si ($o < 0) { $o = $o + 256 }
+    joindre($r, $o)
+    $x = partie_entiere(($x - $o) / 256)
     $k = $k + 1
   }
   retour longueur($r) - 1
@@ -27646,7 +27650,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27696,7 +27700,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27746,7 +27750,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27796,7 +27800,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27846,7 +27850,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27896,7 +27900,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27946,7 +27950,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27996,7 +28000,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28046,7 +28050,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28096,7 +28100,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28146,7 +28150,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28196,7 +28200,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28246,7 +28250,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28296,7 +28300,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28346,7 +28350,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
