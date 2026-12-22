@@ -2208,8 +2208,8 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       si ($nom == "min") { $lbl = $g5_minl }
       si ($nom == "max") { $lbl = $g5_maxl }
       si ($nom == "type") { $lbl = $g5_typel }
-      si ($nom == "hasard" ou $nom == "prng") { $lbl = $g5_hasardl }
-      si ($nom == "graine") { $lbl = $g5_grainel }
+      si ($nom == "hasard" ou $nom == "prng" ou $nom == "hasard_systeme") { $lbl = $g5_hasardl }
+      si ($nom == "graine" ou $nom == "graine_systeme") { $lbl = $g5_grainel }
       # SH12 : inserer et supprimer sont de vraies routines de table
       # (cles ET valeurs) ; plus de repli sur joindre pour inserer.
       si ($nom == "table") { $lbl = $g5_tablel }

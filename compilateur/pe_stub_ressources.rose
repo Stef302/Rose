@@ -3153,11 +3153,14 @@ fn action_minimiser() -> entier {
 # pos_trace[1] est encore la sentinelle 0 quand action_maximiser est appelé,
 # ce qui fait planter le setup. Le diagnostic n'est pas critique.
 fn action_maximiser() -> entier {
-  $sd = drydebut()
+  # ⚠ fix86 : cette fonction était encore entre drydebut/dryfin : tout son corps
+  # était compté dans la sonde et JAMAIS émis dans le .text réel. Le bloc
+  # $p_max appelait une fonction qui ne faisait aucun appel Win32. On mesure les
+  # deux branches en mode comptage (mc_debut/mc_fin), puis on émet réellement.
   origine()
   clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(70); cmovst($ui_zoomed, 0)  # IsZoomed(hwnd)
-  cmovld(0, $ui_zoomed); ccmp32(0, 0)
-  cjz32(12)                                    # non zoome : aller a maximiser
+  $sd = isdry()
+  $p = mc_debut()
   # Zoome : restaurer avec MoveWindow (SW_RESTORE seul ne marche pas sous Wine)
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 9); ccall(8)   # SW_RESTORE
   clea(1, $ui_hwnd); cldmem(1, 1, 0)
@@ -3165,12 +3168,28 @@ fn action_maximiser() -> entier {
   cmovstk32(32, 780); cmovstk32(40, 1); ccall(73)   # MoveWindow
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)  # InvalidateRect
   cmovimm32(0, 0); cmovst($st_hover, 0)
-  cjmpfwd32(10)
+  $lr = mc_fin($p, $sd)
+  $p = mc_debut()
   # Non zoome : maximiser
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 3); ccall(8)   # SW_MAXIMIZE
   clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)  # InvalidateRect
   clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(9)                     # UpdateWindow
-  dryfin($sd)
+  $lm = mc_fin($p, $sd)
+  cmovld(0, $ui_zoomed); ccmp32(0, 0)
+  # non zoome : saute le bloc restaurer (+ le cjmpfwd32 qui suit = 5 o)
+  $vs1 = clen(); cjz32($lr + 5)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 9); ccall(8)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0)
+  cmovimm32(2, 40); cmovimm32r(8, 40); cmovimm32r(9, 1120)
+  cmovstk32(32, 780); cmovstk32(40, 1); ccall(73)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)
+  cmovimm32(0, 0); cmovst($st_hover, 0)
+  $vs2 = clen(); cjmpfwd32($lm)
+  verif_saut($vs1, 6, clen())
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cmovimm32(2, 3); ccall(8)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); cxor(2); cxor(8); ccall(30)
+  clea(1, $ui_hwnd); cldmem(1, 1, 0); ccall(9)
+  verif_saut($vs2, 5, clen())
   retour 0
 }
 fn lancer_rose() -> entier {
@@ -3372,6 +3391,36 @@ fn wp_lbup($p_suivant: entier, $p_retour: entier, $p_fermer: entier,
   caddrsp(120); cret()
   retour 0
 }
+fn wp_wheel($p_vup: entier, $p_vdn: entier) -> entier {
+  cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
+  # WM_MOUSEWHEEL (522), x64 WndProc : wParam = R8, lParam = R9.
+  # wParam bits 16..31 = delta roue ; positif = rouler vers le haut, negatif
+  # = vers le bas. Mesurer les blocs appelés et le corps pour les sauts.
+  $sdw = isdry()
+  $p1 = mc_debut(); cappelvers($p_vup); $lup = mc_fin($p1, $sdw)
+  $p2 = mc_debut(); cappelvers($p_vdn); $ldn = mc_fin($p2, $sdw)
+  $sdw2 = isdry()
+  $pw = mc_debut()
+  cmovrrx(0, 8)                    # RAX = wParam
+  cshr32(0, 16)                    # EAX = delta (mot haut, non signé 16 bits)
+  ccmp32(0, 32768)                 # delta >= 32768 : delta signé négatif
+  cjae32($lup + 5)                 # négatif : saute le bloc haut
+  cappelvers($p_vup)               # delta positif : un cran vers le haut
+  cjmpfwd32($ldn)                  # après le bloc haut : saute le bloc bas
+  cappelvers($p_vdn)               # delta négatif : un cran vers le bas
+  $lbody = mc_fin($pw, $sdw2)
+  # Le défilement ne concerne que la vue OPTIONS (vue 2, liste des versions).
+  cmovld(0, $st_vue); ccmp32(0, 2); cjne32($lbody)
+  cmovrrx(0, 8)
+  cshr32(0, 16)
+  ccmp32(0, 32768)
+  cjae32($lup + 5)
+  cappelvers($p_vup)
+  cjmpfwd32($ldn)
+  cappelvers($p_vdn)
+  caddrsp(120); cret()
+  retour 0
+}
 fn wp_mm($p1: entier, $p2: entier, $p3: entier, $p4: entier, $p5: entier,
          $p_inv: entier) -> entier {
   cmovld(0, $st_occupe); ccmp32(0, 1); cjne32(5); caddrsp(120); cret()
@@ -3447,11 +3496,11 @@ fn wp_size() -> entier {
   retour 0
 }
 fn wp_erase() -> entier {
-  # WM_ERASEBKGND : wParam (RDX) = HDC. On remplit la zone client avec la
-  # brosse de fond de l'interface et on rend 1 (traite) : DefWindowProc
-  # n'efface plus la fenetre avec la brosse systeme, donc plus de
-  # clignotement a chaque repeint.
-  cmovrrx(0, 2); cmovst($ui_erase_hdc, 0)
+  # WM_ERASEBKGND : WndProc x64 : RCX=hwnd, RDX=message, R8=wParam (HDC),
+  # R9=lParam. L'ancien cmovrrx(0,2) lisait le MESSAGE (20) au lieu de wParam.
+  cmovrrx(0, 8); cmovst($ui_erase_hdc, 0)
+  # On remplit la zone client avec la brosse de fond et rend 1 : DefWindowProc
+  # n'efface plus la fenetre avec la brosse systeme, donc plus de clignotement.
   origine()
   cmovld(1, $ui_erase_hdc); clea(2, $ui_rect); cmovld(8, $ui_b_fond)
   ccall(32)                                # FillRect
@@ -3683,17 +3732,32 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   # Blocs d'action du MENU DES VERSIONS : défilement + sélection d'une ligne.
   $p_vup = clen()
   csubrsp(56)
+  # Mesurer le bloc réellement sauté (décrement), pas invalider : le saut doit
+  # atterrir sur invalider. invalider fait 18 o et le décrement 19 o, donc un
+  # saut de 18 o tombait dans le milieu du dernier octet de cmovst = crash.
   $sdv = drydebut()
-  $mvv = mdebut(); invalider(); $lvv = mfin($mvv)
-  dryfin($sdv)
-  cmovld(0, $st_vscroll); ccmp32(0, 0); cje32($lvv)
+  $mvv = mdebut()
   cmovld(0, $st_vscroll); cadd32(0, -1); cmovst($st_vscroll, 0)
+  $lvv = mfin($mvv)
+  dryfin($sdv)
+  cmovld(0, $st_vscroll); ccmp32(0, 0)
+  $vs_u = clen(); cje32($lvv)
+  cmovld(0, $st_vscroll); cadd32(0, -1); cmovst($st_vscroll, 0)
+  verif_saut($vs_u, 6, clen())
   invalider()
   caddrsp(56); cret()
   $p_vdn = clen()
   csubrsp(56)
-  cmovld(0, $st_vscroll); cadd32(0, 8); cmovld(1, $st_nvers); ccmprr(0, 1); cjae32($lvv)
+  # Mesurer le bloc réellement sauté (increment), pas invalider : même cause.
+  $sdv2 = drydebut()
+  $mv2 = mdebut()
   cmovld(0, $st_vscroll); cadd32(0, 1); cmovst($st_vscroll, 0)
+  $lvv2 = mfin($mv2)
+  dryfin($sdv2)
+  cmovld(0, $st_vscroll); cadd32(0, 8); cmovld(1, $st_nvers); ccmprr(0, 1)
+  $vs_d = clen(); cjae32($lvv2)
+  cmovld(0, $st_vscroll); cadd32(0, 1); cmovst($st_vscroll, 0)
+  verif_saut($vs_d, 6, clen())
   invalider()
   caddrsp(56); cret()
   $p_des = clen(); csubrsp(56); desinstaller(); caddrsp(56); cret()
@@ -3706,11 +3770,14 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
     # avant, elle posait un st_vsel hors liste et la peinture suivante
     # dereferencait un pointeur nul (fermeture de l'application).
     $sd_z = drydebut()
-    $m_z = mdebut(); invalider(); $l_z = mfin($m_z)
+    $m_z = mdebut()
+    cmovld(0, $st_vscroll); cadd32(0, $i); cmovst($st_vsel, 0)
+    $l_z = mfin($m_z)
     dryfin($sd_z)
     cmovld(0, $st_vscroll); cadd32(0, $i); cmovld(1, $st_nvers); ccmprr(0, 1)
-    cjae32($l_z)
+    $vs_z = clen(); cjae32($l_z)
     cmovld(0, $st_vscroll); cadd32(0, $i); cmovst($st_vsel, 0)
+    verif_saut($vs_z, 6, clen())
     invalider()
     caddrsp(56); cret()
     $i = $i + 1
@@ -3753,6 +3820,7 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   $pos_lbu = clen(); wp_lbup($p_sui, $p_ret, $p_fer, $p_h1, $p_h2, $p_h3, $p_min, $p_max, $p_inv, $pz)
   $pos_mm = clen(); wp_mm($p_h1, $p_h2, $p_h3, $p_h4, $p_h5, $p_inv)
   $pos_hit = clen(); wp_hit()
+  $pos_wheel = clen(); wp_wheel($p_vup, $p_vdn)
   $wp = clen()
   csubrsp(120)
   dcmpedx(2); cjevers($pos_quit)                      # WM_DESTROY
@@ -3764,6 +3832,7 @@ fn emit_wndproc($ps: entier, $rect: entier, $txt: entier, $hdc: entier,
   dcmpedx(514); cjevers($pos_lbu)                     # WM_LBUTTONUP
   dcmpedx(512); cjevers($pos_mm)                      # WM_MOUSEMOVE
   dcmpedx(132); cjevers($pos_hit)                     # WM_NCHITTEST
+  dcmpedx(522); cjevers($pos_wheel)                   # WM_MOUSEWHEEL
   wp_default()
   caddrsp(120); cret()
   retour $wp

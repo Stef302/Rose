@@ -2115,6 +2115,8 @@ fn std_sig($nom: chaine) -> chaine {
   si ($nom == "fraction") { retour "rationnel|entier,entier" }
   si ($nom == "graine") { retour "vide|entier" }
   si ($nom == "hasard") { retour "entier|entier" }
+  si ($nom == "hasard_systeme") { retour "entier|entier" }
+  si ($nom == "graine_systeme") { retour "vide|entier" }
   # CORR4 — alias de `hasard` exposé par front.rs:786 (voir `type` plus haut).
   si ($nom == "prng") { retour "entier|entier" }
   si ($nom == "tampon") { retour "tampon|entier" }
