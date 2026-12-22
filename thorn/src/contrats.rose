@@ -1,0 +1,319 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# thorn/src/contrats.rose — CONTRATS EXPLICITES FRANÇAIS « exige » / « assure »
+# ═════════════════════════════════════════════════════════════════════════════
+# Amélioration intégrée pour surpasser Rattle/AnTT sur l'axe 5 (contrats
+# explicites). Ce module est autonome : aucun import, aucune dépendance externe.
+#
+# Un contrat est une TABLE Rose rendue par exige(...) ou assure(...) :
+#   exige(nom, condition)  -> {nom, ok, exige, erreur}
+#   assure(nom, condition) -> {nom, ok, assure, erreur}
+# Le refus est EXPLICITE : une condition fausse rend ok=false et une erreur
+# française nommant le contrat violé. Les fonctions porteuses de contrat
+# (contr_pgcd, contr_somme_nonneg) appellent réellement exige avant le corps et
+# assure après le corps ; elles rendent ok=false avec l'étape violée. Deux
+# fonctions défecueuses (contr_pgcd_defectueux, contr_somme_defectueux) servent
+# de tests négatifs : leur contrat assure DOIT réellement les refuser.
+#
+# Honnêteté sur la relation au compilateur : ces contrats sont exécutés dans le
+# module Rose et leurs propriétés arithmétiques sont vérifiées exactement en
+# Rose ; le lien avec le noyau Thorn est assuré dans le module certificats.rose
+# (certificats portés par les termes de preuve vérifiés par le noyau). Aucun
+# contrôle dynamique dans le compilateur (compilateur/* hors périmètre).
+#
+# Vérifier statique : ./rose/target/release/rose verif thorn/src/contrats.rose
+# Exécuter tests  : ./rose/target/release/rose thorn/tests_certificats_contrats.rose
+# ═════════════════════════════════════════════════════════════════════════════
+
+fn contr_tab(c_x) -> table {
+  $c_v = table()
+  $c_v = c_x
+  retour $c_v
+}
+
+fn contr_txt(c_t: table, c_c: chaine) -> chaine {
+  $c_s = ""
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "chaine") { $c_s = $c_x }
+  }
+  retour $c_s
+}
+
+fn contr_boo(c_t: table, c_c: chaine) -> booleen {
+  $c_v = faux
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "booleen") { $c_v = $c_x }
+  }
+  retour $c_v
+}
+
+fn contr_ent(c_t: table, c_c: chaine) -> entier {
+  $c_v = 0
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "entier") { $c_v = $c_x }
+  }
+  retour $c_v
+}
+
+fn contr_est_ent(c_t: table, c_c: chaine) -> booleen {
+  $c_ok = faux
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "entier") { $c_ok = vrai }
+  }
+  retour $c_ok
+}
+
+fn contr_e(c_e: entier) -> table {
+  $c_r = table()
+  inserer($c_r, "e", c_e)
+  retour $c_r
+}
+
+fn contr_ops_vide() -> liste<table> {
+  retour [table()]
+}
+
+fn contr_ops_ajoute(c_l: liste<table>, c_e: entier) -> liste<table> {
+  joindre(c_l, contr_e(c_e))
+  retour c_l
+}
+
+fn contr_vide() -> table {
+  $c_r = table()
+  inserer($c_r, "nom", "")
+  inserer($c_r, "ok", faux)
+  inserer($c_r, "etape", "")
+  inserer($c_r, "exige_nom", "")
+  inserer($c_r, "exige_ok", faux)
+  inserer($c_r, "assure_nom", "")
+  inserer($c_r, "assure_ok", faux)
+  inserer($c_r, "valeur", 0)
+  inserer($c_r, "erreur", "")
+  retour $c_r
+}
+
+# ── 1. Contrats explicites (précondition / postcondition) ───────────────────
+
+fn exige(c_nom: chaine, c_condition: booleen) -> table {
+  $c_r = table()
+  inserer($c_r, "nom", c_nom)
+  inserer($c_r, "ok", c_condition)
+  inserer($c_r, "exige", c_condition)
+  inserer($c_r, "erreur", "")
+  si (non c_condition) {
+    inserer($c_r, "erreur", "violation exige : contrat « " + c_nom + " » non satisfait")
+  }
+  retour $c_r
+}
+
+fn assure(c_nom: chaine, c_condition: booleen) -> table {
+  $c_r = table()
+  inserer($c_r, "nom", c_nom)
+  inserer($c_r, "ok", c_condition)
+  inserer($c_r, "assure", c_condition)
+  inserer($c_r, "erreur", "")
+  si (non c_condition) {
+    inserer($c_r, "erreur", "violation assure : contrat « " + c_nom + " » non satisfait")
+  }
+  retour $c_r
+}
+
+# ── 2. Fonction avec contrat : pgcd sur Nat ─────────────────────────────────
+
+fn contr_pgcd(c_a: entier, c_b: entier) -> table {
+  $c_r = contr_vide()
+  inserer($c_r, "nom", "pgcd")
+  inserer($c_r, "exige_nom", "pgcd/exige_domaines_nonneg")
+  inserer($c_r, "assure_nom", "pgcd/assure_divise_et_recompose")
+
+  $c_ex = exige("pgcd/exige_domaines_nonneg", c_a >= 0 et c_b >= 0)
+  inserer($c_r, "exige_ok", contr_boo($c_ex, "ok"))
+  si (non contr_boo($c_ex, "ok")) {
+    inserer($c_r, "etape", "exige")
+    inserer($c_r, "erreur", contr_txt($c_ex, "erreur"))
+    retour $c_r
+  }
+
+  $c_x = c_a
+  $c_y = c_b
+  tant_que ($c_y != 0) {
+    $c_tmp = $c_x % $c_y
+    $c_x = $c_y
+    $c_y = $c_tmp
+  }
+  $c_g = $c_x
+  inserer($c_r, "valeur", $c_g)
+
+  $c_divise = faux
+  si ($c_g == 0 et c_a == 0 et c_b == 0) {
+    $c_divise = vrai
+  } sinon si ($c_g != 0) {
+    $c_divise = (c_a % $c_g == 0 et c_b % $c_g == 0)
+  }
+  $c_as_pred = ($c_g >= 0) et $c_divise et ($c_g == pgcd(c_a, c_b))
+  $c_as = assure("pgcd/assure_divise_et_recompose", $c_as_pred)
+  inserer($c_r, "assure_ok", contr_boo($c_as, "ok"))
+  si (non contr_boo($c_as, "ok")) {
+    inserer($c_r, "etape", "assure")
+    inserer($c_r, "erreur", contr_txt($c_as, "erreur"))
+    retour $c_r
+  }
+
+  inserer($c_r, "etape", "ok")
+  inserer($c_r, "ok", vrai)
+  retour $c_r
+}
+
+# Fonction VOLONTAIREMENT DEFECTUEUSE : rend g+1 au lieu de g, puis soumet le
+# résultat au même contrat assure. Le contrat DOIT refuser ce résultat.
+fn contr_pgcd_defectueux(c_a: entier, c_b: entier) -> table {
+  $c_r = contr_vide()
+  inserer($c_r, "nom", "pgcd_defectueux")
+  inserer($c_r, "exige_nom", "pgcd/exige_domaines_nonneg")
+  inserer($c_r, "assure_nom", "pgcd/assure_divise_et_recompose")
+
+  $c_ex = exige("pgcd/exige_domaines_nonneg", c_a >= 0 et c_b >= 0)
+  inserer($c_r, "exige_ok", contr_boo($c_ex, "ok"))
+  si (non contr_boo($c_ex, "ok")) {
+    inserer($c_r, "etape", "exige")
+    inserer($c_r, "erreur", contr_txt($c_ex, "erreur"))
+    retour $c_r
+  }
+
+  $c_x = c_a
+  $c_y = c_b
+  tant_que ($c_y != 0) {
+    $c_tmp = $c_x % $c_y
+    $c_x = $c_y
+    $c_y = $c_tmp
+  }
+  $c_bug = $c_x + 1
+  inserer($c_r, "valeur", $c_bug)
+
+  $c_divise = faux
+  si ($c_bug == 0 et c_a == 0 et c_b == 0) {
+    $c_divise = vrai
+  } sinon si ($c_bug != 0) {
+    $c_divise = (c_a % $c_bug == 0 et c_b % $c_bug == 0)
+  }
+  $c_as_pred = ($c_bug >= 0) et $c_divise et ($c_bug == pgcd(c_a, c_b))
+  $c_as = assure("pgcd/assure_divise_et_recompose", $c_as_pred)
+  inserer($c_r, "assure_ok", contr_boo($c_as, "ok"))
+  si (non contr_boo($c_as, "ok")) {
+    inserer($c_r, "etape", "assure")
+    inserer($c_r, "erreur", contr_txt($c_as, "erreur"))
+    retour $c_r
+  }
+
+  inserer($c_r, "etape", "ok")
+  inserer($c_r, "ok", vrai)
+  retour $c_r
+}
+
+# ── 3. Fonction avec contrat : somme de termes non négatifs ────────────────
+
+fn contr_somme_nonneg(c_ops: liste<table>) -> table {
+  $c_r = contr_vide()
+  inserer($c_r, "nom", "somme_nonneg")
+  inserer($c_r, "exige_nom", "somme/exige_termes_nonneg")
+  inserer($c_r, "assure_nom", "somme/assure_superieure_aux_termes")
+
+  $c_n = longueur(c_ops)
+  $c_valide = ($c_n > 1)
+  $c_i = 1
+  tant_que ($c_i < $c_n et $c_valide) {
+    $c_t = contr_tab(c_ops[$c_i])
+    si (non contr_est_ent($c_t, "e") ou contr_ent($c_t, "e") < 0) {
+      $c_valide = faux
+    }
+    $c_i = $c_i + 1
+  }
+  $c_ex = exige("somme/exige_termes_nonneg", $c_valide)
+  inserer($c_r, "exige_ok", contr_boo($c_ex, "ok"))
+  si (non contr_boo($c_ex, "ok")) {
+    inserer($c_r, "etape", "exige")
+    inserer($c_r, "erreur", contr_txt($c_ex, "erreur"))
+    retour $c_r
+  }
+
+  $c_sum = 0
+  $c_i = 1
+  tant_que ($c_i < $c_n) {
+    $c_t = contr_tab($c_ops[$c_i])
+    $c_sum = $c_sum + contr_ent($c_t, "e")
+    $c_i = $c_i + 1
+  }
+  inserer($c_r, "valeur", $c_sum)
+
+  # Postcondition : la somme est non négative et au moins égale à chaque terme.
+  $c_as_pred = ($c_sum >= 0)
+  $c_i = 1
+  tant_que ($c_i < $c_n) {
+    $c_t = contr_tab($c_ops[$c_i])
+    si ($c_sum < contr_ent($c_t, "e")) { $c_as_pred = faux }
+    $c_i = $c_i + 1
+  }
+  $c_as = assure("somme/assure_superieure_aux_termes", $c_as_pred)
+  inserer($c_r, "assure_ok", contr_boo($c_as, "ok"))
+  si (non contr_boo($c_as, "ok")) {
+    inserer($c_r, "etape", "assure")
+    inserer($c_r, "erreur", contr_txt($c_as, "erreur"))
+    retour $c_r
+  }
+
+  inserer($c_r, "etape", "ok")
+  inserer($c_r, "ok", vrai)
+  retour $c_r
+}
+
+# Fonction VOLONTAIREMENT DEFECTUEUSE : rend 0 au lieu de la somme ; assure
+# doit réellement refuser pour une somme strictement positive.
+fn contr_somme_defectueux(c_ops: liste<table>) -> table {
+  $c_r = contr_vide()
+  inserer($c_r, "nom", "somme_defectueux")
+  inserer($c_r, "exige_nom", "somme/exige_termes_nonneg")
+  inserer($c_r, "assure_nom", "somme/assure_superieure_aux_termes")
+
+  $c_n = longueur(c_ops)
+  $c_valide = ($c_n > 1)
+  $c_i = 1
+  tant_que ($c_i < $c_n et $c_valide) {
+    $c_t = contr_tab($c_ops[$c_i])
+    si (non contr_est_ent($c_t, "e") ou contr_ent($c_t, "e") < 0) {
+      $c_valide = faux
+    }
+    $c_i = $c_i + 1
+  }
+  $c_ex = exige("somme/exige_termes_nonneg", $c_valide)
+  inserer($c_r, "exige_ok", contr_boo($c_ex, "ok"))
+  si (non contr_boo($c_ex, "ok")) {
+    inserer($c_r, "etape", "exige")
+    inserer($c_r, "erreur", contr_txt($c_ex, "erreur"))
+    retour $c_r
+  }
+
+  $c_bug = 0
+  inserer($c_r, "valeur", $c_bug)
+
+  $c_as_pred = ($c_bug >= 0)
+  $c_i = 1
+  tant_que ($c_i < $c_n) {
+    $c_t = contr_tab($c_ops[$c_i])
+    si ($c_bug < contr_ent($c_t, "e")) { $c_as_pred = faux }
+    $c_i = $c_i + 1
+  }
+  $c_as = assure("somme/assure_superieure_aux_termes", $c_as_pred)
+  inserer($c_r, "assure_ok", contr_boo($c_as, "ok"))
+  si (non contr_boo($c_as, "ok")) {
+    inserer($c_r, "etape", "assure")
+    inserer($c_r, "erreur", contr_txt($c_as, "erreur"))
+    retour $c_r
+  }
+
+  inserer($c_r, "etape", "ok")
+  inserer($c_r, "ok", vrai)
+  retour $c_r
+}

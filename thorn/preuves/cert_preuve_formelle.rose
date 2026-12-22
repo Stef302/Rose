@@ -1,0 +1,50 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# thorn/preuves/cert_preuve_formelle.rose — PREUVE ÉCRITE EN ROSE/THORN
+# ═════════════════════════════════════════════════════════════════════════════
+# Cette preuve est écrite dans le langage Rose : elle CONSTRUIT les termes de
+# preuve Thorn (réflexivité sur Nat, congruence de succ sur l'égalité) et les
+# SOUMET réellement à verifier() + convertible() du noyau Thorn, sans aucun
+# « ok » codé en dur. Elle vérifie aussi la sounité du REJET : un terme faux
+# (succ zero soumis au but zero = zero) doit être réellement refusé par le noyau.
+#
+# Lancez depuis la racine :
+#   ./rose/target/release/rose thorn/preuves/cert_preuve_formelle.rose
+# Sortie attendue : trois verdicts OK calculés par le noyau et RESULTAT: OK.
+# ═════════════════════════════════════════════════════════════════════════════
+
+importer "thorn/src/certificats.rose"
+
+# ── 1. Preuve de réflexivité sur Nat : refl Nat zero : Eq Nat zero zero ──────
+$pf_p1 = cert_proof_lemme("reflexivite")
+$pf_v1 = cert_thorn_verif(cert_tab($pf_p1["but"]), cert_tab($pf_p1["terme"]))
+si (cert_boo($pf_v1, "ok")) {
+  >> "OK preuve_reflexivite_nat : terme refl Nat zero soumis au noyau"
+} sinon {
+  >> "ÉCHEC preuve_reflexivite_nat : " + cert_txt($pf_v1, "erreur")
+}
+
+# ── 2. Preuve de congruence de succ sur l'égalité (terme dérivé par eq_rec) ──
+$pf_p2 = cert_proof_lemme("congr_succ")
+$pf_v2 = cert_thorn_verif(cert_tab($pf_p2["but"]), cert_tab($pf_p2["terme"]))
+si (cert_boo($pf_v2, "ok")) {
+  >> "OK preuve_congr_succ : Πa b:Nat, a = b -> succ a = succ b vérifié par le noyau"
+} sinon {
+  >> "ÉCHEC preuve_congr_succ : " + cert_txt($pf_v2, "erreur")
+}
+
+# ── 3. Preuve de la sounité du rejet : le faux certificat est réellement REFUSÉ ─
+$pf_faux_terme = cert_succ(cert_zero())
+$pf_faux_but = cert_eq(cert_nat(), cert_zero(), cert_zero())
+$pf_v3 = cert_thorn_verif($pf_faux_but, $pf_faux_terme)
+si (non cert_boo($pf_v3, "ok")) {
+  >> "OK rejet_faux : noyau refuse succ zero au but zero = zero (non convertible)"
+} sinon {
+  >> "ÉCHEC rejet_faux : un faux terme a été accepté par le noyau"
+}
+>> "raison du rejet : " + cert_txt($pf_v3, "erreur")
+
+si (cert_boo($pf_v1, "ok") et cert_boo($pf_v2, "ok") et non cert_boo($pf_v3, "ok")) {
+  >> "RESULTAT: OK — 2 preuves vérifiées + 1 rejet faux réellement refusé"
+} sinon {
+  >> "RESULTAT: ECHEC"
+}

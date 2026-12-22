@@ -1,0 +1,30 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# thorn/bench_cache_uncached.rose — AVANT : 3 vérifications NON CACHÉES du même
+# certificat Thorn. Chaque appel soumet réellement le terme congr_succ au noyau
+# (3 soumissions au noyau, 0 hit de cache).
+# ═════════════════════════════════════════════════════════════════════════════
+
+importer "thorn/src/certificats.rose"
+
+$bu_ops = cert_vide_t()
+$bu_ops = cert_ajoute_t($bu_ops, cert_op(1, 3))
+$bu_ops = cert_ajoute_t($bu_ops, cert_op(1, 3))
+$bu_ops = cert_ajoute_t($bu_ops, cert_op(1, 3))
+$bu_cert = cert_rationnel("cache_avant", $bu_ops, cert_op(1, 1), "congr_succ")
+
+$bu_r = 0
+$bu_e = 0
+$bu_verifs = 0
+$bu_i = 0
+tant_que ($bu_i < 3) {
+  $bu_res = cert_verifier($bu_cert)
+  si (cert_boo($bu_res, "ok")) { $bu_r = $bu_r + 1 } sinon { $bu_e = $bu_e + 1 }
+  $bu_verifs = $bu_verifs + 1
+  $bu_i = $bu_i + 1
+}
+
+>> "VERIFS_NOYAU=" + chaine($bu_verifs)
+>> "CACHE_HITS=0"
+>> "REUSSIS=" + chaine($bu_r)
+>> "ECHOUES=" + chaine($bu_e)
+si ($bu_e == 0) { >> "RESULTAT: OK" } sinon { >> "RESULTAT: ECHEC" }

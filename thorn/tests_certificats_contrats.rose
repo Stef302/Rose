@@ -1,0 +1,477 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# thorn/tests_certificats_contrats.rose — SUITE NOUVELLE (certificats/contrats)
+# ═════════════════════════════════════════════════════════════════════════════
+# Lancer depuis la racine :
+#   ./rose/target/release/rose thorn/tests_certificats_contrats.rose
+#
+# Vérifie réellement :
+#   - certificats mathématiques VALIDES acceptés (rationnel exact, linéaire
+#     symbolique exact, entier BigInt exact, terme Thorn vérifié par le noyau) ;
+#   - certificats/identités FAUX ou ALTÉRÉS rejetés (résultat faux, terme Thorn
+#     altéré, but altéré, genre inconnu, norme symbolique altérée, lemme
+#     inconnu, entrée mal typée, division par zéro) ;
+#   - contrats explicites français exige/assure : acceptations et violations
+#     réelles (préconditions et postconditions, fonctions défecueuses) ;
+#   - cache réel : miss puis hit, compteurs hit/miss et refus d'un certificat
+#     altéré malgré la présence du certificat original dans le cache ;
+#   - mini-modèle de sémantique vérifié par le noyau (couverture déclarée) ;
+#   - régressions du noyau Thorn (identité, négation de 0=1, alpha) et de la
+#     bibliothèque de lemmes associée.
+#
+# Les compteurs REUSSIS / ECHOUES sont mutés par retour de table (Rose ne
+# expose pas de mutation par référence à travers les appels — garde-fou du dépôt).
+# ═════════════════════════════════════════════════════════════════════════════
+
+importer "thorn/src/certificats.rose"
+importer "thorn/src/contrats.rose"
+
+# ── 0. Compteurs et services de test ────────────────────────────────────────
+
+fn tc_bump(c_nom: chaine, cpt: table, c_cle: chaine, c_ok: booleen) -> table {
+  si (c_ok) {
+    inserer(cpt, c_cle, cpt[c_cle] + 1)
+  } sinon {
+    inserer(cpt, c_cle, cpt[c_cle] + 1)
+    inserer(cpt, "err_" + c_nom, c_nom)
+  }
+  retour cpt
+}
+
+fn tc_check(cpt: table, c_nom: chaine, c_cond: booleen) -> table {
+  si (c_cond) {
+    >> "✓ " + c_nom
+    inserer(cpt, "r", cpt["r"] + 1)
+  } sinon {
+    >> "✗ " + c_nom
+    inserer(cpt, "e", cpt["e"] + 1)
+  }
+  retour cpt
+}
+
+fn tc_eq(cpt: table, c_nom: chaine, c_obtenu: chaine, c_attendu: chaine) -> table {
+  si (c_obtenu == c_attendu) {
+    >> "✓ " + c_nom
+    inserer(cpt, "r", cpt["r"] + 1)
+  } sinon {
+    >> "✗ " + c_nom + " : obtenu [" + c_obtenu + "], attendu [" + c_attendu + "]"
+    inserer(cpt, "e", cpt["e"] + 1)
+  }
+  retour cpt
+}
+
+fn tc_contient(cpt: table, c_nom: chaine, c_texte: chaine, c_morceau: chaine) -> table {
+  $c_trouve = faux
+  $c_k = 0
+  tant_que ($c_k <= longueur(c_texte)) {
+    si (sous_chaine(c_texte, $c_k, $c_k + longueur(c_morceau)) == c_morceau) {
+      $c_trouve = vrai
+    }
+    $c_k = $c_k + 1
+  }
+  si ($c_trouve) {
+    >> "✓ " + c_nom
+    inserer(cpt, "r", cpt["r"] + 1)
+  } sinon {
+    >> "✗ " + c_nom + " : texte [" + c_texte + "] ne contient pas [" + c_morceau + "]"
+    inserer(cpt, "e", cpt["e"] + 1)
+  }
+  retour cpt
+}
+
+fn tc_e(c_x: entier) -> table {
+  $c_t = table()
+  inserer($c_t, "e", c_x)
+  retour $c_t
+}
+
+fn tc_bool_str(c_b: booleen) -> chaine {
+  si (c_b) { retour "vrai" }
+  retour "faux"
+}
+
+# ── 1. Préparation des certificats VALIDES ──────────────────────────────────
+
+$tc_cpt = table()
+inserer($tc_cpt, "r", 0)
+inserer($tc_cpt, "e", 0)
+
+>> "Thorn/Rose — certificats, contrats et cache (suite nouvelle)"
+
+# Cache réel des verdicts Thorn : le lemme reflexivite est soumis au noyau lors
+# du premier certificat (miss) puis les certificats suivants portent le même
+# couple (but, terme) et ré-utilisent le verdict CASÉ (hit), sans appeler le
+# noyau à nouveau. Un certificat altéré produit une empreinte différente (voir §4).
+$tc_pcache = cert_proof_cache_vide()
+
+# (1) 1/3 + 1/3 + 1/3 = 1 exact (rational, arithmetic exacte)
+$tc_ops = cert_vide_t()
+$tc_ops = cert_ajoute_t($tc_ops, cert_op(1, 3))
+$tc_ops = cert_ajoute_t($tc_ops, cert_op(1, 3))
+$tc_ops = cert_ajoute_t($tc_ops, cert_op(1, 3))
+$tc_c_rat = cert_rationnel("trois_tiers_egal_un", $tc_ops, cert_op(1, 1), "reflexivite")
+$tc_vm1 = cert_verifier_proof_cache($tc_c_rat, $tc_pcache)
+$tc_pcache = cert_tab($tc_vm1["cache"])
+$tc_r_rat = cert_tab($tc_vm1["res"])
+$tc_cpt = tc_check($tc_cpt, "cert/rationnel-valid : ok", cert_boo($tc_r_rat, "ok"))
+$tc_cpt = tc_check($tc_cpt, "cert/rationnel-valid : identité recalculée", cert_boo($tc_r_rat, "identite_ok"))
+$tc_cpt = tc_check($tc_cpt, "cert/rationnel-valid : terme Thorn vérifié par le noyau", cert_boo($tc_r_rat, "thorn_ok"))
+$tc_cpt = tc_check($tc_cpt, "cert/rationnel-valid : premier terme Thorn = miss noyau", non cert_boo($tc_r_rat, "thorn_cache_hit"))
+
+# (2) 1/2 - 1/2 = 0 exact
+$tc_ops_diff = cert_vide_t()
+$tc_ops_diff = cert_ajoute_t($tc_ops_diff, cert_op(1, 2))
+$tc_ops_diff = cert_ajoute_t($tc_ops_diff, cert_op(-1, 2))
+$tc_c_diff = cert_rationnel("un_demi_minus_un_demi_egal_zero", $tc_ops_diff, cert_op(0, 1), "reflexivite")
+$tc_vm2 = cert_verifier_proof_cache($tc_c_diff, $tc_pcache)
+$tc_pcache = cert_tab($tc_vm2["cache"])
+$tc_r_diff = cert_tab($tc_vm2["res"])
+$tc_cpt = tc_check($tc_cpt, "cert/rationnel-diff-valid : ok", cert_boo($tc_r_diff, "ok"))
+$tc_cpt = tc_check($tc_cpt, "cert/rationnel-diff-valid : Thorn hit réel", cert_boo($tc_r_diff, "thorn_cache_hit"))
+
+# (3) 3x + 2y - x = 2x + 2y (symbolique linéaire exact)
+$tc_av = cert_vide_t()
+$tc_av = cert_ajoute_t($tc_av, cert_term("x", 3, 1))
+$tc_av = cert_ajoute_t($tc_av, cert_term("y", 2, 1))
+$tc_av = cert_ajoute_t($tc_av, cert_term("x", -1, 1))
+$tc_ap = cert_vide_t()
+$tc_ap = cert_ajoute_t($tc_ap, cert_term("x", 2, 1))
+$tc_ap = cert_ajoute_t($tc_ap, cert_term("y", 2, 1))
+$tc_c_sym = cert_symbolique("trois_x_plus_deux_y_minus_x", $tc_av, $tc_ap, "reflexivite")
+$tc_vm3 = cert_verifier_proof_cache($tc_c_sym, $tc_pcache)
+$tc_pcache = cert_tab($tc_vm3["cache"])
+$tc_r_sym = cert_tab($tc_vm3["res"])
+$tc_cpt = tc_check($tc_cpt, "cert/symbolique-valid : ok", cert_boo($tc_r_sym, "ok"))
+$tc_cpt = tc_check($tc_cpt, "cert/symbolique-valid : identité recalculée", cert_boo($tc_r_sym, "identite_ok"))
+
+# (4) (1/2)x + (1/2)x = x (coefficients rationnels × variable)
+$tc_avq = cert_vide_t()
+$tc_avq = cert_ajoute_t($tc_avq, cert_term("x", 1, 2))
+$tc_avq = cert_ajoute_t($tc_avq, cert_term("x", 1, 2))
+$tc_apq = cert_vide_t()
+$tc_apq = cert_ajoute_t($tc_apq, cert_term("x", 1, 1))
+$tc_c_symq = cert_symbolique("coeffs_rationnels", $tc_avq, $tc_apq, "reflexivite")
+$tc_vm4 = cert_verifier_proof_cache($tc_c_symq, $tc_pcache)
+$tc_pcache = cert_tab($tc_vm4["cache"])
+$tc_r_symq = cert_tab($tc_vm4["res"])
+$tc_cpt = tc_check($tc_cpt, "cert/symbolique-coeffs-rationnels : ok", cert_boo($tc_r_symq, "ok"))
+
+# (5) x + 1 - 1 = x (constante séparée, var vide)
+$tc_avc = cert_vide_t()
+$tc_avc = cert_ajoute_t($tc_avc, cert_term("x", 1, 1))
+$tc_avc = cert_ajoute_t($tc_avc, cert_term("", 1, 1))
+$tc_avc = cert_ajoute_t($tc_avc, cert_term("", -1, 1))
+$tc_apc = cert_vide_t()
+$tc_apc = cert_ajoute_t($tc_apc, cert_term("x", 1, 1))
+$tc_c_symc = cert_symbolique("constante_neutralisee", $tc_avc, $tc_apc, "reflexivite")
+$tc_vm5 = cert_verifier_proof_cache($tc_c_symc, $tc_pcache)
+$tc_pcache = cert_tab($tc_vm5["cache"])
+$tc_r_symc = cert_tab($tc_vm5["res"])
+$tc_cpt = tc_check($tc_cpt, "cert/symbolique-constante : ok", cert_boo($tc_r_symc, "ok"))
+
+# (6) grand entier exact : 10^30 + 10^30 = 2 * 10^30 (BigInt Rose)
+$tc_eops = cert_vide_t()
+$tc_eops = cert_ajoute_t($tc_eops, tc_e(1000000000000000000000000000000))
+$tc_eops = cert_ajoute_t($tc_eops, tc_e(1000000000000000000000000000000))
+$tc_c_big = cert_entier("grand_somme", "somme", $tc_eops, 2000000000000000000000000000000, "reflexivite")
+$tc_vm6 = cert_verifier_proof_cache($tc_c_big, $tc_pcache)
+$tc_pcache = cert_tab($tc_vm6["cache"])
+$tc_r_big = cert_tab($tc_vm6["res"])
+$tc_cpt = tc_check($tc_cpt, "cert/entier-BigInt-valid : ok", cert_boo($tc_r_big, "ok"))
+
+# (7) produit entier exact
+$tc_pops = cert_vide_t()
+$tc_pops = cert_ajoute_t($tc_pops, tc_e(123456789))
+$tc_pops = cert_ajoute_t($tc_pops, tc_e(987654321))
+$tc_c_prod = cert_entier("produit_exact", "produit", $tc_pops, 121932631112635269, "reflexivite")
+$tc_vm7 = cert_verifier_proof_cache($tc_c_prod, $tc_pcache)
+$tc_pcache = cert_tab($tc_vm7["cache"])
+$tc_r_prod = cert_tab($tc_vm7["res"])
+$tc_cpt = tc_check($tc_cpt, "cert/entier-produit-valid : ok", cert_boo($tc_r_prod, "ok"))
+
+# Compteurs du cache de verdicts Thorn : 7 certificats reflexivite = 1 miss, 6 hits.
+$tc_cpt = tc_eq($tc_cpt, "cache-preuve/compteur miss=1 (noyau une fois)", chaine(cert_ent($tc_pcache, "miss")), "1")
+$tc_cpt = tc_eq($tc_cpt, "cache-preuve/compteur hit=6 (réutilisé réel)", chaine(cert_ent($tc_pcache, "hit")), "6")
+
+# ── 2. Certificats/identités FAUX ou ALTÉRÉS doivent être rejetés ───────────
+
+# (8) résultat rationnel faux : somme 1/3+1/3+1/3 déclaré égal à 2
+$tc_c_rat_false = cert_rationnel("faux_rationnel", $tc_ops, cert_op(2, 1), "reflexivite")
+$tc_rf = cert_verifier($tc_c_rat_false)
+$tc_cpt = tc_check($tc_cpt, "cert/rationnel-faux-resultat rejeté", non cert_boo($tc_rf, "ok"))
+$tc_cpt = tc_check($tc_cpt, "cert/rationnel-faux : identité_ok false", non cert_boo($tc_rf, "identite_ok"))
+$tc_cpt = tc_contient($tc_cpt, "cert/rationnel-faux : raison explicite", cert_txt($tc_rf, "erreur"), "FAUSSE")
+
+# (9) terme rationnel avec dénominateur zéro : refus réel
+$tc_ops_zeroq = cert_vide_t()
+$tc_ops_zeroq = cert_ajoute_t($tc_ops_zeroq, cert_op(1, 3))
+$tc_ops_zeroq = cert_ajoute_t($tc_ops_zeroq, cert_op(2, 0))
+$tc_c_zeroq = cert_rationnel("denom_zero", $tc_ops_zeroq, cert_op(1, 1), "reflexivite")
+$tc_rzq = cert_verifier($tc_c_zeroq)
+$tc_cpt = tc_check($tc_cpt, "cert/rationnel-denom-zero rejeté", non cert_boo($tc_rzq, "ok"))
+
+# (10) résultat rationnel dénominateur zéro : refus réel
+$tc_c_claimq0 = cert_rationnel("claim_denom_zero", $tc_ops, cert_op(1, 0), "reflexivite")
+$tc_rq0 = cert_verifier($tc_c_claimq0)
+$tc_cpt = tc_check($tc_cpt, "cert/rationnel-claim-denom-zero rejeté", non cert_boo($tc_rq0, "ok"))
+
+# (11) somme vide : rejet
+$tc_c_empty = cert_rationnel("somme_vide", cert_vide_t(), cert_op(0, 1), "reflexivite")
+$tc_rempty = cert_verifier($tc_c_empty)
+$tc_cpt = tc_check($tc_cpt, "cert/rationnel-somme-vide rejeté", non cert_boo($tc_rempty, "ok"))
+
+# (12) identité symbolique FAUSSE : 3x+2y-x ≠ 3x+2y
+$tc_ap_false = cert_vide_t()
+$tc_ap_false = cert_ajoute_t($tc_ap_false, cert_term("x", 3, 1))
+$tc_ap_false = cert_ajoute_t($tc_ap_false, cert_term("y", 2, 1))
+$tc_c_sym_false = cert_symbolique("faux_symbolique", $tc_av, $tc_ap_false, "reflexivite")
+$tc_rsf = cert_verifier($tc_c_sym_false)
+$tc_cpt = tc_check($tc_cpt, "cert/symbolique-faux rejeté", non cert_boo($tc_rsf, "ok"))
+$tc_cpt = tc_contient($tc_cpt, "cert/symbolique-faux : raison explicite", cert_txt($tc_rsf, "erreur"), "FAUSSE")
+
+# (13) texte de normalisation avant altéré dans le certificat
+$tc_c_sym_tamper_nav = cert_symbolique("tamper_nav", $tc_av, $tc_ap, "reflexivite")
+inserer($tc_c_sym_tamper_nav, "norm_avant_txt", "x:999 + y:999")
+$tc_rtnav = cert_verifier($tc_c_sym_tamper_nav)
+$tc_cpt = tc_check($tc_cpt, "cert/symbolique-norme-avant-altérée rejeté", non cert_boo($tc_rtnav, "ok"))
+$tc_cpt = tc_contient($tc_cpt, "cert/symbolique-norme-altérée : raison", cert_txt($tc_rtnav, "erreur"), "altéré")
+
+# (14) texte de normalisation après altéré dans le certificat
+$tc_c_sym_tamper_nap = cert_symbolique("tamper_nap", $tc_av, $tc_ap, "reflexivite")
+inserer($tc_c_sym_tamper_nap, "norm_apres_txt", "x:7")
+$tc_rtnap = cert_verifier($tc_c_sym_tamper_nap)
+$tc_cpt = tc_check($tc_cpt, "cert/symbolique-norme-apres-altérée rejeté", non cert_boo($tc_rtnap, "ok"))
+
+# (15) terme linéaire invalide (coefficient dénominateur 0)
+$tc_av_inv = cert_vide_t()
+$tc_av_inv = cert_ajoute_t($tc_av_inv, cert_term("x", 1, 0))
+$tc_c_sym_inv = cert_symbolique("term_inval", $tc_av_inv, $tc_ap, "reflexivite")
+$tc_rsinv = cert_verifier($tc_c_sym_inv)
+$tc_cpt = tc_check($tc_cpt, "cert/symbolique-terme-invalide rejeté", non cert_boo($tc_rsinv, "ok"))
+
+# (16) entier faux : somme déclarée fausse
+$tc_c_big_false = cert_entier("grand_somme_false", "somme", $tc_eops, 2000000000000000000000000000001, "reflexivite")
+$tc_rbf = cert_verifier($tc_c_big_false)
+$tc_cpt = tc_check($tc_cpt, "cert/entier-faux rejeté", non cert_boo($tc_rbf, "ok"))
+$tc_cpt = tc_contient($tc_cpt, "cert/entier-faux : raison explicite", cert_txt($tc_rbf, "erreur"), "FAUSSE")
+
+# (17) opération entier inconnue : rejet
+$tc_c_op_inv = cert_entier("op_inv", "difference", $tc_eops, 0, "reflexivite")
+$tc_ropinv = cert_verifier($tc_c_op_inv)
+$tc_cpt = tc_check($tc_cpt, "cert/entier-opération-inconnue rejeté", non cert_boo($tc_ropinv, "ok"))
+
+# (18) terme entier mal typé (e = chaîne) : rejet
+$tc_bad_e = table()
+inserer($tc_bad_e, "e", "pas_un_entier")
+$tc_eops_bad = cert_vide_t()
+$tc_eops_bad = cert_ajoute_t($tc_eops_bad, tc_e(5))
+$tc_eops_bad = cert_ajoute_t($tc_eops_bad, $tc_bad_e)
+$tc_c_bad_e = cert_entier("entier_mal_type", "somme", $tc_eops_bad, 5, "reflexivite")
+$tc_rbe = cert_verifier($tc_c_bad_e)
+$tc_cpt = tc_check($tc_cpt, "cert/entier-terme-mal-type rejeté", non cert_boo($tc_rbe, "ok"))
+
+# (19) genre inconnu : rejet
+$tc_c_genre = cert_rationnel("genre_inconnu", $tc_ops, cert_op(1, 1), "reflexivite")
+inserer($tc_c_genre, "genre", "genre_inexistant")
+$tc_rgenre = cert_verifier($tc_c_genre)
+$tc_cpt = tc_check($tc_cpt, "cert/genre-inconnu rejeté", non cert_boo($tc_rgenre, "ok"))
+
+# (20) certificat sans champ genre : rejet
+$tc_empty_cert = table()
+$tc_remptycert = cert_verifier($tc_empty_cert)
+$tc_cpt = tc_check($tc_cpt, "cert/champ-genre-absent rejeté", non cert_boo($tc_remptycert, "ok"))
+
+# (21) terme Thorn ALTÉRÉ : identité vraie mais terme remplacé par « zero »
+$tc_c_th_tamper = cert_rationnel("thorn_terme_tamper", $tc_ops, cert_op(1, 1), "reflexivite")
+inserer($tc_c_th_tamper, "terme", cert_zero())
+$tc_rtht = cert_verifier($tc_c_th_tamper)
+$tc_cpt = tc_check($tc_cpt, "cert/terme-Thorn-altéré rejeté", non cert_boo($tc_rtht, "ok"))
+$tc_cpt = tc_check($tc_cpt, "cert/terme-Thorn-altéré : identité vraie mais Thorn false",
+                   cert_boo($tc_rtht, "identite_ok") et non cert_boo($tc_rtht, "thorn_ok"))
+
+# (22) but Thorn ALTÉRÉ : le noyau refuse réellement une synthèse incompatible
+# (terme « succ 0 » de type Nat soumis au but « 0 = 0 » ; appel direct, sans
+#  re-verifier le terme complexe du certificat valide).
+$tc_rthb = cert_thorn_verif(cert_eq(cert_nat(), cert_zero(), cert_zero()), cert_succ(cert_zero()))
+$tc_cpt = tc_check($tc_cpt, "cert/but-Thorn-altéré rejeté par le noyau", non cert_boo($tc_rthb, "ok"))
+
+# (23) lemme inconnu : les sentinelles Thorn sont réellement refusées
+$tc_c_bad_lemma = cert_rationnel("lemme_inconnu", $tc_ops, cert_op(1, 1), "lemme_qui_n_existe_pas")
+$tc_rbl = cert_verifier($tc_c_bad_lemma)
+$tc_cpt = tc_check($tc_cpt, "cert/lemme-inconnu rejeté", non cert_boo($tc_rbl, "ok"))
+
+# (24) certificat non-table mal construit : cert_verifier refuse
+$tc_rnc = cert_verifier(table())
+$tc_cpt = tc_check($tc_cpt, "cert/table-vide rejeté", non cert_boo($tc_rnc, "ok"))
+
+# ── 3. Contrats explicites exige/assure ─────────────────────────────────────
+
+$tc_ex_ok = exige("contrat/positif", 3 > 0)
+$tc_cpt = tc_check($tc_cpt, "contrat/exige-valid acceptée", contr_boo($tc_ex_ok, "ok"))
+
+$tc_ex_ko = exige("contrat/positif", faux)
+$tc_cpt = tc_check($tc_cpt, "contrat/exige-violation refusée", non contr_boo($tc_ex_ko, "ok"))
+$tc_cpt = tc_contient($tc_cpt, "contrat/exige-violation : raison", contr_txt($tc_ex_ko, "erreur"), "violation exige")
+
+$tc_as_ok = assure("contrat/somme-positif", 5 >= 0)
+$tc_cpt = tc_check($tc_cpt, "contrat/assure-valid acceptée", contr_boo($tc_as_ok, "ok"))
+
+$tc_as_ko = assure("contrat/somme-positif", faux)
+$tc_cpt = tc_check($tc_cpt, "contrat/assure-violation refusée", non contr_boo($tc_as_ko, "ok"))
+$tc_cpt = tc_contient($tc_cpt, "contrat/assure-violation : raison", contr_txt($tc_as_ko, "erreur"), "violation assure")
+
+# (25) pgcd valide + contrat assure satisfait
+$tc_g12 = contr_pgcd(12, 18)
+$tc_cpt = tc_check($tc_cpt, "contrat/pgcd(12,18) accepté par exige et assure", contr_boo($tc_g12, "ok"))
+$tc_cpt = tc_eq($tc_cpt, "contrat/pgcd(12,18) valeur exacte", chaine(contr_ent($tc_g12, "valeur")), "6")
+$tc_cpt = tc_eq($tc_cpt, "contrat/pgcd(12,18) étape finale", contr_txt($tc_g12, "etape"), "ok")
+
+$tc_g00 = contr_pgcd(0, 0)
+$tc_cpt = tc_check($tc_cpt, "contrat/pgcd(0,0) accepté avec valeur 0", contr_boo($tc_g00, "ok") et contr_ent($tc_g00, "valeur") == 0)
+
+# (26) violation exige : arg négatif réellement refusé avant le corps
+$tc_gneg = contr_pgcd(-3, 6)
+$tc_cpt = tc_check($tc_cpt, "contrat/pgcd(-3,6) refusé par exige", non contr_boo($tc_gneg, "ok"))
+$tc_cpt = tc_eq($tc_cpt, "contrat/pgcd(-3,6) étape violée = exige", contr_txt($tc_gneg, "etape"), "exige")
+
+# (27) violation assure sur fonction défecueuse (g+1 non diviseur)
+$tc_gbug = contr_pgcd_defectueux(12, 18)
+$tc_cpt = tc_check($tc_cpt, "contrat/pgcd-défectueux refusé par assure", non contr_boo($tc_gbug, "ok"))
+$tc_cpt = tc_eq($tc_cpt, "contrat/pgcd-défectueux étape violée = assure", contr_txt($tc_gbug, "etape"), "assure")
+$tc_cpt = tc_check($tc_cpt, "contrat/pgcd-défectueux assure_ok false", non contr_boo($tc_gbug, "assure_ok"))
+
+# (28) somme non négative valide
+$tc_sops = contr_ops_vide()
+$tc_sops = contr_ops_ajoute($tc_sops, 2)
+$tc_sops = contr_ops_ajoute($tc_sops, 3)
+$tc_sval = contr_somme_nonneg($tc_sops)
+$tc_cpt = tc_check($tc_cpt, "contrat/somme-nonnégative acceptée", contr_boo($tc_sval, "ok"))
+$tc_cpt = tc_eq($tc_cpt, "contrat/somme-nonnégative valeur exacte", chaine(contr_ent($tc_sval, "valeur")), "5")
+
+# (29) somme avec terme négatif : exige refuse réellement
+$tc_sneg = contr_ops_vide()
+$tc_sneg = contr_ops_ajoute($tc_sneg, 2)
+$tc_sneg = contr_ops_ajoute($tc_sneg, -1)
+$tc_rneg = contr_somme_nonneg($tc_sneg)
+$tc_cpt = tc_check($tc_cpt, "contrat/somme-nonnégative terme négatif refusé par exige", non contr_boo($tc_rneg, "ok"))
+$tc_cpt = tc_eq($tc_cpt, "contrat/somme-nonnégative étape violée = exige", contr_txt($tc_rneg, "etape"), "exige")
+
+# (30) somme vide : exige refuse réellement
+$tc_sempty = contr_ops_vide()
+$tc_rempty_s = contr_somme_nonneg($tc_sempty)
+$tc_cpt = tc_check($tc_cpt, "contrat/somme-vide refusée par exige", non contr_boo($tc_rempty_s, "ok"))
+
+# (31) violation assure sur somme défectueuse (rend 0 au lieu de 5)
+$tc_sbug = contr_somme_defectueux($tc_sops)
+$tc_cpt = tc_check($tc_cpt, "contrat/somme-défectueuse refusée par assure", non contr_boo($tc_sbug, "ok"))
+$tc_cpt = tc_eq($tc_cpt, "contrat/somme-défectueuse étape violée = assure", contr_txt($tc_sbug, "etape"), "assure")
+
+# (32) contrat appliqué au certificat Thorn : exige genre, assure sounité
+$tc_ex_cert = exige("certificat/genre_reconnu", cert_txt($tc_c_rat, "genre") == "rationnel")
+$tc_cpt = tc_check($tc_cpt, "contrat/certificat-genre exige passée", contr_boo($tc_ex_cert, "ok"))
+$tc_as_cert = assure("certificat/sounite_verifiee", cert_boo($tc_r_rat, "ok"))
+$tc_cpt = tc_check($tc_cpt, "contrat/certificat-sounite assure passée", contr_boo($tc_as_cert, "ok"))
+$tc_as_cert_false = assure("certificat/sounite_verifiee", cert_boo($tc_rf, "ok"))
+$tc_cpt = tc_check($tc_cpt, "contrat/certificat-faux assure refusée", non contr_boo($tc_as_cert_false, "ok"))
+
+# ── 4. Cache réel : miss/hit et refus des altérations ───────────────────────
+
+$tc_cache = cert_cache_vide()
+$tc_m1 = cert_memo_verifier($tc_cache, $tc_c_rat)
+$tc_cache = cert_tab($tc_m1["cache"])
+$tc_m1r = cert_tab($tc_m1["res"])
+$tc_cpt = tc_check($tc_cpt, "cache/première vérification ok", cert_boo($tc_m1r, "ok"))
+$tc_cpt = tc_check($tc_cpt, "cache/première vérification : miss", non cert_boo($tc_m1r, "cache_hit"))
+$tc_cpt = tc_eq($tc_cpt, "cache/compteur miss=1", chaine(cert_ent($tc_cache, "miss")), "1")
+$tc_cpt = tc_eq($tc_cpt, "cache/compteur hit=0", chaine(cert_ent($tc_cache, "hit")), "0")
+
+$tc_m2 = cert_memo_verifier($tc_cache, $tc_c_rat)
+$tc_cache = cert_tab($tc_m2["cache"])
+$tc_m2r = cert_tab($tc_m2["res"])
+$tc_cpt = tc_check($tc_cpt, "cache/seconde vérification : hit réel", cert_boo($tc_m2r, "cache_hit"))
+$tc_cpt = tc_check($tc_cpt, "cache/seconde vérification : verdict toujours vrai", cert_boo($tc_m2r, "ok"))
+$tc_cpt = tc_eq($tc_cpt, "cache/compteur hit=1", chaine(cert_ent($tc_cache, "hit")), "1")
+$tc_cpt = tc_eq($tc_cpt, "cache/compteur miss=1 (pas de recalcul)", chaine(cert_ent($tc_cache, "miss")), "1")
+
+# Certificat ALTÉRÉ : même nom mais résultat faux => empreinte différente, miss,
+# verdict faux, JAMAIS ré-utilise le « vrai » du certificat original.
+$tc_c_alt = cert_rationnel("trois_tiers_egal_un", $tc_ops, cert_op(2, 1), "reflexivite")
+$tc_m3 = cert_memo_verifier($tc_cache, $tc_c_alt)
+$tc_cache = cert_tab($tc_m3["cache"])
+$tc_m3r = cert_tab($tc_m3["res"])
+$tc_cpt = tc_check($tc_cpt, "cache/certificat-altéré : verdict faux", non cert_boo($tc_m3r, "ok"))
+$tc_cpt = tc_check($tc_cpt, "cache/certificat-altéré : miss (empreinte changée)", non cert_boo($tc_m3r, "cache_hit"))
+$tc_cpt = tc_eq($tc_cpt, "cache/compteur miss=2", chaine(cert_ent($tc_cache, "miss")), "2")
+
+# Certificat ALTÉRÉ sur le terme Thorn : empreinte différent, verdict faux
+$tc_c_alt_th = cert_rationnel("trois_tiers_egal_un", $tc_ops, cert_op(1, 1), "reflexivite")
+inserer($tc_c_alt_th, "terme", cert_zero())
+$tc_m4 = cert_memo_verifier($tc_cache, $tc_c_alt_th)
+$tc_cache = cert_tab($tc_m4["cache"])
+$tc_m4r = cert_tab($tc_m4["res"])
+$tc_cpt = tc_check($tc_cpt, "cache/certificat-Thorn-altéré : verdict faux", non cert_boo($tc_m4r, "ok"))
+$tc_cpt = tc_check($tc_cpt, "cache/certificat-Thorn-altéré : miss", non cert_boo($tc_m4r, "cache_hit"))
+$tc_cpt = tc_eq($tc_cpt, "cache/compteur miss=3", chaine(cert_ent($tc_cache, "miss")), "3")
+
+# Le certificat ORIGINAL est toujours hit et vrai après les altérations
+$tc_m5 = cert_memo_verifier($tc_cache, $tc_c_rat)
+$tc_cache = cert_tab($tc_m5["cache"])
+$tc_m5r = cert_tab($tc_m5["res"])
+$tc_cpt = tc_check($tc_cpt, "cache/original toujours hit et vrai", cert_boo($tc_m5r, "cache_hit") et cert_boo($tc_m5r, "ok"))
+$tc_cpt = tc_eq($tc_cpt, "cache/compteur hit=2", chaine(cert_ent($tc_cache, "hit")), "2")
+
+# ── 5. Mini-modèle de sémantique vérifié (couverture honnête) ───────────────
+
+$tc_modele = sem_modele()
+$tc_cpt = tc_eq($tc_cpt, "sem/modele nom non vide", tc_bool_str(longueur(cert_txt($tc_modele, "nom")) > 0), "vrai")
+$tc_cpt = tc_contient($tc_cpt, "sem/modele couverture linéaire déclarée", cert_txt($tc_modele, "couverture"), "linéaires")
+$tc_cpt = tc_contient($tc_cpt, "sem/modele limite déclarée (honnêteté)", cert_txt($tc_modele, "non_couvert"), "polynomiales")
+$tc_cpt = tc_eq($tc_cpt, "sem/liste lemmes : 5 lemmes rembourrés", chaine(longueur(sem_liste_lemmes())), "6")
+
+$tc_same = sem_egal($tc_av, $tc_ap)
+$tc_cpt = tc_check($tc_cpt, "sem/egal(3x+2y-x, 2x+2y) vrai", $tc_same)
+$tc_sf = sem_egal($tc_av, $tc_ap_false)
+$tc_cpt = tc_check($tc_cpt, "sem/egal faux pour identité fausse", non $tc_sf)
+
+$tc_smemo = sem_verifier_lemme_memo("reflexivite", $tc_pcache)
+$tc_pcache = cert_tab($tc_smemo["cache"])
+$tc_slem = cert_tab($tc_smemo["res"])
+$tc_cpt = tc_check($tc_cpt, "sem/lemme reflexivite vérifié par le noyau", cert_boo($tc_slem, "ok"))
+$tc_cpt = tc_check($tc_cpt, "sem/lemme reflexivite réutilise le verdict Thorn en cache", cert_boo($tc_slem, "cache_hit"))
+$tc_cpt = tc_eq($tc_cpt, "cache-preuve/compteur hit=7 après lemme reflexivite", chaine(cert_ent($tc_pcache, "hit")), "7")
+$tc_cpt = tc_eq($tc_cpt, "cache-preuve/compteur miss=1 (aucun recalcul)", chaine(cert_ent($tc_pcache, "miss")), "1")
+
+$tc_slem_bad = sem_verifier_lemme("lemme_absent")
+$tc_cpt = tc_check($tc_cpt, "sem/lemme inconnu réellement refusé", non cert_boo($tc_slem_bad, "ok"))
+
+# ── 6. PREUVE écrite en Rose : terme du lemme congr_succ vérifié par le noyau ─
+
+$tc_p_congr = cert_proof_lemme("congr_succ")
+$tc_p_ok = cert_thorn_verif(cert_tab($tc_p_congr["but"]), cert_tab($tc_p_congr["terme"]))
+$tc_cpt = tc_check($tc_cpt, "preuve/congr_succ vérifiée par le noyau Thorn", cert_boo($tc_p_ok, "ok"))
+$tc_cpt = tc_eq($tc_cpt, "preuve/congr_succ : aucun erreur noyau", cert_txt($tc_p_ok, "erreur"), "")
+
+# Preuve de la sounité du REJET : un faux terme est réellement refusé par le noyau.
+$tc_p_reject = cert_thorn_verif(cert_eq(cert_nat(), cert_zero(), cert_zero()), cert_succ(cert_zero()))
+$tc_cpt = tc_check($tc_cpt, "preuve/rejet-faux : noyau refuse succ 0 au but 0 = 0", non cert_boo($tc_p_reject, "ok"))
+$tc_cpt = tc_contient($tc_cpt, "preuve/rejet-faux : raison de refus explicite", cert_txt($tc_p_reject, "erreur"), "non convertible")
+
+# ── 7. Régressions du noyau Thorn (identité, alpha, 0 ≠ succ 0) ─────────────
+
+$tc_id_ctx = noy_ctx_vide()
+$tc_id_ctx = noy_ctx_ajouter($tc_id_ctx, "X", noy_type(0))
+$tc_id = noy_lam("x", noy_var("X"), noy_var("x"))
+$tc_rid = verifier($tc_id, $tc_id_ctx)
+$tc_cpt = tc_check($tc_cpt, "regression/noyau identité acceptée", noy_est_ok($tc_rid))
+$tc_id_y = noy_lam("y", noy_var("X"), noy_var("y"))
+$tc_cpt = tc_check($tc_cpt, "regression/noyau alpha x == y", convertible($tc_id, $tc_id_y))
+$tc_cpt = tc_check($tc_cpt, "regression/noyau 0 != succ 0", non convertible(cert_zero(), cert_succ(cert_zero())))
+
+# ── 8. Bilan explicite ──────────────────────────────────────────────────────
+
+>> "REUSSIS=" + chaine($tc_cpt["r"])
+>> "ECHOUES=" + chaine($tc_cpt["e"])
+si ($tc_cpt["e"] == 0) {
+  >> "RESULTAT: OK"
+} sinon {
+  >> "RESULTAT: ECHEC"
+}

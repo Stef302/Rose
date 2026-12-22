@@ -1,0 +1,22 @@
+=== 2026-12-21T23:10:32Z : compilation Rust equivalente ===
+rustc rc=0 (log réel ci-dessous pour la compilation chronométrée)
+compile réel: 0.22 s / 143560 Ko / rc=0
+=== 2026-12-21T23:10:33Z : exécution Rust equivalente (200 iterations = 400 ops) ===
+rust run rc=0 : OPERATIONS=400 REUSSIS=400 ECHOUES=0 RESULTAT: OK 
+=== 2026-12-21T23:10:33Z : banc Rose pure certificats (400 ops) ===
+rose bench rc=0 : OPERATIONS=400 REUSSIS=400 ECHOUES=0 RESULTAT: OK 
+=== 2026-12-21T23:10:33Z : cache avant (3 verifications non cachees congr_succ) ===
+cache uncached rc=0 : VERIFS_NOYAU=3 CACHE_HITS=0 REUSSIS=3 ECHOUES=0 RESULTAT: OK 
+=== 2026-12-21T23:10:33Z : cache apres (1 soumission ACL au noyau + 2 hits) ===
+cache cached rc=0 : VERIFS_NOYAU=1 CACHE_HITS=2 REUSSIS=3 ECHOUES=0 RESULTAT: OK 
+=== 2026-12-21T23:10:33Z : verif statique certificats.rose ===
+verif certificats rc=0 temps=93.15s rss=85260Ko : vérifié 
+=== 2026-12-21T23:12:06Z : verif statique contrats.rose ===
+verif contrats rc=0 temps=0.98s rss=18412Ko : vérifié 
+=== 2026-12-21T23:12:07Z : suite tests_certificats_contrats ===
+tests suite rc=0 temps=0.06s rss=7564Ko
+=== 2026-12-21T23:12:07Z : preuve cert_preuve_formelle ===
+preuve rc=0 temps=0.01s rss=6764Ko
+=== 2026-12-21T23:12:07Z : regression tests_noyau ===
+tests_noyau rc=0 temps=0.07s rss=7724Ko
+=== TSV écrit : thorn/mesures/comparatif_rattle_rust_rose.tsv (12 lignes) ===
