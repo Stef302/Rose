@@ -1,0 +1,54 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# thorn/bench_certificats.rose — banc de vérification des certificats Rose pure
+# ═════════════════════════════════════════════════════════════════════════════
+# Charge comparable au programme Rust équivalent (thorn/rust_equiv.rs) :
+#   200 itérations × (1 vérification rationnelle exacte + 1 vérification
+#   symbolique linéaire exacte) = 400 opérations de vérification de certificat.
+# Ce banc exécute l'arithmétique exacte de Rose/Thorn (module certificats.rose),
+# sans soumettre de terme au noyau (la preuve Thorn est mesurée à part).
+# Lancez depuis la racine : ./rose/target/release/rose thorn/bench_certificats.rose
+# ═════════════════════════════════════════════════════════════════════════════
+
+importer "thorn/src/certificats.rose"
+
+$bc_ops = cert_vide_t()
+$bc_ops = cert_ajoute_t($bc_ops, cert_op(1, 3))
+$bc_ops = cert_ajoute_t($bc_ops, cert_op(1, 3))
+$bc_ops = cert_ajoute_t($bc_ops, cert_op(1, 3))
+$bc_claim = cert_op(1, 1)
+
+$bc_av = cert_vide_t()
+$bc_av = cert_ajoute_t($bc_av, cert_term("x", 3, 1))
+$bc_av = cert_ajoute_t($bc_av, cert_term("y", 2, 1))
+$bc_av = cert_ajoute_t($bc_av, cert_term("x", -1, 1))
+$bc_ap = cert_vide_t()
+$bc_ap = cert_ajoute_t($bc_ap, cert_term("x", 2, 1))
+$bc_ap = cert_ajoute_t($bc_ap, cert_term("y", 2, 1))
+$bc_cert_sym = cert_symbolique("bench_symbolique", $bc_av, $bc_ap, "reflexivite")
+
+$bc_n = 200
+$bc_r = 0
+$bc_e = 0
+$bc_ops_verif = 0
+$bc_i = 0
+tant_que ($bc_i < $bc_n) {
+  $bc_ratio = cert_rationnel_check($bc_ops, $bc_claim)
+  si (cert_boo($bc_ratio, "ok")) {
+    $bc_r = $bc_r + 1
+  } sinon {
+    $bc_e = $bc_e + 1
+  }
+  $bc_sym = cert_symbolique_check($bc_cert_sym)
+  si (cert_boo($bc_sym, "ok")) {
+    $bc_r = $bc_r + 1
+  } sinon {
+    $bc_e = $bc_e + 1
+  }
+  $bc_ops_verif = $bc_ops_verif + 2
+  $bc_i = $bc_i + 1
+}
+
+>> "OPERATIONS=" + chaine($bc_ops_verif)
+>> "REUSSIS=" + chaine($bc_r)
+>> "ECHOUES=" + chaine($bc_e)
+si ($bc_e == 0) { >> "RESULTAT: OK" } sinon { >> "RESULTAT: ECHEC" }

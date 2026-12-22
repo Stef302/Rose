@@ -72,7 +72,9 @@ OBSERVES=()
 PREVUS=(
   "verif lexeur.rose" "verif analyse.rose" "verif noyau.rose"
   "verif tactiques.rose" "verif bibliotheque.rose" "verif principal.rose"
+  "verif certificats.rose" "verif contrats.rose"
   "tests_noyau.rose" "tests_noyau.rose : >=35 cas"
+  "tests_certificats_contrats.rose"
   "tests_syntaxe.rose" "tests_tactiques.rose" "tests_pilote.rose"
   "bibliotheque.rose (10 lemmes)" "pilote --demo (5/5)" "pilote --demo : aucun ÉCHEC"
   "pilote --aide" "contre-exemple 0=1 (doit échouer)"
@@ -164,12 +166,21 @@ for module in lexeur analyse noyau tactiques bibliotheque principal; do
   executer "$ROSE" verif "thorn/src/$module.rose"
   verifier "verif $module.rose" 0 "vérifié"
 done
+# Nouveaux modules intégrés (certificats mathématiques, contrats explicites).
+executer "$ROSE" verif thorn/src/certificats.rose
+verifier "verif certificats.rose" 0 "vérifié"
+executer "$ROSE" verif thorn/src/contrats.rose
+verifier "verif contrats.rose" 0 "vérifié"
 echo
 
 echo "${gras}── 2. Suites de tests Thorn ──────────────────────────────────────${reset}"
 executer "$ROSE" thorn/tests_noyau.rose
 verifier "tests_noyau.rose" 0 "ECHOUES=0" "RESULTAT: OK"
 verifier_plancher "tests_noyau.rose : >=35 cas" "REUSSIS" 35
+
+# Suite nouvelle : certificats valides/faux, contrats exige/assure, cache réel.
+executer "$ROSE" thorn/tests_certificats_contrats.rose
+verifier "tests_certificats_contrats.rose" 0 "REUSSIS=96" "ECHOUES=0" "RESULTAT: OK"
 
 executer "$ROSE" thorn/tests_syntaxe.rose
 verifier "tests_syntaxe.rose" 0 "OK = 8   ECHEC = 0"

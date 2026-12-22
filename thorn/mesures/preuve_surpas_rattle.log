@@ -1,0 +1,39 @@
+
+=== 2026-12-22T00:15:19Z : rose/target/release/rose verif thorn/src/certificats.rose ===
+temps=98.30s rss=85260Ko rc=0
+sortie : vérifié
+  ✓ verif certificats.rose (temps=98.30s rss=85260Ko)
+
+=== 2026-12-22T00:16:57Z : rose/target/release/rose verif thorn/src/contrats.rose ===
+temps=1.04s rss=18060Ko rc=0
+sortie : vérifié
+  ✓ verif contrats.rose (temps=1.04s rss=18060Ko)
+
+=== 2026-12-22T00:16:58Z : rose/target/release/rose thorn/tests_certificats_contrats.rose ===
+temps=0.04s rss=7724Ko rc=0
+sortie : Thorn/Rose — certificats, contrats et cache (suite nouvelle)|✓ cert/rationnel-valid : ok|✓ cert/rationnel-valid : identité recalculée|✓ cert/rationnel-valid : terme Thorn vérifié par le noyau|✓ cert/rationnel-valid : premier terme Thorn = miss noyau|✓ cert/rationnel-diff-valid : ok|✓ cert/rationnel-diff-valid : Thorn hit réel|✓ cert/symbolique-valid : ok|✓ cert/symbolique-va
+  ✓ tests_certificats_contrats.rose (REUSSIS=96 ECHOUES=0 RESULTAT OK) (temps=0.04s rss=7724Ko)
+
+=== 2026-12-22T00:16:58Z : rose/target/release/rose thorn/preuves/cert_preuve_formelle.rose ===
+temps=0.01s rss=6764Ko rc=0
+sortie : OK preuve_reflexivite_nat : terme refl Nat zero soumis au noyau|OK preuve_congr_succ : Πa b:Nat, a = b -> succ a = succ b vérifié par le noyau|OK rejet_faux : noyau refuse succ zero au but zero = zero (non convertible)|raison du rejet : type synthétisé non convertible au but|RESULTAT: OK — 2 preuves vérifiées + 1 rejet faux réellement refusé
+  ✓ cert_preuve_formelle.rose (2 preuves + 1 rejet faux OK) (temps=0.01s rss=6764Ko)
+
+=== 2026-12-22T00:16:58Z : rose/target/release/rose thorn/tests_noyau.rose ===
+temps=0.05s rss=7884Ko rc=0
+sortie : ✓ identite : acceptee|✓ identite : type|✓ identite : sans erreur|✓ bien_forme identite|✓ app : acceptee|✓ app : type|✓ app dependante : acceptee|✓ app dependante : type substitue|✓ alpha : x == y|✓ alpha : y == z|✓ alpha : lieur != libre|✓ alpha imbrique : vrai|✓ alpha imbrique : faux|✓ capture : resultat lam|✓ capture : lieur renomme|✓ capture : corps = y libre|✓
+  ✓ tests_noyau.rose regression (REUSSIS>=165 ECHOUES=0 RESULTAT OK) (temps=0.05s rss=7884Ko)
+  ✓ tests_noyau.rose : >=165 cas (observé 165)
+
+=== 2026-12-22T00:16:58Z : bash -n thorn/tests_regression.sh ===
+temps=0.00s rss=2672Ko rc=0
+sortie : 
+  ✓ tests_regression.sh : syntaxe bash OK et 3 nouveaux cas présents
+
+════════════════════════ BILAN PREUVE SURPAS RATTLE ═════════════════════════════
+  horodatage fin : 2026-12-22T00:16:58Z
+  cas exécutés : 7 / 7 attendus
+  réussis : 7
+  échoués : 0
+  compteurs observés : REUSSIS=165
+  BILAN: OK — aucune régression, aucun cas sauté

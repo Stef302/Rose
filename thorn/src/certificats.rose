@@ -1,0 +1,1094 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# thorn/src/certificats.rose — CERTIFICATS MATHÉMATIQUES VÉRIFIABLES (ROSE/THORN)
+# ═════════════════════════════════════════════════════════════════════════════
+# Amélioration intégrée pour surpasser Rattle/AnTT (axe 1 « preuve par calcul »
+# et axe 2 « chaque transformation est un pas de preuve »).
+#
+# Ce module est AUTONOME vis-à-vis de tactiques.rose : il importe seulement le
+# noyau de Thorn et construit les quelques constantes de signature nécessaires
+# pour les lemmes dérivés (refl, eq_rec, symm, trans, congr_succ, congr_plus_l).
+# Les termes de preuve sont réellement soumis à verifier() et convertible() du
+# noyau : aucun « ok = vrai » est codé en dur.
+#
+# Un certificat est une TABLE Rose avec un champ « genre » :
+#   rationnel : somme exacte de rationnels (p/q, p et q entiers arbitraires)
+#               == résultat déclaré (p/q). Le vérificateur RE-CALCULE la somme
+#               en arithmétique exacte de Rose et compare au résultat déclaré.
+#   symbolique: identité linéaire multi-variables à coefficients rationnels
+#               (3x + 2y - x == 2x + 2y). Le vérificateur RE-NORMALISE les deux
+#               membres et exige l'égalité des coefficients ; il vérifie aussi
+#               les textes de normalisation stockés (protection contre une
+#               altération du certificat).
+#   entier    : somme ou produit exact d'entiers arbitraires (BigInt Rose)
+#               == valeur déclarée. Le vérificateur RE-CALCULE avec les entiers
+#               exacts et compare.
+# Chaque certificat porte aussi un TERME DE PREUVE THORN (« but » + « terme »)
+# qui est RE-SOUMIS au noyau par cert_thorn_verif(). Ce terme atteste un lemme
+# de Nat (réflexivité, symétrie, congruence de l'addition, etc.). Honnêteté :
+# Thorn n'a pas de type rationnel ni de modèle polynomiale complet ici ; le
+# certificat atteste à la fois (a) l'identité exacte côté Rose par recalcul et
+# (b) le lemme algébrique associé côté Thorn par le noyau. La couverture est
+# donc déclarée limitée dans sem_modele().
+#
+# Cache réel : cert_memo_verifier(cache, cert) mémoïse le résultat de la
+# vérification sous une empreinte complète du certificat (genre, nom, tous les
+# champs recalculeés et termes sérialisés). Un certificat altéré produit une
+# empreinte différente : il ne peut jamais ré-utiliser un verdict « vrai » du
+# cache. Les compteurs hit/miss sont portés par la table cache.
+#
+# Vérifier statique : ./rose/target/release/rose verif thorn/src/certificats.rose
+# Exécuter tests  : ./rose/target/release/rose thorn/tests_certificats_contrats.rose
+# ═════════════════════════════════════════════════════════════════════════════
+
+importer "thorn/src/noyau.rose"
+
+# ── 0. Services de lecture défensive et coercition ──────────────────────────
+
+fn cert_tab(c_x) -> table {
+  $c_v = table()
+  $c_v = c_x
+  retour $c_v
+}
+
+fn cert_liste(c_x) -> liste<table> {
+  $c_v = [table()]
+  $c_v = c_x
+  retour $c_v
+}
+
+fn cert_liste_ch(c_x) -> liste<chaine> {
+  $c_v = [""]
+  $c_v = c_x
+  retour $c_v
+}
+
+fn cert_champ(c_t: table, c_c: chaine) -> table {
+  $c_r = noy_absent()
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_r = cert_tab(c_t[c_c])
+  }
+  retour $c_r
+}
+
+fn cert_champ_liste(c_t: table, c_c: chaine) -> liste<table> {
+  $c_r = [table()]
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "liste") { $c_r = cert_liste($c_x) }
+  }
+  retour $c_r
+}
+
+fn cert_est_champ_chaine(c_t: table, c_c: chaine) -> booleen {
+  $c_ok = faux
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "chaine") { $c_ok = vrai }
+  }
+  retour $c_ok
+}
+
+fn cert_est_champ_entier(c_t: table, c_c: chaine) -> booleen {
+  $c_ok = faux
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "entier") { $c_ok = vrai }
+  }
+  retour $c_ok
+}
+
+fn cert_txt(c_t: table, c_c: chaine) -> chaine {
+  $c_s = ""
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "chaine") { $c_s = $c_x }
+  }
+  retour $c_s
+}
+
+fn cert_ent(c_t: table, c_c: chaine) -> entier {
+  $c_v = 0
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "entier") { $c_v = $c_x }
+  }
+  retour $c_v
+}
+
+fn cert_boo(c_t: table, c_c: chaine) -> booleen {
+  $c_v = faux
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "booleen") { $c_v = $c_x }
+  }
+  retour $c_v
+}
+
+fn cert_vide_t() -> liste<table> {
+  retour [table()]
+}
+
+fn cert_vide_ch() -> liste<chaine> {
+  retour [""]
+}
+
+fn cert_ajoute_t(c_l: liste<table>, c_x: table) -> liste<table> {
+  joindre(c_l, c_x)
+  retour c_l
+}
+
+fn cert_ajoute_ch(c_l: liste<chaine>, c_x: chaine) -> liste<chaine> {
+  joindre(c_l, c_x)
+  retour c_l
+}
+
+fn cert_dans_ch(c_l: liste<chaine>, c_nom: chaine) -> booleen {
+  $c_trouve = faux
+  $c_n = longueur(c_l)
+  $c_i = 0
+  tant_que ($c_i < $c_n) {
+    si (c_l[$c_i] == c_nom) { $c_trouve = vrai }
+    $c_i = $c_i + 1
+  }
+  retour $c_trouve
+}
+
+fn cert_vars_ajoute(c_l: liste<chaine>, c_nom: chaine) -> liste<chaine> {
+  si (non cert_dans_ch(c_l, c_nom)) {
+    joindre(c_l, c_nom)
+  }
+  retour c_l
+}
+
+# Construction d'un terme de certificateur : {p, q} désigne le rationnel p/q.
+fn cert_op(c_p: entier, c_q: entier) -> table {
+  $c_r = table()
+  inserer($c_r, "p", c_p)
+  inserer($c_r, "q", c_q)
+  retour $c_r
+}
+
+fn cert_coeff_ok(c_t: table) -> booleen {
+  retour cert_est_champ_entier(c_t, "p") et cert_est_champ_entier(c_t, "q") et cert_ent(c_t, "q") != 0
+}
+
+fn cert_coeff_ratio(c_t: table) -> rationnel {
+  retour cert_ent(c_t, "p") / cert_ent(c_t, "q")
+}
+
+fn cert_zero_ratio() -> rationnel {
+  retour cert_coeff_ratio(cert_op(0, 1))
+}
+
+# Terme linéaire : {var: nom de variable ("" = constante), p, q}.
+fn cert_term(c_var: chaine, c_p: entier, c_q: entier) -> table {
+  $c_r = table()
+  inserer($c_r, "var", c_var)
+  inserer($c_r, "p", c_p)
+  inserer($c_r, "q", c_q)
+  retour $c_r
+}
+
+fn cert_term_ok(c_t: table) -> booleen {
+  retour cert_est_champ_chaine(c_t, "var") et cert_coeff_ok(c_t)
+}
+
+# ── 1. Petits constructeurs du noyau pour les preuves Thorn ─────────────────
+
+fn cert_params0() -> liste<table> {
+  retour [table()]
+}
+
+fn cert_params2(c_a: table, c_b: table) -> liste<table> {
+  $c_l = [table()]
+  joindre($c_l, c_a)
+  joindre($c_l, c_b)
+  retour $c_l
+}
+
+fn cert_ap1(c_f: table, c_a: table) -> table {
+  retour noy_app(c_f, c_a)
+}
+
+fn cert_ap2(c_f: table, c_a: table, c_b: table) -> table {
+  retour noy_app(noy_app(c_f, c_a), c_b)
+}
+
+fn cert_ap3(c_f: table, c_a: table, c_b: table, c_c: table) -> table {
+  retour noy_app(cert_ap2(c_f, c_a, c_b), c_c)
+}
+
+fn cert_ap4(c_f: table, c_a: table, c_b: table, c_c: table, c_d: table) -> table {
+  retour noy_app(cert_ap3(c_f, c_a, c_b, c_c), c_d)
+}
+
+fn cert_ap5(c_f: table, c_a: table, c_b: table, c_c: table, c_d: table, c_e: table) -> table {
+  retour noy_app(cert_ap4(c_f, c_a, c_b, c_c, c_d), c_e)
+}
+
+fn cert_ap6(c_f: table, c_a: table, c_b: table, c_c: table, c_d: table, c_e: table, c_g: table) -> table {
+  retour noy_app(cert_ap5(c_f, c_a, c_b, c_c, c_d, c_e), c_g)
+}
+
+fn cert_nat() -> table {
+  retour noy_ind("Nat", cert_params0())
+}
+
+fn cert_zero() -> table {
+  retour noy_const("zero", cert_nat())
+}
+
+fn cert_succ_symbole() -> table {
+  retour noy_const("succ", noy_pi("n", cert_nat(), cert_nat()))
+}
+
+fn cert_succ(c_n: table) -> table {
+  retour cert_ap1(cert_succ_symbole(), c_n)
+}
+
+fn cert_plus_symbole() -> table {
+  retour noy_const("plus", noy_pi("m", cert_nat(), noy_pi("n", cert_nat(), cert_nat())))
+}
+
+fn cert_plus(c_m: table, c_n: table) -> table {
+  retour cert_ap2(cert_plus_symbole(), c_m, c_n)
+}
+
+fn cert_eq(c_A: table, c_a: table, c_b: table) -> table {
+  retour noy_ind("=", cert_params2(c_a, c_b))
+}
+
+fn cert_refl_symbole() -> table {
+  $c_ty = noy_pi("A", noy_type(0),
+                 noy_pi("x", noy_var("A"),
+                        cert_eq(noy_var("A"), noy_var("x"), noy_var("x"))))
+  retour noy_const("refl", $c_ty)
+}
+
+fn cert_eqrec_symbole() -> table {
+  $c_P = noy_pi("z", noy_var("A"), noy_type(0))
+  $c_ty = noy_pi("A", noy_type(0),
+            noy_pi("a", noy_var("A"),
+              noy_pi("b", noy_var("A"),
+                noy_pi("P", $c_P,
+                  noy_pi("p", noy_app(noy_var("P"), noy_var("a")),
+                    noy_pi("h", cert_eq(noy_var("A"), noy_var("a"), noy_var("b")),
+                      noy_app(noy_var("P"), noy_var("b")))))))
+  retour noy_const("eq_rec", $c_ty)
+}
+
+fn cert_symm_symbole() -> table {
+  $c_ty = noy_pi("A", noy_type(0),
+            noy_pi("a", noy_var("A"),
+              noy_pi("b", noy_var("A"),
+                noy_pi("h", cert_eq(noy_var("A"), noy_var("a"), noy_var("b")),
+                  cert_eq(noy_var("A"), noy_var("b"), noy_var("a"))))))
+  retour noy_const("symm", $c_ty)
+}
+
+fn cert_trans_symbole() -> table {
+  $c_ty = noy_pi("A", noy_type(0),
+            noy_pi("a", noy_var("A"),
+              noy_pi("b", noy_var("A"),
+                noy_pi("c", noy_var("A"),
+                  noy_pi("h1", cert_eq(noy_var("A"), noy_var("a"), noy_var("b")),
+                    noy_pi("h2", cert_eq(noy_var("A"), noy_var("b"), noy_var("c")),
+                      cert_eq(noy_var("A"), noy_var("a"), noy_var("c"))))))))
+  retour noy_const("trans", $c_ty)
+}
+
+fn cert_congr_succ_symbole() -> table {
+  $c_ty = noy_pi("a", cert_nat(),
+            noy_pi("b", cert_nat(),
+              noy_pi("h", cert_eq(cert_nat(), noy_var("a"), noy_var("b")),
+                cert_eq(cert_nat(), cert_succ(noy_var("a")), cert_succ(noy_var("b"))))))
+  retour noy_const("congr_succ", $c_ty)
+}
+
+fn cert_congr_plus_l_symbole() -> table {
+  $c_ty = noy_pi("a", cert_nat(),
+            noy_pi("b", cert_nat(),
+              noy_pi("p", cert_nat(),
+                noy_pi("h", cert_eq(cert_nat(), noy_var("a"), noy_var("b")),
+                  cert_eq(cert_nat(),
+                           cert_plus(noy_var("a"), noy_var("p")),
+                           cert_plus(noy_var("b"), noy_var("p")))))))
+  retour noy_const("congr_plus_l", $c_ty)
+}
+
+# ── 2. Termes de preuve DERIVES et soumis au noyau ──────────────────────────
+
+fn cert_term_symm() -> table {
+  $c_P = noy_lam("z", noy_var("A"), cert_eq(noy_var("A"), noy_var("z"), noy_var("a")))
+  $c_corps = cert_ap6(cert_eqrec_symbole(), noy_var("A"), noy_var("a"), noy_var("b"),
+                      $c_P, cert_ap2(cert_refl_symbole(), noy_var("A"), noy_var("a")),
+                      noy_var("h"))
+  retour noy_lam("A", noy_type(0),
+           noy_lam("a", noy_var("A"),
+             noy_lam("b", noy_var("A"),
+               noy_lam("h", cert_eq(noy_var("A"), noy_var("a"), noy_var("b")), $c_corps))))
+}
+
+fn cert_term_trans() -> table {
+  $c_P = noy_lam("z", noy_var("A"), cert_eq(noy_var("A"), noy_var("a"), noy_var("z")))
+  $c_corps = cert_ap6(cert_eqrec_symbole(), noy_var("A"), noy_var("b"), noy_var("c"),
+                      $c_P, noy_var("h1"), noy_var("h2"))
+  retour noy_lam("A", noy_type(0),
+           noy_lam("a", noy_var("A"),
+             noy_lam("b", noy_var("A"),
+               noy_lam("c", noy_var("A"),
+                 noy_lam("h1", cert_eq(noy_var("A"), noy_var("a"), noy_var("b")),
+                   noy_lam("h2", cert_eq(noy_var("A"), noy_var("b"), noy_var("c")), $c_corps)))))
+}
+
+fn cert_term_congr_succ() -> table {
+  $c_P = noy_lam("z", cert_nat(),
+                 cert_eq(cert_nat(), cert_succ(noy_var("a")), cert_succ(noy_var("z"))))
+  $c_corps = cert_ap6(cert_eqrec_symbole(), cert_nat(), noy_var("a"), noy_var("b"),
+                      $c_P, cert_ap2(cert_refl_symbole(), cert_nat(), cert_succ(noy_var("a"))),
+                      noy_var("h"))
+  retour noy_lam("a", cert_nat(),
+           noy_lam("b", cert_nat(),
+             noy_lam("h", cert_eq(cert_nat(), noy_var("a"), noy_var("b")), $c_corps)))
+}
+
+fn cert_term_congr_plus_l() -> table {
+  $c_P = noy_lam("z", cert_nat(),
+                 cert_eq(cert_nat(), cert_plus(noy_var("a"), noy_var("p")),
+                         cert_plus(noy_var("z"), noy_var("p"))))
+  $c_corps = cert_ap6(cert_eqrec_symbole(), cert_nat(), noy_var("a"), noy_var("b"),
+                      $c_P, cert_ap2(cert_refl_symbole(), cert_nat(),
+                                     cert_plus(noy_var("a"), noy_var("p"))),
+                      noy_var("h"))
+  retour noy_lam("a", cert_nat(),
+           noy_lam("b", cert_nat(),
+             noy_lam("p", cert_nat(),
+               noy_lam("h", cert_eq(cert_nat(), noy_var("a"), noy_var("b")), $c_corps))))
+}
+
+# Rend {nom, but, terme}. Nom inconnu => but/terme sentinelles (le vérificateur
+# Thorn les rejetttera réellement).
+fn cert_proof_lemme(c_nom: chaine) -> table {
+  $c_r = table()
+  inserer($c_r, "nom", c_nom)
+  $c_but = noy_absent()
+  $c_terme = noy_absent()
+  si (c_nom == "reflexivite") {
+    $c_but = cert_eq(cert_nat(), cert_zero(), cert_zero())
+    $c_terme = cert_ap2(cert_refl_symbole(), cert_nat(), cert_zero())
+  } sinon si (c_nom == "symm") {
+    $c_but = cert_tab(noy_champ(cert_symm_symbole(), "type"))
+    $c_terme = cert_term_symm()
+  } sinon si (c_nom == "trans") {
+    $c_but = cert_tab(noy_champ(cert_trans_symbole(), "type"))
+    $c_terme = cert_term_trans()
+  } sinon si (c_nom == "congr_succ") {
+    $c_but = cert_tab(noy_champ(cert_congr_succ_symbole(), "type"))
+    $c_terme = cert_term_congr_succ()
+  } sinon si (c_nom == "congr_plus_l") {
+    $c_but = cert_tab(noy_champ(cert_congr_plus_l_symbole(), "type"))
+    $c_terme = cert_term_congr_plus_l()
+  }
+  inserer($c_r, "but", $c_but)
+  inserer($c_r, "terme", $c_terme)
+  retour $c_r
+}
+
+# LE contrôle Thorn indépendant : le terme porté par le certificat est RE-SOUMIS
+# au noyau verifier(), puis convertible(type synthétisé, but) est exigé.
+fn cert_thorn_verif(c_but: table, c_terme: table) -> table {
+  $c_r = table()
+  inserer($c_r, "ok", faux)
+  inserer($c_r, "erreur", "")
+  si (type(c_terme) != "table") {
+    inserer($c_r, "erreur", "terme Thorn : pas une table")
+    retour $c_r
+  }
+  si (noy_genre(c_terme) == "" ou noy_genre(c_terme) == "_absent") {
+    inserer($c_r, "erreur", "terme Thorn : genre absent/invalide")
+    retour $c_r
+  }
+  si (type(c_but) != "table") {
+    inserer($c_r, "erreur", "but Thorn : pas une table")
+    retour $c_r
+  }
+  si (noy_genre(c_but) == "" ou noy_genre(c_but) == "_absent") {
+    inserer($c_r, "erreur", "but Thorn : genre absent/invalide")
+    retour $c_r
+  }
+  $c_v = verifier(c_terme, noy_ctx_vide())
+  si (non noy_est_ok($c_v)) {
+    inserer($c_r, "erreur", "noyau refuse le terme : " + noy_erreur($c_v))
+    retour $c_r
+  }
+  si (non convertible(noy_type_res($c_v), c_but)) {
+    inserer($c_r, "erreur", "type synthétisé non convertible au but")
+    retour $c_r
+  }
+  inserer($c_r, "ok", vrai)
+  retour $c_r
+}
+
+# ── 3. Identité rationnelle exacte : recalcul indépendant ───────────────────
+
+fn cert_rationnel_check(c_ops: liste<table>, c_apres: table) -> table {
+  $c_r = table()
+  inserer($c_r, "ok", faux)
+  inserer($c_r, "valeur", "")
+  inserer($c_r, "erreur", "")
+  si (non cert_coeff_ok(c_apres)) {
+    inserer($c_r, "erreur", "résultat rationnel déclaré invalide (p/q entiers, q != 0)")
+    retour $c_r
+  }
+  $c_acc = table()
+  inserer($c_acc, "s", cert_zero_ratio())
+  $c_n = longueur($c_ops)
+  si ($c_n <= 1) {
+    inserer($c_r, "erreur", "aucun terme dans la somme rationnelle")
+    retour $c_r
+  }
+  $c_i = 1
+  $c_valide = vrai
+  tant_que ($c_i < $c_n et $c_valide) {
+    $c_t = cert_tab($c_ops[$c_i])
+    si (non cert_coeff_ok($c_t)) {
+      $c_valide = faux
+    } sinon {
+      inserer($c_acc, "s", $c_acc["s"] + cert_coeff_ratio($c_t))
+    }
+    $c_i = $c_i + 1
+  }
+  si (non $c_valide) {
+    inserer($c_r, "erreur", "terme rationnel invalide dans la somme (q != 0 requis)")
+    retour $c_r
+  }
+  $c_apres_ratio = cert_coeff_ratio(c_apres)
+  inserer($c_r, "valeur", chaine($c_acc["s"]))
+  si ($c_acc["s"] == $c_apres_ratio) {
+    inserer($c_r, "ok", vrai)
+  } sinon {
+    inserer($c_r, "erreur", "identité rationnelle FAUSSE : somme=" + chaine($c_acc["s"]) + " ≠ " + chaine($c_apres_ratio))
+  }
+  retour $c_r
+}
+
+# ── 4. Identité linéaire symbolique : recalcul et comparaison des textes ────
+
+fn cert_var_cle(c_var: chaine) -> chaine {
+  si (c_var == "") { retour "__const__" }
+  retour c_var
+}
+
+fn cert_normalise_terms(c_terms: liste<table>) -> table {
+  $c_r = table()
+  inserer($c_r, "ok", faux)
+  inserer($c_r, "coeffs", table())
+  inserer($c_r, "vars", cert_vide_ch())
+  inserer($c_r, "texte", "")
+  inserer($c_r, "erreur", "")
+
+  $c_vars = cert_vide_ch()
+  $c_coeffs = table()
+  $c_n = longueur(c_terms)
+  $c_i = 1
+  $c_valide = vrai
+  tant_que ($c_i < $c_n et $c_valide) {
+    $c_t = cert_tab(c_terms[$c_i])
+    si (non cert_term_ok($c_t)) {
+      $c_valide = faux
+    } sinon {
+      $c_cle = cert_var_cle(cert_txt($c_t, "var"))
+      $c_coeff = cert_coeff_ratio($c_t)
+      $c_acc = table()
+      inserer($c_acc, "v", cert_zero_ratio())
+      si (cle_existe($c_coeffs, $c_cle)) {
+        inserer($c_acc, "v", $c_coeffs[$c_cle])
+      }
+      inserer($c_coeffs, $c_cle, $c_acc["v"] + $c_coeff)
+      $c_vars = cert_vars_ajoute($c_vars, $c_cle)
+    }
+    $c_i = $c_i + 1
+  }
+  si (non $c_valide) {
+    inserer($c_r, "erreur", "terme linéaire invalide (var chaine, p/q entiers, q != 0)")
+    retour $c_r
+  }
+
+  $c_texte = ""
+  $c_vi = 1
+  tant_que ($c_vi < longueur($c_vars)) {
+    $c_v = $c_vars[$c_vi]
+    $c_val_txt = "0"
+    si (cle_existe($c_coeffs, $c_v)) {
+      $c_val_txt = chaine($c_coeffs[$c_v])
+    }
+    si ($c_texte != "") { $c_texte = $c_texte + " + " }
+    $c_texte = $c_texte + $c_v + ":" + $c_val_txt
+    $c_vi = $c_vi + 1
+  }
+  si ($c_texte == "") { $c_texte = "0" }
+
+  inserer($c_r, "ok", vrai)
+  inserer($c_r, "coeffs", $c_coeffs)
+  inserer($c_r, "vars", $c_vars)
+  inserer($c_r, "texte", $c_texte)
+  retour $c_r
+}
+
+fn cert_norm_egal(c_m1: table, c_vars1: liste<chaine>,
+                  c_m2: table, c_vars2: liste<chaine>) -> booleen {
+  $c_all = cert_vide_ch()
+  $c_i = 1
+  tant_que ($c_i < longueur(c_vars1)) {
+    $c_all = cert_vars_ajoute($c_all, c_vars1[$c_i])
+    $c_i = $c_i + 1
+  }
+  $c_i = 1
+  tant_que ($c_i < longueur(c_vars2)) {
+    $c_all = cert_vars_ajoute($c_all, c_vars2[$c_i])
+    $c_i = $c_i + 1
+  }
+  $c_ok = vrai
+  $c_i = 1
+  tant_que ($c_i < longueur($c_all)) {
+    $c_v = $c_all[$c_i]
+    $c_cmp = table()
+    inserer($c_cmp, "c1", cert_zero_ratio())
+    si (cle_existe(c_m1, $c_v)) { inserer($c_cmp, "c1", c_m1[$c_v]) }
+    inserer($c_cmp, "c2", cert_zero_ratio())
+    si (cle_existe(c_m2, $c_v)) { inserer($c_cmp, "c2", c_m2[$c_v]) }
+    si ($c_cmp["c1"] != $c_cmp["c2"]) { $c_ok = faux }
+    $c_i = $c_i + 1
+  }
+  retour $c_ok
+}
+
+fn cert_symbolique_check(c_cert: table) -> table {
+  $c_r = table()
+  inserer($c_r, "ok", faux)
+  inserer($c_r, "erreur", "")
+  $c_avant = cert_champ_liste(c_cert, "avant_terms")
+  $c_apres = cert_champ_liste(c_cert, "apres_terms")
+  si (longueur($c_avant) <= 1 ou longueur($c_apres) <= 1) {
+    inserer($c_r, "erreur", "membre linéaire vide")
+    retour $c_r
+  }
+  $c_nav = cert_normalise_terms($c_avant)
+  si (non cert_boo($c_nav, "ok")) {
+    inserer($c_r, "erreur", "avant : " + cert_txt($c_nav, "erreur"))
+    retour $c_r
+  }
+  $c_nap = cert_normalise_terms($c_apres)
+  si (non cert_boo($c_nap, "ok")) {
+    inserer($c_r, "erreur", "apres : " + cert_txt($c_nap, "erreur"))
+    retour $c_r
+  }
+  si (cert_txt($c_nav, "texte") != cert_txt($c_cert, "norm_avant_txt")) {
+    inserer($c_r, "erreur", "certificat altéré : norm_avant_txt ≠ recalcul avant")
+    retour $c_r
+  }
+  si (cert_txt($c_nap, "texte") != cert_txt($c_cert, "norm_apres_txt")) {
+    inserer($c_r, "erreur", "certificat altéré : norm_apres_txt ≠ recalcul apres")
+    retour $c_r
+  }
+  $c_coeffs_av = cert_tab(cert_champ($c_nav, "coeffs"))
+  $c_coeffs_ap = cert_tab(cert_champ($c_nap, "coeffs"))
+  $c_vars_av = cert_liste_ch(cert_champ($c_nav, "vars"))
+  $c_vars_ap = cert_liste_ch(cert_champ($c_nap, "vars"))
+  si (non cert_norm_egal($c_coeffs_av, $c_vars_av, $c_coeffs_ap, $c_vars_ap)) {
+    inserer($c_r, "erreur", "identité symbolique FAUSSE : normalisations différentes (" +
+                            cert_txt($c_nav, "texte") + " ≠ " + cert_txt($c_nap, "texte") + ")")
+    retour $c_r
+  }
+  inserer($c_r, "ok", vrai)
+  retour $c_r
+}
+
+# ── 5. Identité entière exacte (BigInt Rose) : recalcul ─────────────────────
+
+fn cert_entier_check(c_op: chaine, c_ops: liste<table>, c_claimed: entier) -> table {
+  $c_r = table()
+  inserer($c_r, "ok", faux)
+  inserer($c_r, "valeur", "")
+  inserer($c_r, "erreur", "")
+  si (non (c_op == "somme" ou c_op == "produit")) {
+    inserer($c_r, "erreur", "opération entière inconnue : " + c_op)
+    retour $c_r
+  }
+  $c_n = longueur(c_ops)
+  si ($c_n <= 1) {
+    inserer($c_r, "erreur", "aucun terme dans l'identité entière")
+    retour $c_r
+  }
+  $c_v = 0
+  si (c_op == "produit") { $c_v = 1 }
+  $c_i = 1
+  $c_valide = vrai
+  tant_que ($c_i < $c_n et $c_valide) {
+    $c_t = cert_tab(c_ops[$c_i])
+    si (non cert_est_champ_entier($c_t, "e")) {
+      $c_valide = faux
+    } sinon {
+      $c_e = cert_ent($c_t, "e")
+      si (c_op == "somme") { $c_v = $c_v + $c_e } sinon { $c_v = $c_v * $c_e }
+    }
+    $c_i = $c_i + 1
+  }
+  si (non $c_valide) {
+    inserer($c_r, "erreur", "terme entier invalide (champ e entier requis)")
+    retour $c_r
+  }
+  inserer($c_r, "valeur", chaine($c_v))
+  si ($c_v == c_claimed) {
+    inserer($c_r, "ok", vrai)
+  } sinon {
+    inserer($c_r, "erreur", "identité entière FAUSSE : recalcul=" + chaine($c_v) + " ≠ déclaré=" + chaine(c_claimed))
+  }
+  retour $c_r
+}
+
+# ── 6. Construction des certificats ─────────────────────────────────────────
+
+fn cert_rationnel(c_nom: chaine, c_ops: liste<table>, c_apres: table, c_lemme: chaine) -> table {
+  $c_pv = cert_proof_lemme(c_lemme)
+  $c_r = table()
+  inserer($c_r, "genre", "rationnel")
+  inserer($c_r, "nom", c_nom)
+  inserer($c_r, "avant_ops", c_ops)
+  inserer($c_r, "apres", c_apres)
+  inserer($c_r, "lemme", c_lemme)
+  inserer($c_r, "but", cert_tab($c_pv["but"]))
+  inserer($c_r, "terme", cert_tab($c_pv["terme"]))
+  retour $c_r
+}
+
+fn cert_symbolique(c_nom: chaine, c_avant: liste<table>, c_apres: liste<table>, c_lemme: chaine) -> table {
+  $c_pv = cert_proof_lemme(c_lemme)
+  $c_nav = cert_normalise_terms(c_avant)
+  $c_nap = cert_normalise_terms(c_apres)
+  $c_r = table()
+  inserer($c_r, "genre", "symbolique")
+  inserer($c_r, "nom", c_nom)
+  inserer($c_r, "avant_terms", c_avant)
+  inserer($c_r, "apres_terms", c_apres)
+  inserer($c_r, "norm_avant_txt", cert_txt($c_nav, "texte"))
+  inserer($c_r, "norm_apres_txt", cert_txt($c_nap, "texte"))
+  inserer($c_r, "lemme", c_lemme)
+  inserer($c_r, "but", cert_tab($c_pv["but"]))
+  inserer($c_r, "terme", cert_tab($c_pv["terme"]))
+  retour $c_r
+}
+
+fn cert_entier(c_nom: chaine, c_op: chaine, c_ops: liste<table>, c_claimed: entier, c_lemme: chaine) -> table {
+  $c_pv = cert_proof_lemme(c_lemme)
+  $c_r = table()
+  inserer($c_r, "genre", "entier")
+  inserer($c_r, "nom", c_nom)
+  inserer($c_r, "operation", c_op)
+  inserer($c_r, "ops", c_ops)
+  inserer($c_r, "claimed", c_claimed)
+  inserer($c_r, "lemme", c_lemme)
+  inserer($c_r, "but", cert_tab($c_pv["but"]))
+  inserer($c_r, "terme", cert_tab($c_pv["terme"]))
+  retour $c_r
+}
+
+# ── 7. Vérificateur indépendant du certificat ───────────────────────────────
+
+# Partie purement Rose : identité exacte recalculée indépendamment, sans noyau.
+fn cert_identite_part(c_cert: table) -> table {
+  $c_r = table()
+  inserer($c_r, "genre", "")
+  inserer($c_r, "nom", "")
+  inserer($c_r, "identite_ok", faux)
+  inserer($c_r, "erreur", "")
+
+  si (type(c_cert) != "table") {
+    inserer($c_r, "erreur", "certificat : pas une table")
+    retour $c_r
+  }
+  si (non cert_est_champ_chaine(c_cert, "genre")) {
+    inserer($c_r, "erreur", "certificat : champ genre absent ou non-chaîne")
+    retour $c_r
+  }
+
+  $c_genre = cert_txt(c_cert, "genre")
+  $c_nom = cert_txt(c_cert, "nom")
+  inserer($c_r, "genre", $c_genre)
+  inserer($c_r, "nom", $c_nom)
+
+  $c_id = table()
+  inserer($c_id, "ok", faux)
+  inserer($c_id, "erreur", "")
+
+  si ($c_genre == "rationnel") {
+    $c_ops = cert_champ_liste(c_cert, "avant_ops")
+    $c_apres = cert_champ(c_cert, "apres")
+    $c_id = cert_rationnel_check($c_ops, $c_apres)
+  } sinon si ($c_genre == "symbolique") {
+    $c_id = cert_symbolique_check(c_cert)
+  } sinon si ($c_genre == "entier") {
+    $c_ops = cert_champ_liste(c_cert, "ops")
+    $c_claimed_ok = cert_est_champ_entier(c_cert, "claimed")
+    si (non $c_claimed_ok) {
+      inserer($c_id, "erreur", "résultat entier déclaré absent/non entier")
+    } sinon {
+      $c_id = cert_entier_check(cert_txt(c_cert, "operation"), $c_ops, cert_ent(c_cert, "claimed"))
+    }
+  } sinon {
+    inserer($c_id, "erreur", "genre de certificat inconnu : " + $c_genre)
+  }
+
+  inserer($c_r, "identite_ok", cert_boo($c_id, "ok"))
+  inserer($c_r, "erreur", cert_txt($c_id, "erreur"))
+  retour $c_r
+}
+
+fn cert_verifier(c_cert: table) -> table {
+  $c_r = table()
+  inserer($c_r, "ok", faux)
+  inserer($c_r, "genre", "")
+  inserer($c_r, "nom", "")
+  inserer($c_r, "identite_ok", faux)
+  inserer($c_r, "thorn_ok", faux)
+  inserer($c_r, "erreur", "")
+
+  $c_id = cert_identite_part(c_cert)
+  inserer($c_r, "genre", cert_txt($c_id, "genre"))
+  inserer($c_r, "nom", cert_txt($c_id, "nom"))
+  $c_id_ok = cert_boo($c_id, "identite_ok")
+  $c_id_err = cert_txt($c_id, "erreur")
+  inserer($c_r, "identite_ok", $c_id_ok)
+
+  # Si l'identité exacte est déjà FAUSSE, le certificat est refusé sans soumettre
+  # le terme au noyau (évite un pic mémoire inutile sur les faux certificats).
+  si ($c_id_ok) {
+    $c_th = cert_thorn_verif(cert_champ(c_cert, "but"), cert_champ(c_cert, "terme"))
+    $c_th_ok = cert_boo($c_th, "ok")
+    $c_th_err = cert_txt($c_th, "erreur")
+    inserer($c_r, "thorn_ok", $c_th_ok)
+    si ($c_th_ok) {
+      inserer($c_r, "ok", vrai)
+    } sinon {
+      inserer($c_r, "erreur", "Thorn : " + $c_th_err)
+    }
+  } sinon {
+    inserer($c_r, "thorn_ok", faux)
+    inserer($c_r, "erreur", $c_id_err)
+  }
+  retour $c_r
+}
+
+# ── 8. Empreinte et cache réel avec compteurs explicites ────────────────────
+
+fn cert_ser_term(c_t: table) -> chaine {
+  si (type(c_t) != "table") { retour "non-table" }
+  $c_g = noy_genre(c_t)
+  si ($c_g == "var") { retour "v:" + noy_nom(c_t) }
+  si ($c_g == "type") { retour "t:" + chaine(noy_niveau(c_t)) }
+  si ($c_g == "const") {
+    retour "c:" + noy_nom(c_t) + "(" + cert_ser_term(cert_tab(noy_champ(c_t, "type"))) + ")"
+  }
+  si ($c_g == "constructeur") {
+    retour "k:" + noy_nom(c_t) + "(" + cert_ser_term(cert_tab(noy_champ(c_t, "type"))) + ")"
+  }
+  si ($c_g == "app") {
+    retour "a(" + cert_ser_term(cert_tab(noy_champ(c_t, "fonction"))) + "," +
+           cert_ser_term(cert_tab(noy_champ(c_t, "argument"))) + ")"
+  }
+  si ($c_g == "pi") {
+    retour "p:" + noy_nom(c_t) + "(" + cert_ser_term(cert_tab(noy_champ(c_t, "domaine"))) + "->" +
+           cert_ser_term(cert_tab(noy_champ(c_t, "codomaine"))) + ")"
+  }
+  si ($c_g == "lam") {
+    retour "l:" + noy_nom(c_t) + "(" + cert_ser_term(cert_tab(noy_champ(c_t, "domaine"))) + "=>" +
+           cert_ser_term(cert_tab(noy_champ(c_t, "corps"))) + ")"
+  }
+  si ($c_g == "ind") {
+    $c_l = cert_champ_liste(c_t, "params")
+    $c_s = ""
+    $c_i = 0
+    tant_que ($c_i < longueur($c_l)) {
+      $c_s = $c_s + cert_ser_term(cert_tab($c_l[$c_i])) + ","
+      $c_i = $c_i + 1
+    }
+    retour "i:" + noy_nom(c_t) + "[" + $c_s + "]"
+  }
+  si ($c_g == "elim") {
+    retour "e:" + noy_nom(c_t) + "(" + cert_ser_term(cert_tab(noy_champ(c_t, "motif"))) + ")"
+  }
+  retour "?:"
+}
+
+fn cert_ser_scalar(c_t: table, c_c: chaine) -> chaine {
+  si (type(c_t) != "table" ou non cle_existe(c_t, c_c)) { retour "absent" }
+  $c_x = c_t[c_c]
+  $c_ty = type($c_x)
+  si ($c_ty == "entier") { retour "i:" + chaine($c_x) }
+  si ($c_ty == "chaine") { retour "s:" + chaine($c_x) }
+  si ($c_ty == "booleen") { retour "b:" + chaine($c_x) }
+  si ($c_ty == "rationnel") { retour "r:" + chaine($c_x) }
+  si ($c_ty == "table") { retour "table" }
+  si ($c_ty == "liste") { retour "liste" }
+  retour "t:" + $c_ty
+}
+
+fn cert_ser_coeffs(c_ops: liste<table>, c_tag: chaine) -> chaine {
+  $c_s = c_tag + "["
+  $c_i = 1
+  tant_que ($c_i < longueur(c_ops)) {
+    $c_t = cert_tab(c_ops[$c_i])
+    $c_s = $c_s + cert_ser_scalar($c_t, "p") + "/" + cert_ser_scalar($c_t, "q") + ";"
+    $c_i = $c_i + 1
+  }
+  retour $c_s + "]"
+}
+
+fn cert_ser_terms(c_terms: liste<table>, c_tag: chaine) -> chaine {
+  $c_s = c_tag + "["
+  $c_i = 1
+  tant_que ($c_i < longueur($c_terms)) {
+    $c_t = cert_tab($c_terms[$c_i])
+    $c_s = $c_s + cert_ser_scalar($c_t, "var") + ":" +
+           cert_ser_scalar($c_t, "p") + "/" + cert_ser_scalar($c_t, "q") + ";"
+    $c_i = $c_i + 1
+  }
+  retour $c_s + "]"
+}
+
+fn cert_ser_entiers(c_ops: liste<table>, c_tag: chaine) -> chaine {
+  $c_s = c_tag + "["
+  $c_i = 1
+  tant_que ($c_i < longueur($c_ops)) {
+    $c_t = cert_tab($c_ops[$c_i])
+    $c_s = $c_s + cert_ser_scalar($c_t, "e") + ";"
+    $c_i = $c_i + 1
+  }
+  retour $c_s + "]"
+}
+
+fn cert_fingerprint(c_cert: table) -> chaine {
+  si (type(c_cert) != "table") { retour "non-table" }
+  $c_fp = cert_ser_scalar(c_cert, "genre") + "|" + cert_ser_scalar(c_cert, "nom")
+  $c_fp = $c_fp + "|but=" + cert_ser_term(cert_champ(c_cert, "but"))
+  $c_fp = $c_fp + "|terme=" + cert_ser_term(cert_champ(c_cert, "terme"))
+  si (cert_txt(c_cert, "genre") == "rationnel") {
+    $c_fp = $c_fp + "|ops=" + cert_ser_coeffs(cert_champ_liste(c_cert, "avant_ops"), "ops")
+    $c_fp = $c_fp + "|apres=" + cert_ser_scalar(cert_champ(c_cert, "apres"), "p") + "/" +
+                     cert_ser_scalar(cert_champ(c_cert, "apres"), "q")
+  } sinon si (cert_txt(c_cert, "genre") == "symbolique") {
+    $c_fp = $c_fp + "|avant=" + cert_ser_terms(cert_champ_liste(c_cert, "avant_terms"), "av")
+    $c_fp = $c_fp + "|apres=" + cert_ser_terms(cert_champ_liste(c_cert, "apres_terms"), "ap")
+    $c_fp = $c_fp + "|nav=" + cert_ser_scalar(c_cert, "norm_avant_txt")
+    $c_fp = $c_fp + "|nap=" + cert_ser_scalar(c_cert, "norm_apres_txt")
+  } sinon si (cert_txt(c_cert, "genre") == "entier") {
+    $c_fp = $c_fp + "|op=" + cert_ser_scalar(c_cert, "operation")
+    $c_fp = $c_fp + "|es=" + cert_ser_entiers(cert_champ_liste(c_cert, "ops"), "es")
+    $c_fp = $c_fp + "|claimed=" + cert_ser_scalar(c_cert, "claimed")
+  }
+  retour $c_fp
+}
+
+fn cert_copie_res(c_r: table) -> table {
+  $c_c = table()
+  inserer($c_c, "ok", cert_boo(c_r, "ok"))
+  inserer($c_c, "genre", cert_txt(c_r, "genre"))
+  inserer($c_c, "nom", cert_txt(c_r, "nom"))
+  inserer($c_c, "identite_ok", cert_boo(c_r, "identite_ok"))
+  inserer($c_c, "thorn_ok", cert_boo(c_r, "thorn_ok"))
+  inserer($c_c, "erreur", cert_txt(c_r, "erreur"))
+  retour $c_c
+}
+
+# Rend une table {res, cache}. L'appelant réassigne son cache depuis le champ
+# « cache » (Rose n'expose pas de mutation par référence à travers les appels).
+fn cert_memo_verifier(c_cache: table, c_cert: table) -> table {
+  $c_cache_loc = cert_tab(c_cache)
+  $c_fp = cert_fingerprint(c_cert)
+  $c_res = table()
+  $c_hit = faux
+  si (cle_existe($c_cache_loc, $c_fp)) {
+    $c_res = cert_copie_res(cert_tab($c_cache_loc[$c_fp]))
+    $c_hit = vrai
+    inserer($c_cache_loc, "hit", cert_ent($c_cache_loc, "hit") + 1)
+  } sinon {
+    $c_base = cert_verifier(c_cert)
+    $c_store = cert_copie_res($c_base)
+    inserer($c_cache_loc, $c_fp, $c_store)
+    $c_res = cert_copie_res($c_base)
+    inserer($c_cache_loc, "miss", cert_ent($c_cache_loc, "miss") + 1)
+  }
+  inserer($c_res, "cache_hit", $c_hit)
+  $c_out = table()
+  inserer($c_out, "res", $c_res)
+  inserer($c_out, "cache", $c_cache_loc)
+  retour $c_out
+}
+
+fn cert_cache_vide() -> table {
+  $c_r = table()
+  inserer($c_r, "hit", 0)
+  inserer($c_r, "miss", 0)
+  retour $c_r
+}
+
+# ── 8b. Mémoïsation réelle des verdicts Thorn par empreinte de terme ────────
+# Deux certificats qui portent le même couple (but, terme) ne soumettent le
+# terme au noyau qu'UNE fois : la clé est la sérialisation complète du but et
+# du terme, donc un terme altéré ne peut jamais ré-utiliser un verdict vrai.
+
+fn cert_copie_thorn_res(c_r: table) -> table {
+  $c_c = table()
+  inserer($c_c, "ok", cert_boo(c_r, "ok"))
+  inserer($c_c, "erreur", cert_txt(c_r, "erreur"))
+  retour $c_c
+}
+
+fn cert_proof_cache_vide() -> table {
+  $c_r = table()
+  inserer($c_r, "hit", 0)
+  inserer($c_r, "miss", 0)
+  retour $c_r
+}
+
+fn cert_thorn_verif_memo(c_cache: table, c_but: table, c_terme: table) -> table {
+  $c_cache_loc = cert_tab(c_cache)
+  $c_key = "T|" + cert_ser_term(c_but) + "|" + cert_ser_term(c_terme)
+  $c_res = table()
+  $c_hit = faux
+  si (cle_existe($c_cache_loc, $c_key)) {
+    $c_res = cert_copie_thorn_res(cert_tab($c_cache_loc[$c_key]))
+    $c_hit = vrai
+    inserer($c_cache_loc, "hit", cert_ent($c_cache_loc, "hit") + 1)
+  } sinon {
+    $c_base = cert_thorn_verif(c_but, c_terme)
+    $c_store = cert_copie_thorn_res($c_base)
+    inserer($c_cache_loc, $c_key, $c_store)
+    $c_res = cert_copie_thorn_res($c_base)
+    inserer($c_cache_loc, "miss", cert_ent($c_cache_loc, "miss") + 1)
+  }
+  inserer($c_res, "cache_hit", $c_hit)
+  $c_out = table()
+  inserer($c_out, "res", $c_res)
+  inserer($c_out, "cache", $c_cache_loc)
+  retour $c_out
+}
+
+# Variante du vérificateur qui réutilise réellement le cache des verdicts Thorn.
+# Rend une table {res, cache}. Le certificat est toujours re-testé côté Rose ;
+# le terme Thorn est soumis au noyau si son empreinte n'est pas déjà en cache.
+fn cert_verifier_proof_cache(c_cert: table, c_pcache: table) -> table {
+  $c_pcache_loc = cert_tab(c_pcache)
+  $c_r = cert_copie_res(cert_verifier(table()))
+  inserer($c_r, "ok", faux)
+  inserer($c_r, "thorn_cache_hit", faux)
+
+  $c_id = cert_identite_part(c_cert)
+  inserer($c_r, "genre", cert_txt($c_id, "genre"))
+  inserer($c_r, "nom", cert_txt($c_id, "nom"))
+  $c_id_ok = cert_boo($c_id, "identite_ok")
+  $c_id_err = cert_txt($c_id, "erreur")
+  inserer($c_r, "identite_ok", $c_id_ok)
+  inserer($c_r, "thorn_ok", faux)
+
+  si ($c_id_ok) {
+    $c_m = cert_thorn_verif_memo($c_pcache_loc,
+                                 cert_champ(c_cert, "but"), cert_champ(c_cert, "terme"))
+    $c_pcache_loc = cert_tab($c_m["cache"])
+    $c_th = cert_tab($c_m["res"])
+    $c_th_ok = cert_boo($c_th, "ok")
+    $c_th_err = cert_txt($c_th, "erreur")
+    inserer($c_r, "thorn_ok", $c_th_ok)
+    inserer($c_r, "thorn_cache_hit", cert_boo($c_th, "cache_hit"))
+    si ($c_th_ok) {
+      inserer($c_r, "ok", vrai)
+    } sinon {
+      inserer($c_r, "erreur", "Thorn : " + $c_th_err)
+    }
+  } sinon {
+    inserer($c_r, "erreur", $c_id_err)
+  }
+
+  $c_out = table()
+  inserer($c_out, "res", $c_r)
+  inserer($c_out, "cache", $c_pcache_loc)
+  retour $c_out
+}
+
+# ── 9. Mini-modèle de sémantique vérifié et honnête sur sa couverture ───────
+
+fn sem_modele() -> table {
+  $s_r = table()
+  inserer($s_r, "nom", "calcul_lineaire_rationnel_et_identites_nat")
+  inserer($s_r, "couverture", "identités linéaires multi-variables à coefficients rationnels exacts + réflexivité/symétrie/congruence sur Nat Peano")
+  inserer($s_r, "non_couvert", "polynomiales degré > 1, récursivité vérifiée du noyau, quotient/inverse rationnel typé dans Thorn")
+  inserer($s_r, "axiomes", "refl (réflexivité), eq_rec (élimination de l'égalité), plus (addition de Nat)")
+  inserer($s_r, "lemmes", "reflexivite, symm, trans, congr_succ, congr_plus_l (termes construits et soumis au noyau)")
+  retour $s_r
+}
+
+fn sem_liste_lemmes() -> liste<chaine> {
+  $s_l = cert_vide_ch()
+  $s_l = cert_ajoute_ch($s_l, "reflexivite")
+  $s_l = cert_ajoute_ch($s_l, "symm")
+  $s_l = cert_ajoute_ch($s_l, "trans")
+  $s_l = cert_ajoute_ch($s_l, "congr_succ")
+  $s_l = cert_ajoute_ch($s_l, "congr_plus_l")
+  retour $s_l
+}
+
+# Vérifie un lemme du mini-modèle par le noyau Thorn réel.
+fn sem_verifier_lemme(c_nom: chaine) -> table {
+  $s_p = cert_proof_lemme(c_nom)
+  $s_r = table()
+  inserer($s_r, "nom", c_nom)
+  inserer($s_r, "ok", faux)
+  inserer($s_r, "erreur", "")
+  si (noy_genre(cert_tab($s_p["terme"])) == "" ou noy_genre(cert_tab($s_p["terme"])) == "_absent") {
+    inserer($s_r, "erreur", "lemme inconnu dans le mini-modèle : " + c_nom)
+    retour $s_r
+  }
+  $s_v = cert_thorn_verif(cert_tab($s_p["but"]), cert_tab($s_p["terme"]))
+  inserer($s_r, "ok", cert_boo($s_v, "ok"))
+  inserer($s_r, "erreur", cert_txt($s_v, "erreur"))
+  retour $s_r
+}
+
+# Même vérification avec le cache réel des verdicts Thorn (rend {res, cache}).
+fn sem_verifier_lemme_memo(c_nom: chaine, c_pcache: table) -> table {
+  $s_out = table()
+  $s_cache = cert_tab(c_pcache)
+  $s_p = cert_proof_lemme(c_nom)
+  $s_r = table()
+  inserer($s_r, "nom", c_nom)
+  inserer($s_r, "ok", faux)
+  inserer($s_r, "erreur", "")
+  inserer($s_r, "cache_hit", faux)
+  si (noy_genre(cert_tab($s_p["terme"])) == "" ou noy_genre(cert_tab($s_p["terme"])) == "_absent") {
+    inserer($s_r, "erreur", "lemme inconnu dans le mini-modèle : " + c_nom)
+  } sinon {
+    $s_m = cert_thorn_verif_memo($s_cache, cert_tab($s_p["but"]), cert_tab($s_p["terme"]))
+    $s_cache = cert_tab($s_m["cache"])
+    $s_th = cert_tab($s_m["res"])
+    inserer($s_r, "ok", cert_boo($s_th, "ok"))
+    inserer($s_r, "erreur", cert_txt($s_th, "erreur"))
+    inserer($s_r, "cache_hit", cert_boo($s_th, "cache_hit"))
+  }
+  inserer($s_out, "res", $s_r)
+  inserer($s_out, "cache", $s_cache)
+  retour $s_out
+}
+
+# Évaluation sémantique du sous-modèle : normalisation linéaire de termes.
+fn sem_eval(c_terms: liste<table>) -> table {
+  retour cert_normalise_terms(c_terms)
+}
+
+# Égalité définitionnelle vérifiée par recalcul indépendant des deux membres.
+fn sem_egal(c_avant: liste<table>, c_apres: liste<table>) -> booleen {
+  $s_av = cert_normalise_terms(c_avant)
+  $s_ap = cert_normalise_terms(c_apres)
+  si (non cert_boo($s_av, "ok") ou non cert_boo($s_ap, "ok")) { retour faux }
+  retour cert_norm_egal(cert_tab(cert_champ($s_av, "coeffs")), cert_liste_ch(cert_champ($s_av, "vars")),
+                        cert_tab(cert_champ($s_ap, "coeffs")), cert_liste_ch(cert_champ($s_ap, "vars")))
+}
