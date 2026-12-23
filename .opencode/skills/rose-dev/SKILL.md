@@ -240,6 +240,163 @@ l'utilisateur web)
   / C++ / Rust, 40 tours alternés).
 - `docs/WASM.md` — ABI et limitations WASM.
 
+## Jardin ASCII — TUI avancé
+
+Le **jardin ASCII** est une collection de bibliothèques Rose pour créer des interfaces en terminal (TUI) avec des animations ASCII artistiques. Il fait partie du projet Rose et fournit toutes les fonctionnalités nécessaires pour créer des TUI avancés.
+
+### Bibliothèques disponibles
+
+| Bibliothèque | Fichier | Description | Import |
+|---|---|---|---|
+| **ascii.rose** | `jardins/ascii.rose` | Rendu ASCII de base | `importer "jardins/ascii.rose"` |
+| **ascii_exact.rose** | `jardins/ascii_exact.rose` | Rendu ASCII exact | `importer "jardins/ascii_exact.rose"` |
+| **ascii_legacy.rose** | `jardins/ascii_legacy.rose` | Rendu ASCII legacy | `importer "jardins/ascii_legacy.rose"` |
+| **ascii_ui.rose** | `jardins/ascii_ui.rose` | Interface utilisateur ASCII | `importer "jardins/ascii_ui.rose"` |
+| **asciiverse.rose** | `jardins/asciiverse.rose` | Asciiverse complet | `importer "jardins/asciiverse.rose"` |
+| **asciiverse_briques.rose** | `jardins/asciiverse_briques.rose` | Briques Asciiverse | `importer "jardins/asciiverse_briques.rose"` |
+| **asciiverse_donnees.rose** | `jardins/asciiverse_donnees.rose` | Données Asciiverse | `importer "jardins/asciiverse_donnees.rose"` |
+| **menus.rose** | `jardins/menus.rose` | Menus ASCII animés (62K, 1640 lignes) | `importer "jardins/menus.rose"` |
+
+### Menus ASCII animés (`menus.rose`)
+
+Le fichier `menus.rose` contient l'infrastructure complète des menus ASCII animés :
+
+#### Ensembles d'items existants
+- `mn_items_principal()` — Items du menu principal
+- `mn_items_methode()` — Items du menu méthode
+- `mn_items_aide()` — Items du menu aide
+
+#### Fonctions de rendu
+- `mn_rendu_menu()` — Rendu du menu
+- `mn_rendu_reglages()` — Rendu des réglages
+- `mn_rendu_info()` — Rendu de l'info
+- `mn_rendu_diagnostic()` — Rendu du diagnostic
+
+#### Fonctions de jeu
+- `mn_jouer_menu()` — Jouer le menu (animation)
+- `mn_jouer_reglages()` — Jouer les réglages (animation)
+
+#### Écrans d'intégration CLI
+- `mn_ecran_aide()` — Écran d'aide
+- `mn_ecran_info()` — Écran d'info
+- `mn_ecran_erreur()` — Écran d'erreur
+- `mn_ecran_attente()` — Écran d'attente
+
+### Exemple : Menu ASCII animé
+
+```rose
+importer "jardins/menus.rose"
+
+# Créer un menu avec les items du menu principal
+$items = mn_items_principal()
+
+# Jouer le menu (animation)
+mn_jouer_menu($items)
+```
+
+### Exemple : TUI Rose complet
+
+```rose
+importer "jardins/menus.rose"
+importer "jardins/ascii.rose"
+
+# Créer un TUI avec le jardin ASCII
+fn mon_tui() {
+    # Afficher le jardin ASCII
+    ascii_rendre()
+    
+    # Afficher le menu principal
+    $items = mn_items_principal()
+    mn_jouer_menu($items)
+}
+
+mon_tui()
+```
+
+### Intégration avec Rose Shell
+
+Le jardin ASCII est déjà intégré dans **Rose Shell** :
+
+1. **Rose Shell** délègue à `rose console`
+2. **`rose console`** importe déjà `jardins/menus.rose`
+3. **Le TUI avancé** est disponible via le mode TUI
+
+#### Lancer Rose Shell avec le TUI
+
+```powershell
+# Script PowerShell : scripts/rose-shell-tui.ps1
+.\scripts\rose-shell-tui.ps1
+```
+
+#### Configuration Windows Terminal
+
+Pour une intégration optimale dans Windows Terminal :
+
+1. **Profil "Rose Shell"** avec couleurs personnalisées
+2. **Police Cascadia Code** (ou une police monospace)
+3. **Transparence et padding** pour un rendu optimal
+
+Voir `docs/WINDOWS_TERMINAL_CONFIG.md` pour la configuration complète.
+
+### Création d'un nouveau jardin ASCII
+
+Pour créer un nouveau jardin ASCII :
+
+```sh
+scripts/rose-jardin.sh init mon_jardin_ascii
+```
+
+Le script génère un squelette avec :
+- Un `fn` d'exemple
+- Les règles en commentaire
+- Un en-tête « bibliothèque »
+
+#### Règles pour un jardin ASCII
+
+1. **Fichier** : `jardins/<sujet>.rose`, en minuscules, `snake_case`, sans tiret
+2. **Fonctions** : noms français en `snake_case` (`ascii_rendre`, `menu_jouer`)
+3. **Paramètres** : noms simples (`n`, `s`, `m`), pas de préfixe `$`
+4. **Variables locales** : préfixe `$` (`$h`, `$i`), comme dans le cœur
+5. **En-tête** : chaque jardin commence par un commentaire indiquant qu'il est une bibliothèque
+6. **Tests** : `jardins/tests/<sujet>.rose`, avec `verifier(nom, obtenu, attendu)`
+
+#### Vérifier un jardin ASCII
+
+```sh
+scripts/rose-jardin.sh verif mon_jardin_ascii
+```
+
+Le script contrôle :
+- Présence du fichier
+- Absence de marqueurs Rust/FFI
+- Absence d'instruction `>>` (un jardin est une bibliothèque)
+- Imports limités aux fichiers `.rose`
+- `rose verif` dont la sortie doit être exactement `vérifié`
+
+### Tests du jardin ASCII
+
+Les tests du jardin ASCII vivent dans `jardins/tests/` :
+
+```sh
+# Tester les menus ASCII
+./rose/rose jardins/tests/menus.rose
+
+# Tester l'asciiverse
+./rose/rose jardins/tests/asciiverse.rose
+
+# Tester tous les jardins
+scripts/rose-jardin.sh verif-tous
+```
+
+### Documentation complète
+
+- **README principal** : `jardins/README.md`
+- **Documentation ASCII** : `jardins/README_ASCII.md`
+- **Audit moteur** : `jardins/AUDIT_MOTEUR_JARDINS.md`
+- **Tests** : `jardins/tests/`
+- **Captures ANSI** : `jardins/tests/captures/`
+- **Documentation TUI Rose Shell** : `docs/README_TUI_ROSE_SHELL.md`
+
 ## Installation
 
 - `rose update` : installe / met à jour Rose (64 bits natif). Détecte une
