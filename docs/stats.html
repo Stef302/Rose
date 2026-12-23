@@ -302,10 +302,14 @@ footer a{color:var(--vert)}
     <div class="section-card">
       <h3>Benchmarks — Rose vs Rust vs C vs Python</h3>
       <p class="lead" style="margin-bottom:1.2rem;font-size:.9rem">
-        Harnais <code>bench/perf</code> — 9 tirages, cœur épinglé, SHA 21ed57e4.
+        Harnais <code>bench_complet.sh</code> — <span id="bench-rounds">5</span> tirages, cœur épinglé.
         Colonnes « Rose/Rust » = temps interne (plus bas = mieux).
-        Victoires Rose : <span class="vert">3/13</span> (fib_rec, rationnel, io).
+        <span id="bench-victoires">Chargement des résultats…</span>
       </p>
+      <div id="bench-results">
+        <!-- Les résultats du benchmark seront chargés dynamiquement ici -->
+        <p class="lead" style="font-size:.9rem">Chargement des résultats du benchmark…</p>
+      </div>
       <table>
         <thead><tr><th>Domaine</th><th style="text-align:right">Rose int</th><th style="text-align:right">Rust int</th><th style="text-align:right">C int</th><th style="text-align:right">Py int</th><th style="text-align:right">Rose/Rust</th></tr></thead>
         <tbody>
@@ -437,8 +441,73 @@ async function chargerStatsGitHub() {
   }
 }
 
-// Charger les stats GitHub au chargement de la page
+/* ========== BENCHMARKS DYNAMIQUES ========== */
+async function chargerBenchmarks() {
+  try {
+    const reponse = await fetch('telechargements/bench_results.json');
+    if (!reponse.ok) throw new Error('Fichier bench_results.json inaccessible');
+    const data = await reponse.json();
+    
+    // Mettre à jour le nombre de tirages
+    const roundsElement = document.getElementById('bench-rounds');
+    if (roundsElement) {
+      roundsElement.textContent = data.rounds || '5';
+    }
+    
+    // Mettre à jour les victoires
+    const victoiresElement = document.getElementById('bench-victoires');
+    if (victoiresElement) {
+      const benchmarks = data.benchmarks || {};
+      let victoires = 0;
+      let total = 0;
+      
+      for (const [domaine, resultats] of Object.entries(benchmarks)) {
+        if (resultats.rose && resultats.rust) {
+          total++;
+          if (resultats.rose < resultats.rust) {
+            victoires++;
+          }
+        }
+      }
+      
+      victoiresElement.innerHTML = `Victoires Rose : <span class="vert">${victoires}/${total}</span>`;
+    }
+    
+    // Afficher les résultats
+    const resultsElement = document.getElementById('bench-results');
+    if (resultsElement) {
+      const benchmarks = data.benchmarks || {};
+      let html = '<table><thead><tr><th>Domaine</th><th style="text-align:right">Rose</th><th style="text-align:right">Rust</th><th style="text-align:right">C</th><th style="text-align:right">C++</th><th style="text-align:right">Python</th><th style="text-align:right">Rose/Rust</th></tr></thead><tbody>';
+      
+      for (const [domaine, resultats] of Object.entries(benchmarks)) {
+        const rose = resultats.rose || 0;
+        const rust = resultats.rust || 0;
+        const c = resultats.c || 0;
+        const cpp = resultats.cpp || 0;
+        const python = resultats.python || 0;
+        
+        const ratio = rust > 0 ? (rose / rust).toFixed(3) : 'N/A';
+        const classe = rose < rust ? 'win' : 'lose';
+        
+        html += `<tr><td>${domaine}</td><td class="num">${rose} ms</td><td class="num">${rust} ms</td><td class="num">${c} ms</td><td class="num">${cpp} ms</td><td class="num">${python} ms</td><td class="num ${classe}">${ratio}×</td></tr>`;
+      }
+      
+      html += '</tbody></table>';
+      resultsElement.innerHTML = html;
+    }
+  } catch (erreur) {
+    console.error('Erreur lors du chargement des benchmarks :', erreur);
+    // En cas d'erreur, afficher un message
+    const resultsElement = document.getElementById('bench-results');
+    if (resultsElement) {
+      resultsElement.innerHTML = '<p class="lead" style="font-size:.9rem">Benchmarks indisponibles : ' + erreur.message + '</p>';
+    }
+  }
+}
+
+// Charger les stats GitHub et les benchmarks au chargement de la page
 chargerStatsGitHub();
+chargerBenchmarks();
 </script>
 
 </body>
