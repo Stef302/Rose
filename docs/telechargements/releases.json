@@ -125,8 +125,8 @@
       "assets": [
         {
           "nom": "Rose-win-Setup.exe",
-          "sha256": "6513e8648f5449af0863b61b8928ee9a3ba5963cb83488514e7c5b7fae7f0a95",
-          "taille": 3396096,
+          "sha256": "f7138ac291284179fbab6a350256992a2e5ce1358ea34778a9ada6af54e878c3",
+          "taille": 5993984,
           "description": "Installateur Windows x64 (RCDATA 3 = moteur)",
           "url": "https://stef302.github.io/Rose/telechargements/Rose-win-Setup.exe"
         },
@@ -150,8 +150,8 @@
         },
         {
           "nom": "rose-shell.exe",
-          "sha256": "00415df044f2043e7edf15a5544ad020d3c8b32f86382257705c29879aa05641",
-          "taille": 124416,
+          "sha256": "da08e24b62ec41635f11feff15ebf787307126e2590bbdded46f340f05af2e97",
+          "taille": 121344,
           "description": "Lanceur console Windows x64 écrit en Rose",
           "url": "https://stef302.github.io/Rose/telechargements/rose-shell.exe"
         },
@@ -163,8 +163,8 @@
         },
         {
           "nom": "rose-tray.exe",
-          "sha256": "688a46c79dbe997d4be3c6bd0cd9c275dd568395e6baa74e49e88690d2168687",
-          "taille": 125952,
+          "sha256": "a76b05aaca205fb4cbc2a7872723b3d1f4038c71e0c6c1daea812c5aae756c9b",
+          "taille": 145408,
           "description": "Lanceur tray Windows x64 écrit en Rose",
           "url": "https://stef302.github.io/Rose/telechargements/rose-tray.exe"
         },
@@ -176,8 +176,8 @@
         },
         {
           "nom": "rose.exe",
-          "sha256": "303a5dda99c09c62ec0e9aebd7d74c0bea1863c0c59cdf7e2774c071f6385f07",
-          "taille": 2663936,
+          "sha256": "f6d1b2419f4a6b664a4f4163ea0b006e74a10abf8cf24abfea49cd5aab6d7a3a",
+          "taille": 3539968,
           "description": "Moteur Windows x64 (PE32+), compilé en Rose par C0",
           "url": "https://stef302.github.io/Rose/telechargements/rose.exe"
         }
@@ -1029,7 +1029,7 @@
         {
           "nom": "Rose-win-Setup.exe",
           "url": "https://stef302.github.io/Rose/telechargements/Rose-win-Setup.exe",
-          "sha256": "6513e8648f5449af0863b61b8928ee9a3ba5963cb83488514e7c5b7fae7f0a95",
+          "sha256": "f7138ac291284179fbab6a350256992a2e5ce1358ea34778a9ada6af54e878c3",
           "taille": 3396096
         },
         {
