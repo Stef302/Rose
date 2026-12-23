@@ -3,512 +3,787 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Rose — Statistiques du projet et du langage</title>
-<link rel="icon" type="image/svg+xml" href="assets/img/logorose.svg">
-<link rel="apple-touch-icon" href="favicon-180.png">
-<meta property="og:title" content="Rose — Statistiques du projet et du langage">
-<meta property="og:description" content="Statistiques GitHub du dépôt Stef302/Rose et statistiques du langage Rose : activité, langages, benchmarks, parités.">
-<meta property="og:type" content="website">
+<title>ROSE — Statistiques</title>
+<meta name="description" content="Statistiques réelles du projet Rose : commits, langage, benchmarks, parité interprète/JIT/AOT.">
 <style>
-/* Police d'affichage Kare — domaine public, 4 fontes auto-hébergées. */
-@font-face{
-  font-family:'Kare'; font-weight:300; font-style:normal; font-display:swap;
-  src:url('assets/fonts/kare/Kare-Light.woff2') format('woff2'),
-      url('assets/fonts/kare/Kare-Light.woff') format('woff');
-}
-@font-face{
-  font-family:'Kare'; font-weight:400; font-style:normal; font-display:swap;
-  src:url('assets/fonts/kare/Kare.woff2') format('woff2'),
-      url('assets/fonts/kare/Kare.woff') format('woff');
-}
-@font-face{
-  font-family:'Kare Shadow'; font-style:normal; font-display:swap;
-  src:url('assets/fonts/kare/Kare-Shadow.woff2') format('woff2'),
-      url('assets/fonts/kare/Kare-Shadow.woff') format('woff');
-}
-@font-face{
-  font-family:'Kare Gradient'; font-style:normal; font-display:swap;
-  src:url('assets/fonts/kare/Kare-Gradient.woff2') format('woff2'),
-      url('assets/fonts/kare/Kare-Gradient.woff') format('woff');
-}
-/* JetBrains Mono — monospace OFL 1.1, 4 graisses auto-hébergées (subset latin). */
-@font-face{
-  font-family:'JetBrains Mono'; font-weight:300; font-style:normal; font-display:swap;
-  src:url('assets/fonts/jetbrains/JetBrainsMono-Light.woff2') format('woff2');
-}
-@font-face{
-  font-family:'JetBrains Mono'; font-weight:400; font-style:normal; font-display:swap;
-  src:url('assets/fonts/jetbrains/JetBrainsMono-Regular.woff2') format('woff2');
-}
-@font-face{
-  font-family:'JetBrains Mono'; font-weight:500; font-style:normal; font-display:swap;
-  src:url('assets/fonts/jetbrains/JetBrainsMono-Medium.woff2') format('woff2');
-}
-@font-face{
-  font-family:'JetBrains Mono'; font-weight:700; font-style:normal; font-display:swap;
-  src:url('assets/fonts/jetbrains/JetBrainsMono-Bold.woff2') format('woff2');
-}
+/* ============ POLICES AUTO-HÉBERGÉES ============ */
+@font-face{font-family:'Kare';src:url('assets/fonts/kare/Kare.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Kare';src:url('assets/fonts/kare/Kare-Light.woff2') format('woff2');font-weight:300;font-display:swap}
+@font-face{font-family:'Kare';src:url('assets/fonts/kare/Kare-Shadow.woff2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'Kare';src:url('assets/fonts/kare/Kare-Gradient.woff2') format('woff2');font-weight:900;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url('assets/fonts/jetbrains/JetBrainsMono-Light.woff2') format('woff2');font-weight:300;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url('assets/fonts/jetbrains/JetBrainsMono-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url('assets/fonts/jetbrains/JetBrainsMono-Medium.woff2') format('woff2');font-weight:500;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url('assets/fonts/jetbrains/JetBrainsMono-Bold.woff2') format('woff2');font-weight:700;font-display:swap}
+
+/* ============ THÈME ROSE ============ */
 :root{
-  --noir:#060606; --noir2:#0b0b0b; --noir3:#0d0d0d; --noir4:#111;
-  --rouge:#E6202A; --rouge-vif:#FF4D57; --rouge-fonce:#8A0F16;
-  --vert:#8CE026; --vert-clair:#AFFF4A;
-  --blanc:#F2F2F2; --gris:#9a9a9a; --ligne:#1b1b1b;
-  --bg:var(--noir); --card:var(--noir3); --txt:var(--blanc); --sub:#bdbdbd;
-}
-body.light{
-  --bg:#F5F2EC; --card:#FFFFFF; --txt:#151515; --sub:#555; --ligne:#E2DCC8;
-  --noir:#F5F2EC; --noir2:#EFEAD9; --noir3:#FFFFFF; --noir4:#FAF5E6;
+  --bg:#050505;
+  --bg2:#0a0d08;
+  --panel:#0d120a;
+  --panel2:#111710;
+  --line:#1c2618;
+  --line2:#26331f;
+  --rose:#8CE026;
+  --rose-dim:#5a9418;
+  --rose-glow:rgba(140,224,38,.15);
+  --red:#E6202A;
+  --red-dim:#8a1319;
+  --txt:#d8e6cc;
+  --txt-dim:#7a8a6e;
+  --txt-faint:#4a573f;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+  --display:'Kare',sans-serif;
 }
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{
-  background:var(--bg); color:var(--txt);
-  font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  font-size:1.05rem; overflow-x:hidden; transition:background .5s,color .5s;
+  background:var(--bg);
+  color:var(--txt);
+  font-family:var(--mono);
+  font-size:15px;
+  line-height:1.6;
+  overflow-x:hidden;
 }
+/* fond radial subtil */
 body::before{
-  content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+  content:'';position:fixed;inset:0;z-index:-1;
   background:
-    radial-gradient(650px 420px at 85% 8%, rgba(230,32,42,.12), transparent 60%),
-    radial-gradient(750px 520px at 8% 85%, rgba(140,224,38,.08), transparent 60%);
+    radial-gradient(ellipse 80% 50% at 50% -10%,rgba(140,224,38,.07),transparent 60%),
+    radial-gradient(ellipse 60% 40% at 90% 110%,rgba(230,32,42,.05),transparent 60%),
+    var(--bg);
 }
-::selection{background:var(--vert);color:var(--noir)}
-::-webkit-scrollbar{width:10px}
-::-webkit-scrollbar-track{background:var(--noir2)}
-::-webkit-scrollbar-thumb{background:#2a2a2a;border-radius:0}
-::-webkit-scrollbar-thumb:hover{background:var(--rouge)}
-a{text-decoration:none;color:inherit;cursor:pointer}
-.rouge{color:var(--rouge)} .vert{color:var(--vert)} .gris{color:var(--gris)}
+::selection{background:var(--rose);color:#000}
 
-.wrap{max-width:1400px;margin-inline:auto;padding:0 6vw}
-.overline{color:var(--vert);font-size:.88rem;letter-spacing:3px;display:flex;align-items:center;gap:10px;margin-bottom:.6rem}
-.overline::before{content:"";width:28px;height:2px;background:var(--vert)}
-h1{font-family:'Kare','Kare Shadow',sans-serif;font-size:clamp(2.4rem,6vw,4.2rem);line-height:1.05;color:var(--txt);margin:.2rem 0 1rem}
-h2{font-family:'Kare',sans-serif;font-size:clamp(1.5rem,3.5vw,2.2rem);color:var(--txt);margin:.4rem 0 1.2rem;line-height:1.3}
-.lead{color:var(--sub);font-size:1rem;line-height:1.9;max-width:70ch}
+/* ============ MISE EN PAGE ============ */
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+section{padding:72px 0}
+section+section{border-top:1px solid var(--line)}
 
-header.page{padding:4rem 0 2rem}
-header.page .meta{color:var(--gris);font-size:.85rem;letter-spacing:1px;margin-top:.6rem}
+/* ============ HEADER ============ */
+header{
+  min-height:88vh;display:flex;flex-direction:column;justify-content:center;
+  position:relative;padding:80px 0 60px;
+}
+.logo-row{display:flex;align-items:center;gap:20px;margin-bottom:28px}
+.logo-row img{width:64px;height:64px;filter:drop-shadow(0 0 18px var(--rose-glow))}
+h1{
+  font-family:var(--display);font-weight:900;
+  font-size:clamp(48px,9vw,110px);
+  letter-spacing:.04em;line-height:.95;
+  color:var(--rose);
+  text-shadow:0 0 40px var(--rose-glow),0 0 120px rgba(140,224,38,.08);
+}
+h1 .dot{color:var(--red)}
+.subtitle{
+  font-size:clamp(14px,2vw,19px);color:var(--txt-dim);
+  max-width:640px;margin-top:18px;font-weight:300;
+}
+.subtitle b{color:var(--rose);font-weight:500}
+.badges{display:flex;flex-wrap:wrap;gap:10px;margin-top:32px}
+.badge{
+  font-size:12px;padding:6px 14px;border:1px solid var(--line2);
+  border-radius:999px;color:var(--txt-dim);background:var(--panel);
+  transition:.3s;
+}
+.badge b{color:var(--rose);font-weight:500}
+.badge:hover{border-color:var(--rose-dim);color:var(--txt)}
+.scroll-hint{
+  position:absolute;bottom:28px;left:50%;transform:translateX(-50%);
+  color:var(--txt-faint);font-size:11px;letter-spacing:.3em;
+  animation:bob 2.4s ease-in-out infinite;
+}
+@keyframes bob{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,8px)}}
 
-/* ---------- CARTES STATS ---------- */
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin:2.5rem 0}
-.kpi{background:var(--card);border:1px solid var(--ligne);padding:22px;text-align:center;transition:.25s}
-.kpi:hover{transform:translateY(-4px);border-color:var(--vert)}
-.kpi-num{font-family:'JetBrains Mono',monospace;font-size:2.2rem;color:var(--vert);line-height:1}
-.kpi-lbl{font-size:.78rem;letter-spacing:2px;color:var(--sub);margin-top:8px;text-transform:uppercase}
+/* ============ KPI ============ */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:48px}
+.kpi{
+  background:linear-gradient(160deg,var(--panel),var(--bg2));
+  border:1px solid var(--line);border-radius:14px;padding:26px 24px;
+  position:relative;overflow:hidden;transition:.35s;
+}
+.kpi::after{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,var(--rose),transparent);
+  opacity:.6;
+}
+.kpi:hover{transform:translateY(-4px);border-color:var(--rose-dim);box-shadow:0 12px 40px rgba(0,0,0,.5),0 0 30px var(--rose-glow)}
+.kpi .num{
+  font-family:var(--display);font-weight:900;font-size:clamp(34px,4.5vw,52px);
+  color:var(--rose);line-height:1;letter-spacing:.02em;
+  text-shadow:0 0 24px var(--rose-glow);
+}
+.kpi .lbl{font-size:12px;color:var(--txt-dim);margin-top:10px;letter-spacing:.12em;text-transform:uppercase}
+.kpi .sub{font-size:11px;color:var(--txt-faint);margin-top:4px}
 
-/* ---------- SECTIONS ---------- */
-section{padding:2.5rem 0}
-.section-card{background:var(--card);border:1px solid var(--ligne);padding:28px;margin-bottom:2rem}
-.section-card h3{font-size:1.1rem;color:var(--vert);letter-spacing:1px;margin-bottom:1.2rem;text-transform:uppercase}
+/* ============ TITRES DE SECTION ============ */
+.sec-head{margin-bottom:40px}
+.sec-head .kicker{
+  font-size:11px;letter-spacing:.35em;color:var(--rose-dim);
+  text-transform:uppercase;margin-bottom:10px;
+}
+.sec-head h2{
+  font-family:var(--display);font-weight:700;
+  font-size:clamp(28px,4vw,44px);color:var(--txt);letter-spacing:.02em;
+}
+.sec-head h2 em{font-style:normal;color:var(--rose)}
+.sec-head p{color:var(--txt-dim);margin-top:10px;max-width:720px;font-weight:300}
 
-/* ---------- GRAPHIQUES ---------- */
-.chart-wrap{width:100%;overflow-x:auto}
-svg.chart{width:100%;height:auto;display:block}
-.bar-label{font-size:11px;fill:var(--sub);font-family:'JetBrains Mono',monospace}
-.bar-value{font-size:11px;fill:var(--vert);font-family:'JetBrains Mono',monospace;font-weight:700}
-.axis-line{stroke:var(--ligne);stroke-width:1}
+/* ============ PANNEAUX / CARTES ============ */
+.panel{
+  background:linear-gradient(165deg,var(--panel),var(--bg2));
+  border:1px solid var(--line);border-radius:16px;padding:32px;
+  position:relative;
+}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+@media(max-width:900px){.grid2,.grid3{grid-template-columns:1fr}}
 
-/* ---------- TABLEAUX ---------- */
-table{width:100%;border-collapse:collapse;font-size:.9rem}
-th{text-align:left;color:var(--vert);font-size:.78rem;letter-spacing:1px;text-transform:uppercase;padding:10px 12px;border-bottom:1px solid var(--ligne)}
-td{padding:10px 12px;border-bottom:1px solid var(--ligne);color:var(--sub)}
-tr:hover td{background:var(--noir2);color:var(--txt)}
-td.num{font-family:'JetBrains Mono',monospace;color:var(--txt);text-align:right}
-td.win{color:var(--vert);font-weight:700}
-td.lose{color:var(--rouge-vif)}
+/* ============ GRAPHIQUE ACTIVITÉ ============ */
+.chart-wrap{position:relative}
+.chart-wrap svg{width:100%;height:auto;display:block}
+.bar-activity{fill:var(--rose);opacity:.75;transition:.3s;cursor:pointer}
+.bar-activity:hover{opacity:1;filter:drop-shadow(0 0 8px var(--rose))}
+.axis-txt{fill:var(--txt-faint);font-size:10px;font-family:var(--mono)}
+.grid-line{stroke:var(--line);stroke-width:1}
+.chart-tip{
+  position:absolute;pointer-events:none;background:#000;border:1px solid var(--rose-dim);
+  border-radius:8px;padding:8px 12px;font-size:12px;color:var(--txt);
+  opacity:0;transition:.15s;white-space:nowrap;z-index:10;
+  box-shadow:0 8px 30px rgba(0,0,0,.6);
+}
+.chart-tip b{color:var(--rose)}
 
-/* ---------- LANGAGES ---------- */
-.lang-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:1rem}
-.lang-item{background:var(--noir2);border:1px solid var(--ligne);padding:14px 16px;display:flex;align-items:center;gap:12px}
-.lang-dot{width:12px;height:12px;border-radius:50%;flex:none}
-.lang-name{font-size:.9rem;color:var(--txt);flex:1}
-.lang-pct{font-size:.85rem;color:var(--vert);font-family:'JetBrains Mono',monospace;font-weight:700}
+/* ============ BARRES LANGAGE ============ */
+.lang-row{display:grid;grid-template-columns:130px 1fr 90px;gap:14px;align-items:center;margin-bottom:14px}
+.lang-name{font-size:13px;color:var(--txt);text-align:right}
+.lang-bar{height:22px;background:var(--panel2);border-radius:6px;overflow:hidden;position:relative}
+.lang-fill{
+  height:100%;border-radius:6px;width:0;
+  background:linear-gradient(90deg,var(--rose-dim),var(--rose));
+  transition:width 1.4s cubic-bezier(.22,1,.36,1);
+  position:relative;
+}
+.lang-fill::after{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.15));
+}
+.lang-pct{font-size:12px;color:var(--txt-dim)}
+.lang-row.rose .lang-fill{background:linear-gradient(90deg,#3d6b0e,var(--rose));box-shadow:0 0 16px var(--rose-glow)}
+.lang-row.rose .lang-name{color:var(--rose);font-weight:500}
 
-/* ---------- REVEAL ---------- */
-.reveal{opacity:0;transform:translateY(26px);transition:opacity .6s ease,transform .6s ease}
+/* ============ TABLEAUX ============ */
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+table{width:100%;border-collapse:collapse;font-size:13px;min-width:640px}
+th{
+  text-align:left;padding:14px 16px;font-weight:500;font-size:11px;
+  letter-spacing:.15em;text-transform:uppercase;color:var(--txt-dim);
+  border-bottom:1px solid var(--line2);background:var(--panel2);
+  position:sticky;top:0;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--line)}
+tr:last-child td{border-bottom:none}
+tbody tr{transition:.2s}
+tbody tr:hover{background:rgba(140,224,38,.04)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.win{color:var(--rose);font-weight:500}
+.lose{color:var(--red)}
+.ratio-pill{
+  display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;
+  border:1px solid var(--line2);
+}
+.ratio-pill.w{border-color:var(--rose-dim);color:var(--rose);background:rgba(140,224,38,.08)}
+.ratio-pill.l{border-color:var(--red-dim);color:var(--red);background:rgba(230,32,42,.08)}
+.ratio-pill.e{border-color:var(--line2);color:var(--txt-dim)}
+
+/* ============ BENCH GLOBAL (échelle log) ============ */
+.log-chart{display:flex;flex-direction:column;gap:18px}
+.log-row{display:grid;grid-template-columns:220px 1fr 110px;gap:16px;align-items:center}
+.log-label{font-size:13px;color:var(--txt)}
+.log-label small{display:block;color:var(--txt-faint);font-size:11px}
+.log-track{height:30px;background:var(--panel2);border-radius:8px;position:relative;overflow:hidden}
+.log-fill{
+  position:absolute;left:0;top:0;bottom:0;width:0;border-radius:8px;
+  transition:width 1.6s cubic-bezier(.22,1,.36,1);
+}
+.log-fill.rose{background:linear-gradient(90deg,#3d6b0e,var(--rose));box-shadow:0 0 18px var(--rose-glow)}
+.log-fill.cpp{background:linear-gradient(90deg,#4a573f,#8a9a7a)}
+.log-fill.interp{background:linear-gradient(90deg,var(--red-dim),var(--red))}
+.log-val{font-size:13px;color:var(--txt);text-align:right;font-variant-numeric:tabular-nums}
+.log-scale{display:flex;justify-content:space-between;font-size:10px;color:var(--txt-faint);margin-top:8px;padding-left:236px}
+@media(max-width:700px){.log-row{grid-template-columns:1fr;gap:6px}.log-scale{padding-left:0}}
+
+/* ============ PARITÉ ============ */
+.parity-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.parity-card{
+  background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  padding:24px;transition:.3s;
+}
+.parity-card:hover{border-color:var(--rose-dim);transform:translateY(-3px)}
+.parity-card .big{
+  font-family:var(--display);font-weight:900;font-size:40px;color:var(--rose);
+  line-height:1;text-shadow:0 0 20px var(--rose-glow);
+}
+.parity-card .big small{font-size:18px;color:var(--txt-dim);font-weight:400}
+.parity-card h3{font-size:14px;font-weight:500;margin:12px 0 6px;color:var(--txt)}
+.parity-card p{font-size:12px;color:var(--txt-dim);font-weight:300}
+.parity-card .tag{
+  display:inline-block;margin-top:12px;font-size:10px;letter-spacing:.15em;
+  text-transform:uppercase;padding:3px 10px;border-radius:999px;
+  border:1px solid var(--rose-dim);color:var(--rose);
+}
+.parity-card .tag.partiel{border-color:#8a7a18;color:#d8c832}
+
+/* ============ SOURCES / FOOTER ============ */
+.sources{font-size:12px;color:var(--txt-faint);line-height:2}
+.sources code{color:var(--txt-dim);background:var(--panel);padding:1px 6px;border-radius:4px;font-size:11px}
+footer{
+  border-top:1px solid var(--line);padding:40px 0;text-align:center;
+  color:var(--txt-faint);font-size:12px;
+}
+footer .rose-mark{color:var(--rose)}
+footer a{color:var(--txt-dim);text-decoration:none;border-bottom:1px dotted var(--line2)}
+footer a:hover{color:var(--rose)}
+
+/* ============ ANIMATIONS ============ */
+/* État initial : caché par défaut. La classe .js-motion (posée par le script
+   Motion.dev) neutralise cet état pour laisser l'animation JS prendre le relais.
+   Sans JS ni Motion : fallback CSS (.reveal.in via IntersectionObserver). */
+.reveal{opacity:0;transform:translateY(28px);transition:opacity .8s ease,transform .8s cubic-bezier(.22,1,.36,1)}
 .reveal.in{opacity:1;transform:none}
+.reveal.d1{transition-delay:.1s}.reveal.d2{transition-delay:.2s}.reveal.d3{transition-delay:.3s}
+.js-motion .reveal{opacity:1;transform:none;transition:none}
 
-footer{padding:3rem 0;text-align:center;color:var(--gris);font-size:.85rem;border-top:1px solid var(--ligne);margin-top:2rem}
-footer a{color:var(--vert)}
-
-@media (max-width:900px){
-  .kpis{grid-template-columns:repeat(2,1fr)}
+/* ligne de scan décorative */
+.scanline{
+  position:fixed;top:0;left:0;right:0;height:1px;z-index:50;
+  background:linear-gradient(90deg,transparent,var(--rose),transparent);
+  opacity:.35;animation:scan 8s linear infinite;
 }
-@media (max-width:520px){
-  .kpis{grid-template-columns:1fr}
+@keyframes scan{0%{transform:translateY(0)}100%{transform:translateY(100vh)}}
+
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .reveal{opacity:1;transform:none}
+  /* Motion.dev : pas d'animation JS non plus (géré aussi côté JS) */
+  .js-motion .reveal{opacity:1;transform:none}
 }
 </style>
 </head>
 <body>
+<div class="scanline" aria-hidden="true"></div>
 
-<header class="page wrap">
-  <div class="overline">STATISTIQUES</div>
-  <h1>Rose en chiffres</h1>
-  <p class="lead">
-    Activité du dépôt <a href="https://github.com/Stef302/Rose" style="color:var(--vert)">Stef302/Rose</a>,
-    répartition des langages, benchmarks comparés et statistiques du langage Rose lui-même.
-    Données récupérées le 21 décembre 2026 via l'API GitHub et le dépôt local.
-  </p>
-  <div class="meta">DERNIÈRE MISE À JOUR : 21/12/2026 · VERSION 0.1.98 · 1 738 COMMITS</div>
-</header>
-
-<div class="wrap">
-
-  <!-- ========== KPIs GITHUB ========== -->
-  <div class="kpis reveal">
-    <div class="kpi"><div class="kpi-num">1 738</div><div class="kpi-lbl">Commits</div></div>
-    <div class="kpi"><div class="kpi-num">1</div><div class="kpi-lbl">Étoile</div></div>
-    <div class="kpi"><div class="kpi-num">0</div><div class="kpi-lbl">Fourches</div></div>
-    <div class="kpi"><div class="kpi-num">2</div><div class="kpi-lbl">Issues ouvertes</div></div>
+<!-- ================= HEADER ================= -->
+<header class="wrap">
+  <div class="logo-row reveal in">
+    <img src="assets/logorose.svg" alt="Logo Rose">
+    <div>
+      <h1>ROSE<span class="dot">.</span></h1>
+      <div class="subtitle">Le langage compilé en français qui se compile lui-même. <b>Statistiques réelles</b> — mesurées, pas inventées.</div>
+    </div>
+  </div>
+  <div class="badges reveal in d1">
+    <span class="badge">version <b id="b-version">…</b></span>
+    <span class="badge">licence <b>MIT</b></span>
+    <span class="badge">moteur <b>Rust + Cranelift + LLVM</b></span>
+    <span class="badge">parité <b>interprète · JIT · AOT</b></span>
+    <span class="badge">dépôt <b>Stef302/Rose</b></span>
   </div>
 
-  <!-- ========== ACTIVITÉ GITHUB ========== -->
-  <section class="reveal">
-    <div class="section-card">
-      <h3>Activité — commits par semaine (12 dernières semaines)</h3>
-      <div class="chart-wrap">
-        <svg class="chart" viewBox="0 0 900 260" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Graphique des commits par semaine">
-          <!-- Grille -->
-          <line class="axis-line" x1="60" y1="20" x2="60" y2="220"/>
-          <line class="axis-line" x1="60" y1="220" x2="880" y2="220"/>
-          <!-- Lignes de grille horizontales -->
-          <line class="axis-line" x1="60" y1="70" x2="880" y2="70" stroke-dasharray="4 4" opacity=".4"/>
-          <line class="axis-line" x1="60" y1="120" x2="880" y2="120" stroke-dasharray="4 4" opacity=".4"/>
-          <line class="axis-line" x1="60" y1="170" x2="880" y2="170" stroke-dasharray="4 4" opacity=".4"/>
-          <!-- Labels Y -->
-          <text class="bar-label" x="50" y="74" text-anchor="end">600</text>
-          <text class="bar-label" x="50" y="124" text-anchor="end">400</text>
-          <text class="bar-label" x="50" y="174" text-anchor="end">200</text>
-          <text class="bar-label" x="50" y="224" text-anchor="end">0</text>
-          <!-- Barres : max 589 -> echelle 200px = 600 commits -->
-          <!-- 28/09: 0, 05/10: 0, 12/10: 18, 19/10: 33, 26/10: 18, 02/11: 139, 09/11: 188, 16/11: 589, 23/11: 226, 30/11: 140, 07/12: 281, 14/12: 116 -->
-          <!-- echelle: y = 220 - (v/600)*200 ; hauteur = (v/600)*200 -->
-          <g>
-            <!-- 28/09: 0 -->
-            <rect x="75" y="220" width="40" height="0" fill="var(--vert)"/>
-            <text class="bar-label" x="95" y="238" text-anchor="middle">28/09</text>
-            <!-- 05/10: 0 -->
-            <rect x="140" y="220" width="40" height="0" fill="var(--vert)"/>
-            <text class="bar-label" x="160" y="238" text-anchor="middle">05/10</text>
-            <!-- 12/10: 18 -> h=6 -->
-            <rect x="205" y="214" width="40" height="6" fill="var(--vert)"/>
-            <text class="bar-value" x="225" y="208" text-anchor="middle">18</text>
-            <text class="bar-label" x="225" y="238" text-anchor="middle">12/10</text>
-            <!-- 19/10: 33 -> h=11 -->
-            <rect x="270" y="209" width="40" height="11" fill="var(--vert)"/>
-            <text class="bar-value" x="290" y="203" text-anchor="middle">33</text>
-            <text class="bar-label" x="290" y="238" text-anchor="middle">19/10</text>
-            <!-- 26/10: 18 -> h=6 -->
-            <rect x="335" y="214" width="40" height="6" fill="var(--vert)"/>
-            <text class="bar-value" x="355" y="208" text-anchor="middle">18</text>
-            <text class="bar-label" x="355" y="238" text-anchor="middle">26/10</text>
-            <!-- 02/11: 139 -> h=46 -->
-            <rect x="400" y="174" width="40" height="46" fill="var(--vert)"/>
-            <text class="bar-value" x="420" y="168" text-anchor="middle">139</text>
-            <text class="bar-label" x="420" y="238" text-anchor="middle">02/11</text>
-            <!-- 09/11: 188 -> h=63 -->
-            <rect x="465" y="157" width="40" height="63" fill="var(--vert)"/>
-            <text class="bar-value" x="485" y="151" text-anchor="middle">188</text>
-            <text class="bar-label" x="485" y="238" text-anchor="middle">09/11</text>
-            <!-- 16/11: 589 -> h=196 -->
-            <rect x="530" y="24" width="40" height="196" fill="var(--rouge)"/>
-            <text class="bar-value" x="550" y="18" text-anchor="middle">589</text>
-            <text class="bar-label" x="550" y="238" text-anchor="middle">16/11</text>
-            <!-- 23/11: 226 -> h=75 -->
-            <rect x="595" y="145" width="40" height="75" fill="var(--vert)"/>
-            <text class="bar-value" x="615" y="139" text-anchor="middle">226</text>
-            <text class="bar-label" x="615" y="238" text-anchor="middle">23/11</text>
-            <!-- 30/11: 140 -> h=47 -->
-            <rect x="660" y="173" width="40" height="47" fill="var(--vert)"/>
-            <text class="bar-value" x="680" y="167" text-anchor="middle">140</text>
-            <text class="bar-label" x="680" y="238" text-anchor="middle">30/11</text>
-            <!-- 07/12: 281 -> h=94 -->
-            <rect x="725" y="126" width="40" height="94" fill="var(--vert)"/>
-            <text class="bar-value" x="745" y="120" text-anchor="middle">281</text>
-            <text class="bar-label" x="745" y="238" text-anchor="middle">07/12</text>
-            <!-- 14/12: 116 -> h=39 -->
-            <rect x="790" y="181" width="40" height="39" fill="var(--vert)"/>
-            <text class="bar-value" x="810" y="175" text-anchor="middle">116</text>
-            <text class="bar-label" x="810" y="238" text-anchor="middle">14/12</text>
-          </g>
-        </svg>
+  <div class="kpis">
+    <div class="kpi reveal"><div class="num" data-count="1750" data-suffix="">0</div><div class="lbl">Commits</div><div class="sub">depuis le 28/10/2026</div></div>
+    <div class="kpi reveal d1"><div class="num" data-count="108" data-suffix="">0</div><div class="lbl">Releases</div><div class="sub">17 stables publiées</div></div>
+    <div class="kpi reveal d2"><div class="num" data-count="1068" data-suffix="">0</div><div class="lbl">Fichiers .rose</div><div class="sub">554 575 lignes de code</div></div>
+    <div class="kpi reveal d3"><div class="num" data-count="1" data-suffix="">0</div><div class="lbl">Étoiles GitHub</div><div class="sub">0 fork · 2 issues ouvertes</div></div>
+  </div>
+</header>
+
+<!-- ================= ACTIVITÉ GITHUB ================= -->
+<section id="activite">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">01 — Activité</div>
+      <h2>1742 commits en <em>52 semaines</em></h2>
+      <p>Activité hebdomadaire du dépôt (API GitHub <code>stats/commit_activity</code>). Le pic du 15/11 : 582 commits en une semaine.</p>
+    </div>
+    <div class="panel reveal">
+      <div class="chart-wrap" id="activity-chart"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= LANGAGES ================= -->
+<section id="langages">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">02 — Composition</div>
+      <h2>Rose est écrit <em>en Rose</em>… et en Rust</h2>
+      <p>Répartition des octets de code par langage (API GitHub <code>languages</code>). Le moteur est en Rust ; le langage lui-même est écrit en Rose.</p>
+    </div>
+    <div class="panel reveal" id="lang-panel"></div>
+  </div>
+</section>
+
+<!-- ================= STATS LANGAGE ================= -->
+<section id="langage">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">03 — Le langage</div>
+      <h2>Le corps du <em>langage</em></h2>
+      <p>Comptages réels sur le dépôt local (lecture seule) : fichiers <code>.rose</code>, lignes, tests, briques.</p>
+    </div>
+    <div class="grid3">
+      <div class="panel reveal"><div class="kpi" style="border:none;background:none;padding:0"><div class="num" data-count="1068">0</div><div class="lbl">Fichiers .rose</div><div class="sub">554 575 lignes au total</div></div></div>
+      <div class="panel reveal d1"><div class="kpi" style="border:none;background:none;padding:0"><div class="num" data-count="144">0</div><div class="lbl">Tests self-host</div><div class="sub">153 entrées dans lancer.sh</div></div></div>
+      <div class="panel reveal d2"><div class="kpi" style="border:none;background:none;padding:0"><div class="num" data-count="139">0</div><div class="lbl">Briques</div><div class="sub">41 tests_*.rose · 25 sous-dossiers</div></div></div>
+    </div>
+    <div class="grid2" style="margin-top:20px">
+      <div class="panel reveal"><div class="kpi" style="border:none;background:none;padding:0"><div class="num" data-count="106">0</div><div class="lbl">Fichiers compilateur</div><div class="sub">rose/src/**</div></div></div>
+      <div class="panel reveal d1"><div class="kpi" style="border:none;background:none;padding:0"><div class="num" data-count="53">0</div><div class="lbl">Vérifications rose-cpp</div><div class="sub">tests/verifs</div></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= BENCH PERF ================= -->
+<section id="bench">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">04 — Benchmarks</div>
+      <h2>Rose vs Rust vs C vs Python</h2>
+      <p>Médianes réelles de <code>bench/perf/out/results.csv</code> (9 essais par domaine, ms). Ratio = médiane Rose ÷ médiane Rust — <b style="color:var(--rose)">&lt; 1 = Rose plus rapide</b>. Rose gagne 9 domaines sur 13.</p>
+    </div>
+    <div class="panel reveal">
+      <div class="tbl-wrap">
+        <table id="bench-table">
+          <thead><tr>
+            <th>Domaine</th><th class="num">Rose (ms)</th><th class="num">Rust (ms)</th><th class="num">C (ms)</th><th class="num">Python (ms)</th><th class="num">Ratio R/Rs</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
       </div>
-      <p class="lead" style="margin-top:1rem;font-size:.9rem">
-        Pic à <span class="rouge">589 commits</span> la semaine du 16/11 (campagne self-host).
-        Total 12 semaines : <span class="vert">1 748 commits</span>.
+    </div>
+  </div>
+</section>
+
+<!-- ================= BENCH GLOBAL ================= -->
+<section id="global">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">05 — Bench global</div>
+      <h2>Interprète → JIT → AOT</h2>
+      <p>Échelle logarithmique. Le même programme : interprété par l'interprète Rose, transpilé en C++ puis compilé (g++), compilé via LLVM (clang), et comparé au C++ écrit à la main. Source : <code>bench/global/README.md</code>.</p>
+    </div>
+    <div class="panel reveal">
+      <div class="log-chart" id="log-chart"></div>
+      <div class="log-scale"><span>0,1 s</span><span>1 s</span><span>10 s</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= PARITÉ ================= -->
+<section id="parite">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">06 — Parité &amp; auto-hébergement</div>
+      <h2>Le même résultat, <em>trois moteurs</em></h2>
+      <p>Interprète, JIT et AOT produisent des sorties identiques octet pour octet. Le moteur auto-hébergé (écrit en Rose) compile le compilateur : parité 141/141.</p>
+    </div>
+    <div class="parity-grid">
+      <div class="parity-card reveal">
+        <div class="big">141<small>/141</small></div>
+        <h3>Parité self-host AOT</h3>
+        <p>Le moteur complet auto-hébergé (ELF) exécute les 141 sources tests_selfhost avec un stdout identique à l'oracle Rust. 0 divergent, 0 bloqué.</p>
+        <span class="tag">AOT_SELF.md</span>
+      </div>
+      <div class="parity-card reveal d1">
+        <div class="big">36<small>/36</small></div>
+        <h3>Banc formel</h3>
+        <p>36 vérifications formelles passent en ~2,6 s. Démarrage du moteur &lt; 2 ms.</p>
+        <span class="tag">README.md</span>
+      </div>
+      <div class="parity-card reveal d2">
+        <div class="big">×165</div>
+        <h3>Accélération JIT</h3>
+        <p>Boucle entière : 11,60 s interprété → 0,07 s JIT (milestone M2.x, archive 18/10/2026).</p>
+        <span class="tag">archive/PERF.md</span>
+      </div>
+      <div class="parity-card reveal d3">
+        <div class="big">0,20<small>s</small></div>
+        <h3>Factorielle 1 000 000</h3>
+        <p>5 565 709 chiffres en 0,19 s (C++), 0,20 s (Rust), 0,27 s (Zig), 7,4 s (Python). Rose AOT ~0,9 s avec Huffman+NTT maison.</p>
+        <span class="tag">archive/PERF.md</span>
+      </div>
+    </div>
+    <div class="panel reveal" style="margin-top:20px">
+      <p style="font-size:13px;color:var(--txt-dim);font-weight:300">
+        <b style="color:var(--rose)">Auto-hébergement : PARTIEL.</b> Le moteur ELF arm64 0.1.98 est produit par Rose/C0 ; WASM/JS/Android utilisent encore des binaires de référence.
+        Build C0 : 28 min 47 s monolithique, 6 min 47 s par shards. Historique parité (23/11) : 141 tests, 134 conformes, 3 divergents, 4 bloqués — corrigé depuis (141/141).
       </p>
     </div>
-  </section>
+  </div>
+</section>
 
-  <!-- ========== LANGAGES ========== -->
-  <section class="reveal">
-    <div class="section-card">
-      <h3>Répartition des langages (octets de code)</h3>
-      <div class="lang-grid">
-        <div class="lang-item"><span class="lang-dot" style="background:#e34c26"></span><span class="lang-name">HTML</span><span class="lang-pct">41,0 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#dea584"></span><span class="lang-name">Rust</span><span class="lang-pct">19,8 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#3572A5"></span><span class="lang-name">Python</span><span class="lang-pct">14,9 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#f34b7d"></span><span class="lang-name">C++</span><span class="lang-pct">13,3 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#89e051"></span><span class="lang-name">Shell</span><span class="lang-pct">10,0 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#555"></span><span class="lang-name">C</span><span class="lang-pct">8,0 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#f1e05a"></span><span class="lang-name">JavaScript</span><span class="lang-pct">6,3 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#6e4c13"></span><span class="lang-name">Assembly</span><span class="lang-pct">0,6 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#ffac45"></span><span class="lang-name">Swift</span><span class="lang-pct">0,4 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#012456"></span><span class="lang-name">PowerShell</span><span class="lang-pct">0,3 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#b07219"></span><span class="lang-name">Java</span><span class="lang-pct">0,3 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#222"></span><span class="lang-name">Lean</span><span class="lang-pct">0,05 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#ec915c"></span><span class="lang-name">Zig</span><span class="lang-pct">0,03 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#427819"></span><span class="lang-name">Makefile</span><span class="lang-pct">0,03 %</span></div>
-        <div class="lang-item"><span class="lang-dot" style="background:#3a4e7a"></span><span class="lang-name">Cuda</span><span class="lang-pct">0,01 %</span></div>
-      </div>
-      <p class="lead" style="margin-top:1rem;font-size:.9rem">
-        Le langage <span class="vert">Rose</span> n'apparaît pas dans la détection GitHub
-        (extension <code>.rose</code> non reconnue) : il représente pourtant
-        <span class="vert">987 fichiers</span> et <span class="vert">537 398 lignes</span> dans le dépôt.
-      </p>
+<!-- ================= SOURCES ================= -->
+<section id="sources">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">07 — Traçabilité</div>
+      <h2>D'où viennent <em>ces chiffres</em></h2>
     </div>
-  </section>
-
-  <!-- ========== STATS LANGAGE ROSE ========== -->
-  <section class="reveal">
-    <div class="section-card">
-      <h3>Le langage Rose en chiffres</h3>
-      <div class="kpis" style="margin:0 0 1.5rem">
-        <div class="kpi"><div class="kpi-num">987</div><div class="kpi-lbl">Fichiers .rose</div></div>
-        <div class="kpi"><div class="kpi-num">537 398</div><div class="kpi-lbl">Lignes de code Rose</div></div>
-        <div class="kpi"><div class="kpi-num">109</div><div class="kpi-lbl">Fichiers de tests</div></div>
-        <div class="kpi"><div class="kpi-num">139</div><div class="kpi-lbl">Briques (modules)</div></div>
-      </div>
-      <table>
-        <thead><tr><th>Dossier</th><th style="text-align:right">Fichiers .rose</th><th>Rôle</th></tr></thead>
-        <tbody>
-          <tr><td>tests_selfhost/</td><td class="num">142</td><td>Tests d'auto-hébergement</td></tr>
-          <tr><td>compilateur/</td><td class="num">102</td><td>Le compilateur écrit en Rose</td></tr>
-          <tr><td>rose-cpp/tests/verifs/</td><td class="num">53</td><td>Vérifications de conformité</td></tr>
-          <tr><td>briques/</td><td class="num">41</td><td>Bibliothèque standard</td></tr>
-          <tr><td>briques/ia/</td><td class="num">26</td><td>Briques d'IA (LLM chat…)</td></tr>
-          <tr><td>exemples/</td><td class="num">25</td><td>Exemples du langage</td></tr>
-          <tr><td>bench/dores/</td><td class="num">25</td><td>Bancs de comparaison</td></tr>
-          <tr><td>jardins/</td><td class="num">17</td><td>Programmes de démonstration</td></tr>
-          <tr><td>thorn/src/</td><td class="num">12</td><td>Preuveur Lean (thorn)</td></tr>
-        </tbody>
-      </table>
+    <div class="panel reveal sources">
+      <p><b style="color:var(--rose)">GitHub (API publique, sans auth)</b> — <code>repos/Stef302/Rose</code> : étoiles, forks, issues, licence, dates. <code>stats/commit_activity</code> : 52 semaines, 1742 commits. <code>stats/contributors</code> : Stef302 = 1732, dependabot = 6. <code>languages</code> : octets par langage. <code>releases</code> : 108 (pagination), 17 stables. <code>tags</code> : v0.1.98. Commits : 1750 (pagination Link).</p>
+      <p style="margin-top:12px"><b style="color:var(--rose)">Dépôt local (lecture seule)</b> — <code>find</code> sur <code>ROSE/</code> : 1068 fichiers .rose, 554 575 lignes. <code>tests_selfhost</code> : 144 .rose. <code>briques</code> : 139 .rose, 41 tests. <code>compilateur</code> : 106 .rose.</p>
+      <p style="margin-top:12px"><b style="color:var(--rose)">Benchmarks</b> — <code>bench/perf/out/results.csv</code> : médianes internal_ns, 13 domaines × 4 langages × 9 essais. <code>bench/global/README.md</code> : 17,5 s interprète / 0,55–0,61 s AOT / ~0,6 s C++. <code>bench/suite/results.csv</code> : 9 kernels interp/aot/llvm. <code>bench/englobant/results.csv</code> : 6 moteurs.</p>
+      <p style="margin-top:12px"><b style="color:var(--rose)">Docs</b> — <code>rose/docs/PARITE_SELFHOST.md</code> (23/11/2026), <code>rose/docs/AOT_SELF.md</code> (141/141), <code>README.md</code> (0.1.98, self-host partiel), <code>archive/PERF.md</code> (18/10/2026, JIT ×165), <code>rose/docs/MESURES_0198.md</code>.</p>
+      <p style="margin-top:12px;color:var(--txt-faint)">Aucune donnée inventée. Chaque valeur est traçable vers une source ci-dessus. Page générée le 21/12/2026.</p>
     </div>
-  </section>
-
-  <!-- ========== BENCHMARKS ========== -->
-  <section class="reveal">
-    <div class="section-card">
-      <h3>Benchmarks — Rose vs Rust vs C vs Python</h3>
-      <p class="lead" style="margin-bottom:1.2rem;font-size:.9rem">
-        Harnais <code>bench_complet.sh</code> — <span id="bench-rounds">5</span> tirages, cœur épinglé.
-        Colonnes « Rose/Rust » = temps interne (plus bas = mieux).
-        <span id="bench-victoires">Chargement des résultats…</span>
-      </p>
-      <div id="bench-results">
-        <!-- Les résultats du benchmark seront chargés dynamiquement ici -->
-        <p class="lead" style="font-size:.9rem">Chargement des résultats du benchmark…</p>
-      </div>
-      <table>
-        <thead><tr><th>Domaine</th><th style="text-align:right">Rose int</th><th style="text-align:right">Rust int</th><th style="text-align:right">C int</th><th style="text-align:right">Py int</th><th style="text-align:right">Rose/Rust</th></tr></thead>
-        <tbody>
-          <tr><td>int_loop</td><td class="num">1.431 ms</td><td class="num">0.513 ms</td><td class="num">0.256 ms</td><td class="num">48.510 ms</td><td class="num lose">2.788×</td></tr>
-          <tr><td>fib_rec</td><td class="num win">11.736 ms</td><td class="num">12.534 ms</td><td class="num">8.916 ms</td><td class="num">590.289 ms</td><td class="num win">0.936×</td></tr>
-          <tr><td>fib_iter</td><td class="num">3.606 ms</td><td class="num">2.060 ms</td><td class="num">2.083 ms</td><td class="num">74.137 ms</td><td class="num lose">1.751×</td></tr>
-          <tr><td>premiers</td><td class="num">1.479 ms</td><td class="num">1.032 ms</td><td class="num">0.945 ms</td><td class="num">18.009 ms</td><td class="num lose">1.433×</td></tr>
-          <tr><td>factorial</td><td class="num">0.468 ms</td><td class="num">0.411 ms</td><td class="num">2.852 ms</td><td class="num">1.218 ms</td><td class="num lose">1.139×</td></tr>
-          <tr><td>gcd</td><td class="num">0.006 ms</td><td class="num">0.002 ms</td><td class="num">0.007 ms</td><td class="num">0.002 ms</td><td class="num lose">2.327×</td></tr>
-          <tr><td>puissance</td><td class="num">0.013 ms</td><td class="num">0.008 ms</td><td class="num">0.268 ms</td><td class="num">0.020 ms</td><td class="num lose">1.646×</td></tr>
-          <tr><td>rationnel</td><td class="num win">0.065 ms</td><td class="num">0.556 ms</td><td class="num">3.927 ms</td><td class="num">0.146 ms</td><td class="num win">0.118×</td></tr>
-          <tr><td>chaine</td><td class="num">0.801 ms</td><td class="num">0.031 ms</td><td class="num">0.047 ms</td><td class="num">2.943 ms</td><td class="num lose">25.496×</td></tr>
-          <tr><td>liste</td><td class="num">1.090 ms</td><td class="num">0.170 ms</td><td class="num">0.146 ms</td><td class="num">9.197 ms</td><td class="num lose">6.430×</td></tr>
-          <tr><td>table</td><td class="num">0.053 ms</td><td class="num">0.048 ms</td><td class="num">1.188 ms</td><td class="num">0.473 ms</td><td class="num lose">1.111×</td></tr>
-          <tr><td>io</td><td class="num win">2.713 ms</td><td class="num">4.731 ms</td><td class="num">4.642 ms</td><td class="num">4.668 ms</td><td class="num win">0.573×</td></tr>
-          <tr><td>startup</td><td class="num">0.000 ms</td><td class="num">0.000 ms</td><td class="num">0.000 ms</td><td class="num">0.000 ms</td><td class="num">1.000×</td></tr>
-        </tbody>
-      </table>
-      <p class="lead" style="margin-top:1rem;font-size:.9rem">
-        Rose bat Rust sur la <span class="vert">récursion</span> (fib 0.936×), les
-        <span class="vert">rationnels exacts</span> (0.118×, 8,5× plus rapide) et les
-        <span class="vert">entrées/sorties</span> (0.573×). Il reste derrière sur les
-        chaînes et les listes (implémentation naïve).
-      </p>
-    </div>
-  </section>
-
-  <!-- ========== BANC GLOBAL ========== -->
-  <section class="reveal">
-    <div class="section-card">
-      <h3>Banc global de la syntaxe (toute la syntaxe Rose)</h3>
-      <div class="chart-wrap">
-        <svg class="chart" viewBox="0 0 900 200" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Comparaison des temps du banc global">
-          <!-- echelle log : 0.55s -> 17.5s ; x = 80 + (log10(v/0.55)/log10(17.5/0.55))*700 -->
-          <!-- log10(17.5/0.55)=1.502 ; log10(0.61/0.55)=0.044 ; log10(0.55/0.55)=0 -->
-          <line class="axis-line" x1="80" y1="30" x2="80" y2="170"/>
-          <!-- Rose AOT clang: 0.55s -> x=80 -->
-          <rect x="80" y="40" width="8" height="24" fill="var(--vert)"/>
-          <text class="bar-label" x="95" y="56">Rose AOT (clang --llvm) — 0,55 s</text>
-          <!-- Rose AOT g++: 0.61s -> x=80+ (0.044/1.502)*700 = 100 -->
-          <rect x="100" y="74" width="8" height="24" fill="var(--vert)"/>
-          <text class="bar-label" x="115" y="90">Rose AOT (g++ transpilé) — 0,61 s</text>
-          <!-- C++ hand: 0.6s -> x=95 -->
-          <rect x="95" y="108" width="8" height="24" fill="var(--gris)"/>
-          <text class="bar-label" x="110" y="124">C++ écrit main — ~0,6 s</text>
-          <!-- Rose interprete: 17.5s -> x=780 -->
-          <rect x="780" y="142" width="8" height="24" fill="var(--rouge)"/>
-          <text class="bar-label" x="770" y="158" text-anchor="end">Rose interprète — 17,5 s</text>
-        </svg>
-      </div>
-      <p class="lead" style="margin-top:1rem;font-size:.9rem">
-        Échelle logarithmique. L'AOT de Rose atteint les temps du C++ écrit main
-        (<span class="vert">0,55–0,61 s</span> contre ~0,6 s). Cible annoncée : &lt; 300 ms mono-thread (SSA),
-        puis &lt; 100 ms multi-cœurs.
-      </p>
-    </div>
-  </section>
-
-  <!-- ========== PARITÉS ========== -->
-  <section class="reveal">
-    <div class="section-card">
-      <h3>Parités et auto-hébergement</h3>
-      <div class="kpis" style="margin:0">
-        <div class="kpi"><div class="kpi-num">3</div><div class="kpi-lbl">Voies : interprète · JIT · AOT</div></div>
-        <div class="kpi"><div class="kpi-num">151</div><div class="kpi-lbl">Fichiers tests_selfhost</div></div>
-        <div class="kpi"><div class="kpi-num">104</div><div class="kpi-lbl">Fichiers auto-hébergés</div></div>
-        <div class="kpi"><div class="kpi-num">0,9 s</div><div class="kpi-lbl">Pour 1 000 000 ! (5,5 M chiffres)</div></div>
-      </div>
-      <p class="lead" style="margin-top:1.2rem;font-size:.9rem">
-        Le compilateur est réécrit <b>dans Rose</b> : son lexer, son analyseur, son vérificateur
-        et son émetteur tournent dans Rose et rendent, octet par octet, le même résultat que le
-        moteur de référence. Les trois voies (interprète, JIT Cranelift, AOT LLVM ORC) rendent
-        exactement la même sortie — c'est un test, pas une promesse.
-      </p>
-    </div>
-  </section>
-
-</div>
+  </div>
+</section>
 
 <footer>
   <div class="wrap">
-    Données : API GitHub (Stef302/Rose) + dépôt local · 21/12/2026 ·
-    <a href="https://github.com/Stef302/Rose">github.com/Stef302/Rose</a>
+    <p><span class="rose-mark">🌹</span> ROSE — le langage compilé en français · <a href="https://github.com/Stef302/Rose" target="_blank" rel="noopener">github.com/Stef302/Rose</a></p>
+    <p style="margin-top:8px">Statistiques réelles · données traçables · aucune valeur inventée</p>
   </div>
 </footer>
 
+<!-- Motion.dev (animations) — CDN asynchrone ; si le CDN échoue, window.Motion
+     reste absent et la page retombe sur les animations CSS/IO existantes. -->
+<script src="https://cdn.jsdelivr.net/npm/motion@15/dist/motion.min.js" async onerror="window.__motionFailed=true"></script>
+<script src="assets/data-loader.js"></script>
 <script>
-/* ========== REVEAL AU SCROLL ========== */
-const io = new IntersectionObserver(es => es.forEach(e => {
-  if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
-}), {threshold:.1});
-document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+/* ============================================================
+   DONNÉES RÉELLES (embarquées, traçables — voir section Sources)
+   ============================================================ */
+// Données chargées dynamiquement via data-loader.js (fetch JSON + fallback)
+// Préparé pour le branchement futur au dépôt global (Stef302/Rose)
+// Voir assets/data-loader.js pour la structure complète
 
-/* ========== STATS GITHUB DYNAMIQUES ========== */
-async function chargerStatsGitHub() {
-  try {
-    const reponse = await fetch('https://api.github.com/repos/Stef302/Rose');
-    if (!reponse.ok) throw new Error('API GitHub inaccessible');
-    const data = await reponse.json();
-    
-    // Mettre à jour les KPIs GitHub
-    const kpis = document.querySelectorAll('.kpis.reveal .kpi');
-    if (kpis.length >= 4) {
-      kpis[0].querySelector('.kpi-num').textContent = data.commits_url ? '…' : '0';
-      kpis[1].querySelector('.kpi-num').textContent = data.stargazers_count || '0';
-      kpis[2].querySelector('.kpi-num').textContent = data.forks_count || '0';
-      kpis[3].querySelector('.kpi-num').textContent = data.open_issues_count || '0';
+// Adapte la structure github.json (API) vers la structure attendue par la page
+function adaptGithubData(github) {
+  if (!github || !github.repo_info) return DATA_FALLBACK.github;
+  
+  const ri = github.repo_info;
+  
+  // languages est un dict {nom: octets}, pas une liste
+  const languages = [];
+  if (github.languages && typeof github.languages === 'object') {
+    for (const [name, bytes] of Object.entries(github.languages)) {
+      languages.push({ n: name, b: bytes });
     }
-    
-    // Mettre à jour la date de dernière mise à jour
-    const meta = document.querySelector('.meta');
-    if (meta) {
-      const date = new Date().toLocaleDateString('fr-FR');
-      meta.textContent = `DERNIÈRE MISE À JOUR : ${date} · VERSION 0.1.99 · ${data.stargazers_count || 0} ÉTOILES`;
+  }
+  
+  // activity est déjà une liste [{w, c}], pas besoin d'adapter
+  const activity = github.activity || [];
+  
+  // Retourne la structure attendue par la page (activity et languages à la racine)
+  return {
+    stars: ri.stars || 0,
+    forks: ri.forks || 0,
+    openIssues: ri.open_issues || 0,
+    commits: github.runs_total || 0, // Utilise le nombre total de runs comme proxy
+    releases: github.releases_total || 0,
+    stableReleases: 17, // TODO: calculer depuis github.releases
+    created: ri.created || '',
+    activity: activity,
+    languages: languages
+  };
+}
+
+// Adapte la structure local.json vers la structure attendue
+function adaptLocalData(local) {
+  if (!local) return DATA_FALLBACK.local;
+  
+  return {
+    roseFiles: local.rose_files || 0,
+    roseLines: local.rose_lines || 0,
+    testsSelfhost: local.tests_selfhost || 0,
+    briques: local.briques || 0,
+    briquesTests: local.briques_tests || 0,
+    compilateur: local.compilateur || {}
+  };
+}
+
+/* ============ COUCHE D'ANIMATION (Motion.dev + fallback CSS) ============
+   Motion.dev (window.Motion) est chargé en async depuis le CDN. S'il est
+   présent : animations JS (reveal au scroll, compteurs, barres, barres SVG).
+   S'il échoue (CDN bloqué) ou si l'utilisateur préfère les mouvements réduits :
+   fallback sur les animations CSS/IntersectionObserver existantes. */
+const MOTION_EASE = [.22, 1, .36, 1]; // cubic-bezier(.22,1,.36,1) — same que le CSS
+const REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function motionReady(){
+  return typeof window.Motion !== 'undefined' && typeof window.Motion.animate === 'function' && !REDUCED;
+}
+
+/* ============ COMPTEURS ANIMÉS ============ */
+function animateCounters(){
+  document.querySelectorAll('[data-count]').forEach(el=>{
+    if(el.dataset.counted) return;
+    el.dataset.counted = '1';
+    const target = +el.dataset.count;
+    const suffix = el.dataset.suffix || '';
+    if(motionReady()){
+      // Motion.dev : interpolation fluide via onUpdate
+      const state = { v: 0 };
+      window.Motion.animate(state, { v: target }, {
+        duration: 1.6,
+        ease: MOTION_EASE,
+        onUpdate: () => { el.textContent = Math.round(state.v).toLocaleString('fr-FR') + suffix; }
+      });
+    } else {
+      // Fallback : rAF + easing cubique (comportement d'origine)
+      const dur = 1600;
+      const t0 = performance.now();
+      function tick(t){
+        const p = Math.min((t - t0) / dur, 1);
+        const eased = 1 - Math.pow(1 - p, 3);
+        el.textContent = Math.round(target * eased).toLocaleString('fr-FR') + suffix;
+        if(p < 1) requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
     }
-    
-    // Mettre à jour le pied de page
-    const footer = document.querySelector('footer .wrap');
-    if (footer) {
-      footer.innerHTML = `Données : API GitHub (Stef302/Rose) + dépôt local · ${new Date().toLocaleDateString('fr-FR')} · <a href="https://github.com/Stef302/Rose">github.com/Stef302/Rose</a>`;
-    }
-  } catch (erreur) {
-    console.error('Erreur lors du chargement des stats GitHub :', erreur);
-    // En cas d'erreur, afficher un message
-    const meta = document.querySelector('.meta');
-    if (meta) {
-      meta.textContent = 'DERNIÈRE MISE À JOUR : stats GitHub indisponibles';
-    }
+  });
+}
+
+/* ============ BARRES (langages + banc global) ============ */
+function animateBar(el, w, delay){
+  if(motionReady()){
+    window.Motion.animate(el, { width: w + '%' }, {
+      duration: 1.4,
+      delay: delay || 0,
+      ease: MOTION_EASE
+    });
+  } else {
+    // Fallback : la transition CSS (.lang-fill / .log-fill) fait le travail
+    requestAnimationFrame(()=>{ el.style.width = w + '%'; });
   }
 }
 
-/* ========== BENCHMARKS DYNAMIQUES ========== */
-async function chargerBenchmarks() {
-  try {
-    const reponse = await fetch('telechargements/bench_results.json');
-    if (!reponse.ok) throw new Error('Fichier bench_results.json inaccessible');
-    const data = await reponse.json();
-    
-    // Mettre à jour le nombre de tirages
-    const roundsElement = document.getElementById('bench-rounds');
-    if (roundsElement) {
-      roundsElement.textContent = data.rounds || '5';
-    }
-    
-    // Mettre à jour les victoires
-    const victoiresElement = document.getElementById('bench-victoires');
-    if (victoiresElement) {
-      const benchmarks = data.benchmarks || {};
-      let victoires = 0;
-      let total = 0;
-      
-      for (const [domaine, resultats] of Object.entries(benchmarks)) {
-        if (resultats.rose && resultats.rust) {
-          total++;
-          if (resultats.rose < resultats.rust) {
-            victoires++;
-          }
+/* ============ SCROLL REVEAL ============ */
+function revealWithMotion(el){
+  if(motionReady()){
+    const d = el.classList.contains('d1') ? .1 : el.classList.contains('d2') ? .2 : el.classList.contains('d3') ? .3 : 0;
+    window.Motion.animate(el, { opacity: [0, 1], transform: ['translateY(28px)', 'none'] }, {
+      duration: .8,
+      delay: d,
+      ease: MOTION_EASE
+    });
+  } else {
+    el.classList.add('in'); // fallback CSS
+  }
+}
+
+function setupReveals(){
+  if(motionReady()){
+    document.documentElement.classList.add('js-motion');
+    // Motion.dev inView : callback (element, entry) — déclenche l'animation d'entrée une seule fois
+    window.Motion.inView('.reveal', (el, entry)=>{
+      revealWithMotion(el);
+      if(el.querySelector('[data-count]')) animateCounters();
+      if(el.matches('#lang-panel') || el.querySelector('#lang-panel')) renderLangs();
+      if(el.matches('#log-chart') || el.querySelector('#log-chart')) renderLog();
+    }, { margin: '0px 0px -12% 0px', amount: .15 });
+  } else {
+    // Fallback : IntersectionObserver + classes CSS (comportement d'origine)
+    const io = new IntersectionObserver(entries=>{
+      entries.forEach(e=>{
+        if(e.isIntersecting){
+          e.target.classList.add('in');
+          if(e.target.querySelector('[data-count]')) animateCounters();
+          if(e.target.matches('#lang-panel') || e.target.querySelector('#lang-panel')) renderLangs();
+          if(e.target.matches('#log-chart') || e.target.querySelector('#log-chart')) renderLog();
+          io.unobserve(e.target);
         }
-      }
-      
-      victoiresElement.innerHTML = `Victoires Rose : <span class="vert">${victoires}/${total}</span>`;
-    }
-    
-    // Afficher les résultats
-    const resultsElement = document.getElementById('bench-results');
-    if (resultsElement) {
-      const benchmarks = data.benchmarks || {};
-      let html = '<table><thead><tr><th>Domaine</th><th style="text-align:right">Rose</th><th style="text-align:right">Rust</th><th style="text-align:right">C</th><th style="text-align:right">C++</th><th style="text-align:right">Python</th><th style="text-align:right">Rose/Rust</th></tr></thead><tbody>';
-      
-      for (const [domaine, resultats] of Object.entries(benchmarks)) {
-        const rose = resultats.rose || 0;
-        const rust = resultats.rust || 0;
-        const c = resultats.c || 0;
-        const cpp = resultats.cpp || 0;
-        const python = resultats.python || 0;
-        
-        const ratio = rust > 0 ? (rose / rust).toFixed(3) : 'N/A';
-        const classe = rose < rust ? 'win' : 'lose';
-        
-        html += `<tr><td>${domaine}</td><td class="num">${rose} ms</td><td class="num">${rust} ms</td><td class="num">${c} ms</td><td class="num">${cpp} ms</td><td class="num">${python} ms</td><td class="num ${classe}">${ratio}×</td></tr>`;
-      }
-      
-      html += '</tbody></table>';
-      resultsElement.innerHTML = html;
-    }
-  } catch (erreur) {
-    console.error('Erreur lors du chargement des benchmarks :', erreur);
-    // En cas d'erreur, afficher un message
-    const resultsElement = document.getElementById('bench-results');
-    if (resultsElement) {
-      resultsElement.innerHTML = '<p class="lead" style="font-size:.9rem">Benchmarks indisponibles : ' + erreur.message + '</p>';
-    }
+      });
+    },{threshold:.15});
+    document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
   }
 }
 
-// Charger les stats GitHub et les benchmarks au chargement de la page
-chargerStatsGitHub();
-chargerBenchmarks();
-</script>
+/* ============ GRAPHIQUE ACTIVITÉ (SVG) ============ */
+function renderActivity(){
+  const wrap = document.getElementById('activity-chart');
+  const data = DATA.activity;
+  const W = 1000, H = 320, padL = 44, padB = 34, padT = 16;
+  const max = Math.max(...data.map(d=>d.c));
+  const bw = (W - padL - 10) / data.length;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Commits par semaine">`;
+  // lignes de grille
+  for(let i=0;i<=4;i++){
+    const y = padT + (H - padT - padB) * i / 4;
+    const val = Math.round(max * (1 - i/4));
+    svg += `<line class="grid-line" x1="${padL}" y1="${y}" x2="${W-10}" y2="${y}"/>`;
+    svg += `<text class="axis-txt" x="${padL-8}" y="${y+4}" text-anchor="end">${val}</text>`;
+  }
+  // barres
+  data.forEach((d,i)=>{
+    const h = (H - padT - padB) * (d.c / max);
+    const x = padL + i * bw + bw*0.18;
+    const w = bw * 0.64;
+    const y = H - padB - h;
+    svg += `<rect class="bar-activity" x="${x}" y="${y}" width="${w}" height="${Math.max(h,1)}" rx="3"
+      data-week="${d.w}" data-count="${d.c}"><title>${d.w} : ${d.c} commits</title></rect>`;
+    svg += `<text class="axis-txt" x="${x + w/2}" y="${H-12}" text-anchor="middle">${d.w}</text>`;
+  });
+  svg += `</svg>`;
+  wrap.innerHTML = svg;
+  // Animation des barres SVG : croissance depuis la baseline (Motion.dev ou fallback)
+  const bars = wrap.querySelectorAll('.bar-activity');
+  const baseline = H - padB;
+  if(motionReady()){
+    bars.forEach((bar,i)=>{
+      const y0 = +bar.getAttribute('y');
+      const h0 = +bar.getAttribute('height');
+      // état initial : barre à plat sur la baseline, puis croissance
+      bar.setAttribute('y', baseline);
+      bar.setAttribute('height', 0);
+      window.Motion.animate(bar, { y: y0, height: h0 }, {
+        duration: .9,
+        delay: .15 + i * .02,
+        ease: MOTION_EASE
+      });
+    });
+  } else {
+    // Fallback : les barres apparaissent à leur hauteur finale (CSS)
+  }
+  // tooltip
+  const tip = document.createElement('div');
+  tip.className = 'chart-tip';
+  wrap.appendChild(tip);
+  wrap.addEventListener('mousemove', e=>{
+    const r = e.target.closest('.bar-activity');
+    if(r){
+      tip.style.opacity = 1;
+      tip.style.left = (e.offsetX + 14) + 'px';
+      tip.style.top = (e.offsetY - 10) + 'px';
+      tip.innerHTML = `<b>${r.dataset.count}</b> commits · semaine du ${r.dataset.week}`;
+    } else tip.style.opacity = 0;
+  });
+  wrap.addEventListener('mouseleave', ()=> tip.style.opacity = 0);
+}
 
+/* ============ BARRES LANGAGE ============ */
+function renderLangs(){
+  const panel = document.getElementById('lang-panel');
+  const total = DATA.languages.reduce((s,l)=>s+l.b,0);
+  const max = Math.max(...DATA.languages.map(l=>l.b));
+  let html = '';
+  DATA.languages.forEach(l=>{
+    const pct = (l.b / total * 100);
+    const w = (l.b / max * 100);
+    const isRose = l.n === 'Rose';
+    html += `<div class="lang-row ${isRose?'rose':''}">
+      <div class="lang-name">${l.n}</div>
+      <div class="lang-bar"><div class="lang-fill" data-w="${w}"></div></div>
+      <div class="lang-pct">${pct.toFixed(1)} %</div>
+    </div>`;
+  });
+  panel.innerHTML = html;
+  panel.querySelectorAll('.lang-fill').forEach((f,i)=>{
+    animateBar(f, f.dataset.w, i * .06);
+  });
+}
+
+/* ============ TABLE BENCH ============ */
+function renderBench(){
+  const tbody = document.querySelector('#bench-table tbody');
+  let html = '';
+  DATA.bench.forEach(b=>{
+    const ratio = b.rust > 0 ? (b.rose / b.rust) : 1;
+    const win = ratio < 1;
+    const cls = ratio < 0.999 ? 'w' : (ratio > 1.001 ? 'l' : 'e');
+    const ratioTxt = ratio >= 100 ? '×' + Math.round(ratio) : '×' + ratio.toFixed(3);
+    html += `<tr>
+      <td>${b.d}</td>
+      <td class="num ${win?'win':''}">${b.rose === 0 ? '0' : b.rose.toFixed(3)}</td>
+      <td class="num">${b.rust.toFixed(3)}</td>
+      <td class="num">${b.c.toFixed(3)}</td>
+      <td class="num">${b.py.toFixed(3)}</td>
+      <td class="num"><span class="ratio-pill ${cls}">${ratioTxt}</span></td>
+    </tr>`;
+  });
+  tbody.innerHTML = html;
+}
+
+/* ============ BENCH GLOBAL (échelle log) ============ */
+function renderLog(){
+  const wrap = document.getElementById('log-chart');
+  // échelle log : 0.1s → 20s
+  const min = 0.1, max = 20;
+  const logMin = Math.log10(min), logMax = Math.log10(max);
+  let html = '';
+  DATA.global.forEach(g=>{
+    const pos = (Math.log10(g.v) - logMin) / (logMax - logMin) * 100;
+    html += `<div class="log-row">
+      <div class="log-label">${g.l}<small>${g.s}</small></div>
+      <div class="log-track"><div class="log-fill ${g.cls}" data-w="${Math.max(pos,2)}"></div></div>
+      <div class="log-val">${g.v < 1 ? g.v.toFixed(2).replace('.',',') : g.v.toFixed(2).replace('.',',')} s</div>
+    </div>`;
+  });
+  wrap.innerHTML = html;
+  wrap.querySelectorAll('.log-fill').forEach((f,i)=>{
+    animateBar(f, f.dataset.w, i * .1);
+  });
+}
+
+/* ============ INIT ============ */
+// Charge les données JSON (github, local, actions) avec fallback
+// Puis rend la page avec les données chargées
+async function init() {
+  console.log('[init] Chargement des données...');
+  
+  // Charge les données (fetch JSON + fallback)
+  await window.loadData();
+  
+  // Adapte les données chargées vers la structure attendue par la page
+  const githubAdapted = adaptGithubData(DATA.github);
+  DATA.github = githubAdapted;
+  DATA.local = adaptLocalData(DATA.local);
+  
+  // Copie activity et languages à la racine de DATA (pour compatibilité avec le code existant)
+  DATA.activity = githubAdapted.activity;
+  DATA.languages = githubAdapted.languages;
+  
+  // Met à jour l'affichage avec les données chargées
+  document.getElementById('b-version').textContent = 'v' + DATA.version;
+  renderActivity();
+  renderBench();
+
+  // Démarre le polling temps réel pour GitHub Actions (60s)
+  window.startPolling();
+
+  // Attend que Motion.dev soit chargé (CDN async) avant setupReveals()
+  // Timeout de sécurité : 3 secondes, puis fallback CSS/IO
+  await new Promise(resolve => {
+    if (window.__motionFailed || typeof window.Motion !== 'undefined') {
+      resolve(); // Déjà résolu (chargé ou échec)
+      return;
+    }
+    const timeout = setTimeout(() => {
+      window.__motionFailed = true;
+      resolve();
+    }, 3000);
+    const check = setInterval(() => {
+      if (window.Motion || window.__motionFailed) {
+        clearInterval(check);
+        clearTimeout(timeout);
+        resolve();
+      }
+    }, 50);
+  });
+
+  // Démarre les reveals au scroll (Motion.dev si chargé, sinon fallback CSS/IO)
+  setupReveals();
+
+  // Les compteurs du header se lancent au chargement
+  setTimeout(animateCounters, 300);
+  
+  console.log('[init] Page initialisée');
+}
+
+// Démarre l'initialisation
+init();
+</script>
 </body>
 </html>

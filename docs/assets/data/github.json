@@ -1,0 +1,943 @@
+{
+ "repo": "Stef302/Rose",
+ "fetched_at": "2026-12-23T22:43:34.843758+00:00",
+ "source": "github-api",
+ "repo_info": {
+  "stars": 1,
+  "forks": 0,
+  "open_issues": 2,
+  "watchers": 1,
+  "created": "2026-10-28T19:00:40Z",
+  "pushed": "2026-12-23T22:33:14Z",
+  "default_branch": "main",
+  "license": "MIT",
+  "size_kb": 656998
+ },
+ "runs": [
+  {
+   "id": 51454244402,
+   "name": "CI",
+   "status": "completed",
+   "conclusion": "failure",
+   "branch": "main",
+   "sha": "05e438e9",
+   "url": "https://github.com/Stef302/Rose/actions/runs/51454244402",
+   "created": "2026-12-23T22:33:16Z",
+   "updated": "2026-12-23T22:40:20Z",
+   "duration_s": 424,
+   "event": "push",
+   "attempt": 1,
+   "number": 1166,
+   "title": "feat(bench): ajouter benchmark complet Rose vs autres langages avec a…"
+  },
+  {
+   "id": 51454244390,
+   "name": "Thorn — non-régression",
+   "status": "completed",
+   "conclusion": "failure",
+   "branch": "main",
+   "sha": "05e438e9",
+   "url": "https://github.com/Stef302/Rose/actions/runs/51454244390",
+   "created": "2026-12-23T22:33:16Z",
+   "updated": "2026-12-23T22:33:44Z",
+   "duration_s": 28,
+   "event": "push",
+   "attempt": 1,
+   "number": 773,
+   "title": "feat(bench): ajouter benchmark complet Rose vs autres langages avec a…"
+  },
+  {
+   "id": 51454241670,
+   "name": "pages build and deployment",
+   "status": "completed",
+   "conclusion": "success",
+   "branch": "main",
+   "sha": "05e438e9",
+   "url": "https://github.com/Stef302/Rose/actions/runs/51454241670",
+   "created": "2026-12-23T22:33:15Z",
+   "updated": "2026-12-23T22:34:27Z",
+   "duration_s": 72,
+   "event": "dynamic",
+   "attempt": 1,
+   "number": 1411,
+   "title": "pages build and deployment"
+  },
+  {
+   "id": 51453612649,
+   "name": "CI",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "branch": "main",
+   "sha": "276a78d5",
+   "url": "https://github.com/Stef302/Rose/actions/runs/51453612649",
+   "created": "2026-12-23T22:29:49Z",
+   "updated": "2026-12-23T22:33:32Z",
+   "duration_s": 223,
+   "event": "push",
+   "attempt": 1,
+   "number": 1165,
+   "title": "feat(stats): brancher le rose stats pour afficher les stats GitHub dy…"
+  },
+  {
+   "id": 51453612531,
+   "name": "Thorn — non-régression",
+   "status": "completed",
+   "conclusion": "failure",
+   "branch": "main",
+   "sha": "276a78d5",
+   "url": "https://github.com/Stef302/Rose/actions/runs/51453612531",
+   "created": "2026-12-23T22:29:49Z",
+   "updated": "2026-12-23T22:30:49Z",
+   "duration_s": 60,
+   "event": "push",
+   "attempt": 1,
+   "number": 772,
+   "title": "feat(stats): brancher le rose stats pour afficher les stats GitHub dy…"
+  },
+  {
+   "id": 51453609762,
+   "name": "pages build and deployment",
+   "status": "completed",
+   "conclusion": "success",
+   "branch": "main",
+   "sha": "276a78d5",
+   "url": "https://github.com/Stef302/Rose/actions/runs/51453609762",
+   "created": "2026-12-23T22:29:48Z",
+   "updated": "2026-12-23T22:30:51Z",
+   "duration_s": 63,
+   "event": "dynamic",
+   "attempt": 1,
+   "number": 1410,
+   "title": "pages build and deployment"
+  },
+  {
+   "id": 51451884321,
+   "name": "Thorn — non-régression",
+   "status": "completed",
+   "conclusion": "failure",
+   "branch": "main",
+   "sha": "0d712fb2",
+   "url": "https://github.com/Stef302/Rose/actions/runs/51451884321",
+   "created": "2026-12-23T22:20:12Z",
+   "updated": "2026-12-23T22:20:59Z",
+   "duration_s": 47,
+   "event": "push",
+   "attempt": 1,
+   "number": 771,
+   "title": "Merge remote-tracking branch 'origin/main' into fork/rose-0199-release"
+  },
+  {
+   "id": 51451884159,
+   "name": "CI",
+   "status": "completed",
+   "conclusion": "failure",
+   "branch": "main",
+   "sha": "0d712fb2",
+   "url": "https://github.com/Stef302/Rose/actions/runs/51451884159",
+   "created": "2026-12-23T22:20:12Z",
+   "updated": "2026-12-23T22:26:19Z",
+   "duration_s": 367,
+   "event": "push",
+   "attempt": 1,
+   "number": 1164,
+   "title": "Merge remote-tracking branch 'origin/main' into fork/rose-0199-release"
+  },
+  {
+   "id": 51451880067,
+   "name": "pages build and deployment",
+   "status": "completed",
+   "conclusion": "success",
+   "branch": "main",
+   "sha": "0d712fb2",
+   "url": "https://github.com/Stef302/Rose/actions/runs/51451880067",
+   "created": "2026-12-23T22:20:11Z",
+   "updated": "2026-12-23T22:21:15Z",
+   "duration_s": 64,
+   "event": "dynamic",
+   "attempt": 1,
+   "number": 1409,
+   "title": "pages build and deployment"
+  },
+  {
+   "id": 51451662608,
+   "name": "Publish VSCode Extension",
+   "status": "completed",
+   "conclusion": "failure",
+   "branch": "v0.1.99",
+   "sha": "ac15c591",
+   "url": "https://github.com/Stef302/Rose/actions/runs/51451662608",
+   "created": "2026-12-23T22:18:59Z",
+   "updated": "2026-12-23T22:19:32Z",
+   "duration_s": 33,
+   "event": "release",
+   "attempt": 1,
+   "number": 114,
+   "title": "Rose 0.1.99"
+  }
+ ],
+ "runs_total": 3716,
+ "contributors": [
+  {
+   "login": "Stef302",
+   "contributions": 1790,
+   "type": "User",
+   "avatar": "https://avatars.githubusercontent.com/u/147503132?v=4"
+  },
+  {
+   "login": "dependabot[bot]",
+   "contributions": 6,
+   "type": "Bot",
+   "avatar": "https://avatars.githubusercontent.com/in/29110?v=4"
+  }
+ ],
+ "activity": [
+  {
+   "w": "28/12",
+   "c": 0
+  },
+  {
+   "w": "04/01",
+   "c": 0
+  },
+  {
+   "w": "11/01",
+   "c": 0
+  },
+  {
+   "w": "18/01",
+   "c": 0
+  },
+  {
+   "w": "25/01",
+   "c": 0
+  },
+  {
+   "w": "01/02",
+   "c": 0
+  },
+  {
+   "w": "08/02",
+   "c": 0
+  },
+  {
+   "w": "15/02",
+   "c": 0
+  },
+  {
+   "w": "22/02",
+   "c": 0
+  },
+  {
+   "w": "01/03",
+   "c": 0
+  },
+  {
+   "w": "08/03",
+   "c": 0
+  },
+  {
+   "w": "15/03",
+   "c": 0
+  },
+  {
+   "w": "22/03",
+   "c": 0
+  },
+  {
+   "w": "29/03",
+   "c": 0
+  },
+  {
+   "w": "05/04",
+   "c": 0
+  },
+  {
+   "w": "12/04",
+   "c": 0
+  },
+  {
+   "w": "19/04",
+   "c": 0
+  },
+  {
+   "w": "26/04",
+   "c": 0
+  },
+  {
+   "w": "03/05",
+   "c": 0
+  },
+  {
+   "w": "10/05",
+   "c": 0
+  },
+  {
+   "w": "17/05",
+   "c": 0
+  },
+  {
+   "w": "24/05",
+   "c": 0
+  },
+  {
+   "w": "31/05",
+   "c": 0
+  },
+  {
+   "w": "07/06",
+   "c": 0
+  },
+  {
+   "w": "14/06",
+   "c": 0
+  },
+  {
+   "w": "21/06",
+   "c": 0
+  },
+  {
+   "w": "28/06",
+   "c": 0
+  },
+  {
+   "w": "05/07",
+   "c": 0
+  },
+  {
+   "w": "12/07",
+   "c": 0
+  },
+  {
+   "w": "19/07",
+   "c": 0
+  },
+  {
+   "w": "26/07",
+   "c": 0
+  },
+  {
+   "w": "02/08",
+   "c": 0
+  },
+  {
+   "w": "09/08",
+   "c": 0
+  },
+  {
+   "w": "16/08",
+   "c": 0
+  },
+  {
+   "w": "23/08",
+   "c": 0
+  },
+  {
+   "w": "30/08",
+   "c": 0
+  },
+  {
+   "w": "06/09",
+   "c": 0
+  },
+  {
+   "w": "13/09",
+   "c": 0
+  },
+  {
+   "w": "20/09",
+   "c": 0
+  },
+  {
+   "w": "27/09",
+   "c": 0
+  },
+  {
+   "w": "04/10",
+   "c": 0
+  },
+  {
+   "w": "11/10",
+   "c": 0
+  },
+  {
+   "w": "18/10",
+   "c": 50
+  },
+  {
+   "w": "25/10",
+   "c": 17
+  },
+  {
+   "w": "01/11",
+   "c": 108
+  },
+  {
+   "w": "08/11",
+   "c": 162
+  },
+  {
+   "w": "15/11",
+   "c": 582
+  },
+  {
+   "w": "22/11",
+   "c": 243
+  },
+  {
+   "w": "29/11",
+   "c": 142
+  },
+  {
+   "w": "06/12",
+   "c": 232
+  },
+  {
+   "w": "13/12",
+   "c": 209
+  },
+  {
+   "w": "20/12",
+   "c": 65
+  }
+ ],
+ "stars": [
+  {
+   "login": "Stef302",
+   "at": "2026-10-31T14:07:28Z"
+  }
+ ],
+ "releases": [
+  {
+   "tag": "v0.1.98-fix75-candidate",
+   "name": "Rose 0.1.98 fix75 candidate",
+   "published": null,
+   "prerelease": true,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-a741122af1ef10596f92"
+  },
+  {
+   "tag": "v0.1.98-fix72-candidate",
+   "name": "Rose 0.1.98 fix72 candidate",
+   "published": null,
+   "prerelease": false,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-8f0af5fd8ed76e17a199"
+  },
+  {
+   "tag": "v0.1.98-fix71-candidate",
+   "name": "Rose 0.1.98 fix71 candidate",
+   "published": null,
+   "prerelease": false,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-658c5e38c3b0049fbee9"
+  },
+  {
+   "tag": "v0.1.98-fix70-candidate",
+   "name": "Rose 0.1.98 fix70 candidate",
+   "published": null,
+   "prerelease": false,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-c0824c2518e233f1102c"
+  },
+  {
+   "tag": "v0.1.98-fix69-candidate",
+   "name": "Rose 0.1.98 fix69 candidate",
+   "published": null,
+   "prerelease": false,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-3303f806f8d522b8ef43"
+  },
+  {
+   "tag": "v0.1.98-fix67-candidate",
+   "name": "Rose 0.1.98 fix67 candidate",
+   "published": null,
+   "prerelease": false,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-cfab909f3098905526d9"
+  },
+  {
+   "tag": "v0.1.98-fix66-candidate",
+   "name": "Rose 0.1.98 fix66 candidate",
+   "published": null,
+   "prerelease": false,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-4efc389a461ab8277486"
+  },
+  {
+   "tag": "v0.1.98-fix65-candidate",
+   "name": "Rose 0.1.98 fix65 candidate",
+   "published": null,
+   "prerelease": false,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-6ecd986c7439b43b8013"
+  },
+  {
+   "tag": "v0.1.98-diag-candidate",
+   "name": "Rose 0.1.98 diagnostic",
+   "published": null,
+   "prerelease": false,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-84177c9c862d65b40465"
+  },
+  {
+   "tag": "v0.1.98-fix74-candidate",
+   "name": "Rose 0.1.98 fix74 candidate",
+   "published": null,
+   "prerelease": true,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-08d4e3b9f09ad04d3aa4"
+  },
+  {
+   "tag": "v0.1.98-fix73-candidate",
+   "name": "Rose 0.1.98 fix73 candidate",
+   "published": null,
+   "prerelease": true,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-1ffab7647f7348f0d008"
+  },
+  {
+   "tag": "v0.1.98-fix63-candidate",
+   "name": "Rose 0.1.98 fix63 candidate",
+   "published": null,
+   "prerelease": false,
+   "draft": true,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-5fbbd3b3f5e646e9c1a9"
+  },
+  {
+   "tag": "setup-diag-20261213",
+   "name": "Setup diagnostic 13/12/2026 (traces d etape)",
+   "published": null,
+   "prerelease": true,
+   "draft": true,
+   "assets": 3,
+   "url": "https://github.com/Stef302/Rose/releases/tag/untagged-05215b12ef54a4649d44"
+  },
+  {
+   "tag": "v0.1.99",
+   "name": "Rose 0.1.99",
+   "published": "2026-12-23T22:18:57Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.99"
+  },
+  {
+   "tag": "v0.1.98-fix68-candidate",
+   "name": "Rose 0.1.98 fix68",
+   "published": "2026-12-20T13:15:50Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.98-fix68-candidate"
+  },
+  {
+   "tag": "v0.1.98-fix77-candidate",
+   "name": "Rose 0.1.98 fix77",
+   "published": "2026-12-21T09:41:44Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.98-fix77-candidate"
+  },
+  {
+   "tag": "v0.1.98-fix76-candidate",
+   "name": "Rose 0.1.98 fix76",
+   "published": "2026-12-21T02:38:55Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 5,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.98-fix76-candidate"
+  },
+  {
+   "tag": "fix84-setup",
+   "name": "Rose Setup fix84",
+   "published": "2026-12-21T15:17:35Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 1,
+   "url": "https://github.com/Stef302/Rose/releases/tag/fix84-setup"
+  },
+  {
+   "tag": "fix83-setup",
+   "name": "Rose Setup fix83",
+   "published": "2026-12-21T14:45:01Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 1,
+   "url": "https://github.com/Stef302/Rose/releases/tag/fix83-setup"
+  },
+  {
+   "tag": "v0.1.98",
+   "name": "Rose 0.1.98",
+   "published": "2026-12-03T06:33:20Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 9,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.98"
+  },
+  {
+   "tag": "v0.1.96",
+   "name": "Rose v0.1.96 — binaires Rose natifs",
+   "published": "2026-11-29T05:30:45Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.96"
+  },
+  {
+   "tag": "v0.1.95",
+   "name": "Rose v0.1.95 — setup corrigé",
+   "published": "2026-11-28T18:22:54Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.95"
+  },
+  {
+   "tag": "v0.1.94",
+   "name": "Rose v0.1.94 — self-host et perf",
+   "published": "2026-11-28T18:12:15Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.94"
+  },
+  {
+   "tag": "v0.1.93",
+   "name": "Rose v0.1.93 — version et JIT corrigés",
+   "published": "2026-11-28T17:44:49Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.93"
+  },
+  {
+   "tag": "v0.1.92",
+   "name": "Rose v0.1.92 — version commande corrigée",
+   "published": "2026-11-28T17:31:19Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.92"
+  },
+  {
+   "tag": "v0.1.91",
+   "name": "Rose v0.1.91 — interface graphique restaurée",
+   "published": "2026-11-28T16:59:43Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.91"
+  },
+  {
+   "tag": "v0.1.90",
+   "name": "Rose v0.1.90 — setup corrigé",
+   "published": "2026-11-28T16:06:21Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.90"
+  },
+  {
+   "tag": "v0.1.89",
+   "name": "Rose v0.1.89 — 7 briques + setup",
+   "published": "2026-11-28T15:33:57Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.89"
+  },
+  {
+   "tag": "v0.1.88",
+   "name": "Rose v0.1.88 — setup autonome",
+   "published": "2026-11-28T12:26:08Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.88"
+  },
+  {
+   "tag": "v0.1.87",
+   "name": "Rose v0.1.87 — setup downloader + site",
+   "published": "2026-11-28T00:45:18Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.87"
+  },
+  {
+   "tag": "v0.1.86",
+   "name": "Rose v0.1.86 — Rose 132/140",
+   "published": "2026-11-27T22:37:43Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.86"
+  },
+  {
+   "tag": "v0.1.85",
+   "name": "Rose v0.1.85 — cache E/S",
+   "published": "2026-11-27T10:06:55Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.85"
+  },
+  {
+   "tag": "v0.1.84",
+   "name": "Rose v0.1.84 — comp-nu vrai AOT",
+   "published": "2026-11-27T04:09:00Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.84"
+  },
+  {
+   "tag": "v0.1.83",
+   "name": "Rose v0.1.83 — perf finale",
+   "published": "2026-11-27T01:11:15Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.83"
+  },
+  {
+   "tag": "v0.1.82",
+   "name": "Rose v0.1.82 — Rose bat Rust",
+   "published": "2026-11-26T19:09:48Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.82"
+  },
+  {
+   "tag": "v0.1.81",
+   "name": "Rose v0.1.81 — setup final",
+   "published": "2026-11-26T14:10:38Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.81"
+  },
+  {
+   "tag": "v0.1.80",
+   "name": "Rose v0.1.80 — setup & launcher corrigés",
+   "published": "2026-11-26T12:09:38Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.80"
+  },
+  {
+   "tag": "v0.1.79",
+   "name": "Rose v0.1.79 — self-hosté & optimisé",
+   "published": "2026-11-26T09:42:06Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.79"
+  },
+  {
+   "tag": "v0.1.78",
+   "name": "Rose v0.1.78 — full self-hosté & universel",
+   "published": "2026-11-26T00:32:45Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.78"
+  },
+  {
+   "tag": "v0.1.77",
+   "name": "Rose v0.1.77 — self-host complet",
+   "published": "2026-11-25T00:28:50Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.77"
+  },
+  {
+   "tag": "v0.1.76",
+   "name": "Rose v0.1.76 — algorithmes supérieurs",
+   "published": "2026-11-23T08:12:50Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 10,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.76"
+  },
+  {
+   "tag": "v0.1.75",
+   "name": "Rose v0.1.75 — performance",
+   "published": "2026-11-23T06:53:09Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 10,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.75"
+  },
+  {
+   "tag": "v0.1.74",
+   "name": "Rose v0.1.74 — self-hosting A–Z",
+   "published": "2026-11-22T18:29:13Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 10,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.74"
+  },
+  {
+   "tag": "v0.1.73",
+   "name": "Rose v0.1.73 — AOT universel, tray autonome",
+   "published": "2026-11-21T13:59:19Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 10,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.73"
+  },
+  {
+   "tag": "v0.1.72",
+   "name": "Rose v0.1.72 — JIT + AOT, helper de mise à jour",
+   "published": "2026-11-21T11:06:40Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 9,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.72"
+  },
+  {
+   "tag": "v0.1.7",
+   "name": "Rose v0.1.7 — version définitive",
+   "published": "2026-11-20T19:43:00Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 9,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.7"
+  },
+  {
+   "tag": "v0.1.6",
+   "name": "Rose v0.1.6 — launcher Rose",
+   "published": "2026-11-19T13:54:57Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 7,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.6"
+  },
+  {
+   "tag": "v0.1.5",
+   "name": "Rose v0.1.5 — installeur Windows refait",
+   "published": "2026-11-14T15:39:30Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 11,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.5"
+  },
+  {
+   "tag": "v0.1.4",
+   "name": "Rose v0.1.4 — primorielle #, terminal ?, super-factorielle $",
+   "published": "2026-11-14T09:19:22Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 8,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.4"
+  },
+  {
+   "tag": "v0.1.3",
+   "name": "Rose v0.1.3 — le million ! en ~0,9 s",
+   "published": "2026-11-13T21:04:04Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 6,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.3"
+  },
+  {
+   "tag": "v0.1.2",
+   "name": "Rose v0.1.2",
+   "published": "2026-11-13T23:13:23Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 0,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.2"
+  },
+  {
+   "tag": "v0.1.1",
+   "name": "Rose v0.1.1",
+   "published": "2026-11-13T23:13:22Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 0,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.1"
+  },
+  {
+   "tag": "v0.1.0",
+   "name": "Rose v0.1.0 — le moteur Rust devient la référence",
+   "published": "2026-11-13T23:13:21Z",
+   "prerelease": false,
+   "draft": false,
+   "assets": 0,
+   "url": "https://github.com/Stef302/Rose/releases/tag/v0.1.0"
+  }
+ ],
+ "releases_total": 53,
+ "discussions": [
+  {
+   "number": 6,
+   "title": "Bienvenue sur les Discussions de Rose",
+   "created": "2026-11-14T16:22:45Z",
+   "comments": 0,
+   "category": "General"
+  },
+  {
+   "number": 7,
+   "title": "Bienvenue dans Q&A — posez vos questions ici",
+   "created": "2026-11-14T16:23:02Z",
+   "comments": 0,
+   "category": "Q&A"
+  },
+  {
+   "number": 8,
+   "title": "Idées : qu'attendez-vous de Rose en 0.2 ?",
+   "created": "2026-11-14T16:23:03Z",
+   "comments": 0,
+   "category": "Ideas"
+  },
+  {
+   "number": 9,
+   "title": "Montrez ce que vous écrivez en Rose",
+   "created": "2026-11-14T16:23:04Z",
+   "comments": 0,
+   "category": "Show and tell"
+  }
+ ],
+ "languages": {
+  "HTML": 2158621,
+  "Rust": 1024826,
+  "Python": 782822,
+  "C++": 696699,
+  "Shell": 548410,
+  "C": 418266,
+  "JavaScript": 329677,
+  "Assembly": 31179,
+  "Swift": 19635,
+  "PowerShell": 15821,
+  "Java": 13126,
+  "Lean": 2454,
+  "Zig": 1647,
+  "Makefile": 1616,
+  "Cuda": 514
+ },
+ "tags": [
+  "v0.1.99",
+  "v0.1.98",
+  "v0.1.98-fix77-candidate",
+  "v0.1.98-fix76-candidate",
+  "v0.1.98-fix68-candidate"
+ ]
+}
