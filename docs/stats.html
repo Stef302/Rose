@@ -291,10 +291,10 @@ footer a:hover{color:var(--rose)}
   </div>
 
   <div class="kpis">
-    <div class="kpi reveal"><div class="num" data-count="1750" data-suffix="">0</div><div class="lbl">Commits</div><div class="sub">depuis le 28/10/2026</div></div>
-    <div class="kpi reveal d1"><div class="num" data-count="108" data-suffix="">0</div><div class="lbl">Releases</div><div class="sub">17 stables publiées</div></div>
-    <div class="kpi reveal d2"><div class="num" data-count="1068" data-suffix="">0</div><div class="lbl">Fichiers .rose</div><div class="sub">554 575 lignes de code</div></div>
-    <div class="kpi reveal d3"><div class="num" data-count="1" data-suffix="">0</div><div class="lbl">Étoiles GitHub</div><div class="sub">0 fork · 2 issues ouvertes</div></div>
+    <div class="kpi reveal"><div class="num" id="kpi-commits" data-count="0" data-suffix="">0</div><div class="lbl">Commits</div><div class="sub" id="kpi-commits-sub">depuis le 28/10/2026</div></div>
+    <div class="kpi reveal d1"><div class="num" id="kpi-releases" data-count="0" data-suffix="">0</div><div class="lbl">Releases</div><div class="sub" id="kpi-releases-sub">stables publiées</div></div>
+    <div class="kpi reveal d2"><div class="num" id="kpi-fichiers" data-count="0" data-suffix="">0</div><div class="lbl">Fichiers .rose</div><div class="sub" id="kpi-fichiers-sub">lignes de code</div></div>
+    <div class="kpi reveal d3"><div class="num" id="kpi-etoiles" data-count="0" data-suffix="">0</div><div class="lbl">Étoiles GitHub</div><div class="sub" id="kpi-etoiles-sub">fork · issues ouvertes</div></div>
   </div>
 </header>
 
@@ -727,6 +727,47 @@ function renderLog(){
   });
 }
 
+/* ============ KPIs DYNAMIQUES (header) ============ */
+// Remplit les KPIs du header depuis les données JSON chargées
+function renderKpis() {
+  const gh = DATA.github || {};
+  const lo = DATA.local || {};
+
+  // Commits : somme de l'activité (52 semaines) si disponible, sinon fallback
+  const commits = (gh.activity && gh.activity.length)
+    ? gh.activity.reduce((s, w) => s + (w.c || 0), 0)
+    : (gh.commits || 0);
+
+  // Releases : total depuis github.json
+  const releases = gh.releases || 0;
+
+  // Fichiers .rose + lignes : depuis local.json
+  const fichiers = lo.roseFiles || 0;
+  const lignes = lo.roseLines || 0;
+
+  // Étoiles + forks + issues : depuis github.json
+  const etoiles = gh.stars || 0;
+  const forks = gh.forks || 0;
+  const issues = gh.openIssues || 0;
+
+  // Met à jour les compteurs (data-count) et les sous-titres
+  const setKpi = (id, val, subId, subTxt) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.dataset.count = val;
+      el.textContent = '0';
+      delete el.dataset.counted; // relance l'animation
+    }
+    const sub = document.getElementById(subId);
+    if (sub) sub.textContent = subTxt;
+  };
+
+  setKpi('kpi-commits', commits, 'kpi-commits-sub', 'depuis le 28/10/2026');
+  setKpi('kpi-releases', releases, 'kpi-releases-sub', 'stables publiées');
+  setKpi('kpi-fichiers', fichiers, 'kpi-fichiers-sub', lignes.toLocaleString('fr-FR') + ' lignes de code');
+  setKpi('kpi-etoiles', etoiles, 'kpi-etoiles-sub', forks + ' fork · ' + issues + ' issues ouvertes');
+}
+
 /* ============ INIT ============ */
 // Charge les données JSON (github, local, actions) avec fallback
 // Puis rend la page avec les données chargées
@@ -747,6 +788,7 @@ async function init() {
   
   // Met à jour l'affichage avec les données chargées
   document.getElementById('b-version').textContent = 'v' + DATA.version;
+  renderKpis();
   renderActivity();
   renderBench();
 
