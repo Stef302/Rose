@@ -1,6 +1,6 @@
 {
  "repo": "/home/clausake/Stefan/ROSE",
- "fetched_at": "2026-12-23T22:42:59.879739+00:00",
+ "fetched_at": "2026-12-23T23:23:41.852533+00:00",
  "source": "local-readonly",
  "rose_files": 1068,
  "rose_lines": 554575,
@@ -10,84 +10,84 @@
  "briques_subdirs": 29,
  "compilateur": 106,
  "verifs": 106,
- "bench_csv_mtime": "2026-11-23 09:07:44",
+ "bench_csv_mtime": "2026-12-24 00:21:12",
  "bench": [
   {
    "d": "chaine",
    "rose": 0.003,
-   "rust": 0.032,
+   "rust": 0.038,
    "c": 0.048,
-   "python": 2.927
+   "python": 2.922
   },
   {
    "d": "factorial",
-   "rose": 0.084,
-   "rust": 0.406,
-   "c": 2.855,
-   "python": 1.22
+   "rose": 0.089,
+   "rust": 0.407,
+   "c": 2.856,
+   "python": 1.219
   },
   {
    "d": "fib_iter",
-   "rose": 0.003,
-   "rust": 2.059,
-   "c": 2.088,
-   "python": 74.924
+   "rose": 0.004,
+   "rust": 2.061,
+   "c": 2.087,
+   "python": 74.414
   },
   {
    "d": "fib_rec",
    "rose": 0.006,
-   "rust": 12.546,
-   "c": 8.928,
-   "python": 590.606
+   "rust": 12.588,
+   "c": 8.959,
+   "python": 590.949
   },
   {
    "d": "gcd",
    "rose": 0.003,
-   "rust": 0.003,
+   "rust": 0.004,
    "c": 0.007,
-   "python": 0.002
+   "python": 0.003
   },
   {
    "d": "int_loop",
    "rose": 0.321,
-   "rust": 0.259,
-   "c": 0.258,
-   "python": 47.66
+   "rust": 0.266,
+   "c": 0.257,
+   "python": 47.641
   },
   {
    "d": "io",
-   "rose": 3.279,
-   "rust": 5.161,
-   "c": 4.829,
-   "python": 5.197
+   "rose": 6.298,
+   "rust": 7.991,
+   "c": 7.036,
+   "python": 8.614
   },
   {
    "d": "liste",
-   "rose": 0.141,
-   "rust": 0.179,
-   "c": 0.146,
-   "python": 9.274
+   "rose": 0.137,
+   "rust": 0.164,
+   "c": 0.148,
+   "python": 10.137
   },
   {
    "d": "premiers",
-   "rose": 0.084,
+   "rose": 0.086,
    "rust": 1.034,
-   "c": 0.946,
-   "python": 18.032
+   "c": 0.947,
+   "python": 18.046
   },
   {
    "d": "puissance",
    "rose": 0.005,
-   "rust": 0.01,
+   "rust": 0.011,
    "c": 0.268,
-   "python": 0.02
+   "python": 0.021
   },
   {
    "d": "rationnel",
    "rose": 0.064,
    "rust": 0.564,
-   "c": 3.934,
-   "python": 0.144
+   "c": 3.94,
+   "python": 0.147
   },
   {
    "d": "startup",
@@ -98,10 +98,10 @@
   },
   {
    "d": "table",
-   "rose": 0.051,
-   "rust": 0.048,
-   "c": 1.185,
-   "python": 0.473
+   "rose": 0.053,
+   "rust": 0.049,
+   "c": 1.184,
+   "python": 0.486
   }
  ]
 }
