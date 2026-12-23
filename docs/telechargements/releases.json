@@ -1,7 +1,76 @@
 {
   "source": "site",
-  "genere": "2026-12-06",
+  "genere": "2026-12-23",
   "versions": [
+    {
+      "version": "0.1.99",
+      "tag": "v0.1.99",
+      "titre": "Rose v0.1.99 — release stable avec tous les correctifs fix76-fix90",
+      "date": "2026-12-23",
+      "changelog": [
+        "Bump version : 0.1.98 → 0.1.99 (7 fichiers sources)",
+        "Artefacts Windows reconstruits avec C0 de référence fix25.elf",
+        "Ensembles ascii fonctionnels (REPL, help, config) dans menus.rose",
+        "Skill officiel Rose poussé (zip v4 avec .rose.txt et .ans.txt)",
+        "Scripts corrigés (5 copies : test, complexe, factorielle, gcdetpcm, wilson)",
+        "Releases nettoyées (56 versions fix intermédiaires supprimées)",
+        "Tags latest/stable créés et pointent vers v0.1.99",
+        "Tests : 12/12 rc=0",
+        "Validation Wine amd64 : rose.exe --version → Rose 0.1.99",
+        "verifier-res.py : RESSOURCES VALIDES",
+        "Preuve payload/RCDATA 3 : payload/rose.exe = RCDATA 3 = rose.exe = moteur complet C0"
+      ],
+      "assets": [
+        {
+          "nom": "Rose-win-Setup.exe",
+          "url": "https://stef302.github.io/Rose/telechargements/Rose-win-Setup.exe",
+          "sha256": "c4a7fc68688f84cd2cd762306203bae114963b0ba0bbb42914228ada64cf5f4d",
+          "md5": "4b5e3846ed4fd50d194efcf58477f7e4",
+          "taille": 5993984,
+          "description": "Installeur GUI Windows (PE32+ x86-64)"
+        },
+        {
+          "nom": "rose.exe",
+          "url": "https://stef302.github.io/Rose/telechargements/rose.exe",
+          "sha256": "b3812d041f6a9cf6720ad00d86c017d6bc68dd0fd78cbc542baa07d5a0abc25d",
+          "md5": "f14c3305d3941378617d4534073287b0",
+          "taille": 3578880,
+          "description": "Moteur console Windows (PE32+ x86-64)"
+        },
+        {
+          "nom": "rose-shell.exe",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-shell.exe",
+          "sha256": "da08e24b62ec41635f11feff15ebf787307126e2590bbdded46f340f05af2e97",
+          "md5": "3c783d37f0ed7fa47d80fbee3e2adb5a",
+          "taille": 121344,
+          "description": "Console interactive autonome Windows (PE32+ x86-64)"
+        },
+        {
+          "nom": "rose-tray.exe",
+          "url": "https://stef302.github.io/Rose/telechargements/rose-tray.exe",
+          "sha256": "a76b05aaca205fb4cbc2a7872723b3d1f4038c71e0c6c1daea812c5aae756c9b",
+          "md5": "9d083d80134dfe821061ea61959389ad",
+          "taille": 145408,
+          "description": "Zone de notification Windows (PE32+ x86-64)"
+        },
+        {
+          "nom": "rose_complet.exe",
+          "url": "https://stef302.github.io/Rose/telechargements/rose_complet.exe",
+          "sha256": "d56c3988680a6461b15c8d5cc249c3274a20468ef18924cd846a29131c5eca82",
+          "md5": "fee2d08a70d36b04e9e3060fe621fc03",
+          "taille": 3460000,
+          "description": "Moteur complet Windows (PE32+ x86-64)"
+        },
+        {
+          "nom": "moteur.elf",
+          "url": "https://stef302.github.io/Rose/telechargements/moteur.elf",
+          "sha256": "52fd8d1727fda15b8d9dbc5bc60f483917e789ffe06ac2b025d9a1c6f463bb29",
+          "md5": "4578899ec767ad056e70f52a069db033",
+          "taille": 4852641,
+          "description": "Moteur Linux ARM aarch64 (ELF 64-bit, auto-hébergé)"
+        }
+      ]
+    },
     {
       "version": "0.1.98",
       "tag": "v0.1.98-fix6",
