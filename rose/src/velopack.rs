@@ -170,7 +170,9 @@ pub fn comparer_versions(a: &str, b: &str) -> std::cmp::Ordering {
             return x.cmp(&y);
         }
     }
-    std::cmp::Ordering::Equal
+    // Si les segments numériques sont égaux, comparer les chaînes complètes
+    // pour distinguer les versions avec suffixes (ex: 0.1.98 vs 0.1.98-fix77-candidate)
+    a.cmp(b)
 }
 
 /// Entrée d'un paquet dans `releases.win.json`.
