@@ -423,11 +423,65 @@ footer a:hover{color:var(--rose)}
   </div>
 </section>
 
+<!-- ================= COMPILATIONS (GitHub Actions) ================= -->
+<section id="compilations">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">07 — Compilations</div>
+      <h2>GitHub Actions <em>en temps réel</em></h2>
+      <p>Les 10 derniers runs du dépôt (API GitHub <code>actions/runs</code>). Rafraîchi toutes les 60 s. <span id="compilations-sync" style="color:var(--txt-faint)"></span></p>
+    </div>
+    <div class="panel reveal">
+      <div class="tbl-wrap">
+        <table id="runs-table">
+          <thead><tr>
+            <th>Workflow</th><th>Statut</th><th>Branche</th><th>Commit</th><th class="num">Durée</th><th>Événement</th><th>Date</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= RELEASES ================= -->
+<section id="releases">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">08 — Releases</div>
+      <h2>Les <em>dernières versions</em></h2>
+      <p>Releases du dépôt (API GitHub <code>releases</code>). <span id="releases-count" style="color:var(--txt-faint)"></span></p>
+    </div>
+    <div class="panel reveal">
+      <div class="tbl-wrap">
+        <table id="releases-table">
+          <thead><tr>
+            <th>Tag</th><th>Nom</th><th>Publiée</th><th class="num">Assets</th><th>Type</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= CONtributeurs ================= -->
+<section id="contributeurs">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">09 — Contributeurs</div>
+      <h2>Qui écrit <em>Rose</em></h2>
+      <p>Contributeurs du dépôt (API GitHub <code>contributors</code>).</p>
+    </div>
+    <div class="grid2" id="contrib-grid"></div>
+  </div>
+</section>
+
 <!-- ================= SOURCES ================= -->
 <section id="sources">
   <div class="wrap">
     <div class="sec-head reveal">
-      <div class="kicker">07 — Traçabilité</div>
+      <div class="kicker">10 — Traçabilité</div>
       <h2>D'où viennent <em>ces chiffres</em></h2>
     </div>
     <div class="panel reveal sources">
@@ -768,6 +822,89 @@ function renderKpis() {
   setKpi('kpi-etoiles', etoiles, 'kpi-etoiles-sub', forks + ' fork · ' + issues + ' issues ouvertes');
 }
 
+/* ============ COMPILATIONS (GitHub Actions) ============ */
+function renderRuns() {
+  const tbody = document.querySelector('#runs-table tbody');
+  if (!tbody) return;
+  const runs = (DATA.github && DATA.github.runs) || [];
+  if (!runs.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="color:var(--txt-faint)">Aucun run disponible</td></tr>';
+    return;
+  }
+  let html = '';
+  runs.forEach(r => {
+    const badge = r.conclusion === 'success' ? '✅' : r.conclusion === 'failure' ? '❌' : r.status === 'in_progress' ? '🔄' : '⚪';
+    const dur = r.duration_s != null ? (r.duration_s >= 60 ? Math.floor(r.duration_s/60) + 'm ' + (r.duration_s%60) + 's' : r.duration_s + 's') : '—';
+    const date = r.created ? new Date(r.created).toLocaleDateString('fr-FR') : '—';
+    html += `<tr>
+      <td>${r.name || '—'}</td>
+      <td>${badge} ${r.conclusion || r.status || '—'}</td>
+      <td>${r.branch || '—'}</td>
+      <td><code>${r.sha || '—'}</code></td>
+      <td class="num">${dur}</td>
+      <td>${r.event || '—'}</td>
+      <td>${date}</td>
+    </tr>`;
+  });
+  tbody.innerHTML = html;
+  const sync = document.getElementById('compilations-sync');
+  if (sync && DATA.github && DATA.github.fetched_at) {
+    sync.textContent = '· dernière sync : ' + new Date(DATA.github.fetched_at).toLocaleString('fr-FR');
+  }
+}
+
+/* ============ RELEASES ============ */
+function renderReleases() {
+  const tbody = document.querySelector('#releases-table tbody');
+  if (!tbody) return;
+  const rels = (DATA.github && DATA.github.releases) || [];
+  if (!rels.length) {
+    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--txt-faint)">Aucune release disponible</td></tr>';
+    return;
+  }
+  let html = '';
+  rels.slice(0, 12).forEach(r => {
+    const date = r.published ? new Date(r.published).toLocaleDateString('fr-FR') : '—';
+    const type = r.prerelease ? 'candidate' : 'stable';
+    html += `<tr>
+      <td><code>${r.tag || '—'}</code></td>
+      <td>${r.name || '—'}</td>
+      <td>${date}</td>
+      <td class="num">${r.assets != null ? r.assets : '—'}</td>
+      <td>${type}</td>
+    </tr>`;
+  });
+  tbody.innerHTML = html;
+  const count = document.getElementById('releases-count');
+  if (count && DATA.github) {
+    count.textContent = '· ' + (DATA.github.releases || rels.length) + ' releases au total';
+  }
+}
+
+/* ============ CONTRIBUTEURS ============ */
+function renderContribs() {
+  const grid = document.getElementById('contrib-grid');
+  if (!grid) return;
+  const contribs = (DATA.github && DATA.github.contributors) || [];
+  if (!contribs.length) {
+    grid.innerHTML = '<div class="panel reveal" style="grid-column:1/-1;color:var(--txt-faint)">Aucun contributeur disponible</div>';
+    return;
+  }
+  let html = '';
+  contribs.forEach(c => {
+    html += `<div class="panel reveal">
+      <div style="display:flex;align-items:center;gap:14px">
+        <img src="${c.avatar || ''}" alt="${c.login}" style="width:48px;height:48px;border-radius:50%;border:1px solid var(--line2)">
+        <div>
+          <div style="font-weight:500;color:var(--txt)">${c.login}</div>
+          <div style="font-size:12px;color:var(--txt-dim)">${c.contributions} contributions · ${c.type === 'Bot' ? 'bot' : 'humain'}</div>
+        </div>
+      </div>
+    </div>`;
+  });
+  grid.innerHTML = html;
+}
+
 /* ============ INIT ============ */
 // Charge les données JSON (github, local, actions) avec fallback
 // Puis rend la page avec les données chargées
@@ -791,6 +928,9 @@ async function init() {
   renderKpis();
   renderActivity();
   renderBench();
+  renderRuns();
+  renderReleases();
+  renderContribs();
 
   // Démarre le polling temps réel pour GitHub Actions (60s)
   window.startPolling();

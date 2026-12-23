@@ -473,6 +473,7 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
     <button data-page="createurs" onclick="go('createurs')">CRÉATEURS</button>
     <button data-page="changelog" onclick="go('changelog')">CHANGELOG</button>
     <button data-page="releases" onclick="go('releases')">RELEASES</button>
+    <button data-page="stats" onclick="window.open('stats.html','_blank')">STATS</button>
   </nav>
   <div class="nav-right">
     <button class="ico-btn" title="Rechercher (Ctrl+K)" onclick="openSearch()">
@@ -525,10 +526,12 @@ h1,h2,h3,.brand span,.nav nav button,.btn,.brace,.big-brace{font-family:'Kare',s
   </div>
 
   <div class="stats">
-    <div class="stat reveal"><div class="stat-num">0.1.98</div><div class="stat-lbl">LANGAGE ROSE — MOTEUR NATIF</div></div>
-    <div class="stat reveal"><div class="stat-num">0,9 s</div><div class="stat-lbl">POUR 1 000 000 ! (5 565 709 CHIFFRES)</div></div>
-    <div class="stat reveal"><div class="stat-num">119</div><div class="stat-lbl">PARITÉS INTERPRÈTE ↔ COMPILÉ</div></div>
-    <div class="stat reveal"><div class="stat-num">104</div><div class="stat-lbl">FICHIERS AUTO-HÉBERGÉS</div></div>
+    <a href="stats.html" target="_blank" style="display:contents" title="Voir les statistiques complètes du projet">
+      <div class="stat reveal"><div class="stat-num">0.1.98</div><div class="stat-lbl">LANGAGE ROSE — MOTEUR NATIF</div></div>
+      <div class="stat reveal"><div class="stat-num">0,9 s</div><div class="stat-lbl">POUR 1 000 000 ! (5 565 709 CHIFFRES)</div></div>
+      <div class="stat reveal"><div class="stat-num">119</div><div class="stat-lbl">PARITÉS INTERPRÈTE ↔ COMPILÉ</div></div>
+      <div class="stat reveal"><div class="stat-num">104</div><div class="stat-lbl">FICHIERS AUTO-HÉBERGÉS</div></div>
+    </a>
   </div>
 
   <div class="ticker">
