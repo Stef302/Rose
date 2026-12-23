@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ROSE — Statistiques</title>
 <meta name="description" content="Statistiques réelles du projet Rose : commits, langage, benchmarks, parité interprète/JIT/AOT.">
+<link rel="icon" type="image/svg+xml" href="assets/img/logorose.svg">
+<link rel="apple-touch-icon" href="assets/img/favicon-180.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
+<link rel="shortcut icon" href="assets/img/favicon.ico">
 <style>
 /* ============ POLICES AUTO-HÉBERGÉES ============ */
 @font-face{font-family:'Kare';src:url('assets/fonts/kare/Kare.woff2') format('woff2');font-weight:400;font-display:swap}
@@ -960,7 +964,21 @@ async function init() {
 
   // Les compteurs du header se lancent au chargement
   setTimeout(animateCounters, 300);
-  
+
+  // Re-rendre les sections dynamiques quand github.json est rechargé (polling 60s)
+  window.onGithubUpdated = function() {
+    const githubAdapted = adaptGithubData(DATA.github);
+    DATA.github = githubAdapted;
+    DATA.activity = githubAdapted.activity;
+    DATA.languages = githubAdapted.languages;
+    renderKpis();
+    renderActivity();
+    renderRuns();
+    renderReleases();
+    renderContribs();
+    animateCounters();
+  };
+
   console.log('[init] Page initialisée');
 }
 

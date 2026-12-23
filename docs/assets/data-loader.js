@@ -117,11 +117,24 @@ async function loadData() {
 }
 
 /**
- * Polling temps réel pour GitHub Actions (toutes les 60s)
+ * Polling temps réel pour GitHub (toutes les 60s)
+ * Recharge github.json (runs, releases, contributeurs, activité) et
+ * actions.json, puis redemande le rendu des sections dynamiques.
  */
 function startPolling() {
   console.log('[data-loader] Démarrage du polling (60s)...');
   setInterval(async () => {
+    // Recharge github.json (source des compilations, releases, contributeurs)
+    const github = await fetchJSON('assets/data/github.json', DATA.github);
+    if (github !== DATA.github) {
+      DATA.github = github;
+      DATA_SOURCES.github = 'json';
+      console.log('[data-loader] github.json mis à jour');
+      if (typeof window.onGithubUpdated === 'function') {
+        window.onGithubUpdated();
+      }
+    }
+    // Recharge actions.json (runs GitHub Actions)
     const actions = await fetchJSON('assets/data/actions.json', DATA.actions);
     if (actions !== DATA.actions) {
       DATA.actions = actions;
