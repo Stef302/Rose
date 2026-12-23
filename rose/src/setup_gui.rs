@@ -1651,9 +1651,13 @@ unsafe fn dessiner_decore(h: HWND, dc_ecran: HDC, rc: &RECT, zone: &RECT) {
             0 => ligne(dc, cx - g, cy, cx + g, cy, couleur, (s(1)).max(1)),
             // agrandir : un carré (ou deux carrés si déjà maximisé)
             1 => {
+                // Le carré « plein écran » Windows fait environ 10 × 10 px
+                // à 100 % DPI. L'ancienne demi-taille de 5 px donnait un
+                // rectangle visuellement trop petit dans la barre de titre.
+                let g_max = s(6);
                 if etat.maximise {
                     // deux carrés superposés : « restaurer »
-                    let d = g;
+                    let d = g_max;
                     let e2 = s(2);
                     let stylo = CreatePen(0, (s(1)).max(1), couleur);
                     let ancien = SelectObject(dc, stylo as *mut c_void);
@@ -1667,7 +1671,7 @@ unsafe fn dessiner_decore(h: HWND, dc_ecran: HDC, rc: &RECT, zone: &RECT) {
                     let stylo = CreatePen(0, (s(1)).max(1), couleur);
                     let ancien = SelectObject(dc, stylo as *mut c_void);
                     let pinceau_nul = SelectObject(dc, (1 as usize) as *mut c_void);
-                    RoundRect(dc, cx - g, cy - g, cx + g, cy + g, 0, 0);
+                    RoundRect(dc, cx - g_max, cy - g_max, cx + g_max, cy + g_max, 0, 0);
                     SelectObject(dc, pinceau_nul);
                     SelectObject(dc, ancien);
                     DeleteObject(stylo as *mut c_void);

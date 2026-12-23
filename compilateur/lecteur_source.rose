@@ -3670,7 +3670,10 @@ fn rir_instr($ix: entier, $ipc: entier,
     # miroir de collecter() cote Rust : une variable affectee DANS un corps
     # de « pour » n'est pas declarée globale (mesuré : t_tampon $x slot 3 et
     # $c slot 8 absents de « globaux » dans l'oracle).
-    si ($estprincipal et non $dans_pour) { marquer_global($rislot, $glst) }
+    # CORRECTIF : supporter la mutation de variables globales depuis une fonction.
+    # Avant : seule $principal marquait les globales ; les fonctions créaient une LOCALE.
+    # Maintenant : toutes les fonctions peuvent affecter des globales (si non dans « pour »).
+    si (non $dans_pour) { marquer_global($rislot, $glst) }
     $riab = em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus)
     $riex = em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
     si ($riab != "") {
@@ -3693,7 +3696,8 @@ fn rir_instr($ix: entier, $ipc: entier,
   }
   si ($kd == "lire") {
     $s = slot_de($ino[$ix], $sn)
-    si ($estprincipal) { marquer_global($s, $glst) }
+    # CORRECTIF : supporter la mutation de variables globales depuis une fonction.
+    si (vrai) { marquer_global($s, $glst) }
     rir_op("lire slot " + chaine($s) + " Dyn", $pc, $ops)
     retour $pc + 1
   }
@@ -3738,7 +3742,8 @@ fn rir_instr($ix: entier, $ipc: entier,
   }
   si ($kd == "pour") {
     $pslot = slot_de($ino[$ix], $sn)
-    si ($estprincipal et non $dans_pour) { marquer_global($pslot, $glst) }
+    # CORRECTIF : supporter la mutation de variables globales depuis une fonction.
+    si (non $dans_pour) { marquer_global($pslot, $glst) }
     $pdebut = em_ast_expr($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof)
     $pab = em_abstrait($ie[$ix], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al, $foi, $fot, $fof, $sn, $connus)
     si ($pab != "") { rir_op("affect slot " + chaine($pslot) + " = " + $pab, $pc, $ops) }

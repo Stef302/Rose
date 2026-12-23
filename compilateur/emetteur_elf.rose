@@ -1301,6 +1301,27 @@ fn g5_slot_of($f: entier, $nom: chaine) -> entier {
   retour -1
 }
 
+# CORRECTIF : récupérer le nom d'un slot à partir de l'index (inverse de g5_slot_of).
+# Utilisé par g5_write_slot pour vérifier si un slot correspond à une globale.
+fn g5_nom_of_slot($f: entier, $sl: entier) -> chaine {
+  $t = $g5_fnam[$f]
+  $n = longueur($t)
+  $i = 0
+  tant_que ($i < $n) {
+    $fin = g4_pos(g5_sub($t, $i, $n), "|")
+    si ($fin < 0) { $fin = $n - $i }
+    $ent = g5_sub($t, $i, $i + $fin)
+    $sep = g4_pos($ent, ":")
+    si ($sep >= 0) {
+      si (g4_entier_ou_zero(g5_sub($ent, 0, $sep)) == $sl) {
+        retour g5_sub($ent, $sep + 1, longueur($ent))
+      }
+    }
+    $i = $i + $fin + 1
+  }
+  retour ""
+}
+
 # ── SH10 : stockage des variables globales G5 ────────────────────────────
 # Cartographie RW (voir le bloc l.2100) :
 #   0x60003000..0x60003800  table des caractères (256 × 8)
@@ -1409,7 +1430,15 @@ fn g5_read_slot($f: entier, $sl: entier) -> entier {
   retour 0
 }
 fn g5_write_slot($f: entier, $sl: entier) -> entier {
+  # CORRECTIF : supporter la mutation de variables globales depuis une fonction.
+  # Avant : seule $principal écrivait dans la mémoire globale ; les fonctions écrivaient dans la mémoire locale.
+  # Maintenant : si le slot correspond à une globale (via g5_global_id), écrire dans la mémoire globale.
   si (g5_is_principal($f) == 1) { g5_gaddr($sl, 9); g5_emit(stroff(0, 9, 0)); retour 0 }
+  $nom = g5_nom_of_slot($f, $sl)
+  si (longueur($nom) > 0) {
+    $gi = g5_global_id($nom)
+    si ($gi >= 0) { g5_gaddr($gi, 9); g5_emit(stroff(0, 9, 0)); retour 0 }
+  }
   g5_emit(stroff(0, 31, g5_slotoff($sl)))
   retour 0
 }

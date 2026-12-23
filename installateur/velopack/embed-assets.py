@@ -169,7 +169,11 @@ def rust_bytes(nom, donnees: bytes) -> str:
 
 
 def main():
-    w, h, lignes = lire_png(RACINE / "docs" / "assets" / "img" / "logo-rose.png")
+    # Le PNG 1400 px officiel est passé en RGB opaque ; le dérivé 256 px est
+    # le rendu RGBA du même SVG et conserve la transparence attendue par le
+    # recadrage de l'installeur.
+    source_logo = RACINE / "docs" / "assets" / "img" / "logo-rose-256.png"
+    w, h, lignes = lire_png(source_logo)
 
     # ⚠⚠ Le fond du visuel source n'est PAS noir pur : c'est un dégradé
     # sombre dont l'alpha varie de 0 à ~165. La version précédente testait
@@ -248,6 +252,28 @@ def main():
         canevas.append(ligne)
     petite = reduire(canevas, lw, lh, facteur)
     n_l, n_h = lw // facteur, lh // facteur
+    # Le recadrage source ajoute une marge de 12 px ; après réduction, cette
+    # marge devient une bande transparente autour du dessin. On la retire
+    # maintenant que la réduction est terminée, pour que le PNG final commence
+    # et se termine sur le contenu opaque attendu par l'installeur.
+    minx = miny = n_l
+    maxx = maxy = -1
+    for y in range(n_h):
+        ligne = petite[y]
+        for x in range(n_l):
+            if ligne[x * 4 + 3] > 4:
+                minx = min(minx, x)
+                miny = min(miny, y)
+                maxx = max(maxx, x)
+                maxy = max(maxy, y)
+    if maxx >= minx and maxy >= miny:
+        decoupe = []
+        for y in range(miny, maxy + 1):
+            ligne = petite[y]
+            decoupe.append(bytearray(ligne[minx * 4:(maxx + 1) * 4]))
+        petite = decoupe
+        n_l = maxx - minx + 1
+        n_h = maxy - miny + 1
     temporaire = RACINE / "installateur" / "velopack" / "rose-installeur.png"
     ecrire_png(temporaire, n_l, n_h, petite)
     png = temporaire.read_bytes()
