@@ -195,7 +195,11 @@ else
     rir_reutilise=1
     echo "RÉUTILISATION RIR ELF depuis le RIR Windows"
   fi
-  if "$C0" aide 2>/dev/null | grep -q 'rir prog.rose'; then
+  # Le chemin deux processus (rir puis aot-rir) — et donc les shards — est pris
+  # dès qu'un RIR réutilisable existe OU que le C0 expose `rir prog.rose`. Le
+  # garde-fou texte seul laissait l'étape ELF monolithique pour les C0/moteurs
+  # dont l'aide ne contient pas cette chaîne (TODO FEUILLE_DE_ROUTE).
+  if [[ $rir_reutilise -eq 1 ]] || "$C0" aide 2>/dev/null | grep -q 'rir prog.rose'; then
     # Front-end shardé optionnel (même RIR au bit près, garde-fou si une
     # référence de la MÊME source existe déjà) : mesuré dans
     # rose/docs/RAM_COMPILATION.md (K=4 par=4 : 922 MiB agrégé contre le
@@ -838,6 +842,17 @@ PY
     cat "$WIN/VERIFIER_RES.txt" >&2; echo "ÉCHEC verifier-res.py" >&2; exit 1
   fi
   cat "$WIN/VERIFIER_RES.txt"
+
+  # 6a) Le moteur livré doit porter son propre icône : l'émetteur C0 produit
+  #     une section .rsrc vide, puis icone_pe.py y pose RT_ICON/RT_GROUP_ICON.
+  #     Sans ce contrôle, un rose.exe sans icône pouvait passer la vérification
+  #     binaire parce que la section .rsrc existait sans arbre de ressources.
+  echo "=== VERIFIER-RES.PY (rose.exe, icône du moteur) ==="
+  if ! python3 "$VERIF" "$WIN/rose.exe" > "$WIN/VERIFIER_RES_ROSE.txt" 2>&1; then
+    cat "$WIN/VERIFIER_RES_ROSE.txt" >&2
+    echo "ÉCHEC verifier-res.py sur rose.exe" >&2; exit 1
+  fi
+  cat "$WIN/VERIFIER_RES_ROSE.txt"
 
   # 6b) Preuve d'identité : le RCDATA 3 du setup, payload/rose.exe et rose.exe
   #     sont OCTET POUR OCTET le même moteur C0. Aucun binaire du nupkg.

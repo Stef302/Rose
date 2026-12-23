@@ -17031,6 +17031,10 @@ fn mc_elf_hex() -> liste<chaine> {
 # ── État (listes append-only ; joindre mute l'objet partagé) ──
 $g5_code = [0 : entier]
 $g5_meta = [0 : chaine]
+# CORRECTIF : table pour le compteur global (Rose 0.1.98 ne supporte pas la
+# mutation de variables globales depuis une fonction, ni l'affectation par index
+# sur une liste ; on utilise une table avec inserer/cle_existe)
+$g5_next_tab = table()
 # G5-LABEL — résolution des étiquettes en O(1) amorti par bucket.
 # AVANT : $g5_lbldef était une liste de chaînes "label|position" et
 # g5_labelidx() faisait une recherche LINÉAIRE qui construisait 2 sous-chaînes
@@ -18218,6 +18222,10 @@ fn g5_emit_bigpromote($lbl: entier) -> entier {
 # (marge de sécurité) puis on RASE les zéros de tête ; zéro => signe 0.
 # N'utilise que x0-x17 (x18/x19+ réservés à l'appelant).
 fn g5_emit_bigmul($lbl: entier) -> entier {
+  # CORRECTIF : initialiser la table du compteur global au début de la fonction
+  # (Rose 0.1.98 ne supporte pas la mutation de variables globales depuis une fonction,
+  # et la table doit être initialisée avant le premier appel à g5_next)
+  $g5_next_tab = table()
   g5_mark($lbl)
   $lzero = g5_next(1)
   $lzeroend = g5_next(2)
@@ -21551,7 +21559,26 @@ fn g5_masktag($rd: entier, $rn: entier) -> entier { retour 2457726976 + $rn * 32
 fn g5_next($k: entier) -> entier {
   # Base haute PROPRE (voir g5_parse) : les étiquettes de runtime (g5_lctr)
   # restent sous ~1000, celles-ci vivent entre 1e9 et 1e9+64*longueur(code).
-  retour 1000000000 + (longueur($g5_code) + 16) * 64 + $k
+  # CORRECTIF : utiliser une table globale pour le compteur (Rose 0.1.98 ne
+  # supporte pas la mutation de variables globales depuis une fonction, ni
+  # l'affectation par index sur une liste). La table est initialisée dans
+  # ea_rir_vers_elf avant le premier appel à g5_next, OU ici au premier appel
+  # si elle n'existe pas encore (cas du build shardé où g5_emit_bigmul est
+  # appelée avant $principal).
+  # IMPORTANT : inserer sur une clé existante crée un doublon (g5_emit_inser
+  # AJOUTE sans rechercher), donc il faut supprimer puis inserer pour remplacer.
+  $ctr = 0
+  # Initialiser la table si elle n'existe pas encore
+  si (longueur($g5_next_tab) == 0) {
+    $g5_next_tab = table()
+  }
+  si (cle_existe($g5_next_tab, "ctr")) {
+    $ctr = $g5_next_tab["ctr"]
+    supprimer($g5_next_tab, "ctr")
+  }
+  $ctr = $ctr + 1
+  inserer($g5_next_tab, "ctr", $ctr)
+  retour 1000000000 + $ctr * 64 + $k
 }
 
 fn g5_noms($s: chaine) -> chaine {
@@ -22274,6 +22301,7 @@ fn strxr($rt: entier, $rn: entier, $rm: entier) -> entier { retour 4162873344 + 
 # Contrat : "OK|<octets ELF>" en réussite, "ERR|<message>" sinon.
 fn ea_rir_vers_elf($rir: chaine) -> chaine {
 $g5_lctr = 0
+$g5_next_tab = table()
 $nfn = g5_parse($rir)
 $principal = 0
 $i = 0

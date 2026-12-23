@@ -166,9 +166,10 @@ def dessiner(w, h, vue, etat_installe=False, dpi=96):
     cx_fermer = w - bl + bl // 2
     cy = s(28)
     g = s(5)
+    g_max = s(6)
     e1 = max(1, s(1))
     d.line([cx_reduire - g, cy, cx_reduire + g, cy], fill=c("TEXTE_DOUX"), width=e1)
-    d.rectangle([cx_agrandir - g, cy - g, cx_agrandir + g, cy + g], outline=c("TEXTE_DOUX"), width=e1)
+    d.rectangle([cx_agrandir - g_max, cy - g_max, cx_agrandir + g_max, cy + g_max], outline=c("TEXTE_DOUX"), width=e1)
     d.line([cx_fermer - g, cy - g, cx_fermer + g, cy + g], fill=c("TEXTE_DOUX"), width=e1)
     d.line([cx_fermer - g, cy + g, cx_fermer + g, cy - g], fill=c("TEXTE_DOUX"), width=e1)
 
@@ -217,7 +218,7 @@ def dessiner(w, h, vue, etat_installe=False, dpi=96):
         courante = i == vue
         centre = y + pas // 2
         rayon = max(s(4), min(s(14), pas // 2 - s(1)))
-        puce = c("ROUGE") if atteinte else (c("ROUGE_CLAIR") if courante else c("FOND_PUCE"))
+        puce = c("ROUGE_VIF") if atteinte else (c("ROUGE_CLAIR") if courante else c("FOND_PUCE"))
         d.ellipse([s(48) - rayon, centre - rayon, s(48) + rayon, centre + rayon], fill=puce)
         if courante and not atteinte:
             d.ellipse([s(48) - rayon, centre - rayon, s(48) + rayon, centre + rayon],
@@ -278,7 +279,7 @@ def dessiner(w, h, vue, etat_installe=False, dpi=96):
         h_note = hauteur_texte(note, droite - g, f_note, interligne_petit)
         h_dispo = max(s(120), bas_utile - yc - h_note - s(18))
         h_carte = max(max(h_corps + 2 * s(18), s(120)), h_dispo)
-        bas_c = carte(yc, yc + h_carte, "ROUGE")
+        bas_c = carte(yc, yc + h_carte, "ROUGE_VIF")
         texte_multiligne(d, (g + s(20), yc + s(16)), corps, largeur_texte, f_corps, c("TEXTE"), interligne)
         texte_multiligne(d, (g, bas_c + s(18)), note, droite - g, f_note, c("TEXTE_DOUX"), interligne_petit)
     elif vue == 1:
@@ -294,7 +295,7 @@ def dessiner(w, h, vue, etat_installe=False, dpi=96):
     elif vue == 2:
         # carte 1 : dossier
         h1 = s(14) + s(20) + s(24) + s(24) + s(14)
-        bas_c = carte(yc, yc + h1, "ROUGE")
+        bas_c = carte(yc, yc + h1, "ROUGE_VIF")
         texte(d, (g + s(20), yc + s(24)), "Dossier d'installation", f_note, c("TEXTE_DOUX"), "lm")
         texte(d, (g + s(20), yc + s(50)),
               "C:\\Users\\utilisateur\\AppData\\Local\\Programs\\Rose",
@@ -369,7 +370,7 @@ def dessiner(w, h, vue, etat_installe=False, dpi=96):
         zones.append(r)
     if libelles[1]:
         r = [w - s(28) - bw, by, w - s(28), by + bh]
-        d.rounded_rectangle(r, radius=s(10), fill=c("ROUGE"))
+        d.rounded_rectangle(r, radius=s(10), fill=c("ROUGE_VIF"))
         texte(d, ((r[0] + r[2]) // 2, (r[1] + r[3]) // 2), libelles[1].upper(),
               ImageFont.truetype(str(POLICE_TITRE), s(15)), c("BLANC"), "mm")
         zones.append(r)
@@ -454,7 +455,7 @@ def controler(w, h):
         for y in range(s(56) + s(120), bas_utile, 4):
             for x in range(s(320) + s(56) + s(24), w - s(56) - s(24), 6):
                 p = img.getpixel((x, y))
-                if p in (c("CARTE"), c("LIGNE"), c("ROUGE"), c("VERT"), c("ROUGE_CLAIR"),
+                if p in (c("CARTE"), c("LIGNE"), c("ROUGE_VIF"), c("VERT"), c("ROUGE_CLAIR"),
                          c("VERT_LIME"), c("TEXTE"), c("TEXTE_DOUX")):
                     trouve = True
                     break

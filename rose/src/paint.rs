@@ -112,22 +112,18 @@ pub fn echelle_tracé(w: i32, h: i32) -> f64 {
 // traduire ces valeurs en appels `AlphaBlend`.
 
 /// Bornes du CONTENU OPAQUE du PNG embarqué, relues sur les OCTETS de
-/// `installateur/velopack/rose-installeur.png` (184 × 233, alpha > 4) :
-/// x 4..180, y 4..233 ⇒ contenu utile 176 × 229, PIED DE LA TIGE INCLUS
-/// (dernière ligne opaque y=232 : base en T large de 38–39 px, contre 12 px
-/// pour la tige seule en y=224).
+/// `installateur/velopack/rose-installeur.png` (179 × 233, alpha > 4) :
+/// x 0..179, y 0..233 ⇒ contenu utile 179 × 233, PIED DE LA TIGE INCLUS.
 ///
-/// AVANT LOGO4 : le PNG était 276 × 343, bornes (6, 6, 270, 343) = 264 × 337
-/// et la dernière ligne (y=342) ne mesurait que 17 px : le PIED avait été
-/// rogné à la génération (`embed-assets.py`, coupe à la ligne 903 du visuel
-/// source au lieu de 917). Le ratio est donc recalculé depuis ces octets,
-/// jamais écrit à la main.
-pub const ROSE_X0: usize = 4;
-pub const ROSE_Y0: usize = 4;
-pub const ROSE_X1: usize = 180;
+/// Le PNG est généré depuis le rendu RGBA du SVG officiel, puis recadré sur
+/// son contenu opaque. Le ratio est donc recalculé depuis ces octets, jamais
+/// écrit à la main.
+pub const ROSE_X0: usize = 0;
+pub const ROSE_Y0: usize = 0;
+pub const ROSE_X1: usize = 179;
 pub const ROSE_Y1: usize = 233;
-pub const ROSE_L: usize = ROSE_X1 - ROSE_X0; // 176
-pub const ROSE_H: usize = ROSE_Y1 - ROSE_Y0; // 229 (pied compris)
+pub const ROSE_L: usize = ROSE_X1 - ROSE_X0; // 179
+pub const ROSE_H: usize = ROSE_Y1 - ROSE_Y0; // 233 (pied compris)
 
 pub const RATIO_ROSE: f64 = ROSE_H as f64 / ROSE_L as f64;
 
@@ -146,7 +142,7 @@ pub const MARGE_BAS_ROSE: i32 = 10;
 pub const MARGE_TOTALE_ROSE: i32 = MARGE_HAUT_ROSE + MARGE_BAS_ROSE; // 14
 
 /// Hauteur TOTALE à réserver pour une rose dont le contenu opaque mesure
-/// `largeur` pixels de large : `round(largeur * 229/176) + 14`.
+/// `largeur` pixels de large : `round(largeur * 233/179) + 14`.
 ///
 /// Les 14 px (4 haut + 10 bas) sont DÉJÀ inclus : c'est cette hauteur qu'on
 /// retranche des cartes AVANT de poser le titre. On ne la clamped jamais
@@ -162,7 +158,7 @@ pub fn hauteur_rose_requise(largeur: i32) -> i32 {
 /// Si la hauteur manque, on réduit la LARGEUR (donc la hauteur requise) par
 /// recherche binaire sur `hauteur_rose_requise`, fonction monotone. Le
 /// rectangle obtenu contient toujours le contenu opaque ENTIER (pied compris)
-/// plus les 4 + 10 px de marge, et son ratio est exactement 176:229 pour le
+/// plus les 4 + 10 px de marge, et son ratio est exactement 179:233 pour le
 /// contenu.
 pub fn boite_rose(largeur_souhaitee: i32, hauteur_disponible: i32) -> (i32, i32) {
     if largeur_souhaitee <= 0 || hauteur_disponible < MARGE_TOTALE_ROSE + 1 {
@@ -284,7 +280,7 @@ pub fn boite_source_rose(largeur: usize, hauteur: usize,
 /// `AlphaBlend` force COLORONCOLOR et supprimerait des lignes entières : on
 /// réduit nous-mêmes le contenu opaque (chaque pixel source contribue), puis
 /// on appelle `AlphaBlend` à taille ÉGALE. La boîte source est le contenu
-/// opaque entier (176 × 229, pied compris), la boîte destination a le MÊME
+/// opaque entier (179 × 233, pied compris), la boîte destination a le MÊME
 /// ratio.
 ///
 /// `pixels` est du RGBA 8 bits NON prémultiplié ; la sortie est du RGBA
@@ -446,13 +442,13 @@ mod tests {
                             "rose plus haute que sa place : {ctx}");
                     assert!(g.largeur_logo > 0, "rose absente : {ctx}");
 
-                    // Même ratio pour la boîte SOURCE (176 × 229) et la boîte
+                    // Même ratio pour la boîte SOURCE (179 × 233) et la boîte
                     // DESTINATION du contenu : largeur_logo × contenu_h.
                     let contenu_h = g.hauteur_logo - MARGE_TOTALE_ROSE;
                     assert_eq!(contenu_h, (g.largeur_logo as f64 * RATIO_ROSE).round() as i32,
                                "ratio source/destination différent : {ctx}");
                     // C'est exactement ce que `dessiner_rose` calcule :
-                    // facteur = min(largeur/176, contenu_h/229) ⇒ dw, dh.
+                    // facteur = min(largeur/179, contenu_h/233) ⇒ dw, dh.
                     let facteur = (g.largeur_logo as f64 / ROSE_L as f64)
                         .min(contenu_h as f64 / ROSE_H as f64);
                     let dw = (ROSE_L as f64 * facteur).round() as i32;
@@ -480,7 +476,7 @@ mod tests {
     }
 
     /// Quand la hauteur manque, c'est la LARGEUR qui baisse (donc la hauteur
-    /// requise), jamais la hauteur seule : le ratio reste 176:229 et les 14 px
+    /// requise), jamais la hauteur seule : le ratio reste 179:233 et les 14 px
     /// de marge restent présents.
     #[test]
     fn place_insuffisante_reduit_la_largeur_pas_la_hauteur() {
@@ -508,21 +504,21 @@ mod tests {
     /// recalculé, et réduction par moyenne de surface qui garde le PIED dans
     /// la dernière ligne — même boîte source, même boîte destination.
     #[test]
-    fn png_opaque_176x229_et_reduction_garde_le_pied() {
+    fn png_opaque_179x233_et_reduction_garde_le_pied() {
         let octets = include_bytes!("../../installateur/velopack/rose-installeur.png");
         let Some((l, h, pixels)) = crate::png::decoder_png(octets) else {
             panic!("PNG de la rose illisible");
         };
-        assert_eq!((l, h), (184, 233));
+        assert_eq!((l, h), (179, 233));
         let bornes = bornes_opaques(l, h, &pixels);
         assert_eq!(bornes, ROSE_BORNES,
                    "les bornes constants doivent venir des octets du PNG");
         let (sx0, sy0, sw, sh) = boite_source_rose(l, h, &pixels);
         assert_eq!((sx0, sy0, sw, sh), (ROSE_X0, ROSE_Y0, ROSE_L, ROSE_H));
-        assert_eq!((sw, sh), (176, 229));
+        assert_eq!((sw, sh), (179, 233));
         assert!(((sh as f64 / sw as f64) - RATIO_ROSE).abs() < 1e-9);
 
-        // Destination réelle pour une rose de 107 px : 107 × round(107*229/176).
+        // Destination réelle pour une rose de 107 px : 107 × round(107*233/179).
         let dw = 107usize;
         let dh = (dw as f64 * RATIO_ROSE).round() as usize;
         let réduit = reduire_rgba(&pixels, l, h, sx0, sy0, sw, sh, dw, dh)
