@@ -1638,3 +1638,250 @@ fn mn_ecran_attente($t: entier, $titre: chaine, $detail: chaine, $largeur: entie
   joindre($l, "")
   retour mn_join_lignes($l) + "\n"
 }
+
+# ── 14. Ensembles d'items pour REPL, aide et configuration ────────────────
+
+# Ensemble REPL : commandes de la console interactive.
+fn mn_items_repl() -> liste<chaine> {
+  $l = [""]
+  joindre($l, mn_item("aide", "?", "AIDE", "liste des commandes", ":help ou :aide"))
+  joindre($l, mn_item("methode", "⚙", "MÉTHODE", "choisir le mode d'exécution", ":methode [interprete|jit|aot]"))
+  joindre($l, mn_item("plus", "+", "PLUS DE CHIFFRES", "afficher 30 chiffres de plus", ":more [N]"))
+  joindre($l, mn_item("quitter", "⏻", "QUITTER", "fermer la console", ":q ou :quit"))
+  retour $l
+}
+
+# Ensemble aide : commandes d'aide détaillées.
+fn mn_items_help() -> liste<chaine> {
+  $l = [""]
+  joindre($l, mn_item("run", "▶", "LANCER", "exécuter un programme", "rose run prog.rose"))
+  joindre($l, mn_item("comp", "▦", "COMPILER", "créer un exécutable autonome", "rose comp prog.rose -o sortie"))
+  joindre($l, mn_item("jit", "♨", "JIT", "accélérer les boucles", "rose jit prog.rose"))
+  joindre($l, mn_item("aot", "▲", "AOT", "compilation native anticipée", "rose aot prog.rose -o sortie"))
+  joindre($l, mn_item("transpile", "⇄", "TRANSPILER", "convertir en JS/Python/C/WASM", "rose transpile prog.rose --cible js"))
+  joindre($l, mn_item("bc", "◈", "BYTECODE", "générer un fichier .rosebc", "rose bc prog.rose -o prog.rosebc"))
+  joindre($l, mn_item("rvm", "▣", "RVM", "exécuter un bytecode", "rose rvm prog.rosebc"))
+  retour $l
+}
+
+# Ensemble configuration : réglages de la console.
+fn mn_items_config() -> liste<chaine> {
+  $l = [""]
+  joindre($l, mn_item("couleur", "🎨", "COULEURS", "activer/désactiver les couleurs", "config couleur on|off"))
+  joindre($l, mn_item("animation", "✨", "ANIMATIONS", "activer/désactiver les animations", "config animation on|off"))
+  joindre($l, mn_item("largeur", "↔", "LARGEUR", "largeur de l'affichage", "config largeur N"))
+  joindre($l, mn_item("hauteur", "↕", "HAUTEUR", "hauteur de l'affichage", "config hauteur N"))
+  retour $l
+}
+
+# ── 15. Fonctions de rendu pour les nouveaux ensembles ────────────────────
+
+# Rendu du menu REPL.
+fn mn_rendu_repl($items: liste<chaine>, $sel: entier, $t: entier,
+                 $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $l = mn_entete($t, "C O N S O L E", "commandes disponibles dans la console", $largeur)
+  joindre($l, "")
+  joindre($l, mn_gerbe($t, $largeur, 10))
+  joindre($l, "")
+  $i = 1
+  tant_que ($i <= mn_nb($items)) {
+    $it = $items[$i]
+    $icone = mn_champ($it, 2)
+    $nom = mn_champ($it, 3)
+    $desc = mn_champ($it, 4)
+    $detail = mn_champ($it, 5)
+    si ($i == $sel) {
+      $txt = $icone + "  " + mn_ajuster($nom, 16) + " " + $desc
+      joindre($l, mn_gras() + mn_fg(mn_c_blanc()) + " ▶ " + mn_fin() + mn_barre($txt, $t, $largeur - 3))
+      joindre($l, "    " + mn_fg(mn_c_cyan()) + $detail + mn_fin())
+    } sinon {
+      $lig = "   " + mn_gras() + mn_fg(mn_pal(($i * 4) % 24)) + $icone + mn_fin()
+      $lig = $lig + "  " + mn_gras() + mn_fg(mn_c_gris()) + mn_ajuster($nom, 16) + mn_fin()
+      $lig = $lig + " " + mn_fg(mn_c_sombre()) + mn_tronque($desc, $largeur - 20) + mn_fin()
+      joindre($l, $lig)
+    }
+    $i = $i + 1
+  }
+  joindre($l, "")
+  $pied = "  " + mn_gras() + mn_fg(mn_c_vert()) + "↑↓ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "naviguer  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_vert()) + "⏎ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "exécuter  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_rouge()) + "q " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "quitter" + mn_fin()
+  joindre($l, $pied)
+  retour mn_cadrer_hauteur($l, $hauteur, $largeur)
+}
+
+# Rendu du menu d'aide détaillée.
+fn mn_rendu_help($items: liste<chaine>, $sel: entier, $t: entier,
+                 $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $l = mn_entete($t, "A I D E", "commandes détaillées avec exemples", $largeur)
+  joindre($l, "")
+  joindre($l, mn_gerbe($t, $largeur, 12))
+  joindre($l, "")
+  $i = 1
+  tant_que ($i <= mn_nb($items)) {
+    $it = $items[$i]
+    $icone = mn_champ($it, 2)
+    $nom = mn_champ($it, 3)
+    $desc = mn_champ($it, 4)
+    $exemple = mn_champ($it, 5)
+    si ($i == $sel) {
+      $txt = $icone + "  " + mn_ajuster($nom, 14) + " " + $desc
+      joindre($l, mn_gras() + mn_fg(mn_c_blanc()) + " ▶ " + mn_fin() + mn_barre($txt, $t, $largeur - 3))
+      joindre($l, "    " + mn_fg(mn_c_or()) + "exemple : " + mn_fin() + mn_fg(mn_c_blanc()) + $exemple + mn_fin())
+    } sinon {
+      $lig = "   " + mn_gras() + mn_fg(mn_pal(($i * 4) % 24)) + $icone + mn_fin()
+      $lig = $lig + "  " + mn_gras() + mn_fg(mn_c_gris()) + mn_ajuster($nom, 14) + mn_fin()
+      $lig = $lig + " " + mn_fg(mn_c_sombre()) + mn_tronque($desc, $largeur - 18) + mn_fin()
+      joindre($l, $lig)
+    }
+    $i = $i + 1
+  }
+  joindre($l, "")
+  $pied = "  " + mn_gras() + mn_fg(mn_c_vert()) + "↑↓ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "naviguer  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_vert()) + "⏎ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "voir détails  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_rouge()) + "q " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "retour" + mn_fin()
+  joindre($l, $pied)
+  retour mn_cadrer_hauteur($l, $hauteur, $largeur)
+}
+
+# Rendu du menu de configuration.
+fn mn_rendu_config($items: liste<chaine>, $sel: entier, $t: entier,
+                   $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $l = mn_entete($t, "C O N F I G U R A T I O N", "réglages de la console", $largeur)
+  joindre($l, "")
+  joindre($l, mn_gerbe($t, $largeur, 8))
+  joindre($l, "")
+  $i = 1
+  tant_que ($i <= mn_nb($items)) {
+    $it = $items[$i]
+    $icone = mn_champ($it, 2)
+    $nom = mn_champ($it, 3)
+    $desc = mn_champ($it, 4)
+    $commande = mn_champ($it, 5)
+    si ($i == $sel) {
+      $txt = $icone + "  " + mn_ajuster($nom, 16) + " " + $desc
+      joindre($l, mn_gras() + mn_fg(mn_c_blanc()) + " ▶ " + mn_fin() + mn_barre($txt, $t, $largeur - 3))
+      joindre($l, "    " + mn_fg(mn_c_vert()) + "commande : " + mn_fin() + mn_fg(mn_c_blanc()) + $commande + mn_fin())
+    } sinon {
+      $lig = "   " + mn_gras() + mn_fg(mn_pal(($i * 4) % 24)) + $icone + mn_fin()
+      $lig = $lig + "  " + mn_gras() + mn_fg(mn_c_gris()) + mn_ajuster($nom, 16) + mn_fin()
+      $lig = $lig + " " + mn_fg(mn_c_sombre()) + mn_tronque($desc, $largeur - 20) + mn_fin()
+      joindre($l, $lig)
+    }
+    $i = $i + 1
+  }
+  joindre($l, "")
+  $pied = "  " + mn_gras() + mn_fg(mn_c_vert()) + "↑↓ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "naviguer  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_vert()) + "⏎ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "appliquer  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_rouge()) + "q " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "retour" + mn_fin()
+  joindre($l, $pied)
+  retour mn_cadrer_hauteur($l, $hauteur, $largeur)
+}
+
+# ── 16. Écrans d'intégration pour REPL, aide et configuration ─────────────
+
+# Écran REPL : menu des commandes de console.
+fn mn_ecran_repl($cles: liste<chaine>, $t: entier, $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  retour mn_jouer_menu(mn_items_repl(), $cles, $t, 1,
+                       "C O N S O L E   ·   R O S E", "commandes disponibles : choisissez pour exécuter",
+                       $largeur, $hauteur)
+}
+
+# Écran d'aide détaillée : menu des commandes avec exemples.
+fn mn_ecran_help($cles: liste<chaine>, $t: entier, $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $items = mn_items_help()
+  $sel = 1
+  $pos = 1
+  $t_courant = $t
+  $avant = [""]
+  $trans = ""
+  $choix = ""
+  $encours = vrai
+  tant_que ($encours) {
+    $f = 0
+    tant_que ($f < 1) {
+      $apres = mn_rendu_help($items, $sel, $t_courant, $largeur, $hauteur)
+      $trans = $trans + mn_diff($avant, $apres)
+      $avant = $apres
+      $t_courant = $t_courant + 1
+      $f = $f + 1
+    }
+    $cle = mn_cle($cles, $pos)
+    $pos = $pos + 1
+    si ($cle == "") {
+      $encours = faux
+    } sinon {
+      $r = mn_appliquer($items, $sel, $cle)
+      $sel = entier($r[1])
+      $act = $r[2]
+      si ($act == "choisir") {
+        $choix = mn_champ($items[$sel], 1)
+        $encours = faux
+      } sinon si ($act == "quitter") {
+        $choix = "quit"
+        $encours = faux
+      }
+    }
+    si ($pos > mn_nb($cles) et $encours) { $encours = faux }
+  }
+  $apres = mn_rendu_help($items, $sel, $t_courant, $largeur, $hauteur)
+  $trans = $trans + mn_diff($avant, $apres)
+  $r = [""]
+  joindre($r, $trans)
+  joindre($r, $choix)
+  retour $r
+}
+
+# Écran de configuration : menu des réglages.
+fn mn_ecran_config($cles: liste<chaine>, $t: entier, $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $items = mn_items_config()
+  $sel = 1
+  $pos = 1
+  $t_courant = $t
+  $avant = [""]
+  $trans = ""
+  $choix = ""
+  $encours = vrai
+  tant_que ($encours) {
+    $f = 0
+    tant_que ($f < 1) {
+      $apres = mn_rendu_config($items, $sel, $t_courant, $largeur, $hauteur)
+      $trans = $trans + mn_diff($avant, $apres)
+      $avant = $apres
+      $t_courant = $t_courant + 1
+      $f = $f + 1
+    }
+    $cle = mn_cle($cles, $pos)
+    $pos = $pos + 1
+    si ($cle == "") {
+      $encours = faux
+    } sinon {
+      $r = mn_appliquer($items, $sel, $cle)
+      $sel = entier($r[1])
+      $act = $r[2]
+      si ($act == "choisir") {
+        $choix = mn_champ($items[$sel], 1)
+        $encours = faux
+      } sinon si ($act == "quitter") {
+        $choix = "quit"
+        $encours = faux
+      }
+    }
+    si ($pos > mn_nb($cles) et $encours) { $encours = faux }
+  }
+  $apres = mn_rendu_config($items, $sel, $t_courant, $largeur, $hauteur)
+  $trans = $trans + mn_diff($avant, $apres)
+  $r = [""]
+  joindre($r, $trans)
+  joindre($r, $choix)
+  retour $r
+}
