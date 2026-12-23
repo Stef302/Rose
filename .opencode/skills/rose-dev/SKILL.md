@@ -1,8 +1,6 @@
 ---
 name: Rose
 description: Écrire, corriger et faire tourner des programmes dans le langage Rose 0.1.98 (français, arithmétique exacte, calcul formel multi-variables >>~, JIT, AOT, WASM, Android, extension VS Code, compilation Rose/C0 auto-hébergée). Utiliser ce skill dès qu'il s'agit de coder en Rose (.rose), d'utiliser la CLI rose, de travailler sur l'app Android, l'extension VS Code ou le dépôt ROSE.
-metadata:
-  opencode/autoinvoke: true
 ---
 
 # Développer en Rose
