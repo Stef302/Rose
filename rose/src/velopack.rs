@@ -1942,6 +1942,13 @@ pub fn analyser_manifeste_site(json: &str) -> Result<Vec<VersionDistante>, Strin
         if !version_site_valide(&version) {
             continue;
         }
+        // Filtre : exclure les versions fix/candidate du catalogue du setup.
+        // Seules les versions stables (v0.1.x sans suffixe fix/candidate)
+        // apparaissent dans la liste des versions installables.
+        let tag_min = tag_brut.trim().to_ascii_lowercase();
+        if tag_min.contains("fix") || tag_min.contains("candidate") {
+            continue;
+        }
         let tag = if tag_brut.trim().is_empty() {
             format!("v{version}")
         } else {
