@@ -38,7 +38,7 @@
   // lit au démarrage via pont.reglagesWasm() et peut les remplacer.
   var DEFAUT = {
     urlWasm: 'https://stef302.github.io/Rose/telechargements/rose-wasm.wasm',
-    urlChecksums: 'https://raw.githubusercontent.com/Stef302/Rose/v0.1.98/docs/telechargements/SHA256SUMS',
+    urlChecksums: 'https://raw.githubusercontent.com/Stef302/Rose/v0.1.99/docs/telechargements/SHA256SUMS',
     shaAttendu: 'c6a6f9e00036b8ebbbf14d496fbf29619546f217f60fe93ab0dcfcb5046502fe',
     majAuto: true
   };
@@ -206,7 +206,7 @@
       pret = true;
       if (typeof window !== 'undefined') window.roseOctets = null;
       var version = Rose.version();
-      v_definir_versions(v_etat, 'CLI Rose 0.1.98 | moteur WASM ' + version + ' (' + origine + ')');
+      v_definir_versions(v_etat, 'CLI Rose 0.1.99 | moteur WASM ' + version + ' (' + origine + ')');
       v_pret(v_etat, 'Moteur WASM ' + version + ' prêt (' + origine + ').');
       rendre();
       return version;
