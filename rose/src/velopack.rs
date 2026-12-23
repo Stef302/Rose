@@ -283,12 +283,18 @@ fn lire_source(url: &str) -> Result<String, String> {
     String::from_utf8(sortie.stdout).map_err(|e| format!("réponse non UTF-8 : {e}"))
 }
 
-/// URL du manifeste Velopack : `ROSE_VELOPACK_URL` sinon la dernière release.
+/// URL du manifeste Velopack : `ROSE_VELOPACK_URL` sinon le manifeste du site.
+///
+/// ⚠ Le site (`releases.json`) est la SOURCE DE VÉRITÉ : il liste toutes les
+/// versions avec leurs assets et SHA-256. L'API GitHub `/releases/latest` ne
+/// retourne que la release la plus récente par `published_at`, ce qui peut
+/// pointer vers une version non stable (ex. `fix84-setup` au lieu de `v0.1.98`).
 pub fn url_manifeste() -> String {
     if let Ok(u) = std::env::var("ROSE_VELOPACK_URL") {
         return u;
     }
-    "https://github.com/Stef302/Rose/releases/latest/download/releases.win.json".to_string()
+    // Source de vérité : le manifeste du site, pas l'API GitHub.
+    URL_MANIFESTE_SITE.to_string()
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -569,8 +575,15 @@ fn charger_manifeste_local() -> Result<Manifeste, String> {
     Manifeste::analyser(&lire_source(&url_manifeste())?)
 }
 
-/// Découvre les releases pour `rose update` : GitHub d'abord, manifeste
-/// local en repli. `Err` seulement si AUCUNE source n'est exploitable.
+/// Découvre les releases pour `rose update` : le SITE d'abord (source de vérité),
+/// puis l'API GitHub en repli. `Err` seulement si AUCUNE source n'est exploitable.
+///
+/// ⚠ Ordre de priorité (documenté dans `rose/docs/UPDATE_BANNER.md`) :
+///   1. `ROSE_VELOPACK_URL` posé → CE manifeste (compatibilité, tests) ;
+///   2. `ROSE_LAUNCHER_API` posé → cette URL (diagnostic, tests `file://`) ;
+///   3. Manifeste du SITE (`releases.json`) — source de vérité ;
+///   4. API GitHub publique (`lister_versions`) — repli si le site est inaccessible ;
+///   5. Manifeste local (`<racine>/releases.win.json`) — dernier recours hors ligne.
 pub fn decouvrir_versions_update() -> Result<ResultatVersions, String> {
     if std::env::var_os("ROSE_VELOPACK_URL").is_some() {
         // Surcharge explicite (PRIORITAIRE) : on lit EXACTEMENT ce manifeste
@@ -590,19 +603,27 @@ pub fn decouvrir_versions_update() -> Result<ResultatVersions, String> {
         }
         return Ok(ResultatVersions { versions, source: SourceVersions::GitHub });
     }
-    match lister_versions() {
-        Ok(versions) => Ok(ResultatVersions { versions, source: SourceVersions::GitHub }),
-        Err(github) => {
-            let local = charger_manifeste_local()
-                .map(|m| versions_depuis_manifeste(&m))
-                .map_err(|e| format!("manifeste local indisponible ({e})"));
-            match local {
-                Ok(v) if !v.is_empty() => Ok(ResultatVersions {
-                    versions: v,
-                    source: SourceVersions::Local,
-                }),
-                Ok(_) => Err(format!("API GitHub inaccessible ({github}) ; manifeste local vide")),
-                Err(e) => Err(format!("API GitHub inaccessible ({github}) ; {e}")),
+    // Source de vérité : le manifeste du SITE (releases.json), pas l'API GitHub.
+    match lister_versions_site(false) {
+        Ok(resultat) => Ok(resultat),
+        Err(site) => {
+            // Repli : API GitHub publique.
+            match lister_versions() {
+                Ok(versions) => Ok(ResultatVersions { versions, source: SourceVersions::GitHub }),
+                Err(github) => {
+                    // Dernier recours : manifeste local.
+                    let local = charger_manifeste_local()
+                        .map(|m| versions_depuis_manifeste(&m))
+                        .map_err(|e| format!("manifeste local indisponible ({e})"));
+                    match local {
+                        Ok(v) if !v.is_empty() => Ok(ResultatVersions {
+                            versions: v,
+                            source: SourceVersions::Local,
+                        }),
+                        Ok(_) => Err(format!("Site inaccessible ({site}) ; API GitHub inaccessible ({github}) ; manifeste local vide")),
+                        Err(e) => Err(format!("Site inaccessible ({site}) ; API GitHub inaccessible ({github}) ; {e}")),
+                    }
+                }
             }
         }
     }
