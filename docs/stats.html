@@ -398,6 +398,47 @@ const io = new IntersectionObserver(es => es.forEach(e => {
   if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
 }), {threshold:.1});
 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+/* ========== STATS GITHUB DYNAMIQUES ========== */
+async function chargerStatsGitHub() {
+  try {
+    const reponse = await fetch('https://api.github.com/repos/Stef302/Rose');
+    if (!reponse.ok) throw new Error('API GitHub inaccessible');
+    const data = await reponse.json();
+    
+    // Mettre à jour les KPIs GitHub
+    const kpis = document.querySelectorAll('.kpis.reveal .kpi');
+    if (kpis.length >= 4) {
+      kpis[0].querySelector('.kpi-num').textContent = data.commits_url ? '…' : '0';
+      kpis[1].querySelector('.kpi-num').textContent = data.stargazers_count || '0';
+      kpis[2].querySelector('.kpi-num').textContent = data.forks_count || '0';
+      kpis[3].querySelector('.kpi-num').textContent = data.open_issues_count || '0';
+    }
+    
+    // Mettre à jour la date de dernière mise à jour
+    const meta = document.querySelector('.meta');
+    if (meta) {
+      const date = new Date().toLocaleDateString('fr-FR');
+      meta.textContent = `DERNIÈRE MISE À JOUR : ${date} · VERSION 0.1.99 · ${data.stargazers_count || 0} ÉTOILES`;
+    }
+    
+    // Mettre à jour le pied de page
+    const footer = document.querySelector('footer .wrap');
+    if (footer) {
+      footer.innerHTML = `Données : API GitHub (Stef302/Rose) + dépôt local · ${new Date().toLocaleDateString('fr-FR')} · <a href="https://github.com/Stef302/Rose">github.com/Stef302/Rose</a>`;
+    }
+  } catch (erreur) {
+    console.error('Erreur lors du chargement des stats GitHub :', erreur);
+    // En cas d'erreur, afficher un message
+    const meta = document.querySelector('.meta');
+    if (meta) {
+      meta.textContent = 'DERNIÈRE MISE À JOUR : stats GitHub indisponibles';
+    }
+  }
+}
+
+// Charger les stats GitHub au chargement de la page
+chargerStatsGitHub();
 </script>
 
 </body>
