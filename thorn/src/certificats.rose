@@ -41,6 +41,7 @@
 # ═════════════════════════════════════════════════════════════════════════════
 
 importer "thorn/src/noyau.rose"
+importer "thorn/src/noyau_lent.rose"
 
 # ── 0. Services de lecture défensive et coercition ──────────────────────────
 
@@ -330,9 +331,28 @@ fn cert_term_symm() -> table {
 }
 
 fn cert_term_trans() -> table {
+  # Pour trans : on veut Eq A a c à partir de h1 : Eq A a b et h2 : Eq A b c
+  # On utilise eq_rec avec :
+  #   A = A, a = b (milieu), b = c (cible)
+  #   P = λz. Eq A a z
+  #   p = h1 : Eq A a b (qui est P b)
+  #   h = h2 : Eq A b c
+  #   résultat : P c = Eq A a c
+  #
+  # NOTE : Le noyau lent est plus strict sur l'ordre des arguments dans la spine.
+  # On construit l'application en utilisant directement noy_app pour garantir
+  # l'ordre correct : eq_rec A b c P h1 h2
   $c_P = noy_lam("z", noy_var("A"), cert_eq(noy_var("A"), noy_var("a"), noy_var("z")))
-  $c_corps = cert_ap6(cert_eqrec_symbole(), noy_var("A"), noy_var("b"), noy_var("c"),
-                      $c_P, noy_var("h1"), noy_var("h2"))
+  $c_eqrec = cert_eqrec_symbole()
+  
+  # Application explicite dans l'ordre de la signature : A, b, c, P, h1, h2
+  $c_app1 = noy_app($c_eqrec, noy_var("A"))
+  $c_app2 = noy_app($c_app1, noy_var("b"))
+  $c_app3 = noy_app($c_app2, noy_var("c"))
+  $c_app4 = noy_app($c_app3, $c_P)
+  $c_app5 = noy_app($c_app4, noy_var("h1"))
+  $c_corps = noy_app($c_app5, noy_var("h2"))
+  
   retour noy_lam("A", noy_type(0),
            noy_lam("a", noy_var("A"),
              noy_lam("b", noy_var("A"),
@@ -353,13 +373,31 @@ fn cert_term_congr_succ() -> table {
 }
 
 fn cert_term_congr_plus_l() -> table {
+  # Pour congr_plus_l : on veut Eq Nat (a + p) (b + p) à partir de h : Eq Nat a b
+  # On utilise eq_rec avec :
+  #   A = Nat, a = a, b = b
+  #   P = λz. Eq Nat (a + p) (z + p)
+  #   p = refl : Eq Nat (a + p) (a + p) (qui est P a)
+  #   h = h : Eq Nat a b
+  #   résultat : P b = Eq Nat (a + p) (b + p)
+  #
+  # NOTE : Le noyau lent est plus strict sur l'ordre des arguments dans la spine.
+  # On construit l'application en utilisant directement noy_app pour garantir
+  # l'ordre correct : eq_rec Nat a b P (refl Nat (a + p)) h
   $c_P = noy_lam("z", cert_nat(),
                  cert_eq(cert_nat(), cert_plus(noy_var("a"), noy_var("p")),
                          cert_plus(noy_var("z"), noy_var("p"))))
-  $c_corps = cert_ap6(cert_eqrec_symbole(), cert_nat(), noy_var("a"), noy_var("b"),
-                      $c_P, cert_ap2(cert_refl_symbole(), cert_nat(),
-                                     cert_plus(noy_var("a"), noy_var("p"))),
-                      noy_var("h"))
+  $c_eqrec = cert_eqrec_symbole()
+  $c_refl = cert_ap2(cert_refl_symbole(), cert_nat(), cert_plus(noy_var("a"), noy_var("p")))
+  
+  # Application explicite dans l'ordre de la signature : Nat, a, b, P, refl, h
+  $c_app1 = noy_app($c_eqrec, cert_nat())
+  $c_app2 = noy_app($c_app1, noy_var("a"))
+  $c_app3 = noy_app($c_app2, noy_var("b"))
+  $c_app4 = noy_app($c_app3, $c_P)
+  $c_app5 = noy_app($c_app4, $c_refl)
+  $c_corps = noy_app($c_app5, noy_var("h"))
+  
   retour noy_lam("a", cert_nat(),
            noy_lam("b", cert_nat(),
              noy_lam("p", cert_nat(),
@@ -423,6 +461,19 @@ fn cert_thorn_verif(c_but: table, c_terme: table) -> table {
   }
   si (non convertible(noy_type_res($c_v), c_but)) {
     inserer($c_r, "erreur", "type synthétisé non convertible au but")
+    retour $c_r
+  }
+  # SECOND NOYAU (indépendant, modèle AnTT « antt-core ») : le terme est
+  # RE-SOUMIS à nl_verifier(), un vérificateur de types séparé qui ne partage
+  # aucun code avec noyau.rose. Un certificat n'est accepté que si les DEUX
+  # noyaux sont d'accord : un bug du noyau rapide ne peut donc pas passer seul.
+  $c_vl = nl_verifier(c_terme, nl_ctx_vide())
+  si (non r_ok($c_vl)) {
+    inserer($c_r, "erreur", "noyau lent refuse le terme : " + r_erreur($c_vl))
+    retour $c_r
+  }
+  si (non nl_convertible(r_type($c_vl), c_but)) {
+    inserer($c_r, "erreur", "noyau lent : type synthétisé non convertible au but")
     retour $c_r
   }
   inserer($c_r, "ok", vrai)
