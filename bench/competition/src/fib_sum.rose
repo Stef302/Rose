@@ -1,0 +1,13 @@
+$deb = temps()
+$s = 0
+$a = 0
+$b = 1
+pour $j de 1 vers 10000001 {
+    $s = ($s + $a) % 1000000007
+    $t = ($a + $b) % 1000000007
+    $a = $b
+    $b = $t
+}
+$fin = temps()
+>> "RESULT:" + chaine($s)
+>> "INTERNAL_NS:" + chaine(($fin - $deb) * 1000)

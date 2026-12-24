@@ -2651,6 +2651,10 @@ fn lsrc_check_bin($i: entier,
   }
   si ($op == "%") {
     si (lsrc_BASE($tg) == "entier" et lsrc_BASE($td) == "entier") { retour "entier|vide" }
+    # CORRECTIF 0.1.99 : paramètre sans annotation (type « ? ») résolu à
+    # l'exécution, comme la division (audit §3 « typage des paramètres »).
+    si (lsrc_BASE($tg) == "?" ou lsrc_BASE($td) == "?" ou
+        lsrc_BASE($tg) == "entier|?" ou lsrc_BASE($td) == "entier|?") { retour "?|vide" }
     lsrc_signaler($lg0, "Le modulo exige deux entiers", $err)
     retour "vide|vide"
   }
@@ -2883,7 +2887,9 @@ fn lsrc_vargs($i: entier, $codes: chaine, $nom: chaine,
     }
     sinon si ($code == "lct") {
       $bb = lsrc_BASE($ta)
-      si ($bb != "liste" et $bb != "chaine" et $bb != "table" et $bb != "tampon") {
+      si ($bb == "?") {
+        # CORRECTIF 0.1.99 : type inconnu vérifié à l'exécution (audit §3).
+      } sinon si ($bb != "liste" et $bb != "chaine" et $bb != "table" et $bb != "tampon") {
         lsrc_signaler($lg[$i], $nom + ": une liste, une chaîne ou une table est attendue, reçu " + lsrc_nomty($ta), $err)
       }
     }
@@ -3251,7 +3257,7 @@ fn lsrc_check_instr($i: entier,
   si ($kd == "si") {
     $t = lsrc_check_expr($ie[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                     $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
-    si (lsrc_BASE($t) != "booleen") {
+    si (lsrc_BASE($t) != "booleen" et lsrc_BASE($t) != "?") {
       lsrc_signaler($lg0, "La condition de si doit être booléenne, trouvé " + lsrc_nomty($t), $err)
       retour 0
     }
@@ -3269,7 +3275,7 @@ fn lsrc_check_instr($i: entier,
   si ($kd == "tq") {
     $t = lsrc_check_expr($ie[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                     $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
-    si (lsrc_BASE($t) != "booleen") {
+    si (lsrc_BASE($t) != "booleen" et lsrc_BASE($t) != "?") {
       lsrc_signaler($lg0, "La condition de tant_que doit être booléenne, trouvé " + lsrc_nomty($t), $err)
       retour 0
     }
@@ -3291,7 +3297,8 @@ fn lsrc_check_instr($i: entier,
                      $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
     $tfin = lsrc_check_expr($ie2[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                        $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
-    si (lsrc_BASE($td) != "entier" ou lsrc_BASE($tfin) != "entier") {
+    si ((lsrc_BASE($td) != "entier" et lsrc_BASE($td) != "?") ou
+        (lsrc_BASE($tfin) != "entier" et lsrc_BASE($tfin) != "?")) {
       lsrc_signaler($lg0, "pour…de…vers exige des bornes entières", $err)
       retour 0
     }

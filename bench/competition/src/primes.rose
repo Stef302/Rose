@@ -1,0 +1,16 @@
+$deb = temps()
+$s = 0
+$i = 2
+tant_que ($i <= 1000000) {
+    $p = 1
+    $d = 2
+    tant_que ($d * $d <= $i et $p == 1) {
+        si ($i % $d == 0) { $p = 0 }
+        $d = $d + 1
+    }
+    $s = $s + $p
+    $i = $i + 1
+}
+$fin = temps()
+>> "RESULT:" + chaine($s)
+>> "INTERNAL_NS:" + chaine(($fin - $deb) * 1000)

@@ -1,0 +1,24 @@
+$deb = temps()
+$s = 0
+$M = 1000000007
+$a = table()
+$x = 12345
+pour $i1 de 0 vers 100000 {
+    $x = ($x * 1103515245 + 12345) % 2147483648
+    inserer($a, $i1, $x % $M)
+}
+pour $i2 de 1 vers 100000 {
+    $j = $i2
+    $cur = $a[$j]
+    tant_que ($j > 0 et $a[$j - 1] > $cur) {
+        inserer($a, $j, $a[$j - 1])
+        $j = $j - 1
+    }
+    inserer($a, $j, $cur)
+}
+pour $i3 de 0 vers 100000 {
+    $s = ($s + $a[$i3] * ($i3 + 1)) % $M
+}
+$fin = temps()
+>> "RESULT:" + chaine($s)
+>> "INTERNAL_NS:" + chaine(($fin - $deb) * 1000)

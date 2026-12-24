@@ -4874,6 +4874,9 @@ fn addi($rd: entier, $rn: entier, $im: entier) -> entier { retour 2432696320 + $
 fn subi($rd: entier, $rn: entier, $im: entier) -> entier { retour 3506438144 + $im * 1024 + $rn * 32 + $rd }
 fn addr($rd: entier, $rn: entier, $rm: entier) -> entier { retour 2332033024 + $rm * 65536 + $rn * 32 + $rd }
 fn subr($rd: entier, $rn: entier, $rm: entier) -> entier { retour 3405774848 + $rm * 65536 + $rn * 32 + $rd }
+fn addsr($rd: entier, $rn: entier, $rm: entier) -> entier { retour 2868903936 + $rm * 65536 + $rn * 32 + $rd }  # 0xAB000000
+fn subsr($rd: entier, $rn: entier, $rm: entier) -> entier { retour 3942645760 + $rm * 65536 + $rn * 32 + $rd }  # 0xEB000000
+fn smulh($rd: entier, $rn: entier, $rm: entier) -> entier { retour 2604694528 + $rm * 65536 + $rn * 32 + $rd }  # 0x9B407C00
 fn andr($rd: entier, $rn: entier, $rm: entier) -> entier { retour 2315255808 + $rm * 65536 + $rn * 32 + $rd }
 fn orrr($rd: entier, $rn: entier, $rm: entier) -> entier { retour 2852126720 + $rm * 65536 + $rn * 32 + $rd }
 fn eorr($rd: entier, $rn: entier, $rm: entier) -> entier { retour 3388997632 + $rm * 65536 + $rn * 32 + $rd }
@@ -5012,6 +5015,8 @@ $g5_bigprol = 0
 $g5_bigaddl = 0
 $g5_bignegl = 0
 $g5_bigcmpl = 0
+$g5_bigmull = 990021
+$g5_div0l = 990023
 # CORR8 : routines G5 du GC branché sur le tas montant `g5_alloc_inline`.
 # Elles implémentent, au niveau assembleur émis, la même API que
 # `compilateur/gc_rose.rose` (gc_allouer / gc_liberer / gc_save /
@@ -6165,64 +6170,88 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         g5_branch_off(0, 25)
         g5_emit_cmp_value($c)
       } sinon si ($op == "+") {
-        # G5-BIG : si l'un des opérandes porte le tag 3, on promeut l'autre
-        # et on dispatch vers l'addition multi-limbes. Les deux opérandes
-        # vivent dans x1 (gauche) et x0 (droite) à l'entrée de cette branche.
-        # Sauts à déplacement CONSTANT (pas de g5_next() par `+`) : 1244 `+`
-        # dans le RIR auto-hébergé, soit 2488 labels de plus, rendaient
-        # g5_patch (recherche linéaire) prohibitif à l'émission.
-        g5_emit(g5_tagbits(2, 1))
-        g5_emit(cmpi(2, 3)); g5_branch_off(100, 17)
-        g5_emit(g5_tagbits(2, 0))
-        g5_emit(cmpi(2, 3)); g5_branch_off(100, 14)
-        # '+' sur chaînes = CONCATÉNATION (c'était la cause du SIGSEGV :
-        # deux descripteurs étaient additionnés comme des entiers brutaux).
-        g5_emit(g5_tagbits(2, 1))
-        g5_emit(cmpi(2, 0)); g5_branch_off(101, 6)
-        g5_emit(g5_tagbits(2, 0))
-        g5_emit(cmpi(2, 0)); g5_branch_off(101, 3)
-        g5_emit(addr(0, 1, 0)); g5_branch_off(0, 17)
+        # ARITHMÉTIQUE EXACTE : débordement de l'addition 64 bits -> bigadd.
+        # x1 = gauche taguée, x0 = droite taguée ; x12/x13 préservés par
+        # bigpromote. Un seul jeu de labels par nœud '+' (pas de saut fixe).
+        $lstrA = g5_next()
+        $lbigA = g5_next()
+        $lfinA = g5_next()
+        g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbigA)
+        g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbigA)
+        g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 0)); g5_branch(101, $lstrA)
+        g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 0)); g5_branch(101, $lstrA)
+        g5_emit(orrr(12, 31, 1)); g5_emit(orrr(13, 31, 0))
+        g5_emit(addsr(0, 1, 0)); g5_branch(106, $lbigA)   # b.vs -> grand entier
+        g5_branch(0, $lfinA)
+        g5_mark($lstrA)
         g5_emit(orrr(2, 31, 0)); g5_emit(orrr(0, 31, 1)); g5_emit(orrr(1, 31, 2))
         g5_branch(1, $g5_catl)
-        g5_branch_off(0, 12)           # retour de concat : sauter le bloc big
-        # x4 = gauche, x5 = droite (hors d'atteinte des routines émises).
-        g5_emit(orrr(4, 31, 1)); g5_emit(orrr(5, 31, 0))
-        g5_emit(orrr(0, 31, 5)); g5_branch(1, $g5_bigprol); g5_emit(orrr(5, 31, 0))
-        g5_emit(orrr(0, 31, 4)); g5_branch(1, $g5_bigprol); g5_emit(orrr(4, 31, 0))
-        g5_emit(orrr(1, 31, 4)); g5_emit(orrr(0, 31, 5))
+        g5_branch(0, $lfinA)
+        g5_mark($lbigA)
+        g5_emit(orrr(0, 31, 13)); g5_branch(1, $g5_bigprol); g5_emit(orrr(13, 31, 0))
+        g5_emit(orrr(0, 31, 12)); g5_branch(1, $g5_bigprol); g5_emit(orrr(12, 31, 0))
+        g5_emit(orrr(1, 31, 12)); g5_emit(orrr(0, 31, 13))
         g5_branch(1, $g5_bigaddl)
+        g5_mark($lfinA)
       } sinon si ($c >= 0) {
         g5_emit_cmp_value($c)
       } sinon si ($op == "-") {
-        # G5-BIG : A - B = A + (-B) dès qu'un opérande porte le tag 3.
-        # x1 = gauche taguée, x0 = droite taguée. Les deux sont promus
-        # (bigpromote préserve x12/x13), la droite est inversée (bigneg),
-        # puis bigadd effectue l'addition signée. Sauts à déplacement
-        # constant : aucun label par nœud '-' (g5_patch reste linéaire).
-        g5_emit(g5_tagbits(2, 1))
-        g5_emit(cmpi(2, 3)); g5_branch_off(100, 4)   # gauche tag3 -> bloc big (idx6)
-        g5_emit(g5_tagbits(2, 0))
-        g5_emit(cmpi(2, 3)); g5_branch_off(101, 16)  # droite pas tag3 -> 64 bits (idx21)
+        # ARITHMÉTIQUE EXACTE : A - B, débordement (b.vs) -> bigneg + bigadd.
+        $lbigS = g5_next()
+        $lfinS = g5_next()
+        g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbigS)
+        g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbigS)
         g5_emit(orrr(12, 31, 1)); g5_emit(orrr(13, 31, 0))
+        g5_emit(subsr(0, 1, 0)); g5_branch(106, $lbigS)   # b.vs -> grand entier
+        g5_branch(0, $lfinS)
+        g5_mark($lbigS)
         g5_emit(orrr(0, 31, 13)); g5_branch(1, $g5_bigprol); g5_emit(orrr(13, 31, 0))
         g5_emit(orrr(0, 31, 12)); g5_branch(1, $g5_bigprol); g5_emit(orrr(12, 31, 0))
         g5_emit(orrr(0, 31, 13)); g5_branch(1, $g5_bignegl); g5_emit(orrr(13, 31, 0))
         g5_emit(orrr(1, 31, 12)); g5_emit(orrr(0, 31, 13))
         g5_branch(1, $g5_bigaddl)
-        g5_branch_off(0, 2)                         # retour bigadd : enjamber la voie 64 bits
-        g5_emit(subr(0, 1, 0))                      # voie 64 bits (petits entiers)
-      # CORRECTIF G5-NEG : (a<<3)*(b<<3) = (a*b)<<6 ; le rétablissement du tag
-      # doit être ARITHMÉTIQUE (ASR #3). LSR #3 rendait 2^58-n pour un produit
-      # négatif, y compris dans le C0 auto-hébergé qui en dérive.
-      } sinon si ($op == "*") { g5_emit(mulr(0, 1, 0)); g5_emit(g5_asr3(0, 0))
+        g5_mark($lfinS)
+      # CORRECTIF G5-NEG : (a<<3)*(b<<3) = (a*b)<<6 ; ASR #3 (pas LSR #3).
+      # ARITHMÉTIQUE EXACTE : |a*b| > 2^60-1 -> bigmul (descripteurs tag 3).
+      } sinon si ($op == "*") {
+        $lbigM = g5_next()
+        $lnegM = g5_next()
+        $lokM = g5_next()
+        $lfinM = g5_next()
+        g5_emit(g5_tagbits(2, 1)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbigM)
+        g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 3)); g5_branch(100, $lbigM)
+        g5_emit(orrr(12, 31, 1)); g5_emit(orrr(13, 31, 0))
+        g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
+        g5_emit(mulr(2, 1, 0)); g5_emit(smulh(3, 1, 0))
+        g5_emit(movz(4, 1)); g5_emit(subr(4, 31, 4))      # x4 = -1
+        g5_emit(cmpr(3, 4)); g5_branch(100, $lnegM)
+        g5_emit(cmpi(3, 0)); g5_branch(101, $lbigM)       # haut > 0 -> bigmul
+        g5_emit(cmpi(2, 0)); g5_branch(110, $lokM)        # haut=0, bas>=0 -> ok
+        g5_branch(0, $lbigM)
+        g5_mark($lnegM)
+        g5_emit(cmpi(3, 0)); g5_branch(100, $lokM)        # haut = -1
+        g5_branch(0, $lbigM)
+        g5_mark($lokM)
+        g5_load(5, 1152921504606846975)                   # 2^60 - 1
+        g5_emit(cmpr(2, 5)); g5_branch(112, $lbigM)       # bas > max -> bigmul
+        g5_emit(subr(5, 31, 5)); g5_emit(cmpr(2, 5)); g5_branch(111, $lbigM)
+        g5_emit(g5_asr3(0, 0))                            # (a*b)<<3 étiqueté
+        g5_branch(0, $lfinM)
+        g5_mark($lbigM)
+        g5_emit(orrr(0, 31, 13)); g5_branch(1, $g5_bigprol); g5_emit(orrr(13, 31, 0))
+        g5_emit(orrr(0, 31, 12)); g5_branch(1, $g5_bigprol); g5_emit(orrr(12, 31, 0))
+        g5_emit(orrr(1, 31, 12)); g5_emit(orrr(0, 31, 13))
+        g5_branch(1, $g5_bigmull)
+        g5_mark($lfinM)
       } sinon si ($op == "/" ou $op == "//" ou $op == "div") {
+        # Division par zéro : ERREUR EXPLICITE (SDIV arm64 rend 0 en silence).
+        g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 0)); g5_branch(100, $g5_div0l)
         g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
         g5_emit(sdivr(0, 1, 0)); g5_emit(g5_lsl3(0, 0))
       } sinon si ($op == "%") {
-        # SH12 : Rose utilise le MODULO PLANCHER (mesure : -7 % 3 = 2),
-        # pas le reste C (-1). SDIV+MSUB donne le reste ; on ajoute le
-        # diviseur quand le signe du reste diffère du sien (r!=0).
+        # SH12 : modulo PLANCHER (-7 % 3 = 2), pas le reste C (-1).
         $lmodok = g5_next()
+        g5_emit(g5_tagbits(2, 0)); g5_emit(cmpi(2, 0)); g5_branch(100, $g5_div0l)
         g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
         g5_emit(sdivr(2, 1, 0))
         g5_emit(msubr(3, 2, 0, 1))
@@ -8421,6 +8450,148 @@ fn g5_emit_bigcmp($lbl: entier) -> entier {
   g5_emit(ldroff(30, 31, 0)); g5_emit(addi(31, 31, 16)); g5_emit(RET_I())
   g5_mark($lbl + 12)
   g5_emit(subr(0, 31, 0)); g5_emit(ldroff(30, 31, 0)); g5_emit(addi(31, 31, 16)); g5_emit(RET_I())
+  retour 0
+}
+
+fn g5_emit_bigmul($lbl: entier) -> entier {
+    g5_mark($lbl)
+  $lzero = g5_next()
+  $lzeroend = g5_next() g5_next()
+  $louter = g5_next() g5_next() g5_next()
+  $louterend = g5_next() g5_next() g5_next() g5_next()
+  $linner = g5_next() g5_next() g5_next() g5_next() g5_next()
+  $linnerend = g5_next() g5_next() g5_next() g5_next() g5_next() g5_next()
+  $lcarry = g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next()
+  $lcarryend = g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next()
+  $ltrim = g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next()
+  $ltrimend = g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next()
+  $lzerores = g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next()
+  $lfin = g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next() g5_next()
+  # Descripteurs et métadonnées
+  g5_emit(g5_masktag(6, 1))       # x6 = descA (gauche)
+  g5_emit(g5_masktag(7, 0))       # x7 = descB (droit)
+  g5_emit(ldroff(8, 6, 8))        # x8 = signeA
+  g5_emit(ldroff(9, 7, 8))        # x9 = signeB
+  g5_emit(eorr(10, 8, 9))         # x10 = signeR = signeA ^ signeB
+  g5_emit(ldroff(11, 6, 16))      # x11 = nA
+  g5_emit(ldroff(12, 7, 16))      # x12 = nB
+  g5_emit(addr(13, 11, 12))       # x13 = nA + nB
+  g5_emit(addi(13, 13, 1))        # x13 = nA + nB + 1 (limbes alloués)
+  # Alloue le descripteur résultat : 24 + 8*(nA+nB+1)
+  g5_emit(movz(2, 8))
+  g5_emit(mulr(0, 13, 2))         # x0 = 8*(nA+nB+1)
+  g5_emit(addi(0, 0, 24))
+  g5_alloc_inline()               # x0 = descripteur brut
+  g5_emit(orrr(14, 31, 0))        # x14 = descR
+  # En-tête : tag=3, signe=signeR, nlimbs=nA+nB+1 (temporaire, rasé ensuite)
+  g5_emit(movz(2, 3)); g5_emit(stroff(2, 14, 0))
+  g5_emit(stroff(10, 14, 8))
+  g5_emit(stroff(13, 14, 16))
+  # Zone de zéro : descR+24 .. descR+24+8*(nA+nB+1)
+  g5_emit(addi(3, 14, 24))        # x3 = &res[0]
+  g5_emit(movz(4, 0))             # x4 = 0
+  g5_emit(movz(5, 0))             # x5 = index
+  g5_mark($lzero)
+  g5_emit(cmpr(5, 13)); g5_branch(110, $lzeroend)
+  g5_emit(stroff(4, 3, 0))
+  g5_emit(addi(3, 3, 8)); g5_emit(addi(5, 5, 1))
+  g5_branch(0, $lzero)
+  g5_mark($lzeroend)
+  # BASE = 10^9 dans x8 (signeA/libéré)
+  g5_load(8, 1000000000)
+  # Boucle externe : i = 0..nA-1
+  g5_emit(addi(1, 6, 24))         # x1 = &A[0]
+  g5_emit(movz(5, 0))             # x5 = i = 0
+  g5_mark($louter)
+  g5_emit(cmpr(5, 11)); g5_branch(110, $louterend)
+  g5_emit(movz(15, 0))            # x15 = report = 0
+  g5_emit(ldroff(4, 1, 0))        # x4 = A[i]
+  # x3 = &res[i] = descR + 24 + 8*i
+  g5_emit(addi(3, 14, 24))
+  g5_emit(movz(2, 8)); g5_emit(mulr(2, 2, 5)); g5_emit(addr(3, 3, 2))
+  # x2 = &B[0]
+  g5_emit(addi(2, 7, 24))
+  g5_emit(movz(16, 0))            # x16 = j = 0
+  # Boucle interne : j = 0..nB-1
+  g5_mark($linner)
+  g5_emit(cmpr(16, 12)); g5_branch(110, $linnerend)
+  g5_emit(ldroff(17, 2, 0))       # x17 = B[j]
+  g5_emit(ldroff(0, 3, 0))        # x0 = res[p]
+  g5_emit(mulr(13, 4, 17))        # x13 = A[i]*B[j]
+  g5_emit(addr(13, 13, 15))       # x13 += report
+  g5_emit(addr(0, 0, 13))         # x0 = res[p] + A[i]*B[j] + report = courant
+  g5_emit(udivr(17, 0, 8))        # x17 = courant / BASE = nouveau report
+  g5_emit(msubr(13, 17, 8, 0))    # x13 = courant - report*BASE = courant mod BASE
+  g5_emit(stroff(13, 3, 0))       # res[p] = courant mod BASE
+  g5_emit(orrr(15, 31, 17))       # report = nouveau report
+  g5_emit(addi(2, 2, 8)); g5_emit(addi(3, 3, 8)); g5_emit(addi(16, 16, 1))
+  g5_branch(0, $linner)
+  g5_mark($linnerend)
+  # Propagation du report (x3 pointe après la dernière écriture interne)
+  g5_mark($lcarry)
+  g5_emit(cmpi(15, 0)); g5_branch(100, $lcarryend)
+  g5_emit(ldroff(13, 3, 0))
+  g5_emit(addr(0, 13, 15))
+  g5_emit(udivr(17, 0, 8))
+  g5_emit(msubr(13, 17, 8, 0))
+  g5_emit(stroff(13, 3, 0))
+  g5_emit(orrr(15, 31, 17))
+  g5_emit(addi(3, 3, 8))
+  g5_branch(0, $lcarry)
+  g5_mark($lcarryend)
+  g5_emit(addi(1, 1, 8)); g5_emit(addi(5, 5, 1))
+  g5_branch(0, $louter)
+  g5_mark($louterend)
+  # Rase les zéros de tête : tant que nlimbs > 1 et limb[nlimbs-1] == 0
+  g5_emit(ldroff(13, 14, 16))     # x13 = nlimbs
+  g5_mark($ltrim)
+  g5_emit(cmpi(13, 1)); g5_branch(100, $ltrimend)
+  g5_emit(movz(2, 8)); g5_emit(mulr(2, 13, 2)); g5_emit(subi(2, 2, 8))
+  g5_emit(addr(2, 14, 2)); g5_emit(addi(2, 2, 24))
+  g5_emit(ldroff(3, 2, 0))
+  g5_emit(cmpi(3, 0)); g5_branch(101, $ltrimend)
+  g5_emit(subi(13, 13, 1))
+  g5_branch(0, $ltrim)
+  g5_mark($ltrimend)
+  g5_emit(stroff(13, 14, 16))     # nlimbs rasé
+  # Zéro => signe 0
+  g5_mark($lzerores)
+  g5_emit(cmpi(13, 1)); g5_branch(110, $lfin)
+  g5_emit(ldroff(3, 14, 24))
+  g5_emit(cmpi(3, 0)); g5_branch(100, $lfin)
+  g5_emit(movz(2, 0)); g5_emit(stroff(2, 14, 8))
+  g5_mark($lfin)
+  g5_emit(orrr(0, 31, 14))
+  g5_emit(g5_tag1(0, 0)); g5_emit(g5_tag2(0, 0))
+  g5_emit(RET_I())
+  retour 0
+}
+
+# G5-Chbig : chaîne(grand entier) — conversion d'un descripteur tag 3 en
+# chaîne décimale. ABI : x0 = descripteur tag 3 ; retour x0 = chaîne tag 1.
+# Algorithme : pour chaque limb (du plus significatif au moins significatif),
+# écrire 9 chiffres (zéros de tête inclus) en revenant vers le bas d'un tampon
+# ALLOUÉ SUR LE TAS (9*nlimbs + 1 octets + en-tête 16). Les zéros de tête sont
+# retirés ; le limb de poids fort est traité en premier pour l'alignement.
+# Le signe '-' est préfixé si signe < 0 et le nombre est non nul.
+# N'utilise que x0-x17 (g5_alloc_inline clobbre x0,x1,x2,x9).
+# Erreur explicite « division par zéro » dans le code natif émis :
+# write(1, sp, len) puis exit(1), au lieu d'un SDIV arm64 silencieux.
+fn g5_emit_errdiv0($lbl: entier) -> entier {
+  g5_mark($lbl)
+  $msg = "Rose : erreur - division par zero\n"
+  $n = longueur($msg)
+  g5_emit(subi(31, 31, $n + 16))
+  $i = 0
+  tant_que ($i < $n) {
+    g5_emit(movz(2, ordre(sous_chaine($msg, $i, $i + 1))))
+    g5_emit(strbio(2, 31, $i))
+    $i = $i + 1
+  }
+  g5_emit(orrr(1, 31, 31))
+  g5_load(2, $n)
+  g5_emit(movz(0, 1)); g5_emit(movz(8, 64)); g5_emit(SVC_I())
+  g5_emit(movz(0, 1)); g5_emit(movz(8, 93)); g5_emit(SVC_I())
   retour 0
 }
 
@@ -12752,6 +12923,8 @@ g5_emit_bigpromote($g5_bigprol)
 g5_emit_bigadd($g5_bigaddl)
 g5_emit_bigneg($g5_bignegl)
 g5_emit_bigcmp($g5_bigcmpl)
+g5_emit_bigmul($g5_bigmull)
+g5_emit_errdiv0($g5_div0l)
 g5_emit_strcmp($g5_strcmpl)
 g5_emit_gc_alloue($g5_gcalloue_l)
 g5_emit_gc_liberer($g5_gcliber_l)

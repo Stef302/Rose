@@ -75,6 +75,7 @@ PREVUS=(
   "verif certificats.rose" "verif contrats.rose"
   "tests_noyau.rose" "tests_noyau.rose : >=35 cas"
   "tests_certificats_contrats.rose"
+  "preuve_bench.rose (certificats + rejets)"
   "tests_syntaxe.rose" "tests_tactiques.rose" "tests_pilote.rose"
   "bibliotheque.rose (10 lemmes)" "pilote --demo (5/5)" "pilote --demo : aucun ÉCHEC"
   "pilote --aide" "contre-exemple 0=1 (doit échouer)"
@@ -181,6 +182,12 @@ verifier_plancher "tests_noyau.rose : >=35 cas" "REUSSIS" 35
 # Suite nouvelle : certificats valides/faux, contrats exige/assure, cache réel.
 executer "$ROSE" thorn/tests_certificats_contrats.rose
 verifier "tests_certificats_contrats.rose" 0 "REUSSIS=96" "ECHOUES=0" "RESULTAT: OK"
+
+# Preuves Thorn des benchmarks « qui font trembler » : identités BigInt
+# exactes + termes vérifiés par le noyau + rejet des certificats altérés.
+executer "$ROSE" thorn/preuve_bench.rose
+verifier "preuve_bench.rose (certificats + rejets)" 0 \
+  "RESULTAT: OK" "[PREUVE FAIL]" "[REJET OK]"
 
 executer "$ROSE" thorn/tests_syntaxe.rose
 verifier "tests_syntaxe.rose" 0 "OK = 8   ECHEC = 0"
