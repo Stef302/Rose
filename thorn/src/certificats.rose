@@ -331,28 +331,33 @@ fn cert_term_symm() -> table {
 }
 
 fn cert_term_trans() -> table {
-  # Pour trans : on veut Eq A a c à partir de h1 : Eq A a b et h2 : Eq A b c
-  # On utilise eq_rec avec :
-  #   A = A, a = b (milieu), b = c (cible)
-  #   P = λz. Eq A a z
-  #   p = h1 : Eq A a b (qui est P b)
-  #   h = h2 : Eq A b c
-  #   résultat : P c = Eq A a c
-  #
-  # NOTE : Le noyau lent est plus strict sur l'ordre des arguments dans la spine.
-  # On construit l'application en utilisant directement noy_app pour garantir
-  # l'ordre correct : eq_rec A b c P h1 h2
+  # trans : Eq A a b -> Eq A b c -> Eq A a c
+  # eq_rec : ΠA.Πa.Πb.ΠP.Πp:P a.Πh:Eq A a b. P b
+  # On veut P c = Eq A a c à partir de h1 : Eq A a b et h2 : Eq A b c.
+  # Choix : P = λz. Eq A a z, donc P b = Eq A a b (h1) et P c = Eq A a c (but).
+  # Il faut h : Eq A a b (h1) et le résultat P c. Mais eq_rec rend P b, pas P c.
+  # Correction : on applique eq_rec avec a:=b, b:=c, P = λz. Eq A b z,
+  # p = h2 : Eq A b c (qui est P b), h = h1' : Eq A b c... non.
+  # La vraie construction : eq_rec A a c P h1 h2 avec P = λz. Eq A a z,
+  # p = h1 : Eq A a b = P b, h = h2 : Eq A b c... mais eq_rec attend h : Eq A a c.
+  # Solution standard : trans via eq_rec avec P = λz. Eq A a z,
+  #   eq_rec A a c P (h1 : P a... non).
+  # La construction correcte de trans est :
+  #   eq_rec A b c (λz. Eq A a z) h2 (h1 : Eq A a b)
+  #   -> P c = Eq A a c, avec p = h2 : Eq A b c = P b, h = h1 : Eq A a b... 
+  # Non : eq_rec A x y P p h rend P y avec p : P x et h : Eq A x y.
+  # Pour trans : on veut Eq A a c. Posons x=b, y=c, P=λz.Eq A a z.
+  #   p doit être P b = Eq A a b = h1.  h doit être Eq A b c = h2.
+  #   eq_rec A b c P h1 h2 : P c = Eq A a c.  OUI.
   $c_P = noy_lam("z", noy_var("A"), cert_eq(noy_var("A"), noy_var("a"), noy_var("z")))
   $c_eqrec = cert_eqrec_symbole()
-  
-  # Application explicite dans l'ordre de la signature : A, b, c, P, h1, h2
+  # eq_rec A b c P h1 h2 : P = λz.Eq A a z, p=h1:Eq A a b=P b, h=h2:Eq A b c
   $c_app1 = noy_app($c_eqrec, noy_var("A"))
   $c_app2 = noy_app($c_app1, noy_var("b"))
   $c_app3 = noy_app($c_app2, noy_var("c"))
   $c_app4 = noy_app($c_app3, $c_P)
   $c_app5 = noy_app($c_app4, noy_var("h1"))
   $c_corps = noy_app($c_app5, noy_var("h2"))
-  
   retour noy_lam("A", noy_type(0),
            noy_lam("a", noy_var("A"),
              noy_lam("b", noy_var("A"),

@@ -4969,10 +4969,15 @@ fn g5_patch() -> liste<entier> {
       $l = g4_entier_ou_zero(g5_sub($m, 1, $bar))
       $kind = g4_entier_ou_zero(g5_sub($m, $bar + 1, longueur($m)))
       $t = g5_labelidx($l)
-      $off = $t - $i
-      si ($kind == 0) { joindre($out, 335544320 + g5_wrap($off, 67108864))
-      } sinon si ($kind == 1) { joindre($out, 2483027968 + g5_wrap($off, 67108864))
-      } sinon { joindre($out, 1409286144 + g5_wrap($off, 524288) * 32 + ($kind - 100)) }
+      si ($t < 0) {
+        g5_fail("étiquette inconnue ou non marquée : " + chaine($l))
+        joindre($out, 0)
+      } sinon {
+        $off = $t - $i
+        si ($kind == 0) { joindre($out, 335544320 + g5_wrap($off, 67108864))
+        } sinon si ($kind == 1) { joindre($out, 2483027968 + g5_wrap($off, 67108864))
+        } sinon { joindre($out, 1409286144 + g5_wrap($off, 524288) * 32 + ($kind - 100)) }
+      }
     }
     $i = $i + 1
   }
@@ -5270,11 +5275,11 @@ g5_mark($exitl)
 g5_emit(movz(0, 0))
 g5_emit(movz(8, 93))
 g5_emit(SVC_I())
+$g5_code = g5_patch()
 si (longueur($g5_err) > 0) {
   afficher_erreur("G5 : " + $g5_err[0])
   quitter(2)
 }
-$g5_code = g5_patch()
 ecrire_bytes("/dev/stdout", g5_elf())
 quitter(0)
 }

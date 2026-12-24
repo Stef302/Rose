@@ -4,6 +4,8 @@ importer "jardins/math.rose"
 importer "jardins/hachage.rose"
 # Menus animés de l'interface interne (aide, info, diagnostic, attente).
 importer "jardins/menus.rose"
+# Jardin Unicode (grec dont archaïques, maths, flèches, base) pour l'écran SYMBOLES.
+importer "jardins/symboles.rose"
 
 # moteur_complet.rose — assemblage J6.7 (GÉNÉRÉ, ne pas éditer à la main).
 # Généré par scripts/build_moteur_sans_rust.sh. modules composés :
@@ -8272,6 +8274,16 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
     retour vs(argument($ix))
   }
   si ($name == "nb_arguments") { retour vi(chaine(nb_arguments() - 1)) }
+  # FIX temps() : la primitive déclarée n'avait AUCUNE branche d'évaluation
+  # (elle tombait au `retour "v:"` final = valeur vide, donc INTERNAL_NS:0/1
+  # et benchs rose impossibles). Câblée sur l'horloge noyau sysfs RTC déjà
+  # utilisée par sc_horloge_secondes(). Alias : ms, time, duree, millisecondes.
+  si ($name == "temps" ou $name == "ms" ou $name == "time" ou $name == "duree"
+      ou $name == "millisecondes") {
+    $th = sc_horloge_secondes()
+    si ($th <= 0) { retour vi("0") }
+    retour vi(chaine($th * 1000000000))
+  }
   si ($name == "graine" ou $name == "graine_systeme") { si ($n >= 1) { graine(entier(val_str($a[1]))) }; retour "v:" }
   si ($name == "hasard" ou $name == "prng" ou $name == "hasard_systeme") { si ($n < 1) { retour vi("0") }; retour vi(chaine(hasard(entier(val_str($a[1]))))) }
   si ($name == "quitter") { si ($n >= 1) { quitter(entier(val_str($a[1]))) }; retour "v:" }
@@ -21910,18 +21922,23 @@ fn g5_patch() -> liste<entier> {
       $l = g4_entier_ou_zero(g5_sub($m, 1, $bar))
       $kind = g4_entier_ou_zero(g5_sub($m, $bar + 1, longueur($m)))
       $t = g5_labelidx($l)
-      $off = $t - $i
-      # Portée des encodages : B imm26 (±2^25 mots), B.cond/CBZ imm19
-      # (±2^18 mots). Un dépassement était silencieusement replié par
-      # g5_wrap (saut vers une adresse arbitraire) : on échoue bruyamment.
-      si ($kind <= 1) {
-        si ($off < -33554432 ou $off > 33554431) { g5_fail("branche B hors portée : " + chaine($off)) }
+      si ($t < 0) {
+        g5_fail("étiquette inconnue ou non marquée : " + chaine($l))
+        joindre($out, 0)
       } sinon {
-        si ($off < -262144 ou $off > 262143) { g5_fail("branche conditionnelle hors portée : " + chaine($off)) }
+        $off = $t - $i
+        # Portée des encodages : B imm26 (±2^25 mots), B.cond/CBZ imm19
+        # (±2^18 mots). Un dépassement était silencieusement replié par
+        # g5_wrap (saut vers une adresse arbitraire) : on échoue bruyamment.
+        si ($kind <= 1) {
+          si ($off < -33554432 ou $off > 33554431) { g5_fail("branche B hors portée : " + chaine($off)) }
+        } sinon {
+          si ($off < -262144 ou $off > 262143) { g5_fail("branche conditionnelle hors portée : " + chaine($off)) }
+        }
+        si ($kind == 0) { joindre($out, 335544320 + g5_wrap($off, 67108864))
+        } sinon si ($kind == 1) { joindre($out, 2483027968 + g5_wrap($off, 67108864))
+        } sinon { joindre($out, 1409286144 + g5_wrap($off, 524288) * 32 + ($kind - 100)) }
       }
-      si ($kind == 0) { joindre($out, 335544320 + g5_wrap($off, 67108864))
-      } sinon si ($kind == 1) { joindre($out, 2483027968 + g5_wrap($off, 67108864))
-      } sinon { joindre($out, 1409286144 + g5_wrap($off, 524288) * 32 + ($kind - 100)) }
     }
     $i = $i + 1
   }
@@ -26452,8 +26469,31 @@ si ($mc_n >= 1) { $mc_cmd = argument(0) }
 $mc_t0 = sc_horloge_secondes()
 
 si ($mc_n == 0) {
-  ecrire_bytes("/dev/stderr", cli_aide())
-  quitter(1)
+  # `rose` sans argument : MENU TUI (jardins/menus.rose), pas le texte d'aide.
+  $mc_men0 = mn_ecran_aide(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+  ecrire_bytes("/dev/stdout", $mc_men0[1])
+  $mc_men0_t = cli_aide_pour($mc_men0[2])
+  si (longueur($mc_men0_t) > 0) { ecrire_bytes("/dev/stdout", $mc_men0_t) }
+  # Rubriques ÉDITEUR / SYMBOLES : écrans dédiés (jardins/menus.rose).
+  $mc_men0_c = $mc_men0[2]
+  si ($mc_men0_c == "editeur") {
+    $mc_ed0 = mn_ecran_editeur(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+    ecrire_bytes("/dev/stdout", $mc_ed0[1])
+    si (sous_chaine($mc_ed0[2], 0, 8) == "editeur:") {
+      ecrire_bytes("/dev/stdout", "Éditeur : fichier écrit — " + sous_chaine($mc_ed0[2], 8, longueur($mc_ed0[2])) + "\n")
+    }
+    quitter(0)
+  }
+  si ($mc_men0_c == "symbole") {
+    $mc_sy0 = mn_ecran_symbole(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+    ecrire_bytes("/dev/stdout", $mc_sy0[1])
+    si (sous_chaine($mc_sy0[2], 0, 8) == "symbole:") {
+      $mc_sy_code = sous_chaine($mc_sy0[2], 8, longueur($mc_sy0[2]))
+      ecrire_bytes("/dev/stdout", "Symbole copié : " + $mc_sy_code + " → " + symboles_copier($mc_sy_code) + "\n")
+    }
+    quitter(0)
+  }
+  quitter(0)
 }
 
 # `aide` : MENU ANIMÉ des rubriques (jardins/menus.rose). Un script de
@@ -26506,8 +26546,31 @@ $mc_cmd = ""
 si ($mc_n >= 1) { $mc_cmd = argument(0) }
 
 si ($mc_n == 0) {
-  ecrire_bytes("/dev/stderr", cli_aide())
-  quitter(1)
+  # `rose` sans argument : MENU TUI (jardins/menus.rose), pas le texte d'aide.
+  $mc_men1 = mn_ecran_aide(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+  ecrire_bytes("/dev/stdout", $mc_men1[1])
+  $mc_men1_t = cli_aide_pour($mc_men1[2])
+  si (longueur($mc_men1_t) > 0) { ecrire_bytes("/dev/stdout", $mc_men1_t) }
+  # Rubriques ÉDITEUR / SYMBOLES : écrans dédiés (jardins/menus.rose).
+  $mc_men1_c = $mc_men1[2]
+  si ($mc_men1_c == "editeur") {
+    $mc_ed1 = mn_ecran_editeur(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+    ecrire_bytes("/dev/stdout", $mc_ed1[1])
+    si (sous_chaine($mc_ed1[2], 0, 8) == "editeur:") {
+      ecrire_bytes("/dev/stdout", "Éditeur : fichier écrit — " + sous_chaine($mc_ed1[2], 8, longueur($mc_ed1[2])) + "\n")
+    }
+    quitter(0)
+  }
+  si ($mc_men1_c == "symbole") {
+    $mc_sy1 = mn_ecran_symbole(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+    ecrire_bytes("/dev/stdout", $mc_sy1[1])
+    si (sous_chaine($mc_sy1[2], 0, 8) == "symbole:") {
+      $mc_sy_code = sous_chaine($mc_sy1[2], 8, longueur($mc_sy1[2]))
+      ecrire_bytes("/dev/stdout", "Symbole copié : " + $mc_sy_code + " → " + symboles_copier($mc_sy_code) + "\n")
+    }
+    quitter(0)
+  }
+  quitter(0)
 }
 
 si ($mc_cmd == "version" ou $mc_cmd == "--version") {

@@ -16,9 +16,14 @@ OUT = ROOT / "out"
 OUT.mkdir(exist_ok=True)
 EXPECTED = json.loads((ROOT / "expected.json").read_text())
 DOMAINS = list(EXPECTED)
-LANGS = ["rose", "rs", "c", "cpp", "py", "js", "java", "pl", "jl", "zig"]
+LANGS = ["rose", "rs", "blood", "rattle", "c", "cpp", "py", "js", "java", "pl", "jl", "zig"]
 
 ROSE_BIN = os.environ.get("ROSE_BIN", "/tmp/opencode/release_fix86/moteur.elf")
+BLOOD_BIN = os.path.expanduser("~/.blood/bin/blood")
+BLOOD_SRC = SRC / "blood"
+RATTLE_BIN = "/tmp/opencode/rattle/rattle-x86_64-linux/cargo-rattle"
+RATTLE_COMPILER = "/tmp/opencode/rattle/rattle-x86_64-linux"
+RATTLE_SRC = SRC / "rattle"
 ZIG_BIN = "/tmp/opencode/zig-linux-aarch64-0.13.0/zig"
 JULIA_BIN = "/tmp/opencode/julia-1.10.4/bin/julia"
 ENV = os.environ.copy()
@@ -54,6 +59,23 @@ def build(lang, d, tmp):
     if lang == "pl": return (["perl", str(src)], None)
     if lang == "jl": return ([JULIA_BIN, str(src)], None)
     if lang == "rose": return ([ROSE_BIN, str(src)], None)
+    if lang == "blood":
+        # blood compile le PAQUET du domaine (src/blood/<d>/), pas un fichier seul.
+        pkg = BLOOD_SRC / d
+        b = tmp / f"{d}.blood.bin"
+        r = subprocess.run([BLOOD_BIN, "build", "--release", "-o", str(b)],
+                           capture_output=True, text=True, env=ENV, cwd=str(pkg))
+        return ([str(b)], None) if r.returncode == 0 else ([], r.stderr.strip()[:200])
+    if lang == "rattle":
+        # rattle compile le PAQUET du domaine (src/rattle/<d>/) via cargo-rattle.
+        pkg = RATTLE_SRC / d
+        r = subprocess.run([RATTLE_BIN, "build", "--compiler", RATTLE_COMPILER],
+                           capture_output=True, text=True, env=ENV, cwd=str(pkg))
+        if r.returncode != 0:
+            return ([], r.stderr.strip()[:200])
+        # Le binaire est target/debug/cmp_<d> (nom du crate dans Rattle.json).
+        b = pkg / "target" / "debug" / f"cmp_{d}"
+        return ([str(b)], None) if b.is_file() else ([], f"binaire introuvable: {b}")
     return ([], f"langage inconnu: {lang}")
 
 def run_once(cmd, timeout=180):

@@ -787,6 +787,12 @@ fn mn_items_principal() -> liste<chaine> {
   joindre($l, mn_item("hasard", "⚄", "HASARD",
     "un cas tiré au sort",
     "une erreur au hasard, animée, sans explication"))
+  joindre($l, mn_item("editeur", "✎", "ÉDITEUR",
+    "écrire un .rose à la neovim, sauvegarder",
+    "éditeur minimal : lire, afficher numéroté, sauvegarder (limites G5 documentées)"))
+  joindre($l, mn_item("symbole", "✆", "SYMBOLES",
+    "jardin Unicode : grec, maths, flèches, opérateurs",
+    "trouver un symbole absent du clavier, le copier ou renseigner son code U+XXXX"))
   joindre($l, mn_item("quit", "⏻", "QUITTER",
     "à bientôt dans le jardin",
     "fermer le studio"))
@@ -1879,6 +1885,207 @@ fn mn_ecran_config($cles: liste<chaine>, $t: entier, $largeur: entier, $hauteur:
     si ($pos > mn_nb($cles) et $encours) { $encours = faux }
   }
   $apres = mn_rendu_config($items, $sel, $t_courant, $largeur, $hauteur)
+  $trans = $trans + mn_diff($avant, $apres)
+  $r = [""]
+  joindre($r, $trans)
+  joindre($r, $choix)
+  retour $r
+}
+
+# ══════════════════ ÉDITEUR .rose (minimal, limites G5 documentées) ══════════════════
+# Le backend G5 n'a ni ReadConsoleInputW ni editeur de ligne : on ne peut pas
+# faire un editeur plein ecran en mode brut. On propose donc un editeur par
+# LIGNES : chaque touche de `cles` est une ligne de texte ; la derniere touche
+# non vide devient le fichier. `mn_editeur_lignes` construit l'apercu numerote.
+
+fn mn_editeur_apercu($lignes: liste<chaine>, $largeur: entier) -> liste<chaine> {
+  $out = [""]
+  $ent = mn_entete(0, "ÉDITEUR ·ROSE", "ecrire un .rose ligne a ligne", $largeur)
+  $i = 1
+  tant_que ($i <= mn_nb($ent)) { joindre($out, $ent[$i]) $i = $i + 1 }
+  joindre($out, "")
+  $n = mn_nb($lignes)
+  $i = 1
+  tant_que ($i <= $n) {
+    $num = mn_ajuster(chaine($i), 4)
+    $txt = mn_fg(mn_c_gris()) + $num + " │ " + mn_fin() + mn_tronque($lignes[$i], $largeur - 7)
+    joindre($out, "  " + $txt)
+    $i = $i + 1
+  }
+  si ($n == 0) { joindre($out, "  " + mn_fg(mn_c_sombre()) + "(vide — chaque touche ajoute une ligne)" + mn_fin()) }
+  joindre($out, "")
+  $pied = "  " + mn_gras() + mn_fg(mn_c_vert()) + "⏎ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "ligne suivante  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_or()) + "s " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "sauvegarder  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_rouge()) + "q " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "retour" + mn_fin()
+  joindre($out, $pied)
+  retour mn_cadrer_hauteur($out, 24, $largeur)
+}
+
+# mn_editeur_ecrire(lignes, chemin) : ecrit les lignes (une par \n) dans chemin.
+fn mn_editeur_ecrire($lignes: liste<chaine>, $chemin: chaine) -> chaine {
+  $txt = ""
+  $n = mn_nb($lignes)
+  $i = 1
+  tant_que ($i <= $n) {
+    $txt = $txt + $lignes[$i]
+    si ($i < $n) { $txt = $txt + "\n" }
+    $i = $i + 1
+  }
+  ecrire_texte($chemin, $txt)
+  retour $chemin
+}
+
+# mn_ecran_editeur(cles, t, largeur, hauteur) : editeur par lignes.
+# Retourne [transitions, choix] ou choix = "editeur:<chemin>" si sauvegarde.
+fn mn_ecran_editeur($cles: liste<chaine>, $t: entier, $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $lignes = [0 : chaine]
+  $chemin = "programme.rose"
+  $pos = 1
+  $t_courant = $t
+  $avant = [""]
+  $trans = ""
+  $choix = ""
+  $encours = vrai
+  tant_que ($encours) {
+    $apres = mn_editeur_apercu($lignes, $largeur)
+    $trans = $trans + mn_diff($avant, $apres)
+    $avant = $apres
+    $t_courant = $t_courant + 1
+    $cle = mn_cle($cles, $pos)
+    $pos = $pos + 1
+    si ($cle == "") {
+      $encours = faux
+    } sinon si ($cle == "q" ou $cle == "quit") {
+      $choix = "quit"
+      $encours = faux
+    } sinon si ($cle == "s" ou $cle == "sauver") {
+      $choix = "editeur:" + mn_editeur_ecrire($lignes, $chemin)
+      $encours = faux
+    } sinon {
+      joindre($lignes, $cle)
+    }
+  }
+  $apres = mn_editeur_apercu($lignes, $largeur)
+  $trans = $trans + mn_diff($avant, $apres)
+  $r = [""]
+  joindre($r, $trans)
+  joindre($r, $choix)
+  retour $r
+}
+
+# ══════════════════ JARDIN DE SYMBOLES (écran) ══════════════════
+#mn_rendu_symboles : grille des symboles d'une categorie, avec selection.
+
+fn mn_rendu_symboles($syms: liste<chaine>, $sel: entier, $t: entier,
+                     $cat: chaine, $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $out = [""]
+  $titre = "SYMBOLES · " + $cat
+  $ent = mn_entete($t, $titre, "trouver un symbole absent du clavier", $largeur)
+  $ie = 1
+  tant_que ($ie <= mn_nb($ent)) { joindre($out, $ent[$ie]) $ie = $ie + 1 }
+  joindre($out, "")
+  # Grille : 8 colonnes de symboles.
+  $n = mn_nb($syms)
+  $cols = 8
+  $y = 1
+  $i = 1
+  tant_que ($i <= $n) {
+    $ligne = "  "
+    $j = 0
+    tant_que ($j < $cols et $i <= $n) {
+      $sym = $syms[$i]
+      $car = symboles_champ($sym, 1)
+      $nom = symboles_champ($sym, 2)
+      $code = symboles_champ($sym, 3)
+      si ($i == $sel) {
+        $ligne = $ligne + mn_gras() + mn_fg(mn_c_or()) + " " + $car + " " + mn_fin()
+      } sinon {
+        $ligne = $ligne + " " + mn_fg(mn_c_blanc()) + $car + mn_fin() + " "
+      }
+      $i = $i + 1
+      $j = $j + 1
+    }
+    joindre($out, $ligne)
+    $y = $y + 1
+  }
+  joindre($out, "")
+  # Detail du symbole selectionne.
+  si ($sel >= 1 et $sel <= $n) {
+    $sym = $syms[$sel]
+    $car = symboles_champ($sym, 1)
+    $nom = symboles_champ($sym, 2)
+    $code = symboles_champ($sym, 3)
+    $det = "  " + mn_gras() + mn_fg(mn_c_vert()) + $car + mn_fin()
+    $det = $det + "  " + mn_fg(mn_c_blanc()) + $nom + mn_fin()
+    $det = $det + "  " + mn_fg(mn_c_cyan()) + $code + mn_fin()
+    joindre($out, $det)
+  }
+  joindre($out, "")
+  $pied = "  " + mn_gras() + mn_fg(mn_c_vert()) + "↑↓←→ " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "deplacer  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_vert()) + "c " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "copier  " + mn_fin()
+  $pied = $pied + mn_gras() + mn_fg(mn_c_rouge()) + "q " + mn_fin()
+  $pied = $pied + mn_fg(mn_c_gris()) + "retour" + mn_fin()
+  joindre($out, $pied)
+  retour mn_cadrer_hauteur($out, $hauteur, $largeur)
+}
+
+# mn_ecran_symbole(cles, t, largeur, hauteur) : jardin de symboles navigable.
+# Retourne [transitions, choix] ou choix = "symbole:<code>" si copie.
+fn mn_ecran_symbole($cles: liste<chaine>, $t: entier, $largeur: entier, $hauteur: entier) -> liste<chaine> {
+  $cats = symboles_categories()
+  $cat_i = 1
+  $syms = symboles_par_categorie(symboles_champ($cats[$cat_i], 1))
+  $sel = 1
+  $pos = 1
+  $t_courant = $t
+  $avant = [""]
+  $trans = ""
+  $choix = ""
+  $encours = vrai
+  tant_que ($encours) {
+    $cat = symboles_champ($cats[$cat_i], 1)
+    $apres = mn_rendu_symboles($syms, $sel, $t_courant, $cat, $largeur, $hauteur)
+    $trans = $trans + mn_diff($avant, $apres)
+    $avant = $apres
+    $t_courant = $t_courant + 1
+    $cle = mn_cle($cles, $pos)
+    $pos = $pos + 1
+    $n = mn_nb($syms)
+    si ($cle == "") {
+      $encours = faux
+    } sinon si ($cle == "q" ou $cle == "quit") {
+      $choix = "quit"
+      $encours = faux
+    } sinon si ($cle == "c" ou $cle == "copier") {
+      si ($sel >= 1 et $sel <= $n) {
+        $choix = "symbole:" + symboles_champ($syms[$sel], 3)
+      }
+      $encours = faux
+    } sinon si ($cle == "droite" ou $cle == "l") {
+      $cat_i = $cat_i + 1
+      si ($cat_i > mn_nb($cats)) { $cat_i = 1 }
+      $syms = symboles_par_categorie(symboles_champ($cats[$cat_i], 1))
+      $sel = 1
+    } sinon si ($cle == "gauche" ou $cle == "h") {
+      $cat_i = $cat_i - 1
+      si ($cat_i < 1) { $cat_i = mn_nb($cats) }
+      $syms = symboles_par_categorie(symboles_champ($cats[$cat_i], 1))
+      $sel = 1
+    } sinon si ($cle == "bas" ou $cle == "j") {
+      $sel = $sel + 8
+      si ($sel > $n) { $sel = $n }
+    } sinon si ($cle == "haut" ou $cle == "k") {
+      $sel = $sel - 8
+      si ($sel < 1) { $sel = 1 }
+    }
+  }
+  $cat = symboles_champ($cats[$cat_i], 1)
+  $apres = mn_rendu_symboles($syms, $sel, $t_courant, $cat, $largeur, $hauteur)
   $trans = $trans + mn_diff($avant, $apres)
   $r = [""]
   joindre($r, $trans)
