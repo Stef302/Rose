@@ -6,7 +6,7 @@ on:
       c0_url:
         description: 'URL du C0 binaire (aarch64)'
         required: true
-        default: 'https://github.com/Stef302/Rose/releases/download/v0.1.98-fix6/rose-aarch64-linux-fix6'
+        default: 'https://github.com/Stef302/Rose/releases/download/v0.1.98/rose-aarch64-linux'
 
 permissions:
   contents: read
