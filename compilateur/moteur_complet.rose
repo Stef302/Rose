@@ -9606,7 +9606,13 @@ fn exec_fn($m0: table, $base: entier, $fi: entier) -> liste<chaine> {
     $inv_init = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
     $inv_files_cache = rev_lire_fichiers($rev_fichiers)
   }
-  tant_que ($pc < $n et $guard < 5000000) {
+  # Garde-fou anti-boucle-infinie : plafond d'INSTRUCTIONS par appel de fonction.
+  # 5 000 000 était trop bas : une boucle de plus de ~1,25M d'itérations (~4
+  # instructions/itération) l'atteignait et la boucle s'arrêtait SILENCIEUSEMENT
+  # (rc=0, sortie finale jamais atteinte) — bug préexistant 0.1.98. Porté à 10^10
+  # pour que les charges réelles (banc : 10M itérations ≈ 40-400M instructions)
+  # finissent ; la limite effective reste le timeout externe (banc : 180 s).
+  tant_que ($pc < $n et $guard < 10000000000) {
     $guard = $guard + 1
     $gi = $fo + $pc + 1
     $st = $op_start[$gi]
