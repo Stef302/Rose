@@ -22,6 +22,16 @@ fn rnat_join($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
   retour rnat_join($p, $d, $m) + rnat_join($p, $m, $f)
 }
 
+# FIX O(n²)/O(n³) : jointure équilibrée O(n log n) avec séparateur (même garde que rnat_join).
+fn em_joindre_sep($p: liste<chaine>, $d: entier, $f: entier, $sep: chaine) -> chaine {
+  si ($f - $d <= 1) {
+    si ($f - $d == 1) { retour $p[$d] }
+    retour ""
+  }
+  $m = ($d + $f) div 2
+  retour em_joindre_sep($p, $d, $m, $sep) + $sep + em_joindre_sep($p, $m, $f, $sep)
+}
+
 # emetteur.rose — jalon M4.3 : l'émetteur RIR auto-hébergé ROSE.
 #
 # Lit le programme passé en argument et rejoue TOUTE la chaîne du moteur :
@@ -3920,16 +3930,6 @@ $tnt = [""]
 $tri = [0]
 $trt = [""]
 
-# FIX O(n²)/O(n³) : jointure équilibrée O(n log n).
-fn em_joindre_sep($l: liste<chaine>, $debut: entier, $fin: entier, $sep: chaine) -> chaine {
-  $n = $fin - $debut + 1
-  si ($n <= 0) { retour "" }
-  si ($n == 1) { retour $l[$debut] }
-  $mil = $debut + ($n div 2) - 1
-  retour em_joindre_sep($l, $debut, $mil, $sep) + $sep +
-         em_joindre_sep($l, $mil + 1, $fin, $sep)
-}
-
 $topb = ""
 $topb_l = [""]
 $p = 1
@@ -3980,12 +3980,12 @@ $w = 1
 tant_que ($w < $nn) {
   $j = 1
   $nj = longueur($ordre)
-  tant_que ($j <= $nj et cmp_str($fnoms[$w], $fnoms[$ordre[$j]]) > 0) { $j = $j + 1 }
-  $nord = [$ordre[0] + 1]
+  tant_que ($j < $nj et cmp_str($fnoms[$w], $fnoms[$ordre[$j]]) > 0) { $j = $j + 1 }
+  $nord = [0]
   $u = 1
   tant_que ($u < $j) { joindre($nord, $ordre[$u]); $u = $u + 1 }
   joindre($nord, $w)
-  tant_que ($u <= $nj) { joindre($nord, $ordre[$u]); $u = $u + 1 }
+  tant_que ($u < $nj) { joindre($nord, $ordre[$u]); $u = $u + 1 }
   $ordre = $nord
   $w = $w + 1
 }
@@ -12534,16 +12534,6 @@ $fot = [""]
 $fof = [""]
 $err = [""]
 
-# FIX O(n²)/O(n³) : jointure équilibrée O(n log n).
-fn em_joindre_sep($l: liste<chaine>, $debut: entier, $fin: entier, $sep: chaine) -> chaine {
-  $n = $fin - $debut + 1
-  si ($n <= 0) { retour "" }
-  si ($n == 1) { retour $l[$debut] }
-  $mil = $debut + ($n div 2) - 1
-  retour em_joindre_sep($l, $debut, $mil, $sep) + $sep +
-         em_joindre_sep($l, $mil + 1, $fin, $sep)
-}
-
 $topb = ""
 $topb_l = [""]
 $p = 1
@@ -12599,12 +12589,12 @@ $w = 1
 tant_que ($w < $nn) {
   $j = 1
   $nj = longueur($ordre)
-  tant_que ($j <= $nj et vf_cmp_str($fnoms[$w], $fnoms[$ordre[$j]]) > 0) { $j = $j + 1 }
-  $nord = [$ordre[0] + 1]
+  tant_que ($j < $nj et vf_cmp_str($fnoms[$w], $fnoms[$ordre[$j]]) > 0) { $j = $j + 1 }
+  $nord = [0]
   $u = 1
   tant_que ($u < $j) { joindre($nord, $ordre[$u]); $u = $u + 1 }
   joindre($nord, $w)
-  tant_que ($u <= $nj) { joindre($nord, $ordre[$u]); $u = $u + 1 }
+  tant_que ($u < $nj) { joindre($nord, $ordre[$u]); $u = $u + 1 }
   $ordre = $nord
   $w = $w + 1
 }
