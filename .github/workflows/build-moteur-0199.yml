@@ -1,0 +1,102 @@
+name: Build moteur 0.1.99 (auto-hébergé)
+
+on:
+  workflow_dispatch:
+    inputs:
+      c0_url:
+        description: 'URL du C0 binaire (aarch64)'
+        required: true
+        default: 'https://github.com/Stef302/Rose/releases/download/v0.1.98-fix6/rose-aarch64-linux-fix6'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compilation auto-hébergée (aarch64 + qemu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Installer qemu-aarch64
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static
+
+      - name: Télécharger le C0 binaire
+        run: |
+          curl -fsSL -o /tmp/C0.elf "${{ inputs.c0_url }}"
+          chmod +x /tmp/C0.elf
+          file /tmp/C0.elf
+
+      - name: Compiler rose_natif_fast4.rose -> C0_fast4.elf
+        run: |
+          sudo sysctl vm.overcommit_memory=1
+          echo "=== Compilation C0_fast4 (fix O(n²)/O(n³)) ==="
+          /usr/bin/time -f "wall=%e rss=%M" timeout 3600 \
+            qemu-aarch64-static /tmp/C0.elf /tmp/opencode/rose_natif_fast4.rose \
+            > /tmp/C0_fast4.elf 2>/tmp/C0_fast4.err
+          rc=$?
+          echo "rc=$rc"
+          cat /tmp/C0_fast4.err
+          ls -lh /tmp/C0_fast4.elf
+          exit $rc
+
+      - name: Tester C0_fast4.elf
+        run: |
+          printf '>> chaine(42)\n' > /tmp/t42.rose
+          qemu-aarch64-static /tmp/C0_fast4.elf /tmp/t42.rose > /tmp/t42.out 2>&1
+          cat /tmp/t42.out
+          grep -q '42' /tmp/t42.out || { echo "ERREUR: chaine(42) != 42"; exit 1; }
+
+      - name: Compiler moteur_complet.rose -> moteur_0199_final.elf
+        run: |
+          echo "=== Compilation moteur 0.1.99 final ==="
+          /usr/bin/time -f "wall=%e rss=%M" timeout 3600 \
+            qemu-aarch64-static /tmp/C0_fast4.elf compilateur/moteur_complet.rose \
+            > /tmp/moteur_0199_final.elf 2>/tmp/moteur_0199_final.err
+          rc=$?
+          echo "rc=$rc"
+          cat /tmp/moteur_0199_final.err
+          ls -lh /tmp/moteur_0199_final.elf
+          exit $rc
+
+      - name: Tester le moteur final
+        run: |
+          export ROSE_SANS_JIT=1
+          echo "=== Test 1: chaine(42) ==="
+          printf '>> chaine(42)\n' > /tmp/t42.rose
+          qemu-aarch64-static /tmp/moteur_0199_final.elf /tmp/t42.rose 2>&1 | tail -3
+          
+          echo "=== Test 2: temps() ==="
+          printf '>> chaine(temps())\n' > /tmp/ttemps.rose
+          qemu-aarch64-static /tmp/moteur_0199_final.elf /tmp/ttemps.rose 2>&1 | tail -3
+          
+          echo "=== Test 3: formel ==="
+          printf '>> formel("3x + 2y - x")\n' > /tmp/tformel.rose
+          qemu-aarch64-static /tmp/moteur_0199_final.elf /tmp/tformel.rose 2>&1 | tail -3
+          
+          echo "=== Test 4: boucle pour ==="
+          cat > /tmp/tboucle.rose <<'EOF'
+          $s = 0
+          pour $i de 1 vers 10 { $s = $s + $i }
+          >> chaine($s)
+          EOF
+          qemu-aarch64-static /tmp/moteur_0199_final.elf /tmp/tboucle.rose 2>&1 | tail -3
+          
+          echo "=== Test 5: rose etapes ==="
+          printf '>> etapes_expression("12345678901234567890 * 2 + 7")\n' > /tmp/tetapes.rose
+          qemu-aarch64-static /tmp/moteur_0199_final.elf /tmp/tetapes.rose 2>&1 | tail -5
+          
+          echo "=== TESTS TERMINÉS ==="
+
+      - name: Uploader les artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: moteur-0199-final
+          path: |
+            /tmp/C0_fast4.elf
+            /tmp/moteur_0199_final.elf
+          retention-days: 7
