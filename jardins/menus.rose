@@ -4,6 +4,9 @@
 # Bibliothèque de menus et d'écrans animés pour le terminal, écrite en Rose
 # pur : aucune dépendance (ni Rust, ni C, ni .so, ni Python), aucune horloge,
 # aucun clavier brut.
+# FIX 0.2.0 : l'écran éditeur utilise le jardin de symboles ; import explicite
+# (sinon E104 « Fonction symboles_categories inconnue »).
+importer "jardins/symboles.rose"
 #
 # Modèle d'animation : $t est un COMPTEUR D'IMAGES (entier), pas un temps.
 # `mn_vague` fait le travail d'un sinus en arithmétique entière exacte

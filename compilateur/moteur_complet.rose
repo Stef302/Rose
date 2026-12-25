@@ -6,6 +6,7 @@ importer "jardins/hachage.rose"
 importer "jardins/menus.rose"
 # Jardin Unicode (grec dont archaïques, maths, flèches, base) pour l'écran SYMBOLES.
 importer "jardins/symboles.rose"
+importer "jardins/etapes.rose"
 
 # moteur_complet.rose — assemblage J6.7 (GÉNÉRÉ, ne pas éditer à la main).
 # Généré par scripts/build_moteur_sans_rust.sh. modules composés :
@@ -8276,13 +8277,25 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
   si ($name == "nb_arguments") { retour vi(chaine(nb_arguments() - 1)) }
   # FIX temps() : la primitive déclarée n'avait AUCUNE branche d'évaluation
   # (elle tombait au `retour "v:"` final = valeur vide, donc INTERNAL_NS:0/1
-  # et benchs rose impossibles). Câblée sur l'horloge noyau sysfs RTC déjà
-  # utilisée par sc_horloge_secondes(). Alias : ms, time, duree, millisecondes.
+  # et benchs rose impossibles). Câblée sur l'horloge noyau sysfs RTC
+  # (/sys/class/rtc/rtc0/since_epoch, résolution ~15 ms, max_user_freq=64).
+  # Alias : ms, time, duree, millisecondes.
+  #
+  # SÉMANTIQUE : temps() rend des MILLISECONDS (sysfs en secondes * 1000).
+  # Le sysfs RTC n'a PAS de résolution sub-seconde (mesuré : max_user_freq=64
+  # → ~15 ms), donc on ne peut PAS rendre des µs/ns fiables. Les bancs qui
+  # veulent des NANOSECONDES doivent faire ($fin - $deb) * 1000000 (ms → ns),
+  # PAS * 1000. C'est la limite documentée de l'horloge C0/G5.
+  #
+  # IMPORTANT : on lit le sysfs RTC DIRECTEMENT (sc_lire_horloge_brut), PAS
+  # via sc_horloge_secondes() — celle-ci appelle elle-même temps(), d'où une
+  # RÉCURSION INFINIE si temps() l'appelait.
   si ($name == "temps" ou $name == "ms" ou $name == "time" ou $name == "duree"
       ou $name == "millisecondes") {
-    $th = sc_horloge_secondes()
+    $ts = sc_lire_horloge_brut()
+    $th = entier($ts)
     si ($th <= 0) { retour vi("0") }
-    retour vi(chaine($th * 1000000000))
+    retour vi(chaine($th * 1000))
   }
   si ($name == "graine" ou $name == "graine_systeme") { si ($n >= 1) { graine(entier(val_str($a[1]))) }; retour "v:" }
   si ($name == "hasard" ou $name == "prng" ou $name == "hasard_systeme") { si ($n < 1) { retour vi("0") }; retour vi(chaine(hasard(entier(val_str($a[1]))))) }
@@ -15567,7 +15580,8 @@ tant_que ($rep_ii < longueur($rep_lignes) et non $rep_stop) {
 
 # ── module : cli_rose.rose ──
 fn cli_banniere() -> chaine { retour "Rose 0.1.99 — langage de programmation en français (maths exactes, exécution interprétée, AOT, compilation autonome)\n" }
-fn cli_aide() -> chaine { retour "Rose 0.1.99 — langage de programmation en français (maths exactes, exécution interprétée, AOT, compilation autonome)\nUsage :\n  rose methode [prog.rose]       menu en français : choisissez COMMENT exécuter votre programme\n  rose help <commande>           explication détaillée et un exemple pour une commande\n\n  rose prog.rose [args…]         exécute votre programme (mode accéléré habituel)\n  rose run prog.rose [args…]     idem, avec le mot « run » ; interpréteur et accélération\n  rose jit prog.rose [args…]     Choix explicite : accélère les boucles après un court échauffement\n  rose interprete prog.rose      Choix explicite : démarre tout de suite, sans accélération\n  rose comp prog.rose [-o sortie]   exécutable autonome prêt à l'emploi (moteur et source réunis) ; suffixe .exe ajouté sur Windows\n  rose comp-nu prog.rose [-o sortie.bin]   VRAIE compilation machine : binaire NU (ni ELF ni PE, pas un exécutable autonome)\n  rose aot prog.rose [-o sortie] binaire natif le plus rapide, compilé à l'avance ; refuse les programmes trop complexes\n  rose transpile prog.rose --cible js|py|c|wasm [-o sortie]   traduit en JavaScript, Python, C ou WASM ; ne lance rien\n  rose bc prog.rose [-o sortie]   écrit un fichier de bytecode .rosebc ; ne l'exécute pas\n  rose rvm fichier.rosebc [classe] [methode] [args…]   exécute un .rosebc dans la machine virtuelle Rose\n\nAutres commandes :\n  rose latex prog.rose              formule LaTeX du programme entier\n  rose latex prog.rose --apercu     idem, rendu VISIBLE (Unicode, sans LaTeX)\n  rose latex prog.rose --lignes     seulement les lignes marquées %% (LaTeX brut)\n  rose latex prog.rose --lignes --apercu   les lignes %% en rendu visible\n  rose tokens prog.rose             liste les jetons (oracle : ligne:colonne type texte)\n  rose ast prog.rose                arbre syntaxique (oracle, S-expressions)\n  rose rir prog.rose                représentation intermédiaire (RIR)\n  rose verif prog.rose              vérifie le programme (oracle : « vérifié » ou message)\n  rose llvm prog.rose [-o sortie]   génère du code C ; ne lance pas le programme\n  rose link objet.o [-o sortie]     lie un objet natif en exécutable\n  rose info                         état du moteur\n  rose console [fichier.rose]       console interactive (REPL) — :help, :methode, :more [N] (30 chiffres de plus)\n  rose repl [fichier.rose]          identique\n  rose debug-lenteur [-n N] [prog.rose]   OÙ VA LE TEMPS ? lancement, analyse, exécution\n  rose wasm lib.wasm                fonctions exportées d'un module WebAssembly\n  rose update [--dry-run]           installe/met à jour Rose (C0 : dry-run uniquement)\n  rose install [--dry-run]          installation minimale (C0 : dry-run uniquement)\n  rose assoc [--user|--system] [--lang fr|en]   associer .rose à rose.exe (Windows)\n  rose assoc --remove [--user|--system]         retirer l'association .rose\n  rose assoc --dry-run                          afficher les commandes d'association sans les appliquer\nNote : `rose comp prog.rose` suffit pour 99 % des usages (exécutable autonome). Les autres commandes sont des options avancées.\n" }
+fn cli_aide() -> chaine { retour "Rose 0.1.99 — langage de programmation en français (maths exactes, exécution interprétée, AOT, compilation autonome)\nUsage :\n  rose methode [prog.rose]       menu en français : choisissez COMMENT exécuter votre programme\n  rose help <commande>           explication détaillée et un exemple pour une commande\n\n  rose prog.rose [args…]         exécute votre programme (mode accéléré habituel)\n  rose run prog.rose [args…]     idem, avec le mot « run » ; interpréteur et accélération\n  rose jit prog.rose [args…]     Choix explicite : accélère les boucles après un court échauffement\n  rose interprete prog.rose      Choix explicite : démarre tout de suite, sans accélération\n  rose comp prog.rose [-o sortie]   exécutable autonome prêt à l'emploi (moteur et source réunis) ; suffixe .exe ajouté sur Windows\n  rose comp-nu prog.rose [-o sortie.bin]   VRAIE compilation machine : binaire NU (ni ELF ni PE, pas un exécutable autonome)\n  rose aot prog.rose [-o sortie] binaire natif le plus rapide, compilé à l'avance ; refuse les programmes trop complexes\n  rose transpile prog.rose --cible js|py|c|wasm [-o sortie]   traduit en JavaScript, Python, C ou WASM ; ne lance rien\n  rose bc prog.rose [-o sortie]   écrit un fichier de bytecode .rosebc ; ne l'exécute pas\n  rose rvm fichier.rosebc [classe] [methode] [args…]   exécute un .rosebc dans la machine virtuelle Rose\n\nAutres commandes :\n  rose latex prog.rose              formule LaTeX du programme entier\n  rose latex prog.rose --apercu     idem, rendu VISIBLE (Unicode, sans LaTeX)\n  rose latex prog.rose --lignes     seulement les lignes marquées %% (LaTeX brut)\n  rose latex prog.rose --lignes --apercu   les lignes %% en rendu visible\n  rose tokens prog.rose             liste les jetons (oracle : ligne:colonne type texte)\n  rose ast prog.rose                arbre syntaxique (oracle, S-expressions)\n  rose rir prog.rose                représentation intermédiaire (RIR)\n  rose verif prog.rose              vérifie le programme (oracle : « vérifié » ou message)\n  rose llvm prog.rose [-o sortie]   génère du code C ; ne lance pas le programme\n  rose link objet.o [-o sortie]     lie un objet natif en exécutable\n  rose info                         état du moteur\n  rose console [fichier.rose]       console interactive (REPL) — :help, :methode, :more [N] (30 chiffres de plus)\n  rose repl [fichier.rose]          identique\n  rose debug-lenteur [-n N] [prog.rose]   OÙ VA LE TEMPS ? lancement, analyse, exécution
+  rose etapes EXPRESSION            détaille les étapes d'une EXPRESSION (exact / formel)\n  rose wasm lib.wasm                fonctions exportées d'un module WebAssembly\n  rose update [--dry-run]           installe/met à jour Rose (C0 : dry-run uniquement)\n  rose install [--dry-run]          installation minimale (C0 : dry-run uniquement)\n  rose assoc [--user|--system] [--lang fr|en]   associer .rose à rose.exe (Windows)\n  rose assoc --remove [--user|--system]         retirer l'association .rose\n  rose assoc --dry-run                          afficher les commandes d'association sans les appliquer\nNote : `rose comp prog.rose` suffit pour 99 % des usages (exécutable autonome). Les autres commandes sont des options avancées.\n" }
 
 fn cli_info() -> chaine { retour "rose 0.1.99\n  langage           : Rose — langage de programmation en français\n  architecture      : native (selon la cible de compilation)\n  maths exactes     : entiers illimités, rationnels, flottants, irrationnels (√n), complexes (a+bi)\n  exécution         : interpréteur intégré (résultats exacts identiques)\n  compilation       : exécutable autonome (`rose comp`), binaire machine NU (`rose comp-nu`), AOT optionnel\n" }
 fn cli_aide_comp() -> chaine { retour "rose comp prog.rose [-o sortie]\n\nCe que ça fait : fabrique un exécutable autonome : le moteur et votre\nsource sont réunis dans un seul fichier. Vous pouvez le copier et le lancer\nsur un autre ordinateur sans installer Rose. Sur Windows, le suffixe .exe\nest ajouté automatiquement.\n\nLimite : le programme est figé au moment de la compilation ; pour le\nmodifier, il faut refabriquer l'exécutable. Ce n'est PAS un binaire natif\noptimisé (voir « rose aot »).\n\nExemple :\n  rose comp exemples/bonjour.rose -o bonjour" }
@@ -17080,6 +17094,11 @@ $g5_fnam = [0 : chaine]
 # place ; une liste remplacée par joindre laisserait le slot global sur
 # l'ancien descripteur (mesuré en auto-compilation croisée).
 $g5_fsl = table()
+# FIX O(n²) : table globale nom -> index de fonction, construite UNE fois
+# après g5_parse. Remplace la recherche linéaire dans g5_eval (qui balayait
+# $g5_fn à CHAQUE appel de fonction : 1634 fonctions × milliers d'appels =
+# timeout sur le RIR du moteur). La table est construite dans g5_parse.
+$g5_fnmap = table()
 $g5_gtab = table()
 $g5_fop = [0 : entier]
 $g5_fnop = [0 : entier]
@@ -17652,7 +17671,13 @@ fn g5_essai_boucle($f: entier, $i: entier, $principal: entier, $printl: entier, 
   g5_mark($lgen)
   $j = $i
   tant_que ($j < $T) {
-    si ($j > $i) { g5_mark($g5_oplbl[$g5_fop[$f] + $j]) }
+    # FIX double-marquage : les ops $i..$T-2 ont DEJA ete marquees dans le
+    # chemin rapide (lignes 17638 et 17656). Ne marquer que la derniere op
+    # ($T-1), seule jamais emise par le chemin rapide. Sans cette garde,
+    # g5_mark echouait avec « etiquette marquee deux fois : 1000000000047 »
+    # sur la premiere boucle tant_que du RIR du moteur (an_abaisse_rir),
+    # empechant toute emission AOT du moteur complet.
+    si ($j == $T - 1) { g5_mark($g5_oplbl[$g5_fop[$f] + $j]) }
     g5_op($g5_ops[$g5_fop[$f] + $j], $f, $principal, $printl, $exitl)
     si (longueur($g5_err) > 0) { retour -1 }
     $j = $j + 1
@@ -21162,13 +21187,13 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       si ($nom == "tas_case_lire") { $lbl = $g5_RL[52] }
       si ($nom == "tas_case_ecrire") { $lbl = $g5_RL[53] }
       si ($lbl < 0) {
-        $trouve = 0
-        $fi = 0
-        tant_que ($fi < longueur($g5_fn)) {
-          si ($g5_fn[$fi] == $nom) { $trouve = 1; $lbl = $g5_flbl[$fi] }
-          $fi = $fi + 1
+        # FIX O(n²) : lookup dans la table globale nom -> index de fonction
+        # (remplace la recherche linéaire qui balayait $g5_fn à chaque appel).
+        si (cle_existe($g5_fnmap, $nom)) {
+          $lbl = $g5_flbl[g4_entier_ou_zero(chaine($g5_fnmap[$nom]))]
+        } sinon {
+          $lbl = $g5_RL[14]
         }
-        si ($trouve == 0) { $lbl = $g5_RL[14] }
       }
       g5_branch(1, $lbl)
       # SH2 : Rose fait `joindre($liste, v)` SANS reaffecter : joindre mute
@@ -21893,6 +21918,9 @@ fn g5_parse($src: chaine) -> entier {
       # les fonctions compilées ensuite résolvent leurs noms non locaux ici.
       si ($nm == "$principal") { g5_set_globaux($noms, $globaux) }
       joindre($g5_fn, $nm)
+      # FIX O(n²) : table globale nom -> index de fonction (remplace la
+      # recherche linéaire dans g5_eval). La première occurrence gagne.
+      si (non cle_existe($g5_fnmap, $nm)) { inserer($g5_fnmap, $nm, longueur($g5_fn) - 1) }
       joindre($g5_fnslot, $slot)
       $nmstr = g5_noms($noms)
       joindre($g5_fnam, $nmstr)
@@ -26594,6 +26622,26 @@ si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-
 
 si ($mc_cmd == "info") {
   ecrire_bytes("/dev/stdout", cli_info())
+  quitter(0)
+}
+
+
+# ── etapes / expression : détailler les étapes d'une EXPRESSION ───────────
+#   rose etapes "12345678901234567890 * 2 + 7"   → opérations BigInt pas à pas
+#   rose etapes "3x + 2y - x"                     → simplification formelle pas à pas
+#   rose expression EXPR                          → alias
+# Le mot « expression » désigne le calcul (arithmétique exacte ou formel) ;
+# les symboles sont prioritaires sur les noms de fonctions (0.2.0).
+si ($mc_cmd == "etapes" ou $mc_cmd == "expression") {
+  si ($mc_n < 2) { cli_err("rose " + $mc_cmd + " : expression attendue"); quitter(1) }
+  $et_expr = ""
+  $et_i = 1
+  tant_que ($et_i < $mc_n) {
+    si ($et_i > 1) { $et_expr = $et_expr + " " }
+    $et_expr = $et_expr + argument($et_i)
+    $et_i = $et_i + 1
+  }
+  ecrire_bytes("/dev/stdout", etapes_expression($et_expr))
   quitter(0)
 }
 

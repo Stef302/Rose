@@ -3889,7 +3889,19 @@ $tnt = [""]
 $tri = [0]
 $trt = [""]
 
+# FIX O(n²)/O(n³) : jointure équilibrée O(n log n) au lieu de concaténations
+# répétées O(n²) sur les instructions de haut niveau.
+fn em_joindre_sep($l: liste<chaine>, $debut: entier, $fin: entier, $sep: chaine) -> chaine {
+  $n = $fin - $debut + 1
+  si ($n <= 0) { retour "" }
+  si ($n == 1) { retour $l[$debut] }
+  $mil = $debut + ($n div 2) - 1
+  retour em_joindre_sep($l, $debut, $mil, $sep) + $sep +
+         em_joindre_sep($l, $mil + 1, $fin, $sep)
+}
+
 $topb = ""
+$topb_l = [""]
 $p = 1
 $dll = ""
 $son = ""
@@ -3925,33 +3937,29 @@ tant_que (T0($gen, $p) != "eof") {
     $r = instruction($gen, $x, $gl, $p, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                       $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg)
     $p = SEPR($r)
-    si ($topb != "") { $topb = $topb + "," }
-    $topb = $topb + NOD($r)
+    joindre($topb_l, NOD($r))
   }
 }
+$topb = em_joindre_sep($topb_l, 1, longueur($topb_l), ",")
 
 # —— tri des fonctions par nom (ordre std::map) ——
+# FIX O(n³) : l'ancien tri par sélection rescanait [$ordre] à chaque candidat
+# (O(F³), ~4,4e9 comparaisons pour 1634 fonctions = 2 h de compilation).
+# Insertion directe sur la liste triée : O(F²) (~2,7e6), ~1000x plus rapide.
 $ordre = [0]
 $nn = longueur($fnoms)
 $w = 1
 tant_que ($w < $nn) {
-  $best = -1
   $j = 1
-  tant_que ($j < $nn) {
-    $pris = 0
-    $u = 1
-    $no2 = longueur($ordre)
-    tant_que ($u < $no2) {
-      si ($ordre[$u] == $j) { $pris = 1 }
-      $u = $u + 1
-    }
-    si ($pris == 0) {
-      si ($best < 0) { $best = $j }
-      sinon si (cmp_str($fnoms[$j], $fnoms[$best]) < 0) { $best = $j }
-    }
-    $j = $j + 1
-  }
-  joindre($ordre, $best)
+  $nj = longueur($ordre)
+  tant_que ($j <= $nj et cmp_str($fnoms[$w], $fnoms[$ordre[$j]]) > 0) { $j = $j + 1 }
+  # insertion de $w à la position $j (liste 1-based : $ordre[0] = compteur)
+  $nord = [$ordre[0] + 1]
+  $u = 1
+  tant_que ($u < $j) { joindre($nord, $ordre[$u]); $u = $u + 1 }
+  joindre($nord, $w)
+  tant_que ($u <= $nj) { joindre($nord, $ordre[$u]); $u = $u + 1 }
+  $ordre = $nord
   $w = $w + 1
 }
 
@@ -3977,31 +3985,22 @@ si (longueur($err) == 1) {
 # enregistreraient leur compteur comme globale, ce que le moteur ne fait pas.
 $gln = [""]
 $glt = [""]
-$topg = ""
+# FIX O(n²) : découpage par tranches entre virgules (sous_chaine) au lieu
+# d'une concaténation caractère par caractère de $gcur puis de $topg.
+$topg_l = [""]
 $gp = 0
 $gn2 = longueur($topb)
-$gcur = ""
 tant_que ($gp < $gn2) {
-  $gc = ordre($topb[$gp])
-  si ($gc == 44) {
-    si ($gcur != "") {
-      $gix = entier($gcur)
-      si ($ik[$gix] == "affi" ou $ik[$gix] == "lire") {
-        si ($topg != "") { $topg = $topg + "," }
-        $topg = $topg + $gcur
-      }
-      $gcur = ""
-    }
-  } sinon { $gcur = $gcur + $topb[$gp] }
-  $gp = $gp + 1
-}
-si ($gcur != "") {
-  $gix = entier($gcur)
-  si ($ik[$gix] == "affi" ou $ik[$gix] == "lire") {
-    si ($topg != "") { $topg = $topg + "," }
-    $topg = $topg + $gcur
+  $gq = $gp
+  tant_que ($gq < $gn2 et ordre($topb[$gq]) != 44) { $gq = $gq + 1 }
+  $gcur = sous_chaine($topb, $gp, $gq)
+  si ($gcur != "") {
+    $gix = entier($gcur)
+    si ($ik[$gix] == "affi" ou $ik[$gix] == "lire") { joindre($topg_l, $gcur) }
   }
+  $gp = $gq + 1
 }
+$topg = em_joindre_sep($topg_l, 1, longueur($topg_l), ",")
 $err2 = [""]
 $tni2 = [0]
 $tnt2 = [""]

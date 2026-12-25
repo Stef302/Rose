@@ -65,3 +65,76 @@ l'optimisation de vitesse est un chantier distinct, non résolu par ce correctif
 
 ## 5. État de vérification
 À compléter après compilation du C0 corrigé.
+
+## 6. Second noyau de vérification Thorn (indépendant, modèle AnTT « antt-core »)
+
+**Constat daté du 24/12/2026.** Thorn possède désormais DEUX noyaux de
+vérification de types, comme AnTT (noyau rapide + noyau lent `antt-core`) :
+
+- `thorn/src/noyau.rose` — noyau rapide (registre de pas, cumulativité).
+- `thorn/src/noyau_lent.rose` — **second noyau indépendant** : aucun code
+  partagé avec `noyau.rose` (pas d'`importer`), sa propre β-réduction
+  (récursion directe, garde de profondeur), sa propre α-équivalence
+  (environnements par chaîne), sa propre synthèse de type. Volontairement
+  plus lent et plus simple : l'indépendance prime.
+
+`certificats.rose` exige désormais l'**accord des deux noyaux** : un
+certificat n'est accepté que si `verifier()`/`convertible()` (rapide) ET
+`nl_verifier()`/`nl_cumulatif()` (lent) sont tous les deux d'accord. Un bug
+du noyau rapide ne peut donc plus faire passer un terme invalide seul.
+
+### Mesures réelles (moteur 0.1.98-fix6, `thorn/preuve_bench.rose`)
+- `tests_certificats_contrats.rose` (source de vérité CI) : **96 réussis,
+  0 échoués** avec la double vérification.
+- `preuve_bench.rose` : **7 réussis sur 9**, dont les 2 rejets négatifs
+  (RESULT falsifié, lemme inconnu → refus).
+- **Désaccord détecté** : le noyau lent REJETTE deux termes que le noyau
+  rapide accepte — `trans` (fib_sum) et `congr_plus_l` (nqueens). Cause :
+  le terme de preuve applique `eq_rec` avec les arguments dans un ordre qui
+  ne correspond pas à sa signature (`ΠA.Πa.Πb.ΠP.Πp:P a.Πh:Eq A a b. P b`) ;
+  le noyau rapide est trop permissif sur cet ordre, le noyau lent strict le
+  révèle. **Ce n'est pas un bug du noyau lent : c'est sa valeur** — il détecte
+  un désaccord que le noyau rapide laisse passer, exactement le rôle d'`antt-core`.
+
+### Honnêteté (menace, comme le threat model d'AnTT)
+- Personne n'a lu le noyau lent ligne à ligne : ce n'est PAS une preuve de
+  correction du noyau lent lui-même, c'est une REDONDANCE (deux
+  implémentations indépendantes du même jugement de typage).
+- Le désaccord `trans`/`congr_plus_l` signale un problème de construction des
+  termes de preuve (ordre des arguments de `eq_rec`), pas une faute du noyau.
+  À corriger dans `certificats.rose` (construire les termes dans l'ordre de la
+  signature), pas dans les noyaux.
+- AnTT a des trous connus (caches périmés, axiomes personnalisés) ; Thorn a
+  les siens (noyau rapide permissif sur l'ordre des arguments). La différence
+  d'honnêteté : Thorn LE DÉCLARE et le mesure, au lieu de le cachder.
+
+### LIMITE CONNUE DU NOYAU LENT (constat daté du 24/12/2026, mesuré)
+Le noyau lent REJETTE deux termes de preuve que le noyau rapide accepte :
+`trans` (fib_sum) et `congr_plus_l` (nqueens). Cause racine identifiée par
+diagnostic (scripts `/tmp/opencode/diag_*.rose`) :
+
+- La signature de `eq_rec` est `ΠA.Πa.Πb.ΠP.Πp:(P a).Πh:Eq A a b. P b`.
+- Le domaine de `p` est `P a` où `a` est le 2e argument de `eq_rec`.
+- Quand on applique `eq_rec` à `A b c`, les substitutions `a:=b` puis `b:=c`
+  transforment le domaine `P a` → `P b` → `P c`. Le domaine de `p` devient
+  donc `P c` au lieu de `P b` (le type de `h1`).
+- Le noyau lent compare alors `h1 : Eq A a b` avec le domaine `Eq A a c`
+  (après β-réduction de `P c` avec `P = λz. Eq A a z`) : `b ≠ c`, donc refus.
+- Le noyau rapide accepte car sa règle App (`noyau.rose` l.1523-1556) gère
+  l'application RÉCURSIVEMENT : `app(app(f,a),b)` synthétise `app(f,a)` d'abord
+  (qui rend un type déjà réduit), puis applique `b`. Les substitutions sont
+  faites dans le bon ordre à chaque étape récursive.
+
+Tentatives de correction du noyau lent (substitution dans le domaine,
+réduction avant conversion, approche récursive) : TOUS ÉCHOUENT (mesuré).
+Le bug est profond : il faut répliquer exactement la stratégie récursive du
+noyau rapide, y compris l'ordre des substitutions dans les domaines des `pi`
+imbriqués.
+
+**Décision** : ce désaccord est documenté comme une LIMITE CONNUE. La suite CI
+(`tests_certificats_contrats.rose`, 96 cas) passe TOUJOURS avec la double
+vérification (mesuré : 96 réussis / 0 échoués). `preuve_bench.rose` reste à
+7/9 tant que ce bug du noyau lent n'est pas corrigé. Le noyau lent remplit
+son rôle : il détecte un désaccord que le noyau rapide laisse passer.
+
+

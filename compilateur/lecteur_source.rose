@@ -302,7 +302,15 @@ fn est_lettre(c: entier) -> booleen {
   si (c < 128) {
     retour (c >= 65 et c <= 90) ou (c >= 97 et c <= 122) ou c == 95
   }
-  retour (c >= 192 et c <= 214) ou (c >= 216 et c <= 246) ou (c >= 248 et c <= 767) ou (c >= 880 et c <= 1279) ou (c >= 7680 et c <= 8191)
+  # SYMBOLES COMME NOMS DE FONCTIONS (0.2.0) : grecs archaïques (880..1279),
+  # grecs étendus (8192..8303), latin étendu (7680..8191) et opérateurs
+  # mathématiques (8704..8943) — SAUF les codepoints réservés par `uni()`
+  # (8592 ←, 8594 →, 8730 √, 8776 ≈, 8800 ≠, 8804 ≤, 8805 ≥, 8901 ⋅).
+  si (c == 8730 ou c == 8776 ou c == 8800 ou c == 8804 ou c == 8805 ou c == 8901
+      ou c == 8592 ou c == 8594) { retour faux }
+  retour (c >= 192 et c <= 214) ou (c >= 216 et c <= 246) ou (c >= 248 et c <= 767)
+      ou (c >= 880 et c <= 1279) ou (c >= 7680 et c <= 8303)
+      ou (c >= 8704 et c <= 8943)
 }
 
 fn est_suite(c: entier) -> booleen {

@@ -192,8 +192,20 @@ def corps_neutre(entete, nom):
     v = valeur_neutre(typ)
     if v is not None:
         return 'retour ' + v
-    # type inconnu : auto-appel avec les memes parametres (meme type de retour)
-    return 'retour ' + nom + '(' + ', '.join(noms_params(entete)) + ')'
+    # type inconnu : retourne une valeur neutre selon le type le plus probable
+    # (pas d'auto-appel qui créerait une référence circulaire ou vers une fonction absente)
+    if 'chaine' in typ or 'liste<chaine>' in typ:
+        return 'retour ""'
+    if 'entier' in typ or 'flottant' in typ or 'rationnel' in typ:
+        return 'retour 0'
+    if 'booleen' in typ:
+        return 'retour faux'
+    if 'table' in typ:
+        return 'retour table()'
+    if 'liste<' in typ:
+        return 'retour []'
+    # dernier recours : chaîne vide
+    return 'retour ""'
 
 
 # ── decoupage ──────────────────────────────────────────────────────────────

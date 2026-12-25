@@ -621,6 +621,9 @@ $g5_lbti = 1
 tant_que ($g5_lbti < 256) { joindre($g5_lbtabs, table()); $g5_lbti = $g5_lbti + 1 }
 $g5_ctr = [0]
 $g5_fn = [0 : chaine]
+# FIX O(n²) : table globale nom -> index de fonction, construite UNE fois
+# au parse (remplace la recherche lineaire dans g5_eval).
+$g5_fnmap = table()
 $g5_fnslot = [0 : entier]
 $g5_fnam = [0 : chaine]
 $g5_fop = [0 : entier]
@@ -2277,13 +2280,12 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       si ($nom == "table") { $lbl = $g5_tablel }
       si ($nom == "supprimer") { $lbl = $g5_supprl }
       si ($lbl < 0) {
-        $trouve = 0
-        $fi = 0
-        tant_que ($fi < longueur($g5_fn)) {
-          si ($g5_fn[$fi] == $nom) { $trouve = 1; $lbl = $g5_flbl[$fi] }
-          $fi = $fi + 1
+        # FIX O(n²) : lookup O(1) dans la table nom -> index du parse.
+        si (cle_existe($g5_fnmap, $nom)) {
+          $lbl = $g5_flbl[g4_entier_ou_zero(chaine($g5_fnmap[$nom]))]
+        } sinon {
+          $lbl = $g5_stub0l
         }
-        si ($trouve == 0) { $lbl = $g5_stub0l }
       }
       g5_branch(1, $lbl)
       # SH2 : Rose fait `joindre($liste, v)` SANS reaffecter : joindre mute
@@ -2607,6 +2609,7 @@ fn g5_parse($src: chaine) -> entier {
       # les fonctions compilées ensuite résolvent leurs noms non locaux ici.
       si ($nm == "$principal") { g5_set_globaux($noms, $globaux) }
       joindre($g5_fn, $nm)
+      si (non cle_existe($g5_fnmap, $nm)) { inserer($g5_fnmap, $nm, longueur($g5_fn) - 1) }
       joindre($g5_fnslot, $slot)
       joindre($g5_fnam, g5_noms($noms))
       joindre($g5_fop, longueur($g5_ops))
