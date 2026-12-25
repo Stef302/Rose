@@ -29998,7 +29998,19 @@ si (longueur($mc_cached) > 4 et sous_chaine($mc_cached, 0, 4) == "rir\n") {
 # tamponnée ; tout cas non prouvé EXÉCUTE le script de repli qui rejoue le
 # programme par l'interpréteur : le résultat reste exact dans tous les cas.
 # execve ne revient qu'en cas d'échec : on retombe alors sur l'interprété.
-si ($rev_actif == 0 et $mc_cmd != "interprete" et mc_aot_auto_possible($mc_rir) == 1) {
+#
+# AOT auto DÉSACTIVÉ (25/12/2026) : l'émetteur de scripts ea_rir_vers_elf du
+# moteur 0.1.99 est mal compilé par l'aot-rir de fix10b (0.1.98). Le ELF natif
+# émis segfaulte (mesuré : `afficher("bonjour")` → rc=139 en mode défaut, alors
+# que `rose interprete` l'affiche correctement ; `rose aot` segfaulte aussi), et
+# le script de repli aotbail ne se déclenche que si execve ÉCHOUE — pas après un
+# segfault post-execve. Les scripts avec `importer` évitaient l'AOT
+# (mc_aot_auto_possible refuse) et marchaient via le repli interprété : d'où
+# l'illusion que « l'import empêche le crash ». On retombe donc sur l'INTERPRÉTÉ
+# par défaut (sûr, exact — vérifié : chaine, fn sans/avec param, récursion,
+# boucles, 2^60, i64::MAX). À réactiver quand ea_rir_vers_elf sera corrigé.
+si (faux et $rev_actif == 0 et $mc_cmd != "interprete"
+    et mc_aot_auto_possible($mc_rir) == 1) {
   $mc_aot_cle = mc_hashes($mc_rir)
   $mc_aot_elf_p = dossier_temp() + "/aotelf_v1_" + $mc_aot_cle + ".elf"
   $mc_aot_ok = 0
