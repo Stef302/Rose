@@ -1,0 +1,30 @@
+namespace cmp_stack
+
+pub fn bench() -> i64 {
+    let s: i64 = 0
+    let m: i64 = 1000000007
+    let st: Vec<i64> = Vec.new()
+    for i in 0..1000000 {
+        st.push(i.to_i64() + 1)
+    }
+    let top: u64 = 999999
+    while true {
+        s = (s + st[top]) % m
+        if top == 0 { break }
+        top = top - 1
+    }
+    s
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let t0 = std.time.Timer.start()
+    let r = bench()
+    let ns = std.time.Timer.elapsed_ns(t0)
+    let out: str = ""
+    out.push("RESULT:")
+    std.text.push_i64(mut out, r)
+    out.push("\nINTERNAL_NS:")
+    std.text.push_i64(mut out, ns.to_i64())
+    out.push("\n")
+    std.sys.Stdio.write_out(std.bytes.of_str(out))?
+}

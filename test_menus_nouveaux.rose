@@ -1,0 +1,186 @@
+# test_menus_nouveaux.rose — test des nouveaux ensembles d'items et fonctions de rendu
+
+importer "jardins/menus.rose"
+
+# Test 1 : Vérifier que les ensembles d'items sont créés correctement
+fn test_items_repl() {
+  $items = mn_items_repl()
+  $nb = mn_nb($items)
+  afficher("Test mn_items_repl : " + chaine($nb) + " items")
+  si ($nb == 4) {
+    afficher("  ✓ Nombre d'items correct (4)")
+  } sinon {
+    afficher("  ✗ Erreur : attendu 4 items, obtenu " + chaine($nb))
+  }
+  
+  # Vérifier le premier item
+  $item1 = $items[1]
+  $cle = mn_champ($item1, 1)
+  $nom = mn_champ($item1, 3)
+  afficher("  Premier item : cle=" + cle + ", nom=" + nom)
+  si ($cle == "aide" et $nom == "AIDE") {
+    afficher("  ✓ Premier item correct")
+  } sinon {
+    afficher("  ✗ Erreur dans le premier item")
+  }
+}
+
+fn test_items_help() {
+  $items = mn_items_help()
+  $nb = mn_nb($items)
+  afficher("Test mn_items_help : " + chaine($nb) + " items")
+  si ($nb == 7) {
+    afficher("  ✓ Nombre d'items correct (7)")
+  } sinon {
+    afficher("  ✗ Erreur : attendu 7 items, obtenu " + chaine($nb))
+  }
+  
+  # Vérifier le premier item
+  $item1 = $items[1]
+  $cle = mn_champ($item1, 1)
+  $nom = mn_champ($item1, 3)
+  afficher("  Premier item : cle=" + cle + ", nom=" + nom)
+  si ($cle == "run" et $nom == "LANCER") {
+    afficher("  ✓ Premier item correct")
+  } sinon {
+    afficher("  ✗ Erreur dans le premier item")
+  }
+}
+
+fn test_items_config() {
+  $items = mn_items_config()
+  $nb = mn_nb($items)
+  afficher("Test mn_items_config : " + chaine($nb) + " items")
+  si ($nb == 4) {
+    afficher("  ✓ Nombre d'items correct (4)")
+  } sinon {
+    afficher("  ✗ Erreur : attendu 4 items, obtenu " + chaine($nb))
+  }
+  
+  # Vérifier le premier item
+  $item1 = $items[1]
+  $cle = mn_champ($item1, 1)
+  $nom = mn_champ($item1, 3)
+  afficher("  Premier item : cle=" + cle + ", nom=" + nom)
+  si ($cle == "couleur" et $nom == "COULEURS") {
+    afficher("  ✓ Premier item correct")
+  } sinon {
+    afficher("  ✗ Erreur dans le premier item")
+  }
+}
+
+# Test 2 : Vérifier que les fonctions de rendu produisent des lignes
+fn test_rendu_repl() {
+  $items = mn_items_repl()
+  $lignes = mn_rendu_repl($items, 1, 0, 80, 20)
+  $nb_lignes = mn_nb($lignes)
+  afficher("Test mn_rendu_repl : " + chaine($nb_lignes) + " lignes")
+  si ($nb_lignes == 20) {
+    afficher("  ✓ Nombre de lignes correct (20)")
+  } sinon {
+    afficher("  ✗ Erreur : attendu 20 lignes, obtenu " + chaine($nb_lignes))
+  }
+}
+
+fn test_rendu_help() {
+  $items = mn_items_help()
+  $lignes = mn_rendu_help($items, 1, 0, 80, 20)
+  $nb_lignes = mn_nb($lignes)
+  afficher("Test mn_rendu_help : " + chaine($nb_lignes) + " lignes")
+  si ($nb_lignes == 20) {
+    afficher("  ✓ Nombre de lignes correct (20)")
+  } sinon {
+    afficher("  ✗ Erreur : attendu 20 lignes, obtenu " + chaine($nb_lignes))
+  }
+}
+
+fn test_rendu_config() {
+  $items = mn_items_config()
+  $lignes = mn_rendu_config($items, 1, 0, 80, 20)
+  $nb_lignes = mn_nb($lignes)
+  afficher("Test mn_rendu_config : " + chaine($nb_lignes) + " lignes")
+  si ($nb_lignes == 20) {
+    afficher("  ✓ Nombre de lignes correct (20)")
+  } sinon {
+    afficher("  ✗ Erreur : attendu 20 lignes, obtenu " + chaine($nb_lignes))
+  }
+}
+
+# Test 3 : Vérifier que les fonctions d'écran fonctionnent
+fn test_ecran_repl() {
+  $cles = mn_cles("bas\nentree\n")
+  $resultat = mn_ecran_repl($cles, 0, 80, 20)
+  $trans = $resultat[1]
+  $choix = $resultat[2]
+  afficher("Test mn_ecran_repl : choix=" + choix)
+  si (longueur($trans) > 0) {
+    afficher("  ✓ Transcript produit (" + chaine(longueur($trans)) + " caractères)")
+  } sinon {
+    afficher("  ✗ Erreur : transcript vide")
+  }
+  si ($choix == "methode") {
+    afficher("  ✓ Choix correct (methode)")
+  } sinon {
+    afficher("  ✗ Erreur : attendu 'methode', obtenu '" + choix + "'")
+  }
+}
+
+fn test_ecran_help() {
+  $cles = mn_cles("bas\nbas\nentree\n")
+  $resultat = mn_ecran_help($cles, 0, 80, 20)
+  $trans = $resultat[1]
+  $choix = $resultat[2]
+  afficher("Test mn_ecran_help : choix=" + choix)
+  si (longueur($trans) > 0) {
+    afficher("  ✓ Transcript produit (" + chaine(longueur($trans)) + " caractères)")
+  } sinon {
+    afficher("  ✗ Erreur : transcript vide")
+  }
+  si ($choix == "comp") {
+    afficher("  ✓ Choix correct (comp)")
+  } sinon {
+    afficher("  ✗ Erreur : attendu 'comp', obtenu '" + choix + "'")
+  }
+}
+
+fn test_ecran_config() {
+  $cles = mn_cles("entree\n")
+  $resultat = mn_ecran_config($cles, 0, 80, 20)
+  $trans = $resultat[1]
+  $choix = $resultat[2]
+  afficher("Test mn_ecran_config : choix=" + choix)
+  si (longueur($trans) > 0) {
+    afficher("  ✓ Transcript produit (" + chaine(longueur($trans)) + " caractères)")
+  } sinon {
+    afficher("  ✗ Erreur : transcript vide")
+  }
+  si ($choix == "couleur") {
+    afficher("  ✓ Choix correct (couleur)")
+  } sinon {
+    afficher("  ✗ Erreur : attendu 'couleur', obtenu '" + choix + "'")
+  }
+}
+
+# Programme principal
+afficher("═══ Test des nouveaux ensembles d'items et fonctions de rendu ═══")
+afficher("")
+
+afficher("── Tests des ensembles d'items ──")
+test_items_repl()
+test_items_help()
+test_items_config()
+
+afficher("")
+afficher("── Tests des fonctions de rendu ──")
+test_rendu_repl()
+test_rendu_help()
+test_rendu_config()
+
+afficher("")
+afficher("── Tests des fonctions d'écran ──")
+test_ecran_repl()
+test_ecran_help()
+test_ecran_config()
+
+afficher("")
+afficher("═══ Tests terminés ═══")

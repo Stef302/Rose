@@ -1,0 +1,33 @@
+fn bench() -> i64 {
+    let mut s: i64 = 0;
+    let m: i64 = 1000000007;
+    let mut a: Vec<i64> = Vec::new();
+    let mut x: i64 = 12345;
+    for i1 in 0..100000i64 {
+        x = (x * 1103515245 + 12345) % 2147483648;
+        a.push(x % m);
+    }
+    for i2 in 1..100000i64 {
+        let mut j = i2 as usize;
+        let cur = a[j];
+        while j > 0 && a[j - 1] > cur {
+            a[j] = a[j - 1];
+            j -= 1;
+        }
+        a[j] = cur;
+    }
+    for i3 in 0..100000i64 {
+        s = (s + a[i3 as usize] * (i3 + 1)) % m;
+    }
+    s
+}
+
+use std::time::Instant;
+
+fn main() {
+    let t0 = Instant::now();
+    let r = bench();
+    let ns = t0.elapsed().as_nanos();
+    println!("RESULT:{}", r);
+    println!("INTERNAL_NS:{}", ns);
+}

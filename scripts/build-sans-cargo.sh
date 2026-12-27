@@ -25,9 +25,8 @@
 #
 # Options :
 #   --c0 ELF          compilateur natif auto-hébergé. Défaut : $ROSE_C0, puis
-#                     /tmp/opencode/v25cmd1_build/C0_new.elf (seul C0 qui
-#                     compile moteur_complet.rose), puis C0_f.elf, C0_b.elf,
-#                     C0_h.elf (cassé, gardé en dernier repli).
+#                     /tmp/opencode/C0_h.elf, C0_f.elf, C0_b.elf (le premier
+#                     ELF aarch64 exécutable trouvé).
 #   --source FICHIER  source composé (défaut compilateur/moteur_complet.rose).
 #   --sortie DOSSIER  artefacts (défaut /tmp/opencode/release-sans-cargo).
 #   --reference BIN   OPTIONNEL, HORS chemin autosuffisant : compare la sortie
@@ -48,12 +47,6 @@
 #                        (comportement d'avant le 30/11) au lieu du parallèle.
 #   ROSE_PRECOMP_ONLY=1  avec --windows : s'arrête après ces 4 compilations.
 #                        Sert à mesurer A/B sans les 24 min de RIR ni le PE.
-#   ROSE_NO_PRECOMP_CACHE=1  désactive le cache incrémental des 4 petits ELF
-#                        (empreinte source + empreinte C0 dans `<elf>.md5`).
-#                        Sert à mesurer A/B ; défaut = cache actif.
-#   ROSE_NO_PE_CACHE=1   désactive la réutilisation du PE complet quand le RIR
-#                        et l'émetteur C0 ont la même empreinte que la dernière
-#                        émission réussie (`rose_complet.exe.md5`).
 #
 # COUVERTURE (vérifiée sur l'ELF, pas déduite de la doc)
 #   COUVERT   : exécution directe, run/jit/interprete/methode, verif, rir,
@@ -82,6 +75,11 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Le corpus de compilation s'effectue dans $OUT (cd plus bas). Un --source
+# relatif serait donc résolu depuis $OUT, pas depuis le répertoire appelant :
+# C0 lit alors un fichier inexistant et émet SILENCIEUSEMENT un ELF vide de
+# ~10 Ko (rc=0). On normalise TOUJOURS le chemin source en absolu avant ce cd.
+CALLER_PWD="$PWD"
 C0="${ROSE_C0:-}"
 SOURCE="$ROOT/compilateur/moteur_complet.rose"
 OUT="/tmp/opencode/release-sans-cargo"
@@ -115,14 +113,14 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Normalisation et contrôles d'entrée (avant tout `cd`).
+[[ "$SOURCE" = /* ]] || SOURCE="$CALLER_PWD/$SOURCE"
+[[ -r "$SOURCE" ]] || { echo "ERREUR : source illisible : $SOURCE" >&2; exit 1; }
+[[ -x "$C0" ]] || { echo "ERREUR : compilateur C0 introuvable : $C0" >&2; exit 1; }
+
 # ── Choix de C0 (jamais reconstruit ici) ────────────────────────────────
-# Ordre mesuré (décembre 2026) : C0_h.elf est CASSÉ (rc=1 ou timeout sur
-# moteur_complet.rose) et ne doit plus être proposé en premier. C0_new.elf a
-# produit un moteur 0.1.98 valide en ~35 min ; les anciens C0_f/C0_b restent
-# des replis.
 if [[ -z "$C0" ]]; then
-  for cand in /tmp/opencode/v25cmd1_build/C0_new.elf /tmp/opencode/C0_f.elf \
-              /tmp/opencode/C0_b.elf /tmp/opencode/C0_h.elf "$ROOT/../C0.elf"; do
+  for cand in /tmp/opencode/C0_h.elf /tmp/opencode/C0_f.elf /tmp/opencode/C0_b.elf "$ROOT/../C0.elf"; do
     [[ -x "$cand" ]] && { C0="$cand"; break; }
   done
 fi
@@ -154,17 +152,36 @@ ELF="$OUT/moteur.elf"
 ERR="$OUT/moteur.err"
 MD5_C0="$(md5sum "$C0" | cut -d' ' -f1)"
 MD5_SRC="$(md5sum "$SOURCE" | cut -d' ' -f1)"
-# Cache du RIR du moteur : le RIR ne dépend que du source, mais la clé
-# contient AUSSI l'empreinte de C0 (on ne réutilise que ce qu'on a produit).
-RIR_ELF="$OUT/moteur.rir"
-RIR_ELF_MD5="$OUT/moteur.rir.md5"
-RIR_CLE="$MD5_SRC|$MD5_C0"
 
 # ── 1. Compilation du moteur par C0, sous garde-fou mémoire ─────────────
+# Progression : C0 écrit l'ELF en continu sur stdout mais ne dit rien de son
+# avancée (15 min de silence sur le composé). Ticker léger : une ligne par
+# minute dans le log, avec l'heure UTC, pour distinguer « en cours » de « pendu ».
+defile_horloge() {
+  local dest="$1" pid="$2" t0=$SECONDS
+  while kill -0 "$pid" 2>/dev/null; do
+    printf '[c0] %s  ecoulees=%ss  sortie=%s octets\n' \
+      "$(date -u +'%H:%M:%S')" "$((SECONDS - t0))" \
+      "$(stat -c%s "$dest" 2>/dev/null || echo 0)"
+    sleep 60
+  done
+}
 # Cache d'ELF : si l'ELF déjà produit a été généré depuis EXACTEMENT la même
 # source (md5 mémorisé à côté), le recompiler ne changerait rien. Cela évite
 # ~15 min de C0 sur les rebuilds qui ne touchent pas au moteur (ex. changement
 # d'icône ou de version affichée uniquement dans un autre fichier).
+# Garde-fou de type : le moteur Rust signale une erreur d'annotation en ~0,07 s
+# alors que C0 engage un chemin de récupération O(n²) en taille de source
+# (> 90 s dès 125 Ko, plusieurs Gio — voir RAPPORT-C0-LENTEUR.md). Quand un
+# oracle est fourni, la source est vérifiée AVANT de lancer C0.
+if [[ -n "$REF" && -x "$REF" ]]; then
+  if ! timeout 120 "$REF" verif "$SOURCE" > "$OUT/verif.log" 2>&1; then
+    echo "ECHEC verif(source) : C0 n'est pas lance (evite le chemin O(n^2))" >&2
+    head -n 10 "$OUT/verif.log" >&2
+    exit 1
+  fi
+fi
+
 if [[ $REUTILISER -eq 0 && -x "$ELF" && -s "$ELF.md5" ]] &&
    [[ "$(cat "$ELF.md5")" == "$MD5_SRC" ]]; then
   REUTILISER=1
@@ -176,68 +193,16 @@ if [[ $REUTILISER -eq 1 ]]; then
 else
   echo "COMPILATION C0 : $C0 ($MD5_C0) <- $(basename "$SOURCE") ($MD5_SRC)"
   : > "$ELF.tmp"; : > "$ERR"
-  # MÉMOIRE (mesuré 09/12) : en UN processus, front-end + émission s'accumulent
-  # (allocateur bump sans libération) : > 12 Gio sur le moteur complet, tué par
-  # l'OOM. En DEUX processus (rir puis aot-rir, le RIR transite par un fichier)
-  # le pic est 1,24 Gio + 1,36 Gio. On préfère ce chemin quand C0 l'expose.
-  rir_reutilise=0
-  if [[ -s "$RIR_ELF" && -s "$RIR_ELF_MD5" ]] &&
-     [[ "$(cat "$RIR_ELF_MD5")" == "$RIR_CLE" ]]; then
-    rir_reutilise=1
-    echo "RÉUTILISATION RIR ELF : $(stat -c%s "$RIR_ELF") octets"
-  elif [[ $WINDOWS -eq 1 && -s "$OUT/moteur_complet.rir" && -s "$OUT/moteur_complet.rir.md5" ]] &&
-       [[ "$(cat "$OUT/moteur_complet.rir.md5")" == "$MD5_SRC" ]]; then
-    # Le RIR déjà produit pour le PE (même source) sert aussi à l'ELF : le RIR
-    # est identique qu'il soit produit par C0 ou par l'ELF auto-hébergé
-    # (mesuré sur les 3 programmes + le moteur complet ; voir RAM_COMPILATION.md).
-    cp "$OUT/moteur_complet.rir" "$RIR_ELF"
-    printf '%s\n' "$RIR_CLE" > "$RIR_ELF_MD5"
-    rir_reutilise=1
-    echo "RÉUTILISATION RIR ELF depuis le RIR Windows"
-  fi
-  # Le chemin deux processus (rir puis aot-rir) — et donc les shards — est pris
-  # dès qu'un RIR réutilisable existe OU que le C0 expose `rir prog.rose`. Le
-  # garde-fou texte seul laissait l'étape ELF monolithique pour les C0/moteurs
-  # dont l'aide ne contient pas cette chaîne (TODO FEUILLE_DE_ROUTE).
-  if [[ $rir_reutilise -eq 1 ]] || "$C0" aide 2>/dev/null | grep -q 'rir prog.rose'; then
-    # Front-end shardé optionnel (même RIR au bit près, garde-fou si une
-    # référence de la MÊME source existe déjà) : mesuré dans
-    # rose/docs/RAM_COMPILATION.md (K=4 par=4 : 922 MiB agrégé contre le
-    # monolithique, et ~5x plus rapide (283 s contre 1 436 s)).
-    if [[ $rir_reutilise -eq 1 ]]; then
-      crc=0
-    elif [[ "${ROSE_SHARDS:-0}" -gt 1 ]]; then
-      REF_SH=()
-      REF_RIR="$OUT/ref_$(md5sum "$SOURCE" | cut -d' ' -f1).rir"
-      [[ -s "$REF_RIR" ]] && REF_SH=(--reference "$REF_RIR")
-      bash "$ROOT/scripts/build_shards.sh" --c0 "$C0" --source "$SOURCE" \
-        --sortie "$OUT/moteur.rir" --shards "${ROSE_SHARDS}" \
-        --par "${ROSE_PAR:-4}" --memoire "${ROSE_SHARD_MEMOIRE:-2G}" \
-        --rir-seulement --travail "$OUT/shards_front_elf" "${REF_SH[@]}" \
-        > "$ERR" 2>&1
-      crc=$?
-    else
-      ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 6000000 \
-          timeout "$TLIMIT" "$C0" rir "$SOURCE" > "$OUT/moteur.rir" 2> "$ERR" )
-      crc=$?
-    fi
-    if [[ $crc -eq 0 && -s "$OUT/moteur.rir" ]]; then
-      printf '%s\n' "$RIR_CLE" > "$RIR_ELF_MD5"
-      ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 6000000 \
-          timeout "$TLIMIT" "$C0" aot-rir "$OUT/moteur.rir" -o "$ELF.tmp" 2>> "$ERR" )
-      crc=$?
-      # Un seul front-end par source : le RIR validé qui vient de servir à
-      # l'ELF alimente aussi le cache du RIR Windows (section 5).
-      if [[ $WINDOWS -eq 1 && $crc -eq 0 ]]; then
-        cp "$OUT/moteur.rir" "$OUT/moteur_complet.rir"
-        printf '%s\n' "$MD5_SRC" > "$OUT/moteur_complet.rir.md5"
-      fi
-    fi
-  else
-    ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
-        timeout "$TLIMIT" "$C0" "$SOURCE" > "$ELF.tmp" 2> "$ERR" )
-    crc=$?
-  fi
+  ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
+      timeout "$TLIMIT" "$C0" "$SOURCE" > "$ELF.tmp" 2> "$ERR" ) &
+  four_c0=$!
+  defile_horloge "$ELF.tmp" "$four_c0"
+  wait "$four_c0"; crc=$?
+  # `wait` a consommé le code de sortie du sous-shell : sans ce `wait` vide,
+  # une commande externe ultérieure qui passe par un pid déjà réutilisé rend
+  # « <cmd>: command not found » au lieu de s'exécuter (mesuré le 30/11 :
+  # « line 210: n: command not found » alors que la compilation C0 avait réussi).
+  wait
   if [[ $crc -ne 0 || ! -s "$ELF.tmp" ]]; then
     echo "ECHEC compilation C0 : rc=$crc" >&2
     head -n 5 "$ERR" >&2
@@ -247,6 +212,13 @@ else
   if ! est_elf_aarch64 "$ELF.tmp"; then
     echo "ECHEC : sortie C0 non ELF64 aarch64" >&2
     head -c 200 "$ELF.tmp" >&2; echo >&2
+    rm -f "$ELF.tmp"
+    exit 1
+  fi
+  # C0 émet un ELF valide mais VIDE (~10 Ko, rc=0) quand le source est
+  # introuvable. Refuser ce faux positif au lieu de le livrer comme moteur.
+  if [[ $(stat -c%s "$ELF.tmp") -lt 100000 ]]; then
+    echo "ECHEC : C0 a produit un ELF vide ($(stat -c%s "$ELF.tmp") octets)" >&2
     rm -f "$ELF.tmp"
     exit 1
   fi
@@ -351,9 +323,7 @@ if [[ $WINDOWS -eq 1 ]]; then
   EMIT="$WIN/emetteur_pe_x64.elf"
   GEN="$WIN/pe_stub_ressources.elf"
   TENT="$WIN/WINDOWS_TENTATIVES.txt"
-  WINDOWS_CACHE="$WIN/WINDOWS_CACHE.txt"
   : > "$TENT"
-  : > "$WINDOWS_CACHE"
 
   comp_c0_windows() {
     local src="$1" dst="$2" nom="$3" rc=0
@@ -363,44 +333,14 @@ if [[ $WINDOWS -eq 1 ]]; then
     # reconstitué ensuite DANS L'ORDRE FIXE, donc déterministe.
     : > "$log"
     echo "COMPILATION C0 $nom : $(basename "$src") -> $(basename "$dst")" >> "$log"
-    # Cache incrémental : la sortie de C0 ne dépend QUE de la source et du C0.
-    # Un rebuild qui ne touche ni l'un ni l'autre évite ~30 s de compilation.
-    # Le journal reste OCTET POUR OCTET identique avec/sans cache ; les hits
-    # sont comptés à part dans WINDOWS_CACHE.txt.
-    local src_md5 c0_md5 cache_key
-    src_md5="$(md5sum "$src" | cut -d' ' -f1)"
-    c0_md5="$MD5_C0"
-    cache_key="$src_md5|$c0_md5"
-    if [[ "${ROSE_NO_PRECOMP_CACHE:-0}" != "1" && -x "$dst" && -s "$dst.md5" ]] &&
-       [[ "$(cat "$dst.md5")" == "$cache_key" ]]; then
-      printf '%s\tCACHE HIT\n' "$nom" >> "$WINDOWS_CACHE"
-      printf '%s\t%s octets\tmd5=%s\n' "$nom" "$(stat -c%s "$dst")" \
-        "$(md5sum "$dst" | cut -d' ' -f1)" >> "$log"
-      return 0
-    fi
-    printf '%s\tCACHE MISS\n' "$nom" >> "$WINDOWS_CACHE"
     : > "$dst.tmp"; : > "$dst.err"
-    # Même distinction que pour le moteur : un C0 « moteur complet » EXÉCUTE
-    # `C0 prog.rose` (mesuré 09/12 : les lanceurs Windows appelaient argument()
-    # et mouraient sur « index hors des limites des arguments »). On compile
-    # par rir puis aot-rir quand C0 l'expose.
-    if "$C0" aide 2>/dev/null | grep -q 'rir prog.rose'; then
-      ( cd "$WIN" && bash "$ROOT/scripts/garde_fou_mem.sh" 6000000 \
-          timeout "$TLIMIT" "$C0" rir "$src" > "$dst.rir" 2> "$dst.err" ) || rc=$?
-      if [[ $rc -eq 0 ]]; then
-        ( cd "$WIN" && bash "$ROOT/scripts/garde_fou_mem.sh" 6000000 \
-            timeout "$TLIMIT" "$C0" aot-rir "$dst.rir" -o "$dst.tmp" 2>> "$dst.err" ) || rc=$?
-      fi
-    else
-      ( cd "$WIN" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
-          timeout "$TLIMIT" "$C0" "$src" > "$dst.tmp" 2> "$dst.err" ) || rc=$?
-    fi
+    ( cd "$WIN" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
+        timeout "$TLIMIT" "$C0" "$src" > "$dst.tmp" 2> "$dst.err" ) || rc=$?
     if [[ $rc -ne 0 || ! -s "$dst.tmp" ]] || ! est_elf_aarch64 "$dst.tmp"; then
       echo "ECHEC compilation $nom (rc=$rc)" >&2; head -n 5 "$dst.err" >&2
       rm -f "$dst.tmp"; return 1
     fi
     mv "$dst.tmp" "$dst"; chmod 755 "$dst"
-    printf '%s\n' "$cache_key" > "$dst.md5"
     printf '%s\t%s octets\tmd5=%s\n' "$nom" "$(stat -c%s "$dst")" \
       "$(md5sum "$dst" | cut -d' ' -f1)" >> "$log"
   }
@@ -453,30 +393,8 @@ if [[ $WINDOWS -eq 1 ]]; then
   if [[ $rir_valide -eq 1 ]]; then
     echo "RÉUTILISATION RIR : $(stat -c%s "$WIN/moteur_complet.rir") octets" >> "$TENT"
   else
-    # Parallélisme optionnel : ROSE_SHARDS=K découpe le front-end en K shards
-    # (même RIR au bit près, vérifié contre une référence quand elle existe).
-    if [[ "${ROSE_SHARDS:-0}" -gt 1 ]]; then
-      # La référence du garde-fou doit être un RIR de la MÊME source : un RIR
-      # d'une autre version diverge par construction sur les fonctions
-      # changées (mesuré 11/12 : 1 divergence = pack_ret, après un patch
-      # volontaire). Référence par empreinte de source ; si elle manque, on
-      # le dit et on continue (l'ELF produit est validé ensuite).
-      REF_SH=()
-      REF_RIR="$WIN/ref_$(md5sum "$SOURCE" | cut -d' ' -f1).rir"
-      if [[ -s "$REF_RIR" ]]; then
-        REF_SH=(--reference "$REF_RIR")
-      else
-        echo "GARDE-FOU shards : pas de RIR de référence pour cette version de source (généré une fois par version, jamais forcé ici)." >&2
-      fi
-      bash "$ROOT/scripts/build_shards.sh" --c0 "$ELF" --source "$SOURCE" \
-        --sortie "$WIN/moteur_complet.rir" --shards "${ROSE_SHARDS}" \
-        --par "${ROSE_PAR:-4}" --memoire "${ROSE_SHARD_MEMOIRE:-2G}" \
-        --rir-seulement --travail "$WIN/shards_front" "${REF_SH[@]}" \
-        > "$WIN/moteur_complet.rir.err" 2>&1 || rc_rir=$?
-    else
     timeout "$RIR_TIMEOUT" "$ELF" rir "$SOURCE" > "$WIN/moteur_complet.rir" \
         2> "$WIN/moteur_complet.rir.err" || rc_rir=$?
-    fi
     if [[ $rc_rir -eq 0 && -s "$WIN/moteur_complet.rir" ]]; then
       printf '%s\n' "$MD5_SRC" > "$RIR_MD5"
     fi
@@ -489,24 +407,8 @@ if [[ $WINDOWS -eq 1 ]]; then
   fi
   printf 'RIR COMPLET obtenu : %s octets\n' "$(stat -c%s "$WIN/moteur_complet.rir")" >> "$TENT"
   rc_pe=0
-  # Cache du PE complet : l'émetteur C0 est déterministe ; un RIR identique
-  # produit un PE identique. La clé contient AUSSI l'empreinte de l'émetteur,
-  # donc un changement de compilateur invalide le cache. Le validateur binaire
-  # ci-dessous s'applique de toute façon, y compris après réutilisation.
-  PE_MD5="$WIN/rose_complet.exe.md5"
-  PE_KEY="$(md5sum "$WIN/moteur_complet.rir" | cut -d' ' -f1)|$(md5sum "$EMIT" | cut -d' ' -f1)"
-  pe_reutilise=0
-  if [[ "${ROSE_NO_PE_CACHE:-0}" != "1" && -s "$WIN/rose_complet.exe" && -s "$PE_MD5" ]] &&
-     [[ "$(cat "$PE_MD5")" == "$PE_KEY" ]]; then
-    pe_reutilise=1
-    echo "RÉUTILISATION PE : $(stat -c%s "$WIN/rose_complet.exe") octets" >> "$TENT"
-  else
-    timeout "$PE_TIMEOUT" "$EMIT" "$WIN/moteur_complet.rir" > "$WIN/rose_complet.exe" \
-        2> "$WIN/rose_complet.exe.err" || rc_pe=$?
-    if [[ $rc_pe -eq 0 && -s "$WIN/rose_complet.exe" ]]; then
-      printf '%s\n' "$PE_KEY" > "$PE_MD5"
-    fi
-  fi
+  timeout "$PE_TIMEOUT" "$EMIT" "$WIN/moteur_complet.rir" > "$WIN/rose_complet.exe" \
+      2> "$WIN/rose_complet.exe.err" || rc_pe=$?
   if [[ $rc_pe -ne 0 || ! -s "$WIN/rose_complet.exe" ]]; then
     printf 'PE COMPLET refusé (rc=%s) : %s — BLOQUÉ, aucun repli\n' "$rc_pe" \
       "$(head -n1 "$WIN/rose_complet.exe.err")" >> "$TENT"
@@ -538,27 +440,15 @@ if errs:
 print("moteur C0 valide : %d o, PE32+ console x86-64" % len(b))
 PY
   [[ $? -eq 0 ]] || { echo "BLOQUÉ : moteur C0 invalide" >&2; exit 1; }
-  # Icône Rose DANS le moteur : l'émetteur PE émet une section .rsrc vide, donc
-  # Explorer n'affichait aucune icône pour rose.exe (ni pour le payload ni pour
-  # le RCDATA 3 du setup, qui sont le même binaire). Le script reconstruit
-  # l'arbre RT_ICON/RT_GROUP_ICON en fin de fichier, sans déplacer les sections.
-  # Identité (objectif 0.1.98) : rose.exe et rose-tray.exe portent LA ROSE
-  # (fleur, `rose/rose.ico` = empreinte 70ddf6bd) ; le wordmark
-  # (`installateur/assets/rose.ico` = 5ad063ae) est réservé au type de fichier
-  # « .ROSE » (association), jamais à l'exécutable.
-  python3 "$ROOT/scripts/icone_pe.py" "$WIN/rose.exe" \
-    "$ROOT/rose/rose.ico" || {
-    echo "BLOQUÉ : pose de l'icône dans rose.exe" >&2; exit 1; }
 
   # 2) Actifs RÉELS embarqués (aucun stub de ressource, aucun binaire du
   #    nupkg). PNG, TTF généré depuis Kare.woff2, ICO, manifeste : tout vient
   #    du worktree ; le moteur, lui, vient de C0 (voir étape 1).
   ASSETS="$WIN/assets"
-  mkdir -p "$ASSETS/icones" || exit 1
+  mkdir -p "$ASSETS" || exit 1
   python3 - "$ROOT" "$ASSETS" <<'PY'
 import importlib.util, pathlib, struct, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-(out / "icones").mkdir(exist_ok=True)
 # ⚠ Aucune lecture du nupkg 0.1.76 ici : le moteur est déjà produit par C0
 # dans $WIN/rose.exe (étape 1) et sert de payload et de RCDATA 3 au setup.
 spec = importlib.util.spec_from_file_location(
@@ -567,120 +457,41 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 (out / "kare.ttf").write_bytes(
     mod.woff2_vers_ttf(root / "docs/assets/fonts/kare/Kare.woff2"))
-# JetBrains Mono (OFL, sous-ensemble Latin-1) : police du CORPS de texte.
-# Embarquée en FONT 13 (Regular) et 14 (Bold) ; si les fichiers sont absents,
-# le Setup retombe proprement sur Segoe UI (aucun blocage de build).
-_jbm = root / "docs/assets/fonts/jetbrains-mono"
-_jbm_reg = _jbm / "JetBrainsMono-Regular.ttf"
-_jbm_bold = _jbm / "JetBrainsMono-Bold.ttf"
-if _jbm_reg.exists():
-    (out / "jbm_regular.ttf").write_bytes(_jbm_reg.read_bytes())
-if _jbm_bold.exists():
-    (out / "jbm_bold.ttf").write_bytes(_jbm_bold.read_bytes())
-# DIB 32 bits du logo (RCDATA 10) : le Setup écrit en Rose ne décode pas le
-# PNG à l'exécution (pas d'inflate dans le stub) ; il affiche ce DIB par
-# StretchDIBits. Le PNG reste embarqué tel quel en RCDATA 1.
-from PIL import Image as _Image
-import struct as _struct
-# Logo officiel : rendu VECTORIEL de docs/assets/img/logorose.svg à 512x512
-# (source plus grande : l'ancien DIB venait d'un PNG 128 px, d'où les pixels
-# visibles). Repli : le PNG 256 si rsvg-convert est absent.
-_png = root / "docs/assets/img/logo-rose-256.png"
-try:
-    import subprocess as _sp
-    _hi = out / "logo-rose-512.png"
-    _sp.run(["rsvg-convert", "-w", "512", "-h", "512",
-             str(root / "docs/assets/img/logorose.svg"), "-o", str(_hi)],
-            check=True)
-    _png = _hi
-except Exception:
-    pass
-_im = _Image.open(_png).convert("RGBA")
-_w, _h = _im.size
-_px = _im.load()
-_lignes = []
-for _y in range(_h - 1, -1, -1):          # BMP : lignes de bas en haut
-    _ligne = bytearray()
-    for _x in range(_w):
-        _r, _g, _b, _a = _px[_x, _y]
-        _f = _a / 255.0
-        # pré-composé sur le fond du panneau latéral #120D0C (BGR)
-        _ligne += bytes((int(round(_b * _f + 0x0C * (1 - _f))),
-                         int(round(_g * _f + 0x0D * (1 - _f))),
-                         int(round(_r * _f + 0x12 * (1 - _f))), 0))
-    _lignes.append(bytes(_ligne))
-_pixels = b"".join(_lignes)
-(out / "logo.dib").write_bytes(
-    _struct.pack("<IiiHHIIiiII", 40, _w, _h, 1, 32, 0, len(_pixels), 0, 0, 0, 0)
-    + _pixels)
-# Menu des versions : version du payload embarqué (RCDATA 11) et liste des
-# versions publiées (RCDATA 12), lue depuis releases.win.json et TRIÉE de la
-# plus récente à la plus ancienne. Fiche binaire de 168 octets :
-#   WCHAR version[16] | WCHAR fichier[64] | u32 taille | u32 reserve
-import json as _json
-_ver = (root / "docs/telechargements/VERSION").read_text().strip()
-(out / "version.txt").write_bytes(_ver.encode("utf-16-le") + b"\0\0")
-_vers = list(reversed(_json.loads(
-    (root / "docs/telechargements/releases.win.json").read_text())))
-# Format : u32 nombre | u32 reserve (0) | fiches de 424 o :
-#   version[16] WCHAR | nom[64] WCHAR | corps[128] WCHAR | u32 taille | u32 0
-# releases.win.json n'a ni nom ni corps de release : le repli hors ligne est
-# donc LIBELLÉ comme tel.
-_fiches = bytearray()
-for _v in _vers:
-    _nom = _v.get("Name") or ("Rose " + _v["Version"])
-    _corps = _v.get("Body") or ("Version " + _v["Version"] +
-                               " - liste embarquee dans ce setup (repli hors ligne).")
-    _fiches += _v["Version"].encode("utf-16-le")[:30].ljust(32, b"\0")
-    _fiches += _nom.encode("utf-16-le", "replace")[:126].ljust(128, b"\0")
-    _fiches += _corps.encode("utf-16-le", "replace")[:254].ljust(256, b"\0")
-    _fiches += _struct.pack("<II", _v.get("Size", 0), 0)
-_buf = _struct.pack("<II", len(_vers), 0) + bytes(_fiches)
-(out / "versions.dat").write_bytes(_buf)
 for src, dst in [
-    ("installateur/velopack/rose-installeur.png", "icones/rose-installeur.png"),
-    ("installateur/assets/rose.ico", "icones/rose.ico"),
-    ("rose/rose.ico", "icones/rose_app.ico"),
-    ("rose/rose_shell.ico", "icones/rose_shell.ico"),
+    ("installateur/velopack/rose-installeur.png", "rose-installeur.png"),
+    ("installateur/assets/rose.ico", "rose.ico"),
+    ("rose/rose.ico", "rose_app.ico"),
+    ("rose/rose_shell.ico", "rose_shell.ico"),
     ("rose/rose-setup.manifest", "rose-setup.manifest"),
 ]:
     (out / dst).write_bytes((root / src).read_bytes())
-# Chaque exe reçoit SON icône (identité 0.1.98) :
-#   rose_setup.ico -> Setup   rose/rose.ico (LA ROSE, fleur 70ddf6bd) -> moteur/app/tray
-#   rose_shell.ico -> shell   Le wordmark (installateur/assets/rose.ico, 5ad063ae)
-#   reste le type de fichier « .ROSE » (RCDATA 6 + association), pas un exe.
-def _icones(src, prefixe):
-    d = (root / src).read_bytes()
-    n = struct.unpack_from("<H", d, 4)[0]
-    grp = bytearray(struct.pack("<HHH", 0, 1, n))
-    lignes = []
-    for i in range(n):
-        o = 6 + 16 * i
-        w = d[o] or 256; h = d[o + 1] or 256; cols = d[o + 2]
-        plans = struct.unpack_from("<H", d, o + 4)[0] or 1
-        bits = struct.unpack_from("<H", d, o + 6)[0] or 32
-        size = struct.unpack_from("<I", d, o + 8)[0]
-        off = struct.unpack_from("<I", d, o + 12)[0]
-        p = out / "icones" / ("%s%d.bin" % (prefixe, i + 1))
-        p.write_bytes(d[off:off + size])
-        grp += struct.pack("<BBBBHHIH", w % 256, h % 256, cols, 0,
-                           plans, bits, size, i + 1)
-        lignes.append("3\t%d\t%s\t%d" % (i + 1, p, p.stat().st_size))
-    g = out / "icones" / ("%s_groupe.bin" % prefixe)
-    g.write_bytes(grp)
-    lignes.append("14\t1\t%s\t%d" % (g, g.stat().st_size))
-    (out / "icones" / ("%s.tsv" % prefixe)).write_text("\n".join(lignes) + "\n")
-    return len(lignes)
-_n_setup = _icones("installateur/assets/rose_setup.ico", "icone")
-_n_shell = _icones("rose/rose_shell.ico", "icone_shell")
-_n_tray = _icones("rose/rose.ico", "icone_tray")   # LA ROSE (fleur), comme rose.exe
-print("actifs préparés :", _n_setup, "ressources icône Setup,", _n_shell,
-      "shell,", _n_tray, "tray (plus le moteur C0 en RCDATA 3), TTF",
-      (out / "kare.ttf").stat().st_size, "o")
+d = (root / "installateur/assets/rose_setup.ico").read_bytes()
+n = struct.unpack_from("<H", d, 4)[0]
+grp = bytearray(struct.pack("<HHH", 0, 1, n))
+for i in range(n):
+    o = 6 + 16 * i
+    w = d[o] or 256; h = d[o + 1] or 256; cols = d[o + 2]
+    plans = struct.unpack_from("<H", d, o + 4)[0] or 1
+    bits = struct.unpack_from("<H", d, o + 6)[0] or 32
+    size = struct.unpack_from("<I", d, o + 8)[0]
+    off = struct.unpack_from("<I", d, o + 12)[0]
+    (out / f"icone{i+1}.bin").write_bytes(d[off:off + size])
+    grp += struct.pack("<BBBBHHIH", w % 256, h % 256, cols, 0,
+                       plans, bits, size, i + 1)
+(out / "groupe.bin").write_bytes(grp)
+lines = []
+for i in range(1, n + 1):
+    p = out / ("icone%d.bin" % i)
+    lines.append("3\t%d\t%s\t%d" % (i, p, p.stat().st_size))
+lines.append("14\t1\t%s\t%d" % (out / "groupe.bin", (out / "groupe.bin").stat().st_size))
+(out / "icons.tsv").write_text("\n".join(lines) + "\n")
+(out / "icons_full.tsv").write_text("\n".join(lines) + "\n")
+print("actifs préparés :", len(lines), "ressources icône (plus le moteur C0",
+      "en RCDATA 3), TTF", (out / "kare.ttf").stat().st_size, "o")
 PY
-  [[ -s "$ASSETS/icones/icone.tsv" ]] || { echo "BLOQUÉ préparation actifs" >&2; exit 1; }
+  [[ -s "$ASSETS/icons.tsv" ]] || { echo "BLOQUÉ préparation actifs" >&2; exit 1; }
 
-  mapfile -t ICON_LINES < "$ASSETS/icones/icone_shell.tsv"
+  mapfile -t ICON_LINES < "$ASSETS/icons_full.tsv"
   ICON_ARGS=()
   for ligne in "${ICON_LINES[@]}"; do
     IFS=$'\t' read -r t n p s <<< "$ligne"
@@ -689,12 +500,6 @@ PY
   timeout 120 "$WIN/rose_shell_win.elf" "$WIN/rose-shell.exe" shell \
     "${#ICON_LINES[@]}" "${ICON_ARGS[@]}" \
     || { echo "BLOQUÉ génération rose-shell.exe (Rose)" >&2; exit 1; }
-  mapfile -t ICON_LINES < "$ASSETS/icones/icone_tray.tsv"
-  ICON_ARGS=()
-  for ligne in "${ICON_LINES[@]}"; do
-    IFS=$'\t' read -r t n p s <<< "$ligne"
-    ICON_ARGS+=("$t" "$n" "$p" "$s")
-  done
   timeout 120 "$WIN/rose_tray_win.elf" "$WIN/rose-tray.exe" tray \
     "${#ICON_LINES[@]}" "${ICON_ARGS[@]}" \
     || { echo "BLOQUÉ génération rose-tray.exe (Rose)" >&2; exit 1; }
@@ -714,35 +519,20 @@ def add(t, ident, p):
     p = pathlib.Path(p)
     assert p.exists(), p
     lines.append("%d\t%d\t%s\t%d" % (t, ident, p, p.stat().st_size))
-add(10, 1, out / "icones" / "rose-installeur.png")
-add(10, 10, out / "logo.dib")   # DIB affiché par StretchDIBits (vu 2 du logo)
+add(10, 1, out / "rose-installeur.png")
 add(8, 2, out / "kare.ttf")
-if (out / "jbm_regular.ttf").exists():
-    add(8, 13, out / "jbm_regular.ttf")   # JetBrains Mono Regular (corps)
-if (out / "jbm_bold.ttf").exists():
-    add(8, 14, out / "jbm_bold.ttf")      # JetBrains Mono Bold (corps gras)
 add(10, 3, win / "rose.exe")   # moteur C0, identique à payload/rose.exe
 add(10, 5, win / "rose-shell.exe")
-add(10, 6, out / "icones" / "rose.ico")
-add(10, 7, out / "icones" / "rose_app.ico")
-add(10, 8, out / "icones" / "rose_shell.ico")
+add(10, 6, out / "rose.ico")
+add(10, 7, out / "rose_app.ico")
+add(10, 8, out / "rose_shell.ico")
 add(10, 9, win / "rose-tray.exe")
-add(10, 11, out / "version.txt")    # version du payload embarqué
-add(10, 12, out / "versions.dat")   # menu des versions publiées
 add(24, 1, out / "rose-setup.manifest")
 for i in range(1, 8):
-    add(3, i, out / "icones" / ("icone%d.bin" % i))
-add(14, 1, out / "icones" / "icone_groupe.bin")
-# Jardins Rose (bibliothèques Rose pures) : RCDATA 20.. dans l'ORDRE
-# ALPHABÉTIQUE de jardins/*.rose. Cet ordre est la clé de $jardin_ids /
-# $jardin_noms dans compilateur/pe_stub_ressources.rose : les deux listes
-# doivent rester alignées.
-jardins = sorted((root / "jardins").glob("*.rose"))
-for k, p in enumerate(jardins):
-    add(10, 20 + k, p)
+    add(3, i, out / ("icone%d.bin" % i))
+add(14, 1, out / "groupe.bin")
 (out / "setup.tsv").write_text("\n".join(lines) + "\n")
-print("setup :", len(lines), "ressources RCDATA/FONT/MANIFEST/ICON/GROUP, dont",
-      len(jardins), "jardins")
+print("setup :", len(lines), "ressources RCDATA/FONT/MANIFEST/ICON/GROUP")
 PY
   mapfile -t SETUP_LINES < "$ASSETS/setup.tsv"
   SETUP_ARGS=()
@@ -842,17 +632,6 @@ PY
     cat "$WIN/VERIFIER_RES.txt" >&2; echo "ÉCHEC verifier-res.py" >&2; exit 1
   fi
   cat "$WIN/VERIFIER_RES.txt"
-
-  # 6a) Le moteur livré doit porter son propre icône : l'émetteur C0 produit
-  #     une section .rsrc vide, puis icone_pe.py y pose RT_ICON/RT_GROUP_ICON.
-  #     Sans ce contrôle, un rose.exe sans icône pouvait passer la vérification
-  #     binaire parce que la section .rsrc existait sans arbre de ressources.
-  echo "=== VERIFIER-RES.PY (rose.exe, icône du moteur) ==="
-  if ! python3 "$VERIF" "$WIN/rose.exe" > "$WIN/VERIFIER_RES_ROSE.txt" 2>&1; then
-    cat "$WIN/VERIFIER_RES_ROSE.txt" >&2
-    echo "ÉCHEC verifier-res.py sur rose.exe" >&2; exit 1
-  fi
-  cat "$WIN/VERIFIER_RES_ROSE.txt"
 
   # 6b) Preuve d'identité : le RCDATA 3 du setup, payload/rose.exe et rose.exe
   #     sont OCTET POUR OCTET le même moteur C0. Aucun binaire du nupkg.

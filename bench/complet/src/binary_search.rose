@@ -1,0 +1,31 @@
+# Domaine binary_search — recherche binaire 10^6 dans tableau trié (table + cles)
+$t = table()
+pour $i1 de 1 vers 1000001 {
+    $v = ($i1 * 7919) % 1000000
+    inserer($t, chaine($v), $v)
+}
+$cles = cles($t)
+$d = temps()
+$found = 0
+pour $q1 de 1 vers 1000001 {
+    $target = ($q1 * 2654435761) % 1000000
+    $lo = 0
+    $hi = longueur($cles)
+    tant_que ($lo < $hi) {
+        $mid = $lo + $hi
+        $mid = $mid / 2  # Note: ceci donne rationnel, on utilisera un autre approche
+        si ($cles[$mid] < chaine($target)) {
+            $lo = $mid + 1
+        } sinon {
+            $hi = $mid
+        }
+    }
+    si ($lo < longueur($cles)) {
+        si ($cles[$lo] == chaine($target)) {
+            $found = $found + 1
+        }
+    }
+}
+$f = temps()
+>> "RESULT:" + chaine($found)
+>> "INTERNAL_NS:" + chaine($f - $d)

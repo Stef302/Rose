@@ -1,0 +1,16 @@
+#!/bin/sh -e
+
+wineserver32=/usr/lib/wine/wineserver32
+wineserver64=/usr/lib/wine/wineserver64
+
+if test -x "$wineserver64"; then
+    wineserver=$wineserver64
+elif test -x "$wineserver32"; then
+    wineserver=$wineserver32
+else
+    echo "error: unable to find wineserver executable." >&2
+    echo "wine32 and/or wine64 must be installed." >&2
+    exit 1
+fi
+
+exec $wineserver -p0 "$@"

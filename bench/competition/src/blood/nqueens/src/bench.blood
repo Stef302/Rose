@@ -1,0 +1,50 @@
+namespace cmp_nqueens
+
+pub fn reine(r: i64, nn: i64, mut cc: Vec<i64>, mut dd1: Vec<i64>, mut dd2: Vec<i64>) -> i64 {
+    if r >= nn { return 1 }
+    let t: i64 = 0
+    let nnu: u64 = nn.to_u64()
+    let ru: u64 = r.to_u64()
+    for cl in 0..nnu {
+        let i1 = ru + cl
+        let i2 = (r - cl.to_i64() + nn).to_u64()
+        if cc[cl] == 0 && dd1[i1] == 0 && dd2[i2] == 0 {
+            cc[cl] = 1
+            dd1[i1] = 1
+            dd2[i2] = 1
+            t = t + reine(r + 1, nn, mut cc, mut dd1, mut dd2)
+            cc[cl] = 0
+            dd1[i1] = 0
+            dd2[i2] = 0
+        }
+    }
+    t
+}
+
+pub fn bench() -> i64 {
+    let n: i64 = 12
+    let c: Vec<i64> = Vec.new()
+    let d1: Vec<i64> = Vec.new()
+    let d2: Vec<i64> = Vec.new()
+    for _k in 0..n {
+        c.push(0)
+    }
+    for _k in 0..2 * n {
+        d1.push(0)
+        d2.push(0)
+    }
+    reine(0, n, mut c, mut d1, mut d2)
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let t0 = std.time.Timer.start()
+    let r = bench()
+    let ns = std.time.Timer.elapsed_ns(t0)
+    let out: str = ""
+    out.push("RESULT:")
+    std.text.push_i64(mut out, r)
+    out.push("\nINTERNAL_NS:")
+    std.text.push_i64(mut out, ns.to_i64())
+    out.push("\n")
+    std.sys.Stdio.write_out(std.bytes.of_str(out))?
+}

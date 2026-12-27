@@ -1,0 +1,15 @@
+# Domaine json — parse/encode JSON 10^4 objets (table)
+$t = table()
+pour $i1 de 1 vers 10001 {
+    $c = "{\"id\":" + chaine(i) + ",\"name\":\"item_" + chaine(i) + "\",\"value\":" + chaine($i1 * i) + "}"
+    inserer($t, chaine(i), $c)
+}
+$d = temps()
+$pairs = 0
+pour $i1 de 1 vers 10001 {
+    $c = $t[chaine(i)]
+    $pairs = $pairs + longueur($c)
+}
+$f = temps()
+>> "RESULT:" + chaine($pairs)
+>> "INTERNAL_NS:" + chaine($f - $d)

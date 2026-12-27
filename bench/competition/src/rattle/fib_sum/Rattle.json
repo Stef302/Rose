@@ -1,0 +1,12 @@
+{
+  "name": "cmp_fib_sum",
+  "version": "0.1.0",
+  "crates": {
+    "cmp_fib_sum": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

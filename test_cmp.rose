@@ -1,0 +1,11 @@
+# Test de comparaison de chaînes avec valeurs non initialisées
+# Ce test vérifie que la comparaison == ne crash pas même avec des valeurs non initialisées
+
+$a = ecrire_texte("bonjour\n", "-")
+$b = ecrire_texte("bonjour\n", "-")
+
+si ($a == $b) {
+  ecrire_texte("egaux\n", "-")
+} sinon {
+  ecrire_texte("differents\n", "-")
+}

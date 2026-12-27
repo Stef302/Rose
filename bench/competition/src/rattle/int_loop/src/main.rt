@@ -1,0 +1,17 @@
+fn bench() -> i64 {
+    let mut s: i64 = 0;
+    for i in 1..=10000000i64 {
+        s = (s + i * i) % 1000000007;
+    }
+    s
+}
+
+use std::time::Instant;
+
+fn main() {
+    let t0 = Instant::now();
+    let r = bench();
+    let ns = t0.elapsed().as_nanos();
+    println!("RESULT:{}", r);
+    println!("INTERNAL_NS:{}", ns);
+}

@@ -1,0 +1,36 @@
+# Domaine matmul — produit matriciel 200x200
+$N = 200
+$A = table()
+$B = table()
+pour $i de 1 vers $N + 1 {
+    $p = table()
+    $q = table()
+    pour $j de 1 vers $N + 1 {
+        inserer($p, chaine($j), ($i * $N + $j) % 100)
+        inserer($q, chaine($j), (($i * $N + $j) * 7) % 100)
+    }
+    inserer($A, chaine($i), $p)
+    inserer($B, chaine($i), $q)
+}
+$d = temps()
+$C = table()
+pour $i2 de 1 vers $N + 1 {
+    $r = table()
+    pour $j2 de 1 vers $N + 1 {
+        $s = 0
+        pour $k2 de 1 vers $N + 1 {
+            $s = $s + $A[chaine($i2)][chaine($k2)] * $B[chaine($k2)][chaine($j2)]
+        }
+        inserer($r, chaine($j2), $s)
+    }
+    inserer($C, chaine($i2), $r)
+}
+$f = temps()
+$s = 0
+pour $i3 de 1 vers $N + 1 {
+    pour $j3 de 1 vers $N + 1 {
+        $s = $s + $C[chaine($i3)][chaine($j3)]
+    }
+}
+>> "RESULT:" + chaine($s)
+>> "INTERNAL_NS:" + chaine($f - $d)

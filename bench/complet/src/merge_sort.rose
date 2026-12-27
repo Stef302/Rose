@@ -1,0 +1,33 @@
+# Domaine merge_sort — fusion de 2 tableaux 10^5 (table + cles)
+$t = table()
+pour $i1 de 1 vers 100001 {
+    $v = ($i1 * 7919) % 100000
+    inserer($t, chaine($v), $v)
+}
+$u = table()
+pour $i2 de 1 vers 100001 {
+    $v = ($i2 * 104729) % 100000
+    inserer($u, chaine($v), $v)
+}
+$d = temps()
+# Fusion : on collecte les clés des deux tables dans une liste
+$l = [0]
+pour $k1 de 1 vers longueur(cles($t)) + 1 {
+    $cle = cles($t)[$k1 - 1]
+    joindre($l, $cle)
+}
+pour $k2 de 1 vers longueur(cles($u)) + 1 {
+    $cle = cles($u)[$k2 - 1]
+    joindre($l, $cle)
+}
+$c = table()
+pour $k3 de 1 vers longueur($l) + 1 {
+    inserer($c, chaine($l[$k3 - 1]), 1)
+}
+$f = temps()
+$s = 0
+pour $k4 de 1 vers longueur($c) + 1 {
+    $s = $s + longueur($c[$k4 - 1])
+}
+>> "RESULT:" + chaine($s)
+>> "INTERNAL_NS:" + chaine($f - $d)

@@ -1,0 +1,167 @@
+# tests_mini.rose — mini-programme Rose : boucle, fonction liée (bl/bx),
+# mémoire étiquetée (adr + ldrb/strb), texte décimal et affichage.
+#
+# Se concatène après arm_thumb.rose et elf_nwa.rose :
+#   cat arm_thumb.rose elf_nwa.rose tests_mini.rose > prog_mini.rose
+#
+# Deux variantes du MÊME corps partagé :
+#   - "eadk" : appelle draw_string par la table trampoline de l'EADK
+#              (référence _userland_trampoline_address, relogée), puis
+#              svc #0x14 (affichage) et boucle ;
+#   - "hote" : même appel trampoline (stub de test sous qemu), puis sortie
+#              Linux avec le code calculé (55), ce qui permet de prouver le
+#              résultat par le code de sortie.
+#
+# main(tampon 12 o sur la pile) :
+#   somme = 1+2+...+10        (fonction liée, boucle, beq/b)
+#   "somme = " + décimal      (copie étiquetée, division par soustractions)
+#   draw_string(tampon, …)    (trampoline EADK, blx)
+#   svc #0x14                (sous qemu : r7 = 20 = getpid, inoffensif)
+
+fn tm_ecrire(chemin: chaine, l: liste<entier>) -> entier {
+  $s = ""
+  $k = 1
+  tant_que ($k < longueur($l)) {
+    $s = $s + octet_brut($l[$k] % 256)
+    $k = $k + 1
+  }
+  ecrire_bytes($chemin, $s)
+  retour longueur($l) - 1
+}
+
+# "somme = " suivi du NUL final.
+fn tm_prefixe() -> liste<entier> {
+  retour [0, 115, 111, 109, 109, 101, 32, 61, 32, 0]
+}
+
+# somme(n) : r0 = n -> r0 = 1+2+...+n. Boucle compteur descendante.
+# 20 octets (le nop final garde la fonction alignée sur 4).
+fn tm_somme() -> liste<entier> {
+  $r = at_push(16, 1)                       # push {r4, lr}
+  $t = at_cat($r, at_movs_imm(1, 0)); $r = $t
+  $p0 = at_pos($r)                          # boucle :
+  $t = at_cat($r, at_cmp_imm(0, 0)); $r = $t
+  $t = at_cat($r, at_beq(4)); $r = $t       # beq fin (corps de 6 o)
+  $t = at_cat($r, at_adds_rrr(1, 1, 0)); $r = $t
+  $t = at_cat($r, at_subs_imm(0, 0, 1)); $r = $t
+  $pb = at_pos($r)
+  $t = at_cat($r, at_b($p0 - ($pb + 4))); $r = $t
+  $t = at_cat($r, at_mov_rr(0, 1)); $r = $t
+  $t = at_cat($r, at_pop(16, 1)); $r = $t
+  $t = at_cat($r, at_nop()); $r = $t
+  retour $r
+}
+
+# ── Corps partagé ─────────────────────────────────────────────────────────
+$c = at_push(240, 1)                       # push {r4-r7, lr}
+$t = at_cat($c, at_sub_sp(12)); $c = $t     # tampon de 12 octets
+$t = at_cat($c, at_movs_imm(0, 10)); $c = $t
+$p_bl = at_pos($c)
+$t = at_cat($c, at_bl(0)); $c = $t          # bl somme (corrigé)
+$t = at_cat($c, at_mov_rr(5, 0)); $c = $t   # r5 = somme
+$t = at_cat($c, at_mov_rr(4, 13)); $c = $t  # r4 = sp (tampon)
+$p_adr = at_pos($c)
+$t = at_cat($c, at_adr(6, 0)); $c = $t      # adr r6, préfixe (corrigé)
+$t = at_cat($c, at_movs_imm(7, 0)); $c = $t
+$p_copie = at_pos($c)                       # copie :
+$t = at_cat($c, at_ldrb_reg(0, 6, 7)); $c = $t
+$t = at_cat($c, at_cmp_imm(0, 0)); $c = $t
+$t = at_cat($c, at_beq(4)); $c = $t        # beq fin_copie (corps de 6 o)
+$t = at_cat($c, at_strb_reg(0, 4, 7)); $c = $t
+$t = at_cat($c, at_adds_imm(7, 7, 1)); $c = $t
+$pb = at_pos($c)
+$t = at_cat($c, at_b($p_copie - ($pb + 4))); $c = $t
+# fin_copie : décimal à partir du tampon + r7 (2 chiffres : 55).
+$t = at_cat($c, at_mov_rr(0, 5)); $c = $t  # r0 = n
+$t = at_cat($c, at_movs_imm(2, 0)); $c = $t # r2 = quotient
+$p_div = at_pos($c)
+$t = at_cat($c, at_cmp_imm(0, 10)); $c = $t
+$t = at_cat($c, at_blt(4)); $c = $t        # blt fin_div (corps de 6 o)
+$t = at_cat($c, at_subs_imm(0, 0, 10)); $c = $t
+$t = at_cat($c, at_adds_imm(2, 2, 1)); $c = $t
+$pb = at_pos($c)
+$t = at_cat($c, at_b($p_div - ($pb + 4))); $c = $t
+# fin_div : r2 = dizaines, r0 = unités.
+$t = at_cat($c, at_adds_imm(2, 2, 48)); $c = $t
+$t = at_cat($c, at_strb_reg(2, 4, 7)); $c = $t
+$t = at_cat($c, at_adds_imm(7, 7, 1)); $c = $t
+$t = at_cat($c, at_adds_imm(0, 0, 48)); $c = $t
+$t = at_cat($c, at_strb_reg(0, 4, 7)); $c = $t
+$t = at_cat($c, at_adds_imm(7, 7, 1)); $c = $t
+$t = at_cat($c, at_movs_imm(3, 0)); $c = $t
+$t = at_cat($c, at_strb_reg(3, 4, 7)); $c = $t   # NUL final
+# draw_string(tampon, (0,0), faux, noir, blanc) : 5e argument sur la pile.
+$t = at_cat($c, at_movw(7, 65535)); $c = $t
+$t = at_cat($c, at_sub_sp(8)); $c = $t
+$t = at_cat($c, at_str_sp(7, 0)); $c = $t
+$p_lit = at_pos($c)
+$t = at_cat($c, at_ldr_pc(6, 0)); $c = $t   # r6 = adresse de la TABLE trampoline (relogée)
+$t = at_cat($c, at_ldr_imm(6, 6, 0)); $c = $t  # r6 = pointeur de fonction table[0] (eadk : return (*trampoline)(...))
+$t = at_cat($c, at_movs_imm(7, 1)); $c = $t
+$t = at_cat($c, at_orrs(6, 7)); $c = $t     # bit Thumb
+$t = at_cat($c, at_mov_rr(0, 4)); $c = $t
+$t = at_cat($c, at_movs_imm(1, 0)); $c = $t
+$t = at_cat($c, at_movs_imm(2, 0)); $c = $t
+$t = at_cat($c, at_movs_imm(3, 0)); $c = $t
+$t = at_cat($c, at_blx(6)); $c = $t
+$t = at_cat($c, at_add_sp(8)); $c = $t
+# (Le svc #20 « d'affichage » a été retiré : c'est SVC_DISPLAY_PUSH_RECT_UNIFORM
+# sur la vraie machine - il peignait l'écran entier en rouge. Sous qemu il ne
+# faisait rien, d'où le faux sentiment d'innocuité.)
+$partage = $c
+
+# ── Variante EADK : boucle finale ─────────────────────────────────────────
+$ce = at_cat($partage, at_bx(14))
+$t = at_align($ce, 4); $ce = $t
+$t = at_cat($ce, at_mot32(0)); $ce = $t
+$lit_e = at_pos($ce) - 4
+$t = at_align($ce, 4); $ce = $t
+$somme_e = at_pos($ce)
+$t = at_cat($ce, tm_somme()); $ce = $t
+$t = at_align($ce, 4); $ce = $t
+$pref_e = at_pos($ce)
+$t = at_cat($ce, tm_prefixe()); $ce = $t
+$etq = [0]
+$etq = at_etiq($etq, $somme_e)
+$etq = at_etiq($etq, $pref_e)
+$etq = at_etiq($etq, $lit_e)
+$ps = [0]
+joindre($ps, at_patch(2, 1, $p_bl, 0))
+joindre($ps, at_patch(3, 2, $p_adr, 6))
+joindre($ps, at_patch(4, 3, $p_lit, 6))
+$t = at_patchs($ce, $etq, $ps); $ce = $t
+>> "eadk : " + at_hex($ce)
+>> "ecrit: " + chaine(tm_ecrire("/tmp/opencode/icon/Rose-Mini.bin", $ce))
+$rel = [95, 117, 115, 101, 114, 108, 97, 110, 100, 95, 116, 114, 97, 109, 112, 111, 108, 105, 110, 101, 95, 97, 100, 100, 114, 101, 115, 115]
+$n = at_elf_nwa_rel("/tmp/opencode/icon/Rose-Mini.nwa", $ce, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $lit_e, $rel)
+>> "nwa  : " + chaine($n) + " octets"
+
+# ── Variante hôte (qemu) : sortie avec le code calculé ────────────────────
+$ch = at_cat($partage, at_movs_imm(7, 1))
+$t = at_cat($ch, at_mov_rr(0, 5)); $ch = $t
+$t = at_cat($ch, at_svc(0)); $ch = $t
+$t = at_align($ch, 4); $ch = $t
+$t = at_cat($ch, at_mot32(0)); $ch = $t
+$lit_h = at_pos($ch) - 4
+$t = at_align($ch, 4); $ch = $t
+$somme_h = at_pos($ch)
+$t = at_cat($ch, tm_somme()); $ch = $t
+$t = at_align($ch, 4); $ch = $t
+$pref_h = at_pos($ch)
+$t = at_cat($ch, tm_prefixe()); $ch = $t
+$etq = [0]
+$etq = at_etiq($etq, $somme_h)
+$etq = at_etiq($etq, $pref_h)
+$etq = at_etiq($etq, $lit_h)
+$ps = [0]
+joindre($ps, at_patch(2, 1, $p_bl, 0))
+joindre($ps, at_patch(3, 2, $p_adr, 6))
+joindre($ps, at_patch(4, 3, $p_lit, 6))
+$t = at_patchs($ch, $etq, $ps); $ch = $t
+>> "hote : " + at_hex($ch)
+>> "ecrit: " + chaine(tm_ecrire("/tmp/opencode/arm2/mini_hote.bin", $ch))
+$n = at_elf_nwa_rel("/tmp/opencode/arm2/mini_hote.nwa", $ch, [77, 105, 110, 105, 32, 82, 111, 115, 101], 0, $lit_h, $rel)
+>> "nwa  : " + chaine($n) + " octets"
+>> "pos  : lit_e=" + chaine($lit_e) + " somme_e=" + chaine($somme_e) + " pref_e=" + chaine($pref_e)
+>> "pos  : lit_h=" + chaine($lit_h) + " somme_h=" + chaine($somme_h) + " pref_h=" + chaine($pref_h)
+>> "pos  : p_bl=" + chaine($p_bl) + " p_adr=" + chaine($p_adr) + " p_lit=" + chaine($p_lit)

@@ -1,0 +1,30 @@
+fn bench() -> i64 {
+    let mut s: i64 = 0;
+    let mut b: Vec<i64> = Vec::new();
+    for i1 in 0..120i64 {
+        for j1 in 0..120i64 {
+            b.push((i1 * j1) % 89);
+        }
+    }
+    for i2 in 0..120i64 {
+        for j2 in 0..120i64 {
+            let mut v: i64 = 0;
+            for k1 in 0..120i64 {
+                let idx = (k1 * 120 + j2) as usize;
+                v += ((i2 + k1) % 97) * b[idx];
+            }
+            s = (s + v) % 1000000007;
+        }
+    }
+    s
+}
+
+use std::time::Instant;
+
+fn main() {
+    let t0 = Instant::now();
+    let r = bench();
+    let ns = t0.elapsed().as_nanos();
+    println!("RESULT:{}", r);
+    println!("INTERNAL_NS:{}", ns);
+}

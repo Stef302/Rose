@@ -1,0 +1,12 @@
+{
+  "name": "cmp_nqueens",
+  "version": "0.1.0",
+  "crates": {
+    "cmp_nqueens": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

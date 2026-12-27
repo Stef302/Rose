@@ -1,0 +1,7 @@
+rir
+fonction $principal
+  retour vide
+  n_slots 0
+  noms
+  ops
+    0000 afficher_abstrait (bin + entier 2 entier 2)

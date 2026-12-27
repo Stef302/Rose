@@ -1,0 +1,12 @@
+{
+  "name": "cmp_tri",
+  "version": "0.1.0",
+  "crates": {
+    "cmp_tri": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

@@ -18,9 +18,12 @@ cd "$RACINE" || exit 1
 ROSE="./rose/rose"
 REPS="${1:-3}"
 WORK="${2:-/tmp/opencode/thorn_lean_compare}"
-LEAN="${LEAN:-/dev/shm/leanhome/bin/lean}"
-if [ ! -x "$LEAN" ]; then
-  LEAN="$(command -v lean 2>/dev/null || true)"
+# Le chemin Lean change entre sessions (/dev/shm vidé, ~/.elan, PATH) : détecter.
+LEAN="${LEAN:-}"
+if [ -z "$LEAN" ]; then
+  for c in "$HOME/.elan/bin/lean" /dev/shm/leanhome/bin/lean "$(command -v lean 2>/dev/null)"; do
+    if [ -n "$c" ] && [ -x "$c" ]; then LEAN="$c"; break; fi
+  done
 fi
 
 mkdir -p "$WORK"

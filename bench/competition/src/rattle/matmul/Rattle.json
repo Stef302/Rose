@@ -1,0 +1,12 @@
+{
+  "name": "cmp_matmul",
+  "version": "0.1.0",
+  "crates": {
+    "cmp_matmul": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

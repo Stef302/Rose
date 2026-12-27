@@ -91,6 +91,96 @@ fn md_E() -> entier { retour 100000 }
 fn md_T() -> entier { retour 16 }
 fn md_G0() -> entier { retour 1000 }
 
+# ── CACHE Q/K/V (ajoute le 30/11/2026, deuxième passe du chantier) ──────────
+# Rose 0.1.93 isole les variables globales par fichier importé : un cac
+# module-global n'est PAS visible depuis les fonctions importées (mesuré).
+# Le cac est donc une LISTE EXPLICITE, passée par référence (joindre mutant
+# la liste de l'appelant). Aucune variable globale, aucun état caché.
+#
+# Layout de la LISTE de cache (une seule liste, passée par référence) :
+#   [1, V, d, H, T,
+#    Wq[d*d], Wk[d*d], Wv[d*d], P[T*d], E[V*d],       (copiés UNE fois)
+#    lignes...]                                       (1 appel = 1 ligne)
+# Une ligne = [jeton, position, k[d], v[d]] (2+2d entiers). La position est
+# stockée avec la ligne : quand la fenêtre glisse, les K/V des positions
+# antérieures périment (P change), ce qui est détecté exactement — pas de
+# réutilisation invalide. Seuls les poids dont dépendent les K/V sont
+# surveillance : Wq/Wk/Wv, P et E (comparaison entière, pas de hash).
+# Le contrat md_sortie(m, tokens, n) est INCHANGÉ.
+# ⚠ Rose 0.1.93 : `retour [0]` en fin de fonction décale le parseur de la
+# fonction suivante (mesuré) ; ts_zzeros(0) rend la même liste [0] sans piège.
+fn md_cache_creer(m: liste<entier>) -> liste<entier> {
+  $v = m[0]
+  $d = m[1]
+  $cac = [1, $v, $d, m[2], md_T()]
+  $i = 0
+  tant_que ($i < 3 * $d * $d) { joindre($cac, m[md_off_wq(m)+$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < md_T() * $d) { joindre($cac, m[md_off_p(m)+$i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $v * $d) { joindre($cac, m[md_off_e(m)+$i]) ; $i = $i + 1 }
+  retour $cac
+}
+
+fn md_cache_rows_start(m: liste<entier>) -> entier {
+  retour 5 + 3 * m[1] * m[1] + md_T() * m[1] + m[0] * m[1]
+}
+
+# 1 si les L-1 premières lignes du cache sont réutilisables pour ctx, sinon 0.
+fn md_cache_valide(m: liste<entier>, ctx: liste<entier>, cac: liste<entier>) -> entier {
+  $l = longueur($ctx)
+  $d = m[1]
+  $r = md_cache_rows_start(m)
+  si ($l < 2 ou longueur($cac) < 6 ou cac[0] != 1
+      ou cac[1] != m[0] ou cac[2] != $d ou cac[3] != m[2]) { retour 0 }
+  $pas = 2 + 2 * $d
+  $nb = (longueur($cac) - $r) ÷ $pas
+  si ($nb < $l - 1) { retour 0 }
+  $premier = $nb - ($l - 1)
+  $j = 0
+  tant_que ($j < $l - 1) {
+    $base = $r + ($premier + $j) * $pas
+    si (cac[$base] != ctx[$j] ou cac[$base+1] != $j) { retour 0 }
+    $j = $j + 1
+  }
+  $sur = 5
+  $i = 0
+  tant_que ($i < 3 * $d * $d) {
+    si (cac[$sur+$i] != m[md_off_wq(m)+$i]) { retour 0 }
+    $i = $i + 1
+  }
+  $i = 0
+  tant_que ($i < md_T() * $d) {
+    si (cac[$sur+3*$d*$d+$i] != m[md_off_p(m)+$i]) { retour 0 }
+    $i = $i + 1
+  }
+  # Lignes E des jetons des K/V réutilisés (comparaison entière).
+  $j = 0
+  tant_que ($j < $l - 1) {
+    $tok = ctx[$j]
+    $i = 0
+    tant_que ($i < $d) {
+      si (cac[$sur+3*$d*$d+md_T()*$d+$tok*$d+$i]
+          != m[md_off_e(m)+$tok*$d+$i]) { retour 0 }
+      $i = $i + 1
+    }
+    $j = $j + 1
+  }
+  retour $premier + 1
+}
+
+fn md_cache_ajouter_ligne(tok: entier, pos: entier, tr: liste<entier>, cac: liste<entier>) {
+  $l = $tr[0]
+  $d = $tr[2]
+  $il = $l - 1
+  joindre(cac, tok)
+  joindre(cac, pos)
+  $i = 0
+  tant_que ($i < $d) { joindre(cac, tr[md_to_k($tr) + $il * $d + $i]) ; $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $d) { joindre(cac, tr[md_to_v($tr) + $il * $d + $i]) ; $i = $i + 1 }
+}
+
 # LOSS SCALING sur la branche attention. Mesuré le 30/11/2026 : sans ce facteur,
 # ds≈8 puis dq = ds·k/E < 1 en virgule fixe -> troncature à 0 -> dWq = dWk = dWv
 # EXACTEMENT NULS (diagnostic sur V=16,d=4,H=2, voir LLM_CHAT_MODELE.md).
@@ -342,7 +432,7 @@ fn md_trace_taille(tr: liste<entier>) -> entier { retour md_to_p(tr) + tr[1] }
 
 # ─── 5. Passe avant ────────────────────────────────────────────────────────
 
-fn md_avant(m: liste<entier>, ctx: liste<entier>) -> liste<entier> {
+fn md_avant(m: liste<entier>, ctx: liste<entier>, use_cache: entier, cac: liste<entier>) -> liste<entier> {
   $v = m[0]
   $d = m[1]
   $h = m[2]
@@ -351,33 +441,64 @@ fn md_avant(m: liste<entier>, ctx: liste<entier>) -> liste<entier> {
   $il = $l - 1
   $e = $d * 4
   $tr = [$l, $v, $d, $h, $dh]
+  $s = 0
+  si (use_cache == 1) { $s = md_cache_valide(m, ctx, cac) }
 
-  # x[i][k] = E[tok_i][k] + P[i][k]
-  $i = 0
-  tant_que ($i < $l) {
-    $k = 0
-    tant_que ($k < $d) {
-      joindre($tr, m[md_off_e(m) + ctx[$i] * $d + $k]
-        + m[md_off_p(m) + $i * $d + $k])
-      $k = $k + 1
-    }
-    $i = $i + 1
-  }
-
-  # q, k, v : trois matrices d×d appliquées à chaque x_i.
-  $bloc = 0
-  tant_que ($bloc < 3) {
-    $base = md_off_wq(m)
-    si ($bloc == 1) { $base = md_off_wk(m) }
-    si ($bloc == 2) { $base = md_off_wv(m) }
+  si ($s > 0) {
+    # ── Voie CACHE : construction du trace, blocs x/q/k/v ────────────────
+    # x de toutes les positions : recalculé (peu coûteux, L*d termes).
+    # q : la seule ligne utile est la dernière (les q antérieurs ne servent
+    # qu'à la rétroprop, désactivée ici). k/v antérieurs : copiés du cache.
+    $premier = $s - 1
+    $kv = md_cache_rows_start(m) + $premier * (2 + 2 * $d) + 2
     $i = 0
     tant_que ($i < $l) {
+      $k = 0
+      tant_que ($k < $d) {
+        joindre($tr, m[md_off_e(m) + ctx[$i] * $d + $k]
+          + m[md_off_p(m) + $i * $d + $k])
+        $k = $k + 1
+      }
+      $i = $i + 1
+    }
+    # Bloc q complet : les q antérieurs ne servent pas à l'inférence, on
+    # remplit leur place de zéros explicites pour préserver les offsets du
+    # trace (aucun fallback silencieux).
+    $j = 0
+    tant_que ($j < ($l - 1) * $d) { joindre($tr, 0) ; $j = $j + 1 }
+    $j = 0
+    tant_que ($j < $d) {
+      $acc = 0
+      $k = 0
+      tant_que ($k < $d) {
+        $p = m[md_off_wq(m) + $j * $d + $k] * $tr[md_to_x($tr) + $il * $d + $k]
+        si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+        sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+        $k = $k + 1
+      }
+      joindre($tr, $acc)
+      $j = $j + 1
+    }
+    # Les K/V des L-1 premières positions viennent du cache (jeton ET
+    # position vérifiés) ; la dernière est calculée. Si le cache est périmé,
+    # md_cache_valide a rendu 0 et la voie complète est utilisée.
+    $part = 0
+    tant_que ($part < 2) {
+      $base2 = md_off_wk(m)
+      si ($part == 1) { $base2 = md_off_wv(m) }
+      $i = 0
+      tant_que ($i < $l - 1) {
+        $base = $kv + $i * (2 + 2 * $d) + $part * $d
+        $k = 0
+        tant_que ($k < $d) { joindre($tr, cac[$base + $k]) ; $k = $k + 1 }
+        $i = $i + 1
+      }
       $j = 0
       tant_que ($j < $d) {
         $acc = 0
         $k = 0
         tant_que ($k < $d) {
-          $p = m[$base + $j * $d + $k] * $tr[md_to_x($tr) + $i * $d + $k]
+          $p = m[$base2 + $j * $d + $k] * $tr[md_to_x($tr) + $il * $d + $k]
           si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
           sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
           $k = $k + 1
@@ -385,9 +506,46 @@ fn md_avant(m: liste<entier>, ctx: liste<entier>) -> liste<entier> {
         joindre($tr, $acc)
         $j = $j + 1
       }
+      $part = $part + 1
+    }
+  } sinon {
+    # ── Voie COMPLÈTE (référence, utilisée par l'entraînement) ────────────
+    $i = 0
+    tant_que ($i < $l) {
+      $k = 0
+      tant_que ($k < $d) {
+        joindre($tr, m[md_off_e(m) + ctx[$i] * $d + $k]
+          + m[md_off_p(m) + $i * $d + $k])
+        $k = $k + 1
+      }
       $i = $i + 1
     }
-    $bloc = $bloc + 1
+
+    # q, k, v : trois matrices d×d appliquées à chaque x_i.
+    $bloc = 0
+    tant_que ($bloc < 3) {
+      $base2 = md_off_wq(m)
+      si ($bloc == 1) { $base2 = md_off_wk(m) }
+      si ($bloc == 2) { $base2 = md_off_wv(m) }
+      $i = 0
+      tant_que ($i < $l) {
+        $j = 0
+        tant_que ($j < $d) {
+          $acc = 0
+          $k = 0
+          tant_que ($k < $d) {
+            $p = m[$base2 + $j * $d + $k] * $tr[md_to_x($tr) + $i * $d + $k]
+            si ($p >= 0) { $acc = $acc + ($p ÷ md_E()) }
+            sinon { $acc = $acc - ((0 - $p) ÷ md_E()) }
+            $k = $k + 1
+          }
+          joindre($tr, $acc)
+          $j = $j + 1
+        }
+        $i = $i + 1
+      }
+      $bloc = $bloc + 1
+    }
   }
 
   # a[H][L] : SEULEMENT la dernière ligne (i = L-1).
@@ -529,18 +687,45 @@ fn md_avant(m: liste<entier>, ctx: liste<entier>) -> liste<entier> {
   $pp = ts_softmax(ts_sans_sentinel($z), $v, md_E())
   $vv = 0
   tant_que ($vv < $v) { joindre($tr, $pp[$vv]) ; $vv = $vv + 1 }
+  # Enregistrement APRÈS chaque appel (hit comme miss) : la fenêtre glissante
+  # décale les lignes, donc le dernier enregistrement doit toujours décrire
+  # le contexte courant, sinon l'appel suivant raterait le cache.
+  si (use_cache == 1) { md_cache_ajouter_ligne(ctx[$il], $il, $tr, cac) }
   retour $tr
 }
 
 # ─── 6. Sortie publique ────────────────────────────────────────────────────
 
+# CONTRAT INCHANGÉ : voie complète, sans cac (aucun état caché).
 fn md_sortie(modele: liste<entier>, tokens: liste<entier>, n: entier) -> liste<entier> {
+  retour md_sortie_sans_cache(modele, tokens, n)
+}
+
+# Voie RAPIDE : même résultat que md_sortie, mais réutilise les K/V des
+# positions antérieures quand le modèle et le préfixe sont inchangés. `cac`
+# est une liste créée par md_cache_creer($m) et passée par référence.
+fn md_sortie_avec_cache(modele: liste<entier>, tokens: liste<entier>, n: entier,
+                        cac: liste<entier>) -> liste<entier> {
   si (md_est_valide(modele) == faux) {
-    afficher("ERREUR md_sortie : modèle invalide")
+    afficher("ERREUR md_sortie_avec_cache : modèle invalide")
     quitter(91)
   }
   $ctx = md_contexte(tokens, n, modele[0])
-  $tr = md_avant(modele, $ctx)
+  $tr = md_avant(modele, $ctx, 1, cac)
+  $o = [0]
+  $i = 0
+  tant_que ($i < modele[0]) { joindre($o, $tr[md_to_p($tr) + $i]) ; $i = $i + 1 }
+  retour ts_sans_sentinel($o)
+}
+
+# Référence exacte pour les tests A/B : voie complète, sans cac.
+fn md_sortie_sans_cache(modele: liste<entier>, tokens: liste<entier>, n: entier) -> liste<entier> {
+  si (md_est_valide(modele) == faux) {
+    afficher("ERREUR md_sortie_sans_cache : modèle invalide")
+    quitter(91)
+  }
+  $ctx = md_contexte(tokens, n, modele[0])
+  $tr = md_avant(modele, $ctx, 0, [0])
   $o = [0]
   $i = 0
   tant_que ($i < modele[0]) { joindre($o, $tr[md_to_p($tr) + $i]) ; $i = $i + 1 }
@@ -549,6 +734,11 @@ fn md_sortie(modele: liste<entier>, tokens: liste<entier>, n: entier) -> liste<e
 
 fn md_prediction(modele: liste<entier>, tokens: liste<entier>, n: entier) -> entier {
   retour ts_argmax(md_sortie(modele, tokens, n), modele[0])
+}
+
+fn md_prediction_avec_cache(modele: liste<entier>, tokens: liste<entier>, n: entier,
+                            cac: liste<entier>) -> entier {
+  retour ts_argmax(md_sortie_avec_cache(modele, tokens, n, cac), modele[0])
 }
 
 # Perte proxy réelle : E - p(cible), en virgule fixe.
@@ -643,7 +833,7 @@ fn md_gradients(modele: liste<entier>, tokens: liste<entier>, n: entier, cible: 
   $e = 4 * $d
 
   $ctx = md_contexte(tokens, n, $v)
-  $tr = md_avant(modele, $ctx)
+  $tr = md_avant(modele, $ctx, 0, [0])
   $l = $tr[0]
   $il = $l - 1
 

@@ -1,0 +1,5 @@
+Package {
+    name: "cmp_int_loop"
+    version: "0.1.0"
+    entry: "cmp_int_loop.main"
+}

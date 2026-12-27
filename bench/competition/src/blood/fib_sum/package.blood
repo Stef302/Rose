@@ -1,0 +1,5 @@
+Package {
+    name: "cmp_fib_sum"
+    version: "0.1.0"
+    entry: "cmp_fib_sum.main"
+}

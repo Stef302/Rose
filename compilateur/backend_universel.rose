@@ -1106,11 +1106,14 @@ fn bu_x86nu_pre(r: liste<entier>, p: liste<chaine>, force32: entier) -> entier {
   $pref = bu_profil_entier($p, "prefixe_32")
   $f = bu_profil_entier($p, "forcer_32")
   $besoin = 0
-  si ($w == 2 et ($force32 == 1 ou $f == 1)) { $besoin = 1 }
+  si ($w == 2 et ($force32 == 1 ou $force32 == 2 ou $f == 1)) { $besoin = 1 }
   si ($besoin == 1 et $pref > 0) { joindre($r, $pref) }
   # Préfixe de registre (REX.W = 72) : une DONNÉE du profil. Les familles 4
   # et 5 n'en ont pas (champ absent = 0) ; la famille 6 en a un.
+  # force32==2 : operation 32 bits explicite -> PAS de REX.W (sinon load32
+  # lit 8 octets et ecrase la variable voisine, espacee de 4 octets).
   $rex = bu_profil_entier($p, "prefixe_reg")
+  si ($force32 == 2) { $rex = 0 }
   si ($rex > 0) { joindre($r, $rex) }
   retour longueur($r) - 1
 }
@@ -1274,7 +1277,7 @@ fn bu_x86nu_encode(code: entier, a: liste<entier>, p: liste<chaine>) -> liste<en
   # ── Ops du bootloader 64 bits ────────────────────────────────────────────
   # 35 : store32 [base+off], reg  — 0x66 force en mode reel (famille 4).
   si (code == 34) {
-    bu_x86nu_pre($r, $p, 1)
+    bu_x86nu_pre($r, $p, 2)
     joindre($r, 137)
     joindre($r, bu_x86nu_modrm(2, $d, $s))
     si ($s % 8 == 4) { joindre($r, 36) }
@@ -1282,7 +1285,7 @@ fn bu_x86nu_encode(code: entier, a: liste<entier>, p: liste<chaine>) -> liste<en
   }
   # 36 : load32 reg, [base+off]
   si (code == 35) {
-    bu_x86nu_pre($r, $p, 1)
+    bu_x86nu_pre($r, $p, 2)
     joindre($r, 139)
     joindre($r, bu_x86nu_modrm(2, $d, $s))
     si ($s % 8 == 4) { joindre($r, 36) }

@@ -1,0 +1,748 @@
+{
+ "int_loop": {
+  "rust": {
+   "median_ns": 32,
+   "median_ms": 0.0,
+   "min_ms": 0.0,
+   "max_ms": 0.0,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 2811854,
+   "median_ms": 2.812,
+   "min_ms": 2.779,
+   "max_ms": 2.854,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 646697518,
+   "median_ms": 646.698,
+   "min_ms": 645.916,
+   "max_ms": 659.946,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 198264089,
+   "median_ms": 198.264,
+   "min_ms": 197.657,
+   "max_ms": 198.551,
+   "n": 3
+  }
+ },
+ "fib_rec": {
+  "rust": {
+   "median_ns": 12532682,
+   "median_ms": 12.533,
+   "min_ms": 12.518,
+   "max_ms": 12.708,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 8446252,
+   "median_ms": 8.446,
+   "min_ms": 8.442,
+   "max_ms": 8.453,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 591435275,
+   "median_ms": 591.435,
+   "min_ms": 589.825,
+   "max_ms": 591.59,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 191606556,
+   "median_ms": 191.607,
+   "min_ms": 191.3,
+   "max_ms": 192.07,
+   "n": 3
+  }
+ },
+ "fib_iter": {
+  "rust": {
+   "median_ns": 20632037,
+   "median_ms": 20.632,
+   "min_ms": 20.592,
+   "max_ms": 20.772,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 20595237,
+   "median_ms": 20.595,
+   "min_ms": 20.594,
+   "max_ms": 20.644,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 743333868,
+   "median_ms": 743.334,
+   "min_ms": 730.833,
+   "max_ms": 752.782,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 62964815,
+   "median_ms": 62.965,
+   "min_ms": 62.848,
+   "max_ms": 64.049,
+   "n": 3
+  }
+ },
+ "premiers": {
+  "rust": {
+   "median_ns": 11484474,
+   "median_ms": 11.484,
+   "min_ms": 11.428,
+   "max_ms": 12.184,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 15712840,
+   "median_ms": 15.713,
+   "min_ms": 15.534,
+   "max_ms": 16.432,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 34011053314,
+   "median_ms": 34011.053,
+   "min_ms": 33976.585,
+   "max_ms": 34160.998,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 3448814711,
+   "median_ms": 3448.815,
+   "min_ms": 3447.902,
+   "max_ms": 3458.09,
+   "n": 3
+  }
+ },
+ "tri": {
+  "rust": {
+   "median_ns": 11291930,
+   "median_ms": 11.292,
+   "min_ms": 11.227,
+   "max_ms": 11.322,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 68237788,
+   "median_ms": 68.238,
+   "min_ms": 68.067,
+   "max_ms": 68.26,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 228444889,
+   "median_ms": 228.445,
+   "min_ms": 228.104,
+   "max_ms": 243.837,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 416784775,
+   "median_ms": 416.785,
+   "min_ms": 414.375,
+   "max_ms": 417.808,
+   "n": 3
+  }
+ },
+ "matmul": {
+  "rust": {
+   "median_ns": 3281742,
+   "median_ms": 3.282,
+   "min_ms": 3.232,
+   "max_ms": 3.433,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 1597919,
+   "median_ms": 1.598,
+   "min_ms": 1.595,
+   "max_ms": 1.621,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 315576811,
+   "median_ms": 315.577,
+   "min_ms": 311.78,
+   "max_ms": 316.297,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 21834068,
+   "median_ms": 21.834,
+   "min_ms": 21.111,
+   "max_ms": 23.098,
+   "n": 3
+  }
+ },
+ "chaine": {
+  "rust": {
+   "median_ns": 578864,
+   "median_ms": 0.579,
+   "min_ms": 0.528,
+   "max_ms": 0.593,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 53963460,
+   "median_ms": 53.963,
+   "min_ms": 53.918,
+   "max_ms": 54.082,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 358463285,
+   "median_ms": 358.463,
+   "min_ms": 358.14,
+   "max_ms": 358.637,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 3926382,
+   "median_ms": 3.926,
+   "min_ms": 3.778,
+   "max_ms": 3.943,
+   "n": 3
+  }
+ },
+ "liste": {
+  "rust": {
+   "median_ns": 296352,
+   "median_ms": 0.296,
+   "min_ms": 0.29,
+   "max_ms": 0.363,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 281007,
+   "median_ms": 0.281,
+   "min_ms": 0.273,
+   "max_ms": 0.281,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 2898351,
+   "median_ms": 2.898,
+   "min_ms": 2.785,
+   "max_ms": 2.988,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 6473180,
+   "median_ms": 6.473,
+   "min_ms": 6.324,
+   "max_ms": 8.669,
+   "n": 3
+  }
+ },
+ "table": {
+  "rust": {
+   "median_ns": 141728,
+   "median_ms": 0.142,
+   "min_ms": 0.141,
+   "max_ms": 0.151,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 305168,
+   "median_ms": 0.305,
+   "min_ms": 0.289,
+   "max_ms": 0.311,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 1095936,
+   "median_ms": 1.096,
+   "min_ms": 1.035,
+   "max_ms": 1.128,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 4117870,
+   "median_ms": 4.118,
+   "min_ms": 2.324,
+   "max_ms": 4.393,
+   "n": 3
+  }
+ },
+ "factorial": {
+  "rust": {
+   "median_ns": 7905324,
+   "median_ms": 7.905,
+   "min_ms": 7.863,
+   "max_ms": 8.764,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 8560860,
+   "median_ms": 8.561,
+   "min_ms": 8.529,
+   "max_ms": 8.571,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 4142062,
+   "median_ms": 4.142,
+   "min_ms": 3.144,
+   "max_ms": 4.189,
+   "n": 3
+  }
+ },
+ "gcd": {
+  "rust": {
+   "median_ns": 944,
+   "median_ms": 0.001,
+   "min_ms": 0.001,
+   "max_ms": 0.001,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 2208,
+   "median_ms": 0.002,
+   "min_ms": 0.002,
+   "max_ms": 0.003,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 26272,
+   "median_ms": 0.026,
+   "min_ms": 0.026,
+   "max_ms": 0.026,
+   "n": 3
+  }
+ },
+ "puissance": {
+  "rust": {
+   "median_ns": 2582702,
+   "median_ms": 2.583,
+   "min_ms": 2.569,
+   "max_ms": 3.335,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 1633199,
+   "median_ms": 1.633,
+   "min_ms": 1.632,
+   "max_ms": 1.734,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 2064,
+   "median_ms": 0.002,
+   "min_ms": 0.002,
+   "max_ms": 0.002,
+   "n": 3
+  }
+ },
+ "rationnel": {
+  "rust": {
+   "median_ns": 209615,
+   "median_ms": 0.21,
+   "min_ms": 0.209,
+   "max_ms": 0.21,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 31566976,
+   "median_ms": 31.567,
+   "min_ms": 31.549,
+   "max_ms": 32.86,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 417824,
+   "median_ms": 0.418,
+   "min_ms": 0.408,
+   "max_ms": 0.419,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 6918524,
+   "median_ms": 6.919,
+   "min_ms": 6.664,
+   "max_ms": 7.401,
+   "n": 3
+  }
+ },
+ "io": {},
+ "startup": {
+  "rust": {
+   "median_ns": 0,
+   "median_ms": 0.0,
+   "min_ms": 0.0,
+   "max_ms": 0.0,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 0,
+   "median_ms": 0.0,
+   "min_ms": 0.0,
+   "max_ms": 0.0,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 0,
+   "median_ms": 0.0,
+   "min_ms": 0.0,
+   "max_ms": 0.0,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 0,
+   "median_ms": 0.0,
+   "min_ms": 0.0,
+   "max_ms": 0.0,
+   "n": 3
+  }
+ },
+ "sort_strings": {
+  "rust": {
+   "median_ns": 4842637,
+   "median_ms": 4.843,
+   "min_ms": 4.841,
+   "max_ms": 5.641,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 4029630,
+   "median_ms": 4.03,
+   "min_ms": 4.028,
+   "max_ms": 4.074,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 4345262,
+   "median_ms": 4.345,
+   "min_ms": 4.339,
+   "max_ms": 4.382,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 23294916,
+   "median_ms": 23.295,
+   "min_ms": 23.028,
+   "max_ms": 23.415,
+   "n": 3
+  }
+ },
+ "binary_search": {
+  "rust": {
+   "median_ns": 11926426,
+   "median_ms": 11.926,
+   "min_ms": 11.897,
+   "max_ms": 11.956,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 9074188,
+   "median_ms": 9.074,
+   "min_ms": 8.532,
+   "max_ms": 9.604,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 2132133095,
+   "median_ms": 2132.133,
+   "min_ms": 1930.791,
+   "max_ms": 2456.608,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 470447994,
+   "median_ms": 470.448,
+   "min_ms": 470.043,
+   "max_ms": 471.0,
+   "n": 3
+  }
+ },
+ "merge_sort": {
+  "rust": {
+   "median_ns": 2035311,
+   "median_ms": 2.035,
+   "min_ms": 2.005,
+   "max_ms": 2.07,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 3483351222,
+   "median_ms": 3483.351,
+   "min_ms": 3483.096,
+   "max_ms": 3490.432,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 28049265,
+   "median_ms": 28.049,
+   "min_ms": 28.03,
+   "max_ms": 28.119,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 66930605,
+   "median_ms": 66.931,
+   "min_ms": 66.217,
+   "max_ms": 67.62,
+   "n": 3
+  }
+ },
+ "lzw": {
+  "rust": {
+   "median_ns": 2906943,
+   "median_ms": 2.907,
+   "min_ms": 2.843,
+   "max_ms": 2.955,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 13355913,
+   "median_ms": 13.356,
+   "min_ms": 12.328,
+   "max_ms": 13.555,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 4701901,
+   "median_ms": 4.702,
+   "min_ms": 4.556,
+   "max_ms": 5.003,
+   "n": 3
+  }
+ },
+ "nqueens": {
+  "rust": {
+   "median_ns": 3799422,
+   "median_ms": 3.799,
+   "min_ms": 3.769,
+   "max_ms": 3.827,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 3752286,
+   "median_ms": 3.752,
+   "min_ms": 3.74,
+   "max_ms": 3.778,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 186811934,
+   "median_ms": 186.812,
+   "min_ms": 186.503,
+   "max_ms": 186.972,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 47651671,
+   "median_ms": 47.652,
+   "min_ms": 47.505,
+   "max_ms": 47.737,
+   "n": 3
+  }
+ },
+ "primes_sum": {
+  "rust": {
+   "median_ns": 996511,
+   "median_ms": 0.997,
+   "min_ms": 0.957,
+   "max_ms": 1.061,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 1463280,
+   "median_ms": 1.463,
+   "min_ms": 1.435,
+   "max_ms": 1.584,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 1258576783,
+   "median_ms": 1258.577,
+   "min_ms": 1257.752,
+   "max_ms": 1264.308,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 154057824,
+   "median_ms": 154.058,
+   "min_ms": 153.563,
+   "max_ms": 155.263,
+   "n": 3
+  }
+ },
+ "collatz": {
+  "rust": {
+   "median_ns": 73649834,
+   "median_ms": 73.65,
+   "min_ms": 73.616,
+   "max_ms": 73.72,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 72977338,
+   "median_ms": 72.977,
+   "min_ms": 72.956,
+   "max_ms": 72.999,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 9504081334,
+   "median_ms": 9504.081,
+   "min_ms": 9488.445,
+   "max_ms": 10327.198,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 859334719,
+   "median_ms": 859.335,
+   "min_ms": 858.029,
+   "max_ms": 859.432,
+   "n": 3
+  }
+ },
+ "trie": {
+  "rust": {
+   "median_ns": 8464587,
+   "median_ms": 8.465,
+   "min_ms": 8.453,
+   "max_ms": 9.13,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 3293566,
+   "median_ms": 3.294,
+   "min_ms": 3.285,
+   "max_ms": 3.301,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 26606641,
+   "median_ms": 26.607,
+   "min_ms": 26.542,
+   "max_ms": 26.98,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 23550690,
+   "median_ms": 23.551,
+   "min_ms": 23.305,
+   "max_ms": 23.903,
+   "n": 3
+  }
+ },
+ "json": {
+  "rust": {
+   "median_ns": 238736,
+   "median_ms": 0.239,
+   "min_ms": 0.229,
+   "max_ms": 0.243,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 270960,
+   "median_ms": 0.271,
+   "min_ms": 0.271,
+   "max_ms": 0.38,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 5608141,
+   "median_ms": 5.608,
+   "min_ms": 5.565,
+   "max_ms": 5.621,
+   "n": 3
+  }
+ },
+ "regex": {
+  "rust": {
+   "median_ns": 40320,
+   "median_ms": 0.04,
+   "min_ms": 0.039,
+   "max_ms": 0.041,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 900176,
+   "median_ms": 0.9,
+   "min_ms": 0.895,
+   "max_ms": 0.902,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 1060495,
+   "median_ms": 1.06,
+   "min_ms": 1.046,
+   "max_ms": 1.065,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 4764638,
+   "median_ms": 4.765,
+   "min_ms": 4.049,
+   "max_ms": 5.481,
+   "n": 3
+  }
+ },
+ "stack": {
+  "rust": {
+   "median_ns": 1809615,
+   "median_ms": 1.81,
+   "min_ms": 1.555,
+   "max_ms": 1.883,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 17053654,
+   "median_ms": 17.054,
+   "min_ms": 16.696,
+   "max_ms": 17.556,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 88565243,
+   "median_ms": 88.565,
+   "min_ms": 84.006,
+   "max_ms": 89.027,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 18478437,
+   "median_ms": 18.478,
+   "min_ms": 18.405,
+   "max_ms": 18.684,
+   "n": 3
+  }
+ },
+ "queue": {
+  "rust": {
+   "median_ns": 2641790,
+   "median_ms": 2.642,
+   "min_ms": 2.479,
+   "max_ms": 3.023,
+   "n": 3
+  },
+  "c": {
+   "median_ns": 17021830,
+   "median_ms": 17.022,
+   "min_ms": 16.876,
+   "max_ms": 17.367,
+   "n": 3
+  },
+  "python": {
+   "median_ns": 92130649,
+   "median_ms": 92.131,
+   "min_ms": 87.573,
+   "max_ms": 92.326,
+   "n": 3
+  },
+  "node": {
+   "median_ns": 17966149,
+   "median_ms": 17.966,
+   "min_ms": 17.957,
+   "max_ms": 18.076,
+   "n": 3
+  }
+ }
+}

@@ -1,0 +1,19 @@
+# Domaine sort_strings — tri de 10^5 chaînes (table + cles)
+$t = table()
+pour $i1 de 1 vers 100001 {
+    $v = ($i1 * 7919) % 100000
+    $c = "key_" + chaine($v)
+    inserer($t, $c, $v)
+}
+$d = temps()
+$cles = cles($t)
+$f = temps()
+$s = 0
+$c = $t[chaines($cles[0])]  # récupérer valeur par clé
+$s = $s + longueur($c)  # longueur sur la valeur stockée
+pour $k1 de 1 vers longueur($cles) + 1 {
+    $c = $t[chaines($cles[$k1 - 1])]
+    $s = $s + longueur($c)
+}
+>> "RESULT:" + chaine($s)
+>> "INTERNAL_NS:" + chaine($f - $d)

@@ -1,0 +1,3 @@
+# Combined garden: imports both formel and math
+importer "formel.rose"
+importer "math.rose"

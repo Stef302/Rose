@@ -1,0 +1,25 @@
+fn bench() -> i64 {
+    let mut s: i64 = 0;
+    let mut i: i64 = 2;
+    while i <= 1000000 {
+        let mut p: i64 = 1;
+        let mut d: i64 = 2;
+        while d * d <= i && p == 1 {
+            if i % d == 0 { p = 0; }
+            d += 1;
+        }
+        s += p;
+        i += 1;
+    }
+    s
+}
+
+use std::time::Instant;
+
+fn main() {
+    let t0 = Instant::now();
+    let r = bench();
+    let ns = t0.elapsed().as_nanos();
+    println!("RESULT:{}", r);
+    println!("INTERNAL_NS:{}", ns);
+}

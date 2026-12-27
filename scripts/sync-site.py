@@ -181,6 +181,12 @@ def regenerer(cache_api: Path | None = None, dry: bool = False) -> None:
         if m:
             versions.add(m.group(1))
     courante = VERSION_FICHIER.read_text(encoding="utf-8").strip() if VERSION_FICHIER.is_file() else ""
+    if courante:
+        # Le fichier VERSION fait foi pour la version courante : sans cette
+        # ligne, une release GitHub pas encore créée (ou un tag en attente de
+        # Pages) laissait les assets génériques (rose-wasm.wasm, rose-skill.zip,
+        # VSIX, APK) orphelins — le manifeste s'arrêtait à la release publiée.
+        versions.add(courante)
 
     # Un asset au nom générique n'appartient qu'À UNE version : celle qui
     # le portait déjà dans le manifeste publié (règle SITE_RELEASES).
@@ -189,6 +195,12 @@ def regenerer(cache_api: Path | None = None, dry: bool = False) -> None:
         for asset in entree.get("assets", []):
             if isinstance(asset, dict) and asset.get("nom") in par_nom:
                 attribues.setdefault(asset["nom"], version)
+    # Exception datée du 30/11 : `rose-skill.zip` est régénéré à chaque release
+    # par installateur/skill/construire.sh ; il appartient donc À LA VERSION
+    # COURANTE (il était resté collé à v0.1.96 dans le manifeste publié).
+    if courante:
+        if "rose-skill.zip" in attribues:
+            attribues["rose-skill.zip"] = courante
 
     entrees = []
     for version in sorted(versions, key=cle_version, reverse=True):

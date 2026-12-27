@@ -1,0 +1,17 @@
+# Domaine nqueens — N-reines N=12 par backtracking (récursion)
+fn compter(row: entier, cols: entier, d1: entier, d2: entier) -> entier {
+    si (row == 12) { retour 1 }
+    $total = 0
+    $avail = 4095 - (cols | d1 | d2)
+    tant_que ($avail > 0) {
+        $p = $avail & (-$avail)
+        $avail = $avail - $p
+        $total = $total + compter(row + 1, cols | $p, ((d1 | $p) * 2) & 4095, (d2 | $p) / 2)
+    }
+    retour $total
+}
+$d = temps()
+$r = compter(0, 0, 0, 0)
+$f = temps()
+>> "RESULT:" + chaine($r)
+>> "INTERNAL_NS:" + chaine($f - $d)

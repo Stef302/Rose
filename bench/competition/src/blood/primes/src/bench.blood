@@ -1,0 +1,30 @@
+namespace cmp_primes
+
+pub fn bench() -> i64 {
+    let s: i64 = 0
+    let i: i64 = 2
+    while i <= 1000000 {
+        let p: i64 = 1
+        let d: i64 = 2
+        while d * d <= i && p == 1 {
+            if i % d == 0 { p = 0 }
+            d = d + 1
+        }
+        s = s + p
+        i = i + 1
+    }
+    s
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let t0 = std.time.Timer.start()
+    let r = bench()
+    let ns = std.time.Timer.elapsed_ns(t0)
+    let out: str = ""
+    out.push("RESULT:")
+    std.text.push_i64(mut out, r)
+    out.push("\nINTERNAL_NS:")
+    std.text.push_i64(mut out, ns.to_i64())
+    out.push("\n")
+    std.sys.Stdio.write_out(std.bytes.of_str(out))?
+}

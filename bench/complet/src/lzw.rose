@@ -1,0 +1,23 @@
+# Domaine lzw — compression LZW sur 10^5 octets (sous_chaine)
+$motif = "abcdefghijklmnopqrstuvwxyz"
+$texte = ""
+pour $i1 de 1 vers 100001 {
+    $texte = $texte + sous_chaine($motif, ($i % 26), 1)
+}
+$d = temps()
+$compressed = 0
+$current = sous_chaine($texte, 0, 1)
+pour $i1 de 1 vers 100001 {
+    $next = sous_chaine($texte, $i1, 1)
+    $combined = $current + $next
+    si (longueur($combined) <= 4) {
+        $current = $combined
+    } sinon {
+        $compressed = $compressed + 1
+        $current = $next
+    }
+}
+$compressed = $compressed + 1
+$f = temps()
+>> "RESULT:" + chaine($compressed)
+>> "INTERNAL_NS:" + chaine($f - $d)

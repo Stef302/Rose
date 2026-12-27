@@ -187,15 +187,14 @@ fn p_est_terme(t) -> booleen {
   retour cle_existe(t, "genre")
 }
 
-# Rose 0.1.98 n'a PAS d'exceptions rattrapables (`essayer`/`attraper` est un
-# manque du langage, voir rose/docs/MANQUES_LANGAGE_0198.md) : le vérificateur
-# lit `essayer` comme une variable. Les erreurs d'analyse suivent donc la
-# convention du projet — `analyser` rend une table (vide en cas d'échec) — et
-# l'appel se fait directement, sans enveloppe.
 fn p_analyser_but(j: liste<chaine>) -> table {
-  # `analyser` n'a pas d'annotation de retour : le vérificateur infère `?`.
-  # p_comme_table force le type table attendu par cette fonction.
-  $ab_r = p_comme_table(analyser(p_sans_sentinel(j)))
+  $ab_r = table()
+  $ab_e = ""
+  essayer {
+    $ab_r = analyser(p_sans_sentinel(j))
+  } attraper($ab_e) {
+    $ab_r = table()
+  }
   # Certains parseurs rendent un nœud théorème : on accepte ses champs
   # « type » / « but » / « terme » s'ils sont présents.
   si (type($ab_r) == "table" et non p_est_terme($ab_r)) {
@@ -221,8 +220,14 @@ fn p_montrer(t, prof: entier) -> chaine {
   si (cle_existe(t, "nom")) { $mt_s = $mt_s + "(" + chaine(t["nom"]) + ")" }
   si (cle_existe(t, "niveau")) { $mt_s = $mt_s + "[" + chaine(t["niveau"]) + "]" }
   $mt_p = prof + 1
-  si (cle_existe(t, "domaine")) {
+  # Pi : domaine ET codomaine ; Lam : domaine ET corps.
+  # Ne jamais lire t["codomaine"] sur un lam : la clé est absente (crash rc=1).
+  si (cle_existe(t, "domaine") et cle_existe(t, "codomaine")) {
     $mt_s = $mt_s + "(" + p_montrer(t["domaine"], $mt_p) + " -> " + p_montrer(t["codomaine"], $mt_p) + ")"
+  } sinon {
+    si (cle_existe(t, "domaine")) {
+      $mt_s = $mt_s + "(domaine " + p_montrer(t["domaine"], $mt_p) + ")"
+    }
   }
   si (cle_existe(t, "corps")) {
     $mt_s = $mt_s + "(corps " + p_montrer(t["corps"], $mt_p) + ")"
@@ -239,6 +244,24 @@ fn p_montrer(t, prof: entier) -> chaine {
 fn p_ajoute_trace(sortie: table, nom: chaine, etiquette: chaine, t) {
   $at_s0 = sortie["s"]
   inserer(sortie, "s", $at_s0 + "  [trace] " + nom + " " + etiquette + " = " + p_montrer(t, 0) + p_saut())
+}
+
+# Trace d'une chaine (nom de règle, compteur) sans passer par p_montrer.
+fn p_ajoute_chaine(sortie: table, nom: chaine, etiquette: chaine, valeur: chaine) {
+  $ac_s0 = sortie["s"]
+  inserer(sortie, "s", $ac_s0 + "  [trace] " + nom + " " + etiquette + " = " + valeur + p_saut())
+}
+
+# Symbole le plus à gauche d'une application (ex. « trans »).
+fn p_tete(t: table) -> chaine {
+  $tt = t
+  $k = 0
+  tant_que (type($tt) == "table" et noy_genre($tt) == "app" et $k < 20) {
+    $tt = noy_champ($tt, "fonction")
+    $k = $k + 1
+  }
+  si (type($tt) == "table" et cle_existe($tt, "nom")) { retour chaine(noy_nom($tt)) }
+  retour "?"
 }
 
 # ── 5. Résultats de tactiques (module PROV3) ───────────────────────────────
@@ -274,32 +297,42 @@ fn p_buts_restants(r) -> entier {
 # Une tactique est appelée UNIQUEMENT via les signatures de SPEC.md.
 fn p_tactique(nom: chaine, but: table, ctx: liste<table>, preuve: liste<chaine>, sortie: table, trace: booleen, theoreme: chaine) -> table {
   $ta_r = table()
-  si (nom == "reflexivite" ou nom == "réflexivité" ou nom == "refl") {
-    $ta_r = reflexivite(but)
-  } sinon {
-    si (nom == "symetrie" ou nom == "symétrie" ou nom == "sym") {
-      $ta_r = symetrie(but)
+  $ta_e = ""
+  essayer {
+    si (nom == "reflexivite" ou nom == "réflexivité" ou nom == "refl") {
+      $ta_r = reflexivite(but)
     } sinon {
-      si (nom == "introduction" ou nom == "intro") {
-        $ta_r = introduction(but, ctx)
+      si (nom == "symetrie" ou nom == "symétrie" ou nom == "sym") {
+        $ta_r = symetrie(but)
       } sinon {
-        si (nom == "application" ou nom == "app") {
-          $ta_r = application(but, ctx)
+        si (nom == "introduction" ou nom == "intro") {
+          $ta_r = introduction(but, ctx)
         } sinon {
-          si (nom == "induction" ou nom == "ind") {
-            $ta_r = induction(but, ctx)
+          si (nom == "application" ou nom == "app") {
+            $ta_r = application(but, ctx)
           } sinon {
-            $ta_r = simplifier(but)
+            si (nom == "induction" ou nom == "ind") {
+              $ta_r = induction(but, ctx)
+            } sinon {
+              si (nom == "existe_intro") {
+                $ta_r = existe_intro(but, ctx)
+              } sinon {
+                $ta_r = simplifier(but)
+              }
+            }
           }
         }
       }
     }
+  } attraper($ta_e) {
+    inserer($ta_r, "ok", faux)
+    inserer($ta_r, "erreur", "tactique " + nom + " : " + $ta_e)
   }
   retour $ta_r
 }
 
 fn p_est_tactique(s: chaine) -> booleen {
-  retour s == "reflexivite" ou s == "réflexivité" ou s == "refl" ou s == "symetrie" ou s == "symétrie" ou s == "sym" ou s == "introduction" ou s == "intro" ou s == "application" ou s == "app" ou s == "appliquer" ou s == "induction" ou s == "ind" ou s == "simplifier" ou s == "simplification"
+  retour s == "reflexivite" ou s == "réflexivité" ou s == "refl" ou s == "symetrie" ou s == "symétrie" ou s == "sym" ou s == "introduction" ou s == "intro" ou s == "application" ou s == "app" ou s == "appliquer" ou s == "induction" ou s == "ind" ou s == "existe_intro" ou s == "simplifier" ou s == "simplification"
 }
 
 fn p_debut_commande(s: chaine) -> booleen {
@@ -389,6 +422,12 @@ fn p_parse_cmds(j: liste<chaine>, debut: entier, fin: entier) -> table {
       inserer($c, "tokens", p_liste_depuis(j, $dt, $ft))
       p_cmds_ajoute($cmds, $c)
       $i = $ft
+    } sinon si ($mot == "existe_intro") {
+      inserer($c, "genre", "t")
+      inserer($c, "nom", "existe_intro")
+      inserer($c, "arg", "")
+      p_cmds_ajoute($cmds, $c)
+      $i = $i + 1
     } sinon si ($mot == "cas") {
       $motif = ""
       si ($i + 1 < fin) { $motif = j[$i + 1] }
@@ -586,7 +625,9 @@ fn p_exec_cmds(cmds: table, st: table, sortie: table, trace: booleen, theoreme: 
       $ctx = [table()]
       $ctx = st["ctx"]
       $r = table()
-      si ($nom == "appliquer") {
+      $e = ""
+      essayer {
+        si ($nom == "appliquer") {
           $jets = [""]
           $jets = $c["tokens"]
           $tm = p_comme_table(analyser($jets))
@@ -602,13 +643,24 @@ fn p_exec_cmds(cmds: table, st: table, sortie: table, trace: booleen, theoreme: 
             } sinon {
               inserer($r, "ok", vrai)
               inserer($r, "terme", $tm)
-              si (trace) { p_ajoute_trace(sortie, theoreme, "appliquer", $tm) }
+              si (trace) {
+                p_ajoute_trace(sortie, theoreme, "appliquer", $tm)
+                p_ajoute_chaine(sortie, theoreme, "regle", "appliquer/" + p_tete($tm))
+              }
             }
           }
         } sinon {
           $vides = [""]
           $r = p_tactique($nom, $but, $ctx, $vides, sortie, trace, theoreme)
         }
+      } attraper($e) {
+        inserer($r, "ok", faux)
+        inserer($r, "erreur", $nom + " : " + $e)
+      }
+      # Le nom de règle vient de ta_resultat : ne l'émettre qu'en succès.
+      si (trace et p_ok($r) et cle_existe($r, "regle")) {
+        p_ajoute_chaine(sortie, theoreme, "regle", chaine($r["regle"]))
+      }
       si (non p_ok($r)) {
         p_echoue(st, p_raison($r))
       } sinon {
@@ -636,6 +688,11 @@ fn p_exec_cmds(cmds: table, st: table, sortie: table, trace: booleen, theoreme: 
             }
           }
         }
+        # But résiduel explicite : l'information que les `var(?)` cachaient.
+        si (trace) {
+          p_ajoute_trace(sortie, theoreme, "but-rest", p_comme_table(st["but"]))
+          p_ajoute_chaine(sortie, theoreme, "buts-restants", chaine($nb))
+        }
       }
     }
     $i = $i + 1
@@ -644,14 +701,76 @@ fn p_exec_cmds(cmds: table, st: table, sortie: table, trace: booleen, theoreme: 
 
 # Preuve directe : la ligne « preuve » est un terme, pas une tactique.
 fn p_preuve_terme(preuve: liste<chaine>) -> table {
-  $pt_t = p_comme_table(analyser(p_sans_sentinel(preuve)))
+  $pt_t = table()
+  $pt_e = ""
+  essayer {
+    $pt_t = analyser(p_sans_sentinel(preuve))
+  } attraper($pt_e) {
+    $pt_t = table()
+  }
   retour $pt_t
 }
 
 # ── 6. Moteur du pilote ────────────────────────────────────────────────────
 
 # Exécute un fichier .thn. Rend {sortie, code, total, reussis, lecture}.
+# Constantes de signature de Thorn supposées, non démontrées par le noyau.
+fn p_est_signature(n: chaine) -> booleen {
+  retour n == "zero" ou n == "succ" ou n == "plus" ou n == "refl" ou
+         n == "eq_rec" ou n == "nat_rec" ou n == "symm" ou n == "trans" ou
+         n == "congr_succ" ou n == "congr_plus_l" ou n == "plus_0_l" ou
+         n == "plus_s_l" ou n == "plus_zero_d" ou n == "plus_succ_d" ou
+         n == "existe_intro" ou n == "true" ou n == "false" ou n == "not" ou
+         n == "bool_rec" ou n == "nil" ou n == "cons" ou n == "list_rec"
+}
+
+# Collecte bornée et dédupliquée des constantes de signature d'un terme.
+# Profondeur 6 : au-delà, Rose épuise sa pile de slots RIR. Les axiomes
+# intéressants sont les TÊTES d'applications, donc peu profonds.
+fn p_consts_prof(t: table, acc: liste<chaine>, prof: entier) -> liste<chaine> {
+  $r = acc
+  si (prof > 6 ou type(t) != "table") { retour $r }
+  $g = noy_genre(t)
+  si ($g == "const" ou $g == "constructeur") {
+    $nm = noy_nom(t)
+    si (p_est_signature($nm)) { $r = noy_ajoute_unique($r, $nm) }
+    retour $r
+  }
+  $r = p_consts_prof(noy_champ(t, "fonction"), $r, prof + 1)
+  $r = p_consts_prof(noy_champ(t, "argument"), $r, prof + 1)
+  $r = p_consts_prof(noy_champ(t, "domaine"), $r, prof + 1)
+  $r = p_consts_prof(noy_champ(t, "corps"), $r, prof + 1)
+  $r = p_consts_prof(noy_champ(t, "codomaine"), $r, prof + 1)
+  $ps = noy_champ_liste(t, "params")
+  $k = 1
+  tant_que ($k < longueur($ps)) {
+    $r = p_consts_prof($ps[$k], $r, prof + 1)
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn p_consts_term(t: table, acc: liste<chaine>) -> liste<chaine> {
+  retour p_consts_prof(t, acc, 0)
+}
+
+fn p_liste_chaine(l: liste<chaine>) -> chaine {
+  $s = ""
+  $k = 1
+  tant_que ($k < longueur(l)) {
+    si ($k > 1) { $s = $s + ", " }
+    $s = $s + l[$k]
+    $k = $k + 1
+  }
+  retour $s
+}
+
+# API historique conservée : les tests appellent pilote_executer(chemin, trace).
 fn pilote_executer(chemin: chaine, trace: booleen) -> table {
+  retour pilote_executer_opts(chemin, trace, faux)
+}
+
+fn pilote_executer_opts(chemin: chaine, trace: booleen, axioms: booleen) -> table {
   $pe_res = table()
   inserer($pe_res, "sortie", "")
   inserer($pe_res, "code", 2)
@@ -659,16 +778,30 @@ fn pilote_executer(chemin: chaine, trace: booleen) -> table {
   inserer($pe_res, "reussis", 0)
   inserer($pe_res, "lecture", faux)
 
-  # `essayer`/`attraper` n'existent pas en Rose 0.1.98 : voir le commentaire
-  # en tête de p_analyser_but. Les lectures se font directement ; un fichier
-  # illisible est une erreur fatale du moteur, pas une exception rattrapable.
-  $pe_src = lire_texte(chemin)
-  inserer($pe_res, "lecture", vrai)
+  $pe_src = ""
+  $pe_e = ""
+  $pe_lu = faux
+  essayer {
+    $pe_src = lire_texte(chemin)
+    $pe_lu = vrai
+    inserer($pe_res, "lecture", vrai)
+  } attraper($pe_e) {
+    $pe_e = $pe_e
+  }
+  si (non $pe_lu) {
+    inserer($pe_res, "sortie", $pe_e)
+    retour $pe_res
+  }
 
   $pe_j = [""]
   $pe_brut = [""]
-  $pe_brut = lexer($pe_src)
-  $pe_j = p_norm($pe_brut)
+  essayer {
+    $pe_brut = lexer($pe_src)
+    $pe_j = p_norm($pe_brut)
+  } attraper($pe_e) {
+    inserer($pe_res, "sortie", "lexage impossible (" + chemin + ") : " + $pe_e)
+    retour $pe_res
+  }
 
   $pe_decls = p_declarations($pe_j)
   $pe_total = $pe_decls["n"]
@@ -747,6 +880,14 @@ fn pilote_executer(chemin: chaine, trace: booleen) -> table {
       }
     }
 
+    # Transparence des axiomes : uniquement quand l'option est demandée,
+    # et seulement pour un théorème accepté (aucune sortie changée sinon).
+    si (axioms et sous_chaine($pe_ligne, 0, 2) == "OK") {
+      $pe_ax = p_consts_term(p_comme_table($pe_terme), [""])
+      $pe_sax = $pe_sortie["s"]
+      inserer($pe_sortie, "s", $pe_sax + "  [axioms] " + $pe_nom +
+              " : " + p_liste_chaine($pe_ax) + p_saut())
+    }
     $pe_s0 = $pe_sortie["s"]
     inserer($pe_sortie, "s", $pe_s0 + $pe_ligne + p_saut())
     $pe_i = $pe_i + 1
@@ -800,7 +941,12 @@ fn pilote_manifeste() -> liste<chaine> {
   retour $man_l
 }
 
+# API historique conservée : les tests appellent pilote_demo(fichiers, trace).
 fn pilote_demo(fichiers: liste<chaine>, trace: booleen) -> table {
+  retour pilote_demo_opts(fichiers, trace, faux)
+}
+
+fn pilote_demo_opts(fichiers: liste<chaine>, trace: booleen, axioms: booleen) -> table {
   $pd_res = table()
   inserer($pd_res, "sortie", "")
   inserer($pd_res, "code", 2)
@@ -816,7 +962,7 @@ fn pilote_demo(fichiers: liste<chaine>, trace: booleen) -> table {
   $pd_demo_fichier = ""
   tant_que ($pd_k < $pd_n) {
     $pd_demo_fichier = fichiers[$pd_k]
-    $pd_un = pilote_executer(fichiers[$pd_k], trace)
+    $pd_un = pilote_executer_opts(fichiers[$pd_k], trace, axioms)
     $pd_sortie_un = ""
     $pd_total_un = 0
     $pd_reussis_un = 0
@@ -855,7 +1001,10 @@ fn pilote_manifeste_present() -> liste<chaine> {
   $pm_k = 0
   tant_que ($pm_k < longueur($pm_m)) {
     $pm_mani_fichier = $pm_m[$pm_k]
-    $pm_lu = lire_texte($pm_mani_fichier)
+    $pm_lu = ""
+    essayer {
+      $pm_lu = lire_texte($pm_mani_fichier)
+    } attraper($pm_e) { }
     si ($pm_lu != "") { joindre($pm_l, $pm_mani_fichier) }
     $pm_k = $pm_k + 1
   }
@@ -873,6 +1022,7 @@ fn pilote_main() {
 
   $mn_trace = faux
   $mn_demo = faux
+  $mn_axioms = faux
   $mn_chemins = [""]
   $mn_k = 0
   tant_que ($mn_k < $mn_n) {
@@ -880,6 +1030,9 @@ fn pilote_main() {
     si ($mn_a == "--trace") {
       $mn_trace = vrai
     } sinon {
+      si ($mn_a == "--axioms") {
+        $mn_axioms = vrai
+      } sinon {
       si ($mn_a == "--demo") {
         $mn_demo = vrai
       } sinon {
@@ -889,6 +1042,7 @@ fn pilote_main() {
         } sinon {
           joindre($mn_chemins, $mn_a)
         }
+      }
       }
     }
     $mn_k = $mn_k + 1
@@ -901,13 +1055,13 @@ fn pilote_main() {
     # chemin vide (« ===  === » + erreur de lecture). On veut une liste
     # 0-indexee sans sentinelle.
     si (longueur($mn_chemins) > 1) { $mn_fichiers = p_sans_sentinel($mn_chemins) }
-    $mn_resultat = pilote_demo($mn_fichiers, $mn_trace)
+    $mn_resultat = pilote_demo_opts($mn_fichiers, $mn_trace, $mn_axioms)
   } sinon {
     si (longueur($mn_chemins) < 2) {
       >> pilote_aide()
       quitter(2)
     }
-    $mn_resultat = pilote_executer($mn_chemins[1], $mn_trace)
+    $mn_resultat = pilote_executer_opts($mn_chemins[1], $mn_trace, $mn_axioms)
   }
   $mn_sortie_finale = ""
   $mn_code_final = 0

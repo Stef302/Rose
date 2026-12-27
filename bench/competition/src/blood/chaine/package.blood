@@ -1,0 +1,5 @@
+Package {
+    name: "cmp_chaine"
+    version: "0.1.0"
+    entry: "cmp_chaine.main"
+}

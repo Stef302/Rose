@@ -60,9 +60,10 @@ la vérité de l'énoncé.
 
 **Limites documentées** : `plus_0_l` est une constante de signature (axiome),
 pas un théorème démontré ; `thorn/src/tactiques.rose` n'a pas de lemme
-d'annulation ni de tactique d'existence ; le pilot `--trace` casse sur les buts
-à plusieurs Π (mesuré dans `thorn/docs/CAPACITES.md`), donc les commandes ci-dessus
-ne l'utilisent pas.
+d'annulation ni de tactique d'existence. Le pilote ne sait donc toujours pas
+*construire* tout seul un `∃` — en revanche depuis le 28/11 le noyau traite
+`existe` comme un vrai lieur et `--trace` fonctionne sur buts à plusieurs Π
+(voir `thorn/docs/ETAT_PRO.md`).
 
 ## Test avec Lean 4 core (`thorn/pnp/lean/`)
 

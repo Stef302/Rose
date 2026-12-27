@@ -1,0 +1,12 @@
+# Domaine trie — arbre binaire de recherche (table)
+$t = table()
+$d = temps()
+pour $i1 de 1 vers 100001 {
+    $v = ($i1 * 7919) % 100000
+    $c = "mot_" + chaine($v)
+    inserer($t, $c, 1)
+}
+$count = longueur($t)
+$f = temps()
+>> "RESULT:" + chaine($count)
+>> "INTERNAL_NS:" + chaine($f - $d)

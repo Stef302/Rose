@@ -113,7 +113,7 @@ Constat du 21/11/2026, re-mesurables :
 | Contrôle | Résultat |
 |---|---|
 | `bash -n thorn/tests_regression.sh` | rc=0 |
-| `bash thorn/tests_regression.sh` | 17/17 cas verts, `BILAN: OK`, rc=0 |
+| `bash thorn/tests_regression.sh` | **34/34 cas verts** (rapide) / **40/40** avec `--complet`, `BILAN: OK`, rc=0 (constat 29/11 ; les 17/17 ci-dessous sont historiques) |
 | Injection d'une régression (motif `RESULTAT: OK` remplacé par un motif faux dans une copie temporaire) | 4 cas rouges, `BILAN: ECHEC`, rc=1 — la porte n'est pas vacue |
 | Parse YAML du workflow (`python3 -c 'import yaml…'`) | valide, 1 job, `runs-on: ubuntu-latest` |
 | `cargo test --release` (dans `rose/`) | 515 passed, 0 failed, 3 ignored, 0 filtered |
@@ -148,7 +148,7 @@ l'arbre de travail au moment de la mesure.
 
 ## 5. Limites connues (documentées et mesurées)
 
-1. **`--trace` est cassé sur les termes `lam`.** Mesuré le 21/11 sur les 5
+1. **`--trace` était cassé sur les termes `lam` (CORRIGÉ le 28/11).** Mesuré le 21/11 sur les 5
    preuves du manifeste :
 
    ```

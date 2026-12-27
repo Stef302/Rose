@@ -1,0 +1,5 @@
+Package {
+    name: "cmp_primes"
+    version: "0.1.0"
+    entry: "cmp_primes.main"
+}

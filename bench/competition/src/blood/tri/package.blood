@@ -1,0 +1,5 @@
+Package {
+    name: "cmp_tri"
+    version: "0.1.0"
+    entry: "cmp_tri.main"
+}

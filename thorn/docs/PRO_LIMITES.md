@@ -5,7 +5,8 @@ documents de présentation mélangent souvent : (1) ce que Thorn **prouve**
 réellement, (2) ce qu'il **suppose** (axiomes et confiance), (3) ce qu'il **ne
 peut pas faire**. La dernière section compare avec Lean 4 / Mathlib sans
 complaisance dans les deux sens. Toutes les commandes citées ont été
-exécutées depuis `/home/clausake/Stefan/ROSE` avec `./rose/rose` (0.1.6).
+exécutées depuis `/home/clausake/Stefan/ROSE` avec `./rose/rose` (**0.1.73**
+le 28/11 ; la mention 0.1.6 ci-après est historique). Voir `ETAT_PRO.md`.
 
 ---
 
@@ -184,8 +185,12 @@ noyau (pas des axiomes). La liste précise figure dans `ALGEBRE.md` §3–4.
 
 - Pas de notation Unicode `∧`, `∨`, `→` ; seulement les mots français et
   `->`, `=`, `+`, `-`. Pas de priorités personnalisées.
-- `existe` est un `ind` et non un `pi` : le noyau doit le reconnaître
-  explicitement (ce n'est pas encore le cas).
+- `existe` est un `ind` et non un `pi` : le noyau le reconnaît explicitement
+  depuis le 28/11/2026 (param 0 = vrai lieur : formation, α, `libres`, `subst`).
+  Une tactique `existe_intro` a été ajoutée le 28/11 : elle cherche un témoin
+  entre 0 et 15 pour les buts `existe x : Nat, x + n = t` à numéraux fermés et
+  soumet le certificat au noyau. Périmètre volontairement étroit : tout autre
+  corps est refusé proprement.
 - Aucun élaborateur, aucune unification générale, aucune synthèse
   d'arguments implicites au niveau noyau (le pilote a une élaboration locale
   `ta_elab` pour `trans h1 h2`, pas un mécanisme général).
@@ -208,9 +213,9 @@ noyau (pas des axiomes). La liste précise figure dans `ALGEBRE.md` §3–4.
 
 ### 3.4 Outil et qualité
 
-- **`--trace` est cassé sur les termes `lam`** (bug mesuré, voir
-  `PRO_RECETTES.md` §4.3). Il n'est donc pas couvert par la porte de
-  non-régression.
+- **`--trace` sur `lam` : corrigé le 28/11/2026** (`p_montrer` lisait
+  `codomaine` au lieu de `corps`). Couvert depuis par `tests_pilote.rose` §6.
+  L'ancien bug reste décrit dans `PRO_RECETTES.md` §4.3 à titre historique.
 - Une seule plateforme CI (`ubuntu-latest`) ; pas de macOS / Windows, pas de
   mesure de performance ni de mémoire, pas de reproductibilité binaire
   vérifiée par cette CI.
@@ -236,7 +241,7 @@ noyau (pas des axiomes). La liste précise figure dans `ALGEBRE.md` §3–4.
 | Élaboration | Aucun élaborateur ; les arguments sont fournis explicitement (élaboration locale partielle dans le pilote) | Élaborateur puissant, inférence, **typeclasses**, implicites, coercion |
 | Tactiques | Six tactiques artisanales, recherche très limitée | `simp`, `omega`, `linarith`, `aesop`, `grind`, etc., automatisation massive |
 | Bibliothèque | 10 lemmes (`bibliotheque`) + 34 (`algebre`) + 5 preuves de démo | Des milliers de fichiers, analysis, algebra, topology, categories… |
-| Transparence | Chaque résultat porte le terme et la règle ; `--trace` (en panne sur `lam`) | `set_option pp.all true`, `show_term`, `trace.Meta.Tactic.simp`… |
+| Transparence | Chaque résultat porte le terme et la règle ; `--trace` réparé le 28/11 | `set_option pp.all true`, `show_term`, `trace.Meta.Tactic.simp`… |
 | Preuve de correction du noyau | Aucune | Aucune non plus au sens « noyau certifié » ; confiance dans une implémentation petite et auditée |
 
 ### 4.2 Ce que Lean a et que Thorn n'a pas (et pourquoi c'est un écart réel)
@@ -259,8 +264,8 @@ noyau (pas des axiomes). La liste précise figure dans `ALGEBRE.md` §3–4.
 
 1. **Syntaxe française et zéro dépendance** : tout tient dans sept fichiers
    Rose et un binaire ; aucun gestionnaire de paquets, aucun runtime externe.
-2. **Traçabilité complète du terme produit** (hors bug `--trace` sur les
-   `lam`) : chaque tactique rend `{terme, regle, buts, ctxs}`. C'est un
+2. **Traçabilité complète du terme produit** (`--trace` réparé le 28/11) :
+   chaque tactique rend `{terme, regle, buts, ctxs}`. C'est un
    excellent outil pédagogique pour *voir* ce qu'est une preuve.
 3. **Petitesse auditable** : le noyau tient en ~1 350 lignes ; on peut le lire
    d'une séance, ce qui n'est pas le cas d'un noyau de production complet.
@@ -283,10 +288,10 @@ Thorn doit donc lire la §2 avant de croire un `OK`.
 
 | Limite | Preuve / commande |
 |---|---|
-| `--trace` plante sur `lam` | `./rose/rose thorn/src/principal.rose thorn/preuves/identite.thn --trace` → `Rose : erreur — clé absente de la table`, rc=1 |
+| `--trace` plantait sur `lam` (CORRIGÉ 28/11) | avant : `identite.thn --trace` → `clé absente de la table`, rc=1 ; après : `OK identite`, rc=0, lignes `[trace] … lam(` |
 | `--trace` fonctionne sur un but sans `lam` | `./rose/rose thorn/src/principal.rose thorn/exemples/ex10_echec.thn --trace` → ligne `[trace] … but = pi(A)(… -> ind(=))`, rc=1 (échec attendu de la preuve) |
-| `1` n'est pas un `Nat` dans un `.thn` | `0 = 1` → `ÉCHEC … : type invalide — membres d'une egalite de types differents` |
-| `succ` libre dans un `.thn` | `0 = succ 0` → `ÉCHEC … : variable non liee: succ` |
+| `1` n'était pas un `Nat` (CORRIGÉ 28/11) | avant : `0 = 1` → `EQ_MAL_TYPE` ; après : `réflexivité : les deux membres diffèrent`, et `1 = 1` → `OK` |
+| `succ` libre dans un `.thn` (CORRIGÉ 28/11) | avant : `variable non liee: succ` ; après : `succ 0 = succ 0` → `OK`, `1 = succ 0` → `OK`, `0 = succ 0` → `les deux membres diffèrent` |
 | `convertible` strict | `convertible(Type(0), Type(1)) = faux` mais `cumulatif(Type(0), Type(1)) = vrai` (exemple 5) |
 | ι ne touche pas `mult` | `beta(n × 0)` reste une `app` (sonde `./rose/rose` sur `algebre.rose`) |
 | formation d'égalité durcie | `0 = Type(0)` → code `EQ_MAL_TYPE` (exemple 4) |

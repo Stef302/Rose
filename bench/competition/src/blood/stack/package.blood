@@ -1,0 +1,5 @@
+Package {
+    name: "cmp_stack"
+    version: "0.1.0"
+    entry: "cmp_stack.main"
+}

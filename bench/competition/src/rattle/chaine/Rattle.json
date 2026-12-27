@@ -1,0 +1,12 @@
+{
+  "name": "cmp_chaine",
+  "version": "0.1.0",
+  "crates": {
+    "cmp_chaine": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

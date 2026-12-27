@@ -1,0 +1,10 @@
+const t0 = process.hrtime.bigint();
+const n = 100000;
+const arr = new Array(n);
+for (let i = 0; i < n; i++) arr[i] = `key_${String((i * 7919) % n).padStart(8, "0")}`;
+arr.sort();
+const ns = Number(process.hrtime.bigint() - t0);
+let sum = 0;
+for (let i = 0; i < n; i++) sum += arr[i].length;
+console.log(`RESULT:${sum}`);
+console.log(`INTERNAL_NS:${ns}`);

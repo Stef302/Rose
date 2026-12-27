@@ -1,0 +1,5 @@
+Package {
+    name: "cmp_nqueens"
+    version: "0.1.0"
+    entry: "cmp_nqueens.main"
+}

@@ -1,0 +1,15 @@
+# Domaine tri — tri de 10^6 entiers (table + cles)
+$t = table()
+pour $i de 1 vers 1000001 {
+    $v = ($i * 7919) % 1000000
+    inserer($t, chaine($v), $v)
+}
+$d = temps()
+$cles = cles($t)
+$f = temps()
+$s = 0
+pour $k de 1 vers longueur($cles) + 1 {
+    $s = $s + $cles[$k - 1]
+}
+>> "RESULT:" + chaine($s)
+>> "INTERNAL_NS:" + chaine($f - $d)

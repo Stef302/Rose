@@ -269,9 +269,11 @@ fin
 pic (médiane 247 736 Ko dans la comparaison §COMPARAISON_LEAN). C'est le chiffre
 « 248 Mo sur associativité » annoncé dans la demande.
 
-**Limite** : `--trace` casse sur les buts à plusieurs Π (`clé absente de la table`),
-mesuré dans `BENCH_LEAN.md` §1.3 ; le terme d'induction reste observable via
-`ex09_induction.rose` (§6).
+**Mise à jour (28/11/2026)** : `--trace` sur buts à plusieurs Π était cassé
+(`clé absente de la table`, `BENCH_LEAN.md` §1.3) ; c'est **corrigé** dans
+`p_montrer` (`thorn/src/principal.rose`) : un `lam` n'a pas de `codomaine`,
+l'afficheur lit maintenant `corps`. Retrouvable dans `tests_pilote.rose` §6.
+Le chiffre 248 124 Ko ci-dessus reste un constat du 22/11, à re-mesurer.
 
 ---
 
@@ -344,7 +346,7 @@ de cette mission et je ne tente pas de le faire coïncider artificiellement.
 3. `plus_0_l`, `plus_s_l`, `nat_rec` : axiomes de signature.
 4. Instances = pré-élaboration linéaire (pas de typeclasses, pas de priorité).
 5. Décidabilité sur numéraux fermés seulement.
-6. `--trace` en échec sur buts à plusieurs Π.
+6. `--trace` sur buts à plusieurs Π : **corrigé le 28/11/2026** (voir §8).
 7. Aucun cache incrémental : chaque lancement reconstruit tout (d'où 30 s sur
    `tests_algebre` malgré ~0,3 s sur un terme isolé).
 8. Comparaison détaillée, chiffres à l'appui : `thorn/docs/COMPARAISON_LEAN.md`.

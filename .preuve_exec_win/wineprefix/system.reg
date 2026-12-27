@@ -1,0 +1,823 @@
+WINE REGISTRY Version 2
+;; All keys relative to REGISTRY\\Machine
+
+#arch=win64
+
+[Software\\Classes\\Wow6432Node] 1797721657
+#time=1dd900dbd60b988
+
+[Software\\Classes\\Wow6464Node] 1797721657
+#time=1dd900dbd60b988
+
+[Software\\Classes\\WowAA32Node] 1797721657
+#time=1dd900dbd60b988
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders] 1797721657
+#time=1dd900dbd858c9a
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders] 1797721657
+#time=1dd900dbd858d4e
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Fonts] 1798064312
+#time=1dd932b8bbd4a74
+"@AR PL UKai CN (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"@AR PL UKai HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"@AR PL UKai TW (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"@AR PL UKai TW MBE (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"@AR PL UMing CN (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"@AR PL UMing HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"@AR PL UMing TW (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"@AR PL UMing TW MBE (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"@Droid Sans Fallback (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\droid\\DroidSansFallbackFull.ttf"
+"@IPAGothic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\ipafont-gothic\\ipag.ttf"
+"@IPAPGothic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\ipafont-gothic\\ipagp.ttf"
+"@Noto Sans CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans Mono CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans Mono CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans Mono CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans Mono CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans Mono CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans Mono CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans Mono CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans Mono CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans Mono CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans Mono CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Serif CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"@Noto Serif CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"@Noto Serif CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"@Noto Serif CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"@Noto Serif CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"@Noto Serif CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"@Noto Serif CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"@Noto Serif CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"@Noto Serif CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"@Noto Serif CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"@Unifont (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont.otf"
+"@Unifont CSUR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_csur.otf"
+"@Unifont Sample (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_jp_sample.otf"
+"@Unifont Upper (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_upper.otf"
+"@Unifont-JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_jp.otf"
+"@WenQuanYi Zen Hei (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"@WenQuanYi Zen Hei Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"@WenQuanYi Zen Hei Sharp (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"aakar (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-gujr-extra\\aakar-medium.ttf"
+"Ani (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\Ani.ttf"
+"AnjaliOldLipi Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\AnjaliOldLipi-Regular.ttf"
+"Annapurna SIL (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\annapurna\\AnnapurnaSIL-Regular.ttf"
+"Annapurna SIL Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\annapurna\\AnnapurnaSIL-Bold.ttf"
+"AR PL UKai CN (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"AR PL UKai HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"AR PL UKai TW (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"AR PL UKai TW MBE (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"AR PL UMing CN (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"AR PL UMing HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"AR PL UMing TW (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"AR PL UMing TW MBE (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"C059-BdIta (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\C059-BdIta.otf"
+"C059-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\C059-Bold.otf"
+"C059-Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\C059-Italic.otf"
+"C059-Roman (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\C059-Roman.otf"
+"Cantarell Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\cantarell\\Cantarell-Bold.otf"
+"Cantarell Extra Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\cantarell\\Cantarell-ExtraBold.otf"
+"Cantarell Light (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\cantarell\\Cantarell-Light.otf"
+"Cantarell Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\cantarell\\Cantarell-Regular.otf"
+"Cantarell Thin (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\cantarell\\Cantarell-Thin.otf"
+"Chandas (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-deva-extra\\chandas1-2.ttf"
+"Chilanka Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Chilanka-Regular.otf"
+"Courier"="coure.fon"
+"D050000L (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\D050000L.otf"
+"DejaVu Sans (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSans.ttf"
+"DejaVu Sans Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSans-Bold.ttf"
+"DejaVu Sans Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSansMono.ttf"
+"DejaVu Sans Mono Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSansMono-Bold.ttf"
+"DejaVu Sans Mono Bold Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSansMono-BoldOblique.ttf"
+"DejaVu Sans Mono Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSansMono-Oblique.ttf"
+"DejaVu Serif (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSerif.ttf"
+"DejaVu Serif Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSerif-Bold.ttf"
+"Dhurjati (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\dhurjati.ttf"
+"Droid Sans Fallback (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\droid\\DroidSansFallbackFull.ttf"
+"Dyuthi Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Dyuthi-Regular.ttf"
+"FreeMono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeMono.ttf"
+"FreeMono Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeMonoBold.ttf"
+"FreeMono Bold Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeMonoBoldOblique.ttf"
+"FreeMono Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeMonoOblique.ttf"
+"FreeSans (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSans.ttf"
+"FreeSans Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSansBold.ttf"
+"FreeSans Bold Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSansBoldOblique.ttf"
+"FreeSans Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSansOblique.ttf"
+"FreeSerif (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSerif.ttf"
+"FreeSerif Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSerifBold.ttf"
+"FreeSerif Bold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSerifBoldItalic.ttf"
+"FreeSerif Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSerifItalic.ttf"
+"Gargi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Gargi\\Gargi.ttf"
+"Gayathri Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Gayathri-Bold.otf"
+"Gayathri Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Gayathri-Regular.otf"
+"Gayathri Thin (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Gayathri-Thin.otf"
+"Gidugu (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Gidugu.ttf"
+"Gubbi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Gubbi\\Gubbi.ttf"
+"Gurajada (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Gurajada.ttf"
+"IPAGothic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\ipafont-gothic\\ipag.ttf"
+"IPAPGothic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\ipafont-gothic\\ipagp.ttf"
+"Jamrul (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\JamrulNormal.ttf"
+"Kalapi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-kalapi\\Kalapi.ttf"
+"Kalimati (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-deva-extra\\kalimati.ttf"
+"Karumbi Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Karumbi-Regular.ttf"
+"Keraleeyam Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Keraleeyam-Regular.ttf"
+"LakkiReddy (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\LakkiReddy.ttf"
+"Liberation Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationMono-Regular.ttf"
+"Liberation Mono Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationMono-Bold.ttf"
+"Liberation Mono Bold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationMono-BoldItalic.ttf"
+"Liberation Mono Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationMono-Italic.ttf"
+"Liberation Sans (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSans-Regular.ttf"
+"Liberation Sans Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSans-Bold.ttf"
+"Liberation Sans Bold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSans-BoldItalic.ttf"
+"Liberation Sans Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSans-Italic.ttf"
+"Liberation Serif (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSerif-Regular.ttf"
+"Liberation Serif Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSerif-Bold.ttf"
+"Liberation Serif Bold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSerif-BoldItalic.ttf"
+"Liberation Serif Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSerif-Italic.ttf"
+"Likhan (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\LikhanNormal.ttf"
+"Lohit Assamese (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-assamese\\Lohit-Assamese.ttf"
+"Lohit Bengali (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-bengali\\Lohit-Bengali.ttf"
+"Lohit Devanagari (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-devanagari\\Lohit-Devanagari.ttf"
+"Lohit Gujarati (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-gujarati\\Lohit-Gujarati.ttf"
+"Lohit Gurmukhi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-punjabi\\Lohit-Gurmukhi.ttf"
+"Lohit Kannada (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-kannada\\Lohit-Kannada.ttf"
+"Lohit Malayalam (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-malayalam\\Lohit-Malayalam.ttf"
+"Lohit Odia (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-oriya\\Lohit-Odia.ttf"
+"Lohit Tamil (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-tamil\\Lohit-Tamil.ttf"
+"Lohit Tamil Classical (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-tamil-classical\\Lohit-Tamil-Classical.ttf"
+"Lohit Telugu (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-telugu\\Lohit-Telugu.ttf"
+"Loma (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\tlwg\\Loma.otf"
+"Loma Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\tlwg\\Loma-Bold.otf"
+"Loma Bold Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\tlwg\\Loma-BoldOblique.otf"
+"Loma Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\tlwg\\Loma-Oblique.otf"
+"Mallanna (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\mallanna.ttf"
+"Mandali (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Mandali-Regular.ttf"
+"Manjari Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Manjari-Bold.otf"
+"Manjari Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Manjari-Regular.otf"
+"Manjari Thin (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Manjari-Thin.otf"
+"Meera Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Meera-Regular.ttf"
+"Mitra Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\MitraMono.ttf"
+"MS Sans Serif"="sserife.fon"
+"MS Serif"="serife.fon"
+"Mukti (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\Mukti.ttf"
+"Mukti Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\Muktibold.ttf"
+"Nakula (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Nakula\\nakula.ttf"
+"NATS (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\NATS.ttf"
+"Navilu (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Navilu\\Navilu.ttf"
+"NimbusMonoPS-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusMonoPS-Bold.otf"
+"NimbusMonoPS-BoldItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusMonoPS-BoldItalic.otf"
+"NimbusMonoPS-Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusMonoPS-Italic.otf"
+"NimbusMonoPS-Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusMonoPS-Regular.otf"
+"NimbusRoman-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusRoman-Bold.otf"
+"NimbusRoman-BoldItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusRoman-BoldItalic.otf"
+"NimbusRoman-Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusRoman-Italic.otf"
+"NimbusRoman-Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusRoman-Regular.otf"
+"NimbusSans-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSans-Bold.otf"
+"NimbusSans-BoldItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSans-BoldItalic.otf"
+"NimbusSans-Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSans-Italic.otf"
+"NimbusSans-Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSans-Regular.otf"
+"NimbusSansNarrow-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSansNarrow-Bold.otf"
+"NimbusSansNarrow-BoldOblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSansNarrow-BoldOblique.otf"
+"NimbusSansNarrow-Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSansNarrow-Oblique.otf"
+"NimbusSansNarrow-Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSansNarrow-Regular.otf"
+"Noto Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\noto\\NotoMono-Regular.ttf"
+"Noto Sans CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\noto\\NotoSansMono-Bold.ttf"
+"Noto Sans Mono CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans Mono CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans Mono CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans Mono CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans Mono CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans Mono CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\noto\\NotoSansMono-Regular.ttf"
+"Noto Serif CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"Noto Serif CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"Noto Serif CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"Noto Serif CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"Noto Serif CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"Noto Serif CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"Noto Serif CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"Noto Serif CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"Noto Serif CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"Noto Serif CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"NTR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\NTR.ttf"
+"OpenSymbol (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\libreoffice\\opens___.ttf"
+"P052-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\P052-Bold.otf"
+"P052-BoldItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\P052-BoldItalic.otf"
+"P052-Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\P052-Italic.otf"
+"P052-Roman (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\P052-Roman.otf"
+"padmaa (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-gujr-extra\\padmaa.ttf"
+"padmaa-Bold.1.1 (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-gujr-extra\\padmaa-Bold.1.1.ttf"
+"padmaa-normal-indictrans (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-gujr-extra\\padmaa-Medium-0.5.ttf"
+"Pagul (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\pagul\\Pagul.ttf"
+"Peddana Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Peddana-Regular.ttf"
+"Ponnala (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Ponnala.ttf"
+"Pothana2000 (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-telu-extra\\Pothana2000.ttf"
+"Potti Sreeramulu (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\PottiSreeramulu.ttf"
+"Quicksand Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\quicksand\\Quicksand-Bold.ttf"
+"Quicksand Light (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\quicksand\\Quicksand-Light.ttf"
+"Quicksand Medium (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\quicksand\\Quicksand-Medium.ttf"
+"Quicksand Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\quicksand\\Quicksand-Regular.ttf"
+"Rachana Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Rachana-Bold.ttf"
+"Rachana Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Rachana-Regular.ttf"
+"RaghuMalayalamSans Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\RaghuMalayalamSans-Regular.ttf"
+"Ramabhadra (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\ramabhadra.ttf"
+"Ramaraja Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Ramaraja-Regular.ttf"
+"Rasa Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Rasa-Bold.ttf"
+"Rasa Light (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Rasa-Light.ttf"
+"Rasa Medium (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Rasa-Medium.ttf"
+"Rasa Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Rasa-Regular.ttf"
+"Rasa SemiBold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Rasa-SemiBold.ttf"
+"RaviPrakash (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\RaviPrakash.ttf"
+"Rekha (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-gujr-extra\\Rekha.ttf"
+"Saab (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-guru-extra\\Saab.ttf"
+"Sahadeva (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Sahadeva\\sahadeva.ttf"
+"Samanata (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-deva-extra\\samanata.ttf"
+"Samyak Devanagari (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\samyak\\Samyak-Devanagari.ttf"
+"Samyak Gujarati (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\samyak-fonts\\Samyak-Gujarati.ttf"
+"Samyak Malayalam (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\samyak-fonts\\Samyak-Malayalam.ttf"
+"Samyak Tamil (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\samyak-fonts\\Samyak-Tamil.ttf"
+"Sarai (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Sarai\\Sarai.ttf"
+"Small Fonts"="smalle.fon"
+"Sree Krushnadevaraya (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\SreeKrushnadevaraya.ttf"
+"Standard Symbols PS (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\StandardSymbolsPS.otf"
+"Suranna (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\suranna.ttf"
+"Suravaram (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Suravaram.ttf"
+"Suruma (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Suruma.ttf"
+"Syamala Ramana (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\SyamalaRamana.ttf"
+"TenaliRamakrishna Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\TenaliRamakrishna-Regular.ttf"
+"Timmana Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\TimmanaRegular.ttf"
+"Ubuntu Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\Ubuntu-BI.ttf"
+"Ubuntu Mono Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuMono-BI.ttf"
+"Ubuntu Mono Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuMono-B.ttf"
+"Ubuntu Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\Ubuntu-B.ttf"
+"Ubuntu Sans Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuSans-Italic[wdth,wght].ttf"
+"Ubuntu Sans Mono Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuSansMono-Italic[wght].ttf"
+"Ubuntu Sans Mono Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuSansMono[wght].ttf"
+"Ubuntu Sans Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuSans[wdth,wght].ttf"
+"Unifont (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont.otf"
+"Unifont CSUR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_csur.otf"
+"Unifont Sample (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_jp_sample.otf"
+"Unifont Upper (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_upper.otf"
+"Unifont-JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_jp.otf"
+"Uroob Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Uroob-Regular.ttf"
+"URWBookman-Demi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWBookman-Demi.otf"
+"URWBookman-DemiItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWBookman-DemiItalic.otf"
+"URWBookman-Light (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWBookman-Light.otf"
+"URWBookman-LightItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWBookman-LightItalic.otf"
+"URWGothic-Book (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWGothic-Book.otf"
+"URWGothic-BookOblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWGothic-BookOblique.otf"
+"URWGothic-Demi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWGothic-Demi.otf"
+"URWGothic-DemiOblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWGothic-DemiOblique.otf"
+"utkal medium (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-orya-extra\\utkal.ttf"
+"Vemana2000 (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-telu-extra\\vemana2000.ttf"
+"WenQuanYi Zen Hei (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"WenQuanYi Zen Hei Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"WenQuanYi Zen Hei Sharp (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"Yrsa Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-Bold.ttf"
+"Yrsa Bold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-BoldItalic.ttf"
+"Yrsa Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-Italic.ttf"
+"Yrsa Light (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-Light.ttf"
+"Yrsa Light Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-LightItalic.ttf"
+"Yrsa Medium (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-Medium.ttf"
+"Yrsa Medium Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-MediumItalic.ttf"
+"Yrsa Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-Regular.ttf"
+"Yrsa SemiBold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-SemiBold.ttf"
+"Yrsa SemiBold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-SemiBoldItalic.ttf"
+"Z003-MediumItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\Z003-MediumItalic.otf"
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Run] 1797721657
+#time=1dd900dbd86aabc
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce] 1797721657
+#time=1dd900dbd86a13e
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\RunServices] 1797721670
+#time=1dd900dc4ca6f70
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\RunServicesOnce] 1797721657
+#time=1dd900dbd7da6e2
+
+[Software\\Microsoft\\Windows NT\\CurrentVersion\\FontLink\\SystemLink] 1797721657
+#time=1dd900dbd83bf14
+"Lucida Sans Unicode"=str(7):"MSGOTHIC.TTC,MS UI Gothic\0MINGLIU.TTC,PMingLiU\0SIMSUN.TTC,SimSun\0GULIM.TTC,Gulim\0YUGOTHM.TTC,Yu Gothic UI\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Meiryo"=str(7):"SEGOEUI.TTF,Segoe UI\0YUGOTHM.TTC,Yu Gothic UI\0MSGOTHIC.TTC,MS UI Gothic\0MSJH.TTC,Microsoft JhengHei\0MSYH.TTC,Microsoft YaHei\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Meiryo Bold"=str(7):"SEGOEUIB.TTF,Segoe UI Bold\0YUGOTHB.TTC,Yu Gothic UI Bold\0MSGOTHIC.TTC,MS UI Gothic\0MSJHBD.TTC,Microsoft Jhenghei Bold\0MSYHBD.TTC,Microsoft YaHei Bold\0MALGUNBD.TTF,Malgun Gothic Bold\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Meiryo UI"=str(7):"SEGOEUI.TTF,Segoe UI\0YUGOTHM.TTC,Yu Gothic UI\0MSGOTHIC.TTC,MS UI Gothic\0MSJH.TTC,Microsoft Jhenghei UI\0MSYH.TTC,Microsoft YaHei UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Meiryo UI Bold"=str(7):"SEGOEUIB.TTF,Segoe UI Bold\0YUGOTHB.TTC,Yu Gothic UI Bold\0MSGOTHIC.TTC,MS UI Gothic\0MSJHBD.TTC,Microsoft Jhenghei UI Bold\0MSYHBD.TTC,Microsoft YaHei UI Bold\0MALGUNBD.TTF,Malgun Gothic Bold\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Microsoft JhengHei"=str(7):"SEGOEUI.TTF,Segoe UI\0MINGLIU.TTC,MingLiU\0MSYH.TTC,Microsoft YaHei\0MEIRYO.TTC,Meiryo\0MALGUN.TTF,Malgun Gothic\0YUGOTHM.TTC,Yu Gothic UI\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Microsoft JhengHei Bold"=str(7):"SEGOEUIB.TTF,Segoe UI Bold\0MINGLIU.TTC,MingLiU\0MSYHBD.TTC,Microsoft YaHei Bold\0MEIRYOB.TTC,Meiryo Bold\0MALGUNBD.TTF,Malgun Gothic Bold\0YUGOTHB.TTC,Yu Gothic UI Bold\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Microsoft JhengHei UI"=str(7):"SEGOEUI.TTF,Segoe UI\0MINGLIU.TTC,MingLiU\0MSYH.TTC,Microsoft YaHei UI\0MEIRYO.TTC,Meiryo UI\0MALGUN.TTF,Malgun Gothic\0YUGOTHM.TTC,Yu Gothic UI\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Microsoft JhengHei UI Bold"=str(7):"SEGOEUIB.TTF,Segoe UI Bold\0MINGLIU.TTC,MingLiU\0MSYHBD.TTC,Microsoft YaHei UI Bold\0MEIRYOB.TTC,Meiryo UI Bold\0MALGUNBD.TTF,Malgun Gothic Bold\0YUGOTHB.TTC,Yu Gothic UI Bold\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Microsoft JhengHei UI Light"=str(7):"SEGOEUIL.TTF,Segoe UI Light\0MINGLIU.TTC,MingLiU\0MSYHL.TTC,Microsoft YaHei UI Light\0MEIRYO.TTC,Meiryo UI\0MALGUNSL.TTF,Malgun Gothic Semilight\0YUGOTHL.TTC,Yu Gothic UI Light\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Microsoft Sans Serif"=str(7):"MSGOTHIC.TTC,MS UI Gothic\0MINGLIU.TTC,PMingLiU\0SIMSUN.TTC,SimSun\0GULIM.TTC,Gulim\0YUGOTHM.TTC,Yu Gothic UI\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"MingLiU"=str(7):"MICROSS.TTF,Microsoft Sans Serif\0SIMSUN.TTC,SimSun\0MSMINCHO.TTC,MS Mincho\0BATANG.TTC,BatangChe\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0YUGOTHM.TTC,Yu Gothic UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"MingLiU-ExtB"=str(7):"MICROSS.TTF,Microsoft Sans Serif\0MINGLIU.TTC,MingLiU\0SIMSUN.TTC,SimSun\0MSMINCHO.TTC,MS Mincho\0BATANG.TTC,BatangChe\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0YUGOTHM.TTC,Yu Gothic UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"MingLiU_HKSCS"=str(7):"MICROSS.TTF,Microsoft Sans Serif\0MINGLIU.TTC,MingLiU\0SIMSUN.TTC,SimSun\0MSMINCHO.TTC,MS Mincho\0BATANG.TTC,BatangChe\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0YUGOTHM.TTC,Yu Gothic UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"MingLiU_HKSCS-ExtB"=str(7):"MICROSS.TTF,Microsoft Sans Serif\0MINGLIU.TTC,MingLiU_HKSCS\0MINGLIU.TTC,MingLiU\0SIMSUN.TTC,SimSun\0MSMINCHO.TTC,MS Mincho\0BATANG.TTC,BatangChe\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0YUGOTHM.TTC,Yu Gothic UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"MS Gothic"=str(7):"MINGLIU.TTC,MingLiU\0SIMSUN.TTC,SimSun\0GULIM.TTC,GulimChe\0YUGOTHM.TTC,Yu Gothic UI\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"MS Mincho"=str(7):"MINGLIU.TTC,MingLiU\0SIMSUN.TTC,SimSun\0BATANG.TTC,Batang\0YUGOTHM.TTC,Yu Gothic UI\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"MS PGothic"=str(7):"MINGLIU.TTC,PMingLiU\0SIMSUN.TTC,SimSun\0GULIM.TTC,Gulim\0YUGOTHM.TTC,Yu Gothic UI\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"MS PMincho"=str(7):"MINGLIU.TTC,PMingLiU\0SIMSUN.TTC,SimSun\0BATANG.TTC,Batang\0YUGOTHM.TTC,Yu Gothic UI\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"MS UI Gothic"=str(7):"MICROSS.TTF,Microsoft Sans Serif\0MINGLIU.TTC,PMingLiU\0SIMSUN.TTC,SimSun\0GULIM.TTC,Gulim\0YUGOTHM.TTC,Yu Gothic UI\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"PMingLiU"=str(7):"MICROSS.TTF,Microsoft Sans Serif\0SIMSUN.TTC,SimSun\0MSMINCHO.TTC,MS PMincho\0BATANG.TTC,Batang\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0YUGOTHM.TTC,Yu Gothic UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"PMingLiU-ExtB"=str(7):"MICROSS.TTF,Microsoft Sans Serif\0MINGLIU.TTC,PMingLiU\0SIMSUN.TTC,SimSun\0MSMINCHO.TTC,MS PMincho\0BATANG.TTC,Batang\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0YUGOTHM.TTC,Yu Gothic UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Tahoma"=str(7):"MSGOTHIC.TTC,MS UI Gothic\0MINGLIU.TTC,PMingLiU\0SIMSUN.TTC,SimSun\0GULIM.TTC,Gulim\0YUGOTHM.TTC,Yu Gothic UI\0MSJH.TTC,Microsoft JhengHei UI\0MSYH.TTC,Microsoft YaHei UI\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Yu Gothic UI"=str(7):"SEGOEUI.TTF,Segoe UI\0MSJH.TTC,Microsoft JhengHei\0MSYH.TTC,Microsoft YaHei\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Yu Gothic UI Bold"=str(7):"SEGOEUIB.TTF,Segoe UI Bold\0MSJHBD.TTC,Microsoft Jhenghei UI Bold\0MSYHBD.TTC,Microsoft YaHei Bold\0MALGUNBD.TTF,Malgun Gothic Bold\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Yu Gothic UI Light"=str(7):"SEGOEUIL.TTF,Segoe UI Light\0MSJHL.TTC,Microsoft Jhenghei UI Light\0MSYHL.TTC,Microsoft YaHei Light\0MALGUNSL.TTF,Malgun Gothic Semilight\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Yu Gothic UI Semibold"=str(7):"SEGUISB.TTF,Segoe UI Semibold\0MSJH.TTC,Microsoft Jhenghei UI\0MSYH.TTC,Microsoft YaHei\0MALGUN.TTF,Malgun Gothic\0SEGUISYM.TTF,Segoe UI Symbol\0"
+"Yu Gothic UI Semilight"=str(7):"SEGOEUISL.TTF,Segoe UI Semilight\0MSJH.TTC,Microsoft Jhenghei UI\0MSYH.TTC,Microsoft YaHei\0MALGUNSL.TTF,Malgun Gothic Semilight\0SEGUISYM.TTF,Segoe UI Symbol\0"
+
+[Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts] 1798064312
+#time=1dd932b8bbd4cea
+"@AR PL UKai CN (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"@AR PL UKai HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"@AR PL UKai TW (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"@AR PL UKai TW MBE (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"@AR PL UMing CN (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"@AR PL UMing HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"@AR PL UMing TW (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"@AR PL UMing TW MBE (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"@Droid Sans Fallback (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\droid\\DroidSansFallbackFull.ttf"
+"@IPAGothic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\ipafont-gothic\\ipag.ttf"
+"@IPAPGothic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\ipafont-gothic\\ipagp.ttf"
+"@Noto Sans CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans Mono CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans Mono CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans Mono CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans Mono CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans Mono CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans Mono CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans Mono CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans Mono CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Sans Mono CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"@Noto Sans Mono CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"@Noto Serif CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"@Noto Serif CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"@Noto Serif CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"@Noto Serif CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"@Noto Serif CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"@Noto Serif CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"@Noto Serif CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"@Noto Serif CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"@Noto Serif CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"@Noto Serif CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"@Unifont (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont.otf"
+"@Unifont CSUR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_csur.otf"
+"@Unifont Sample (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_jp_sample.otf"
+"@Unifont Upper (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_upper.otf"
+"@Unifont-JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_jp.otf"
+"@WenQuanYi Zen Hei (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"@WenQuanYi Zen Hei Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"@WenQuanYi Zen Hei Sharp (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"aakar (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-gujr-extra\\aakar-medium.ttf"
+"Ani (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\Ani.ttf"
+"AnjaliOldLipi Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\AnjaliOldLipi-Regular.ttf"
+"Annapurna SIL (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\annapurna\\AnnapurnaSIL-Regular.ttf"
+"Annapurna SIL Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\annapurna\\AnnapurnaSIL-Bold.ttf"
+"AR PL UKai CN (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"AR PL UKai HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"AR PL UKai TW (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"AR PL UKai TW MBE (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\ukai.ttc"
+"AR PL UMing CN (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"AR PL UMing HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"AR PL UMing TW (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"AR PL UMing TW MBE (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\arphic\\uming.ttc"
+"C059-BdIta (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\C059-BdIta.otf"
+"C059-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\C059-Bold.otf"
+"C059-Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\C059-Italic.otf"
+"C059-Roman (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\C059-Roman.otf"
+"Cantarell Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\cantarell\\Cantarell-Bold.otf"
+"Cantarell Extra Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\cantarell\\Cantarell-ExtraBold.otf"
+"Cantarell Light (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\cantarell\\Cantarell-Light.otf"
+"Cantarell Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\cantarell\\Cantarell-Regular.otf"
+"Cantarell Thin (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\cantarell\\Cantarell-Thin.otf"
+"Chandas (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-deva-extra\\chandas1-2.ttf"
+"Chilanka Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Chilanka-Regular.otf"
+"Courier"="coure.fon"
+"D050000L (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\D050000L.otf"
+"DejaVu Sans (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSans.ttf"
+"DejaVu Sans Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSans-Bold.ttf"
+"DejaVu Sans Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSansMono.ttf"
+"DejaVu Sans Mono Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSansMono-Bold.ttf"
+"DejaVu Sans Mono Bold Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSansMono-BoldOblique.ttf"
+"DejaVu Sans Mono Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSansMono-Oblique.ttf"
+"DejaVu Serif (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSerif.ttf"
+"DejaVu Serif Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSerif-Bold.ttf"
+"Dhurjati (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\dhurjati.ttf"
+"Droid Sans Fallback (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\droid\\DroidSansFallbackFull.ttf"
+"Dyuthi Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Dyuthi-Regular.ttf"
+"FreeMono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeMono.ttf"
+"FreeMono Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeMonoBold.ttf"
+"FreeMono Bold Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeMonoBoldOblique.ttf"
+"FreeMono Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeMonoOblique.ttf"
+"FreeSans (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSans.ttf"
+"FreeSans Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSansBold.ttf"
+"FreeSans Bold Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSansBoldOblique.ttf"
+"FreeSans Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSansOblique.ttf"
+"FreeSerif (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSerif.ttf"
+"FreeSerif Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSerifBold.ttf"
+"FreeSerif Bold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSerifBoldItalic.ttf"
+"FreeSerif Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\freefont\\FreeSerifItalic.ttf"
+"Gargi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Gargi\\Gargi.ttf"
+"Gayathri Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Gayathri-Bold.otf"
+"Gayathri Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Gayathri-Regular.otf"
+"Gayathri Thin (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Gayathri-Thin.otf"
+"Gidugu (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Gidugu.ttf"
+"Gubbi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Gubbi\\Gubbi.ttf"
+"Gurajada (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Gurajada.ttf"
+"IPAGothic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\ipafont-gothic\\ipag.ttf"
+"IPAPGothic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\ipafont-gothic\\ipagp.ttf"
+"Jamrul (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\JamrulNormal.ttf"
+"Kalapi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-kalapi\\Kalapi.ttf"
+"Kalimati (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-deva-extra\\kalimati.ttf"
+"Karumbi Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Karumbi-Regular.ttf"
+"Keraleeyam Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Keraleeyam-Regular.ttf"
+"LakkiReddy (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\LakkiReddy.ttf"
+"Liberation Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationMono-Regular.ttf"
+"Liberation Mono Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationMono-Bold.ttf"
+"Liberation Mono Bold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationMono-BoldItalic.ttf"
+"Liberation Mono Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationMono-Italic.ttf"
+"Liberation Sans (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSans-Regular.ttf"
+"Liberation Sans Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSans-Bold.ttf"
+"Liberation Sans Bold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSans-BoldItalic.ttf"
+"Liberation Sans Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSans-Italic.ttf"
+"Liberation Serif (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSerif-Regular.ttf"
+"Liberation Serif Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSerif-Bold.ttf"
+"Liberation Serif Bold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSerif-BoldItalic.ttf"
+"Liberation Serif Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\liberation\\LiberationSerif-Italic.ttf"
+"Likhan (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\LikhanNormal.ttf"
+"Lohit Assamese (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-assamese\\Lohit-Assamese.ttf"
+"Lohit Bengali (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-bengali\\Lohit-Bengali.ttf"
+"Lohit Devanagari (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-devanagari\\Lohit-Devanagari.ttf"
+"Lohit Gujarati (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-gujarati\\Lohit-Gujarati.ttf"
+"Lohit Gurmukhi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-punjabi\\Lohit-Gurmukhi.ttf"
+"Lohit Kannada (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-kannada\\Lohit-Kannada.ttf"
+"Lohit Malayalam (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-malayalam\\Lohit-Malayalam.ttf"
+"Lohit Odia (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-oriya\\Lohit-Odia.ttf"
+"Lohit Tamil (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-tamil\\Lohit-Tamil.ttf"
+"Lohit Tamil Classical (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-tamil-classical\\Lohit-Tamil-Classical.ttf"
+"Lohit Telugu (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\lohit-telugu\\Lohit-Telugu.ttf"
+"Loma (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\tlwg\\Loma.otf"
+"Loma Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\tlwg\\Loma-Bold.otf"
+"Loma Bold Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\tlwg\\Loma-BoldOblique.otf"
+"Loma Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\tlwg\\Loma-Oblique.otf"
+"Mallanna (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\mallanna.ttf"
+"Mandali (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Mandali-Regular.ttf"
+"Manjari Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Manjari-Bold.otf"
+"Manjari Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Manjari-Regular.otf"
+"Manjari Thin (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\malayalam\\Manjari-Thin.otf"
+"Meera Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Meera-Regular.ttf"
+"Mitra Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\MitraMono.ttf"
+"MS Sans Serif"="sserife.fon"
+"MS Serif"="serife.fon"
+"Mukti (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\Mukti.ttf"
+"Mukti Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-beng-extra\\Muktibold.ttf"
+"Nakula (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Nakula\\nakula.ttf"
+"NATS (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\NATS.ttf"
+"Navilu (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Navilu\\Navilu.ttf"
+"NimbusMonoPS-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusMonoPS-Bold.otf"
+"NimbusMonoPS-BoldItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusMonoPS-BoldItalic.otf"
+"NimbusMonoPS-Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusMonoPS-Italic.otf"
+"NimbusMonoPS-Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusMonoPS-Regular.otf"
+"NimbusRoman-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusRoman-Bold.otf"
+"NimbusRoman-BoldItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusRoman-BoldItalic.otf"
+"NimbusRoman-Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusRoman-Italic.otf"
+"NimbusRoman-Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusRoman-Regular.otf"
+"NimbusSans-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSans-Bold.otf"
+"NimbusSans-BoldItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSans-BoldItalic.otf"
+"NimbusSans-Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSans-Italic.otf"
+"NimbusSans-Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSans-Regular.otf"
+"NimbusSansNarrow-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSansNarrow-Bold.otf"
+"NimbusSansNarrow-BoldOblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSansNarrow-BoldOblique.otf"
+"NimbusSansNarrow-Oblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSansNarrow-Oblique.otf"
+"NimbusSansNarrow-Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\NimbusSansNarrow-Regular.otf"
+"Noto Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\noto\\NotoMono-Regular.ttf"
+"Noto Sans CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\noto\\NotoSansMono-Bold.ttf"
+"Noto Sans Mono CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans Mono CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans Mono CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans Mono CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans Mono CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc"
+"Noto Sans Mono CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Bold.ttc"
+"Noto Sans Mono Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\noto\\NotoSansMono-Regular.ttf"
+"Noto Serif CJK HK (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"Noto Serif CJK HK Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"Noto Serif CJK JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"Noto Serif CJK JP Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"Noto Serif CJK KR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"Noto Serif CJK KR Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"Noto Serif CJK SC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"Noto Serif CJK SC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"Noto Serif CJK TC (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Regular.ttc"
+"Noto Serif CJK TC Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\noto\\NotoSerifCJK-Bold.ttc"
+"NTR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\NTR.ttf"
+"OpenSymbol (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\libreoffice\\opens___.ttf"
+"P052-Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\P052-Bold.otf"
+"P052-BoldItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\P052-BoldItalic.otf"
+"P052-Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\P052-Italic.otf"
+"P052-Roman (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\P052-Roman.otf"
+"padmaa (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-gujr-extra\\padmaa.ttf"
+"padmaa-Bold.1.1 (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-gujr-extra\\padmaa-Bold.1.1.ttf"
+"padmaa-normal-indictrans (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-gujr-extra\\padmaa-Medium-0.5.ttf"
+"Pagul (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\pagul\\Pagul.ttf"
+"Peddana Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Peddana-Regular.ttf"
+"Ponnala (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Ponnala.ttf"
+"Pothana2000 (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-telu-extra\\Pothana2000.ttf"
+"Potti Sreeramulu (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\PottiSreeramulu.ttf"
+"Quicksand Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\quicksand\\Quicksand-Bold.ttf"
+"Quicksand Light (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\quicksand\\Quicksand-Light.ttf"
+"Quicksand Medium (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\quicksand\\Quicksand-Medium.ttf"
+"Quicksand Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\quicksand\\Quicksand-Regular.ttf"
+"Rachana Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Rachana-Bold.ttf"
+"Rachana Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Rachana-Regular.ttf"
+"RaghuMalayalamSans Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\RaghuMalayalamSans-Regular.ttf"
+"Ramabhadra (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\ramabhadra.ttf"
+"Ramaraja Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Ramaraja-Regular.ttf"
+"Rasa Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Rasa-Bold.ttf"
+"Rasa Light (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Rasa-Light.ttf"
+"Rasa Medium (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Rasa-Medium.ttf"
+"Rasa Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Rasa-Regular.ttf"
+"Rasa SemiBold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Rasa-SemiBold.ttf"
+"RaviPrakash (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\RaviPrakash.ttf"
+"Rekha (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-gujr-extra\\Rekha.ttf"
+"Saab (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-guru-extra\\Saab.ttf"
+"Sahadeva (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Sahadeva\\sahadeva.ttf"
+"Samanata (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-deva-extra\\samanata.ttf"
+"Samyak Devanagari (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\samyak\\Samyak-Devanagari.ttf"
+"Samyak Gujarati (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\samyak-fonts\\Samyak-Gujarati.ttf"
+"Samyak Malayalam (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\samyak-fonts\\Samyak-Malayalam.ttf"
+"Samyak Tamil (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\samyak-fonts\\Samyak-Tamil.ttf"
+"Sarai (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\Sarai\\Sarai.ttf"
+"Small Fonts"="smalle.fon"
+"Sree Krushnadevaraya (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\SreeKrushnadevaraya.ttf"
+"Standard Symbols PS (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\StandardSymbolsPS.otf"
+"Suranna (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\suranna.ttf"
+"Suravaram (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\Suravaram.ttf"
+"Suruma (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Suruma.ttf"
+"Syamala Ramana (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\SyamalaRamana.ttf"
+"TenaliRamakrishna Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\TenaliRamakrishna-Regular.ttf"
+"Timmana Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\teluguvijayam\\TimmanaRegular.ttf"
+"Ubuntu Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\Ubuntu-BI.ttf"
+"Ubuntu Mono Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuMono-BI.ttf"
+"Ubuntu Mono Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuMono-B.ttf"
+"Ubuntu Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\Ubuntu-B.ttf"
+"Ubuntu Sans Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuSans-Italic[wdth,wght].ttf"
+"Ubuntu Sans Mono Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuSansMono-Italic[wght].ttf"
+"Ubuntu Sans Mono Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuSansMono[wght].ttf"
+"Ubuntu Sans Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\ubuntu\\UbuntuSans[wdth,wght].ttf"
+"Unifont (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont.otf"
+"Unifont CSUR (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_csur.otf"
+"Unifont Sample (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_jp_sample.otf"
+"Unifont Upper (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_upper.otf"
+"Unifont-JP (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\unifont\\unifont_jp.otf"
+"Uroob Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\malayalam\\Uroob-Regular.ttf"
+"URWBookman-Demi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWBookman-Demi.otf"
+"URWBookman-DemiItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWBookman-DemiItalic.otf"
+"URWBookman-Light (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWBookman-Light.otf"
+"URWBookman-LightItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWBookman-LightItalic.otf"
+"URWGothic-Book (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWGothic-Book.otf"
+"URWGothic-BookOblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWGothic-BookOblique.otf"
+"URWGothic-Demi (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWGothic-Demi.otf"
+"URWGothic-DemiOblique (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\URWGothic-DemiOblique.otf"
+"utkal medium (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-orya-extra\\utkal.ttf"
+"Vemana2000 (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-telu-extra\\vemana2000.ttf"
+"WenQuanYi Zen Hei (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"WenQuanYi Zen Hei Mono (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"WenQuanYi Zen Hei Sharp (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\wqy\\wqy-zenhei.ttc"
+"Yrsa Bold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-Bold.ttf"
+"Yrsa Bold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-BoldItalic.ttf"
+"Yrsa Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-Italic.ttf"
+"Yrsa Light (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-Light.ttf"
+"Yrsa Light Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-LightItalic.ttf"
+"Yrsa Medium (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-Medium.ttf"
+"Yrsa Medium Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-MediumItalic.ttf"
+"Yrsa Regular (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-Regular.ttf"
+"Yrsa SemiBold (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-SemiBold.ttf"
+"Yrsa SemiBold Italic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\truetype\\fonts-yrsa-rasa\\Yrsa-SemiBoldItalic.ttf"
+"Z003-MediumItalic (TrueType)"="\\??\\unix\\usr\\share\\fonts\\opentype\\urw-base35\\Z003-MediumItalic.otf"
+
+[Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes] 1797721657
+#time=1dd900dbd838b52
+"MS Shell Dlg"="Tahoma"
+"Tms Rmn"="Times New Roman"
+
+[Software\\Microsoft\\Windows NT\\CurrentVersion\\Perflib\\009] 1797721657
+#time=1dd900dbd60b988
+
+[Software\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList] 1797721657
+#time=1dd900dbd859ad2
+"ProfilesDirectory"=str(2):"C:\\users"
+
+[Software\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\S-1-5-21-0-0-0-1000] 1797721657
+#time=1dd900dbd862ee8
+"Flags"=dword:00000000
+"ProfileImagePath"="C:\\users\\clausake"
+
+[Software\\Microsoft\\Windows NT\\CurrentVersion\\Time Zones] 1797721657
+#time=1dd900dbd749336
+
+[System\\CurrentControlSet\\Control\\Class\\{4D36E968-E325-11CE-BFC1-08002BE10318}] 1797774032
+#time=1dd9087af2dc138
+"Class"="Display"
+
+[System\\CurrentControlSet\\Control\\Class\\{4D36E968-E325-11CE-BFC1-08002BE10318}\\0000] 1797774032
+#time=1dd9087af2dc98a
+"DriverDate"="12-20-2026"
+"DriverDateData"=hex:0b,b3,2d,af,87,90,dd,01
+"DriverDesc"="Wine Adapter"
+"HardwareInformation.AdapterString"=hex:57,00,69,00,6e,00,65,00,20,00,41,00,64,\
+  00,61,00,70,00,74,00,65,00,72,00,00,00
+"HardwareInformation.BiosString"=hex:57,00,69,00,6e,00,65,00,20,00,41,00,64,00,\
+  61,00,70,00,74,00,65,00,72,00,00,00
+"HardwareInformation.ChipType"=hex:57,00,69,00,6e,00,65,00,20,00,41,00,64,00,\
+  61,00,70,00,74,00,65,00,72,00,00,00
+"HardwareInformation.DacType"=hex:49,00,6e,00,74,00,65,00,72,00,67,00,72,00,61,\
+  00,74,00,65,00,64,00,20,00,52,00,41,00,4d,00,44,00,41,00,43,00,00,00
+"HardwareInformation.MemorySize"=dword:00000000
+"HardwareInformation.qwMemorySize"=hex(b):00,00,00,40,00,00,00,00
+
+[System\\CurrentControlSet\\Control\\Class\\{4D36E96E-E325-11CE-BFC1-08002BE10318}] 1797774032
+#time=1dd9087af2e146c
+"Class"="Monitor"
+
+[System\\CurrentControlSet\\Control\\Class\\{4D36E96E-E325-11CE-BFC1-08002BE10318}\\0000] 1797774032
+#time=1dd9087af2e146c
+
+[System\\CurrentControlSet\\Control\\ComputerName\\ComputerName] 1797721657
+#time=1dd900dbd7d57e6
+"ComputerName"="GX10-2"
+
+[System\\CurrentControlSet\\Control\\DeviceClasses\\{1CA05180-A699-450A-9A0C-DE4FBE3DDD89}\\##?#PCI#VEN_0000&DEV_0000&SUBSYS_00000000&REV_00#00000000#{1CA05180-A699-450A-9A0C-DE4FBE3DDD89}] 1797774032
+#time=1dd9087af2dda92
+"DeviceInstance"="PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00\\00000000"
+
+[System\\CurrentControlSet\\Control\\DeviceClasses\\{5B45201D-F2F2-4F3B-85BB-30FF1F953599}\\##?#PCI#VEN_0000&DEV_0000&SUBSYS_00000000&REV_00#00000000#{5B45201D-F2F2-4F3B-85BB-30FF1F953599}] 1797774032
+#time=1dd9087af2dd330
+"DeviceInstance"="PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00\\00000000"
+
+[System\\CurrentControlSet\\Control\\DeviceClasses\\{E6F07B5F-EE97-4A90-B076-33F57BF4EAA7}\\##?#DISPLAY#Default_Monitor#0000&0000#{E6F07B5F-EE97-4A90-B076-33F57BF4EAA7}] 1797774032
+#time=1dd9087af2dfdd8
+"DeviceInstance"="DISPLAY\\Default_Monitor\\0000&0000"
+
+[System\\CurrentControlSet\\Control\\Nls\\Codepage] 1797721657
+#time=1dd900dbd75a85c
+"ACP"="1252"
+"MACCP"="10000"
+"OEMCP"="437"
+
+[System\\CurrentControlSet\\Control\\Session Manager\\Environment] 1797721657
+#time=1dd900dbd7b190e
+"NUMBER_OF_PROCESSORS"="20"
+"PROCESSOR_ARCHITECTURE"="AMD64"
+"PROCESSOR_IDENTIFIER"="AMD64 Family 6 Model 6 Stepping 3, AuthenticAMD"
+"PROCESSOR_LEVEL"="6"
+"PROCESSOR_REVISION"="0603"
+
+[System\\CurrentControlSet\\Control\\TimeZoneInformation] 1797721657
+#time=1dd900dbd754182
+"StandardName"=""
+"TimeZoneKeyName"=""
+
+[System\\CurrentControlSet\\Enum\\DISPLAY\\Default_Monitor\\0000&0000] 1797774032
+#time=1dd9087af2e0648
+"Class"="Monitor"
+"ClassGUID"="{4D36E96E-E325-11CE-BFC1-08002BE10318}"
+"DeviceDesc"="Generic Non-PnP Monitor"
+"Driver"="{4D36E96E-E325-11CE-BFC1-08002BE10318}\\0000"
+"HardwareID"=str(7):"MONITOR\\Default_Monitor\0"
+
+[System\\CurrentControlSet\\Enum\\DISPLAY\\Default_Monitor\\0000&0000\\Device Parameters] 1797774032
+#time=1dd9087af2e04fe
+"BAD_EDID"=hex:
+
+[System\\CurrentControlSet\\Enum\\DISPLAY\\Default_Monitor\\0000&0000\\Properties\\{233a9ef3-afc4-4abd-b564-c32f21f1535b}\\0002] 1797774032
+#time=1dd9087af2e0832
+@=hex(ffff0007):03,00,00,00
+
+[System\\CurrentControlSet\\Enum\\DISPLAY\\Default_Monitor\\0000&0000\\Properties\\{233a9ef3-afc4-4abd-b564-c32f21f1535b}\\0003] 1797774032
+#time=1dd9087af2e09e0
+@=hex(ffff1003):00,00,00,00,00,00,00,00,00,04,00,00,00,03,00,00
+
+[System\\CurrentControlSet\\Enum\\DISPLAY\\Default_Monitor\\0000&0000\\Properties\\{233a9ef3-afc4-4abd-b564-c32f21f1535b}\\0004] 1797774032
+#time=1dd9087af2e0b84
+@=hex(ffff1003):00,00,00,00,00,00,00,00,00,04,00,00,00,03,00,00
+
+[System\\CurrentControlSet\\Enum\\DISPLAY\\Default_Monitor\\0000&0000\\Properties\\{233a9ef3-afc4-4abd-b564-c32f21f1535b}\\0005] 1797774032
+#time=1dd9087af2e0dbe
+@=hex(ffff0012):5c,00,5c,00,2e,00,5c,00,44,00,49,00,53,00,50,00,4c,00,41,00,59,\
+  00,31,00,00,00
+
+[System\\CurrentControlSet\\Enum\\DISPLAY\\Default_Monitor\\0000&0000\\Properties\\{CA085853-16CE-48AA-B114-DE9C72334223}\\0001] 1797774032
+#time=1dd9087af2e10de
+@=hex(ffff0008):ee,03,00,00,00,00,00,00
+
+[System\\CurrentControlSet\\Enum\\DISPLAY\\Default_Monitor\\0000&0000\\Properties\\{CA085853-16CE-48AA-B114-DE9C72334223}\\0002] 1797774032
+#time=1dd9087af2e1264
+@=hex(ffff0007):00,00,00,00
+
+[System\\CurrentControlSet\\Enum\\PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00\\00000000] 1797774032
+#time=1dd9087af2dae3c
+"Class"="Display"
+"ClassGUID"="{4D36E968-E325-11CE-BFC1-08002BE10318}"
+"DeviceDesc"="Wine Adapter"
+"Driver"="{4D36E968-E325-11CE-BFC1-08002BE10318}\\0000"
+"HardwareID"=str(7):"PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00\0"
+
+[System\\CurrentControlSet\\Enum\\PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00\\00000000\\Device Parameters] 1797774032
+#time=1dd9087af2db18e
+"VideoID"="{9aeccacf-73f5-47bd-ad29-bb09c5f4def9}"
+
+[System\\CurrentControlSet\\Enum\\PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00\\00000000\\Properties\\{233A9EF3-AFC4-4ABD-B564-C32F21F1535C}\\0002] 1797774032
+#time=1dd9087af2db512
+@=hex(ffff000d):00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+
+[System\\CurrentControlSet\\Enum\\PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00\\00000000\\Properties\\{540B947E-8B40-45BC-A8A2-6A0B894CBDA2}\\0005] 1797774032
+#time=1dd9087af2db86e
+@=hex(ffff0011):01,00,00,00
+
+[System\\CurrentControlSet\\Enum\\PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00\\00000000\\Properties\\{60B193CB-5276-4D0F-96FC-F173ABAD3EC6}\\0002] 1797774032
+#time=1dd9087af2dbe9a
+@=hex(ffff0009):ee,03,00,00,00,00,00,00
+
+[System\\CurrentControlSet\\Enum\\PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00\\00000000\\Properties\\{A45C254E-DF1C-4EFD-8020-67D146A850E0}\\0021] 1797774032
+#time=1dd9087af2dabee
+@=hex(ffff0007):01,00,00,00
+
+[System\\CurrentControlSet\\Enum\\PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00\\00000000\\Properties\\{A8B865DD-2E3D-4094-AD97-E593A70C75D6}\\0008] 1797774032
+#time=1dd9087af2da874
+@=hex(ffff0012):52,00,4f,00,4f,00,54,00,5c,00,42,00,61,00,73,00,69,00,63,00,52,\
+  00,65,00,6e,00,64,00,65,00,72,00,00,00
+
+[System\\CurrentControlSet\\Enum\\ROOT\\WINE\\WINEBUS] 1797721657
+#time=1dd900dbd80ca70
+"ClassGUID"="{00000000-0000-0000-0000-000000000000}"
+"HardwareId"=hex(7):72,00,6f,00,6f,00,74,00,5c,00,77,00,69,00,6e,00,65,00,62,\
+  00,75,00,73,00,00,00,00,00,43,00,3a,00,5c,00,77,00,69,00,6e,00,64,00,6f,00,\
+  77,00,73,00,5c,00,69,00,6e,00,66,00
+
+[System\\CurrentControlSet\\Enum\\ROOT\\WINE\\WINEUSB] 1797721657
+#time=1dd900dbd816624
+"ClassGUID"="{00000000-0000-0000-0000-000000000000}"
+"HardwareId"=hex(7):72,00,6f,00,6f,00,74,00,5c,00,77,00,69,00,6e,00,65,00,75,\
+  00,73,00,62,00,00,00,00,00,43,00,3a,00,5c,00,77,00,69,00,6e,00,64,00,6f,00,\
+  77,00,73,00,5c,00,69,00,6e,00,66,00
+
+[System\\CurrentControlSet\\Hardware Profiles\\Current\\Software\\Fonts] 1797721657
+#time=1dd900dbd838210
+"FIXEDFON.FON"="vgafix.fon"
+"FONTS.FON"="vgasys.fon"
+"OEMFONT.FON"="vgaoem.fon"
+
+[System\\CurrentControlSet\\Services\\Tcpip\\Parameters] 1797721657
+#time=1dd900dbd7d4bde
+"Domain"="tail8c162c.ts.net"
+"Hostname"="gx10-2"

@@ -1,0 +1,12 @@
+{
+  "name": "cmp_primes",
+  "version": "0.1.0",
+  "crates": {
+    "cmp_primes": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

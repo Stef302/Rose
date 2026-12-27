@@ -1,0 +1,23 @@
+# Domaine collatz — conjecture de Collatz 10^6
+$max_len = 0
+$max_start = 0
+$d = temps()
+pour $i1 de 1 vers 1000001 {
+    $x = i
+    $len = 0
+    tant_que ($x != 1) {
+        si ($x % 2 == 0) {
+            $x = $x / 2
+        } sinon {
+            $x = 3 * $x + 1
+        }
+        $len = $len + 1
+    }
+    si ($len > $max_len) {
+        $max_len = $len
+        $max_start = i
+    }
+}
+$f = temps()
+>> "RESULT:" + chaine($max_start)
+>> "INTERNAL_NS:" + chaine($f - $d)

@@ -1,0 +1,120 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# thorn/src/certificats_embarques.rose — CERTIFICATS EMBARQUÉS (JIT/AOT)
+# ═════════════════════════════════════════════════════════════════════════════
+# Priorité 1 (ANNT_RATTLE_ANALYSIS.md §6.3) : le JIT/AOT embarque la
+# VÉRIFICATION du certificat. Réponse Thorn au « le théorème ne reporte pas sur
+# l'exécutable » d'AnTT, sans viser le modèle x86 complet :
+#
+#   1. `ce_embarquer(cert)` produit un BLOB (table) = les données du certificat
+#      + son EMPREINTE complète (cert_fingerprint : genre, nom, opération, ops,
+#      résultat déclaré, ET les termes de preuve sérialisés). C'est ce blob que
+#      l'émetteur JIT/AOT incorpore au lien (section de données / littéral).
+#   2. `ce_embarquer_txt(cert)` produit la SÉRIALISATION texte du blob
+#      (genre|nom|op|résultat|lemme|ops|FP=…), c'est-à-dire l'artefact littéral
+#      que l'émetteur grave dans le binaire.
+#   3. Au CHARGEMENT, `ce_embarque_verifie(blob)` :
+#        (a) RECALCULE l'empreinte à partir des champs du blob et l'exige égale
+#            à l'empreinte embarquée -> tout champ altéré (résultat, opération,
+#            termes) casse l'empreinte AVANT tout coûteux re-vérification ;
+#        (b) RECONSTRUIT le certificat (cert_entier) et le re-soumet à
+#            cert_verifier() : identité exacte BigInt recalculée + terme de
+#            preuve re-soumis aux DEUX noyaux.
+#
+# Garde : un blob altéré (même d'une unité le résultat déclaré) est REFUSÉ à
+# l'étape (a) ; un blob cohérent mais faux est REFUSÉ à l'étape (b) par le
+# recalcul exact. Le coût au runtime est nul (l'empreinte est recalculée une
+# fois au chargement) ; la preuve est faite AU LIEN et AU CHARGEMENT.
+#
+# Vérifier statique : ./rose/target/release/rose verif thorn/src/certificats_embarques.rose
+# ═════════════════════════════════════════════════════════════════════════════
+
+importer "thorn/src/certificats.rose"
+
+# ── 1. Blob embarquable : données du certificat + empreinte complète ──────────
+
+fn ce_embarquer(c_cert: table) -> table {
+  $c_r = table()
+  inserer($c_r, "genre", cert_txt(c_cert, "genre"))
+  inserer($c_r, "nom", cert_txt(c_cert, "nom"))
+  inserer($c_r, "operation", cert_txt(c_cert, "operation"))
+  inserer($c_r, "lemme", cert_txt(c_cert, "lemme"))
+  inserer($c_r, "claimed", cert_ent(c_cert, "claimed"))
+  inserer($c_r, "ops", cert_champ_liste(c_cert, "ops"))
+  # Empreinte complète (inclut les termes de preuve sérialisés) : c'est le lien
+  # anti-altération entre les champs du blob et le verdict du noyau.
+  inserer($c_r, "empreinte", cert_fingerprint(c_cert))
+  retour $c_r
+}
+
+# ── 2. Sérialisation texte (littéral gravé par l'émetteur JIT/AOT) ────────────
+
+fn ce_ops_txt(c_ops: liste<table>) -> chaine {
+  $c_s = ""
+  $c_i = 1
+  tant_que ($c_i < longueur(c_ops)) {
+    $c_t = cert_tab(c_ops[$c_i])
+    si ($c_s != "") { $c_s = $c_s + "," }
+    $c_s = $c_s + chaine(cert_ent($c_t, "e"))
+    $c_i = $c_i + 1
+  }
+  retour $c_s
+}
+
+fn ce_embarquer_txt(c_cert: table) -> chaine {
+  retour cert_txt(c_cert, "genre") + "|" +
+         cert_txt(c_cert, "nom") + "|" +
+         cert_txt(c_cert, "operation") + "|" +
+         chaine(cert_ent(c_cert, "claimed")) + "|" +
+         cert_txt(c_cert, "lemme") + "|" +
+         ce_ops_txt(cert_champ_liste(c_cert, "ops")) + "|" +
+         "FP=" + cert_fingerprint(c_cert)
+}
+
+# ── 3. Re-vérification AU CHARGEMENT : empreinte d'abord, noyau ensuite ────────
+
+fn ce_embarque_verifie(c_blob: table) -> table {
+  $c_r = table()
+  inserer($c_r, "ok", faux)
+  inserer($c_r, "nom", cert_txt(c_blob, "nom"))
+  inserer($c_r, "empreinte_ok", faux)
+  inserer($c_r, "identite_ok", faux)
+  inserer($c_r, "thorn_ok", faux)
+  inserer($c_r, "erreur", "")
+
+  # (a) Reconstruire le certificat et RECALCULER l'empreinte.
+  $c_ops = cert_champ_liste(c_blob, "ops")
+  $c_cert = cert_entier(cert_txt(c_blob, "nom"),
+                        cert_txt(c_blob, "operation"),
+                        $c_ops,
+                        cert_ent(c_blob, "claimed"),
+                        cert_txt(c_blob, "lemme"))
+  $c_fp2 = cert_fingerprint($c_cert)
+  inserer($c_r, "empreinte_ok", $c_fp2 == cert_txt(c_blob, "empreinte"))
+  si (non ($c_fp2 == cert_txt(c_blob, "empreinte"))) {
+    inserer($c_r, "erreur", "blob altéré : empreinte recalculée ≠ empreinte embarquée")
+    retour $c_r
+  }
+
+  # (b) Re-vérification complète (identité exacte BigInt + terme aux deux noyaux).
+  $c_v = cert_verifier($c_cert)
+  inserer($c_r, "identite_ok", cert_boo($c_v, "identite_ok"))
+  inserer($c_r, "thorn_ok", cert_boo($c_v, "thorn_ok"))
+  inserer($c_r, "ok", cert_boo($c_v, "ok"))
+  inserer($c_r, "erreur", cert_txt($c_v, "erreur"))
+  retour $c_r
+}
+
+# ── 4. Contrôle négatif : blob altéré (résultat +1) doit être REFUSÉ ───────────
+
+fn ce_embarque_altere(c_blob: table) -> table {
+  $c_r = table()
+  inserer($c_r, "genre", cert_txt(c_blob, "genre"))
+  inserer($c_r, "nom", cert_txt(c_blob, "nom"))
+  inserer($c_r, "operation", cert_txt(c_blob, "operation"))
+  inserer($c_r, "lemme", cert_txt(c_blob, "lemme"))
+  # ALTÉRATION : le résultat déclaré est modifié (+1) sans recalculer l'empreinte.
+  inserer($c_r, "claimed", cert_ent(c_blob, "claimed") + 1)
+  inserer($c_r, "ops", cert_champ_liste(c_blob, "ops"))
+  inserer($c_r, "empreinte", cert_txt(c_blob, "empreinte"))
+  retour $c_r
+}

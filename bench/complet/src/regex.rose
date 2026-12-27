@@ -1,0 +1,18 @@
+# Domaine regex — 10^4 match regex (simulation par sous_chaine)
+$t = table()
+pour $i1 de 1 vers 10001 {
+    $v = ($i1 * 7919) % 10000
+    $c = "key_" + chaine($v) + "=" + chaine($i1 * i)
+    inserer($t, chaine(i), $c)
+}
+$d = temps()
+$matches = 0
+pour $i1 de 1 vers 10001 {
+    $c = $t[chaine(i)]
+    si (sous_chaine($c, 0, 4) == "key_") {
+        $matches = $matches + 1
+    }
+}
+$f = temps()
+>> "RESULT:" + chaine($matches)
+>> "INTERNAL_NS:" + chaine($f - $d)

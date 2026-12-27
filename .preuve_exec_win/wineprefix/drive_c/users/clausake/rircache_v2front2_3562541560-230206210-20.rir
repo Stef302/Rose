@@ -1,0 +1,10 @@
+rir
+fonction $principal
+  retour vide
+  n_slots 2
+  noms [0]a [1]b
+  globaux 0 1
+  ops
+    0000 affect slot 0 = entier 12
+    0001 affect slot 1 = entier 23
+    0002 afficher_abstrait (bin + slot 0 slot 1)

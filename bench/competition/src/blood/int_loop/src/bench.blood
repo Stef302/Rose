@@ -1,0 +1,22 @@
+namespace cmp_int_loop
+
+pub fn bench() -> i64 {
+    let s: i64 = 0
+    for i in 1..=10000000 {
+        s = (s + i.to_i64() * i.to_i64()) % 1000000007
+    }
+    s
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let t0 = std.time.Timer.start()
+    let r = bench()
+    let ns = std.time.Timer.elapsed_ns(t0)
+    let out: str = ""
+    out.push("RESULT:")
+    std.text.push_i64(mut out, r)
+    out.push("\nINTERNAL_NS:")
+    std.text.push_i64(mut out, ns.to_i64())
+    out.push("\n")
+    std.sys.Stdio.write_out(std.bytes.of_str(out))?
+}
