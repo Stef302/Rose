@@ -1,0 +1,20 @@
+$deb = temps()
+$s = 0
+$B = table()
+pour $i1 de 0 vers 120 {
+    pour $j1 de 0 vers 120 {
+        inserer($B, $i1 * 120 + $j1, ($i1 * $j1) % 89)
+    }
+}
+pour $i2 de 0 vers 120 {
+    pour $j2 de 0 vers 120 {
+        $v = 0
+        pour $k1 de 0 vers 120 {
+            $v = $v + (($i2 + $k1) % 97) * $B[$k1 * 120 + $j2]
+        }
+        $s = ($s + $v) % 1000000007
+    }
+}
+$fin = temps()
+>> "RESULT:" + chaine($s)
+>> "INTERNAL_NS:" + chaine(($fin - $deb) * 1000)

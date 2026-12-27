@@ -20,8 +20,13 @@ leur contenu est inchangé.
 ./rose/rose thorn/src/principal.rose --aide     # aussi -h, --help
 ```
 
-`/tmp` de vérification : utiliser `./rose/rose` (0.1.6, présent dans le
-dépôt) ; le `rose` installé dans le PATH (0.1.5) ne connaît pas `verif`.
+`/tmp` de vérification : utiliser `./rose/rose` du dépôt (**0.1.73** mesuré le
+28/11, voir `ETAT_PRO.md`) ; le `rose` du PATH peut être une autre version et ne
+connaît pas forcément `verif`. Les compteurs plus bas (`REUSSIS=12`) sont des
+constats historiques : le 28/11, `tests_pilote.rose` rend **REUSSIS=38** et la
+porte **34/34** (40/40 avec `bash thorn/tests_regression.sh --complet`). Nouvelle
+option : `--axioms` liste les constantes de signature utilisées dans chaque
+preuve acceptée, aussi avec `--demo`.
 
 | Option | Effet réel |
 |---|---|

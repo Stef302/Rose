@@ -554,6 +554,25 @@ $cpt = tester($cpt, "list : cons bien forme", chaine(noy_est_ok($rcons)), "vrai"
 $rlsym = verifier(listrecSymb($A), $ctxList)
 $cpt = tester($cpt, "list : elimininateur bien forme", chaine(noy_est_ok($rlsym)), "vrai")
 
+# ── 12. existe : le param 0 est un vrai lieur ──────────────────────────────
+$ex_eq = noy_ind("=", [table(), noy_var("c"), noy_var("c")])
+$ex_c = noy_ind_existe_avec(table(), "c", natT(), $ex_eq)
+$r_ex = verifier($ex_c, noy_ctx_vide())
+tester($cpt, "existe : but bien forme", chaine(noy_est_ok($r_ex)), "vrai")
+tester($cpt, "existe : type Type0", montrer(noy_type_res($r_ex)), "Type(0)")
+tester($cpt, "existe : libres vide", chaine(longueur(noy_libres($ex_c))), "1")
+$ex_eq_z = noy_ind("=", [table(), noy_var("z"), noy_var("z")])
+$ex_z = noy_ind_existe_avec(table(), "z", natT(), $ex_eq_z)
+tester($cpt, "existe : alpha c/z", chaine(convertible($ex_c, $ex_z)), "vrai")
+$ex_np = noy_ind("existe", [noy_var("c"), natT(), $ex_eq])
+tester($cpt, "existe : forme parseur", chaine(noy_est_ok(verifier($ex_np, noy_ctx_vide()))), "vrai")
+$ex_sub = noy_subst($ex_c, "c", noy_var("x"))
+tester($cpt, "existe : subst respecte le lieur", noy_ind_lieur($ex_sub), "c")
+$ex_y = noy_ind_existe_avec(table(), "c", natT(),
+                            noy_ind("=", [table(), noy_var("c"), noy_var("y")]))
+tester($cpt, "existe : c lie dans le corps", chaine(noy_libre_dans($ex_y, "c", [""])), "faux")
+tester($cpt, "existe : y reste libre", chaine(noy_libre_dans($ex_y, "y", [""])), "vrai")
+
 >> "REUSSIS=" + chaine($cpt["r"])
 >> "ECHOUES=" + chaine($cpt["e"])
 si ($cpt["e"] == 0) { >> "RESULTAT: OK" } sinon { >> "RESULTAT: ECHEC" }

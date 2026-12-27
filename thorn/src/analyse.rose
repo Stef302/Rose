@@ -185,6 +185,31 @@ fn syl_est_nombre(t: chaine) -> booleen {
     retour vrai
 }
 
+# Numéral décimal → terme Nat canonique : zero, succ (succ … zero).
+# Fichier autonome : on construit le terme avec les primitives d'ici seulement.
+fn syl_nat_type() {
+  retour t_ind("Nat", liste_vide())
+}
+
+fn syl_zero() {
+  retour t_const("zero", syl_nat_type())
+}
+
+fn syl_succ_symbole() {
+  retour t_const("succ", t_pi("n", syl_nat_type(), syl_nat_type()))
+}
+
+fn syl_numeral(n: entier) {
+  $res = syl_zero()
+  $succ = syl_succ_symbole()
+  $i = 0
+  tant_que ($i < n) {
+    $res = t_app($succ, $res)
+    $i = $i + 1
+  }
+  retour $res
+}
+
 fn syl_est_ident(t: chaine) -> booleen {
     si (longueur(t) == 0) { retour faux }
     $c = sous_chaine(t, 0, 1)
@@ -306,7 +331,7 @@ fn syl_atom(S) {
     }
     si (syl_est_nombre($t)) {
         syl_avance(S)
-        retour t_const($t, t_type(0))
+        retour syl_numeral(entier($t))
     }
     si (syl_est_ident($t) et non syl_est_reserve($t)) {
         syl_avance(S)

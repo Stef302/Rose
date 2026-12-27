@@ -1,0 +1,949 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# thorn/src/noyau_lent.rose — SECOND NOYAU DE VÉRIFICATION (INDÉPENDANT)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Rôle (modèle AnTT « antt-core », adapté à Rose/Thorn) :
+#   AnTT possède DEUX noyaux : un noyau rapide (caching, parallèle) et un
+#   noyau LENT vérifié via Aeneas/Lean, qui RE-VÉRIFIE un théorème important
+#   avec un cache vierge. Ce fichier est l'équivalent Thorn du noyau lent :
+#   un vérificateur de types INDÉPENDANT qui ne partage AUCUN code avec
+#   `noyau.rose` (pas d'`importer`, aucune fonction réutilisée).
+#
+#   But : si un bug du noyau rapide (`noyau.rose`) faisait passer un terme
+#   invalide, ce second noyau — écrit séparément, avec sa propre β-réduction,
+#   sa propre α-équivalence et sa propre synthèse de type — doit le REJETER.
+#   Un accord des deux noyaux est la preuve ; un désaccord est un signal.
+#
+#   Ce n'est PAS une preuve de correction du noyau lent lui-même (personne
+#   ne l'a lu ligne à ligne, comme le dit le threat model d'AnTT). C'est une
+#   REDONDANCE : deux implémentations indépendantes du même jugement de
+#   typage. C'est exactement le mécanisme d'AnTT (`antt check` rapide +
+#   `antt-core` lent), et c'est ce qui manque à Thorn pour « dépasser »
+#   Rattle/AnTT sur l'axe fidélité.
+#
+# Interface publique :
+#   nl_verifier(t, ctx)   -> Resultat {ok, type, erreur, code}
+#   nl_convertible(a, b)  -> booleen
+#   nl_beta(t)            -> Terme
+#
+# Représentation : IDENTIQUE à SPEC.md (table Rose avec champ « genre »),
+# pour pouvoir re-vérifier les termes produits par `certificats.rose`.
+#
+# Aucune dépendance externe, aucun fichier modifié hors celui-ci.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ─────────────────── 1. Constructeurs et accès défensif ───────────────────
+
+fn nl_absent() -> table {
+  $t = table()
+  inserer($t, "genre", "_absent")
+  retour $t
+}
+
+fn nl_genre(t: table) -> chaine {
+  $g = ""
+  si (cle_existe(t, "genre")) {
+    $x = t["genre"]
+    si (type($x) == "chaine") { $g = $x }
+  }
+  retour $g
+}
+
+fn nl_est_absent(t: table) -> booleen {
+  retour (nl_genre(t) == "_absent")
+}
+
+fn nl_nom(t: table) -> chaine {
+  $n = ""
+  si (cle_existe(t, "nom")) {
+    $x = t["nom"]
+    si (type($x) == "chaine") { $n = $x }
+  }
+  retour $n
+}
+
+fn nl_niveau(t: table) -> entier {
+  $v = -1
+  si (cle_existe(t, "niveau")) {
+    $x = t["niveau"]
+    si (type($x) == "entier") { $v = $x }
+  }
+  retour $v
+}
+
+fn nl_champ(t: table, cle: chaine) -> table {
+  $r = nl_absent()
+  si (cle_existe(t, cle)) {
+    $x = t[cle]
+    si (type($x) == "table") { $r = $x }
+  }
+  retour $r
+}
+
+fn nl_entier_champ(t: table, cle: chaine) -> entier {
+  $v = -1
+  si (cle_existe(t, cle)) {
+    $x = t[cle]
+    si (type($x) == "entier") { $v = $x }
+  }
+  retour $v
+}
+
+fn nl_champ_liste(t: table, cle: chaine) -> liste<table> {
+  $r = [table()]
+  si (cle_existe(t, cle)) {
+    $x = t[cle]
+    si (type($x) == "liste") { $r = $x }
+  }
+  retour $r
+}
+
+fn nl_corps(t: table) -> table {
+  retour nl_champ(t, "corps")
+}
+
+fn nl_var(n: chaine) -> table {
+  $t = table()
+  inserer($t, "genre", "var")
+  inserer($t, "nom", n)
+  retour $t
+}
+
+fn nl_type(n: entier) -> table {
+  $t = table()
+  inserer($t, "genre", "type")
+  inserer($t, "niveau", n)
+  retour $t
+}
+
+fn nl_pi(n: chaine, d: table, c: table) -> table {
+  $t = table()
+  inserer($t, "genre", "pi")
+  inserer($t, "nom", n)
+  inserer($t, "domaine", d)
+  inserer($t, "codomaine", c)
+  retour $t
+}
+
+fn nl_lam(n: chaine, d: table, c: table) -> table {
+  $t = table()
+  inserer($t, "genre", "lam")
+  inserer($t, "nom", n)
+  inserer($t, "domaine", d)
+  inserer($t, "corps", c)
+  retour $t
+}
+
+fn nl_app(f: table, a: table) -> table {
+  $t = table()
+  inserer($t, "genre", "app")
+  inserer($t, "fonction", f)
+  inserer($t, "argument", a)
+  retour $t
+}
+
+fn nl_const(n: chaine, ty: table) -> table {
+  $t = table()
+  inserer($t, "genre", "const")
+  inserer($t, "nom", n)
+  inserer($t, "type", ty)
+  retour $t
+}
+
+fn nl_constructeur(n: chaine, ty: table) -> table {
+  $t = table()
+  inserer($t, "genre", "constructeur")
+  inserer($t, "nom", n)
+  inserer($t, "type", ty)
+  retour $t
+}
+
+fn nl_ind(n: chaine, p: liste<table>) -> table {
+  $t = table()
+  inserer($t, "genre", "ind")
+  inserer($t, "nom", n)
+  inserer($t, "params", p)
+  retour $t
+}
+
+fn nl_elim(n: chaine, m: table, b: liste<table>) -> table {
+  $t = table()
+  inserer($t, "genre", "elim")
+  inserer($t, "nom", n)
+  inserer($t, "motif", m)
+  inserer($t, "branches", b)
+  retour $t
+}
+
+# ─────────────────── 2. Variables libres / noms ───────────────────────────
+
+fn nl_libres_liste(l: liste<table>) -> liste<chaine> {
+  $r = [""]
+  $n = longueur(l)
+  $k = 1
+  tant_que ($k < $n) {
+    $s = nl_libres(l[$k])
+    $m = longueur($s)
+    $j = 1
+    tant_que ($j < $m) {
+      $r = noy_ajoute_unique_nl($r, $s[$j])
+      $j = $j + 1
+    }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn nl_libres(t: table) -> liste<chaine> {
+  $g = nl_genre(t)
+  si ($g == "var") {
+    $r = [""]
+    retour noy_ajoute_unique_nl($r, nl_nom(t))
+  }
+  si ($g == "type" ou $g == "_absent") { retour [""] }
+  si ($g == "app") {
+    retour nl_union_ch(nl_libres(nl_champ(t, "fonction")),
+                       nl_libres(nl_champ(t, "argument")))
+  }
+  si ($g == "pi" ou $g == "lam") {
+    $dom = nl_libres(nl_champ(t, "domaine"))
+    $corps = nl_libres(nl_corps(t))
+    $u = nl_union_ch($dom, $corps)
+    retour nl_sans_ch_nl($u, nl_nom(t))
+  }
+  si ($g == "const" ou $g == "constructeur") {
+    retour nl_libres(nl_champ(t, "type"))
+  }
+  si ($g == "ind") {
+    retour nl_libres_liste(nl_champ_liste(t, "params"))
+  }
+  si ($g == "elim") {
+    $m = nl_libres(nl_champ(t, "motif"))
+    $b = nl_libres_liste(nl_champ_liste(t, "branches"))
+    retour nl_union_ch($m, $b)
+  }
+  retour [""]
+}
+
+fn nl_noms_liste(l: liste<table>) -> liste<chaine> {
+  $r = [""]
+  $n = longueur(l)
+  $k = 1
+  tant_que ($k < $n) {
+    $s = nl_noms(l[$k])
+    $m = longueur($s)
+    $j = 1
+    tant_que ($j < $m) {
+      $r = noy_ajoute_unique_nl($r, $s[$j])
+      $j = $j + 1
+    }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn nl_noms(t: table) -> liste<chaine> {
+  $g = nl_genre(t)
+  si ($g == "var") {
+    $r = [""]
+    retour noy_ajoute_unique_nl($r, nl_nom(t))
+  }
+  si ($g == "type" ou $g == "_absent") { retour [""] }
+  si ($g == "app") {
+    retour nl_union_ch(nl_noms(nl_champ(t, "fonction")),
+                       nl_noms(nl_champ(t, "argument")))
+  }
+  si ($g == "pi" ou $g == "lam") {
+    $dom = nl_noms(nl_champ(t, "domaine"))
+    $corps = nl_noms(nl_corps(t))
+    $u = nl_union_ch($dom, $corps)
+    retour noy_ajoute_unique_nl($u, nl_nom(t))
+  }
+  si ($g == "const" ou $g == "constructeur") {
+    retour nl_union_ch(nl_noms(nl_champ(t, "type")), [""])
+  }
+  si ($g == "ind") {
+    retour nl_noms_liste(nl_champ_liste(t, "params"))
+  }
+  si ($g == "elim") {
+    $m = nl_noms(nl_champ(t, "motif"))
+    $b = nl_noms_liste(nl_champ_liste(t, "branches"))
+    retour nl_union_ch($m, $b)
+  }
+  retour [""]
+}
+
+# Helpers de liste (indépendants de noyau.rose, préfixe nl_).
+fn noy_ajoute_unique_nl(l: liste<chaine>, s: chaine) -> liste<chaine> {
+  $r = [""]
+  $n = longueur(l)
+  $k = 1
+  tant_que ($k < $n) {
+    joindre($r, l[$k])
+    $k = $k + 1
+  }
+  $m = longueur($r)
+  $j = 1
+  $trouve = faux
+  tant_que ($j < $m) {
+    si ($r[$j] == s) { $trouve = vrai }
+    $j = $j + 1
+  }
+  si (non $trouve) { joindre($r, s) }
+  retour $r
+}
+
+fn nl_sans_ch_nl(l: liste<chaine>, s: chaine) -> liste<chaine> {
+  $r = [""]
+  $n = longueur(l)
+  $k = 1
+  tant_que ($k < $n) {
+    si (l[$k] != s) { joindre($r, l[$k]) }
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn nl_union_ch(a: liste<chaine>, b: liste<chaine>) -> liste<chaine> {
+  $r = [""]
+  $n = longueur(a)
+  $k = 1
+  tant_que ($k < $n) {
+    $r = noy_ajoute_unique_nl($r, a[$k])
+    $k = $k + 1
+  }
+  $m = longueur(b)
+  $j = 1
+  tant_que ($j < $m) {
+    $r = noy_ajoute_unique_nl($r, b[$j])
+    $j = $j + 1
+  }
+  retour $r
+}
+
+fn nl_frais(base: chaine, ev: liste<chaine>) -> chaine {
+  $c = base + "'"
+  $n = longueur(ev)
+  $k = 1
+  $pris = vrai
+  tant_que ($k < $n) {
+    si (ev[$k] == $c) { $pris = faux }
+    $k = $k + 1
+  }
+  tant_que (non $pris) {
+    $c = $c + "'"
+    $n = longueur(ev)
+    $k = 1
+    $pris = vrai
+    tant_que ($k < $n) {
+      si (ev[$k] == $c) { $pris = faux }
+      $k = $k + 1
+    }
+  }
+  retour $c
+}
+
+fn nl_libre_dans(t: table, nom: chaine, ev: liste<chaine>) -> booleen {
+  $g = nl_genre(t)
+  si ($g == "var") {
+    si (nl_nom(t) == nom) {
+      $n = longueur(ev)
+      $k = 1
+      tant_que ($k < $n) {
+        si (ev[$k] == nom) { retour faux }
+        $k = $k + 1
+      }
+      retour vrai
+    }
+    retour faux
+  }
+  si ($g == "type" ou $g == "_absent") { retour faux }
+  si ($g == "app") {
+    retour (nl_libre_dans(nl_champ(t, "fonction"), nom, ev) ou
+            nl_libre_dans(nl_champ(t, "argument"), nom, ev))
+  }
+  si ($g == "pi" ou $g == "lam") {
+    si (nl_libre_dans(nl_champ(t, "domaine"), nom, ev)) { retour vrai }
+    $e2 = noy_ajoute_unique_nl(ev, nl_nom(t))
+    # Un Pi porte son codomaine sous « codomaine » ; un Lambda sous « corps ».
+    # nl_corps ne lit que « corps » : pour un Pi il faut lire explicitement
+    # « codomaine », sinon le codomaine est perdu (bug : la variable libre
+    # n'est pas détectée, le renommage anti-capture ne se déclenche pas).
+    $c = nl_absent()
+    si ($g == "pi") { $c = nl_champ(t, "codomaine") } sinon { $c = nl_corps(t) }
+    retour nl_libre_dans($c, nom, $e2)
+  }
+  si ($g == "const" ou $g == "constructeur") {
+    retour nl_libre_dans(nl_champ(t, "type"), nom, ev)
+  }
+  si ($g == "ind") {
+    $p = nl_champ_liste(t, "params")
+    $n = longueur($p)
+    $k = 1
+    tant_que ($k < $n) {
+      si (nl_libre_dans($p[$k], nom, ev)) { retour vrai }
+      $k = $k + 1
+    }
+    retour faux
+  }
+  si ($g == "elim") {
+    si (nl_libre_dans(nl_champ(t, "motif"), nom, ev)) { retour vrai }
+    $b = nl_champ_liste(t, "branches")
+    $n = longueur($b)
+    $k = 1
+    tant_que ($k < $n) {
+      si (nl_libre_dans($b[$k], nom, ev)) { retour vrai }
+      $k = $k + 1
+    }
+    retour faux
+  }
+  retour faux
+}
+
+# ───────────── 3. Substitution capture-évitante (cœur indépendant) ─────────
+
+fn nl_subst_liste(l: liste<table>, nom: chaine, val: table) -> liste<table> {
+  $r = [table()]
+  $n = longueur(l)
+  $k = 1
+  tant_que ($k < $n) {
+    joindre($r, nl_subst(l[$k], nom, val))
+    $k = $k + 1
+  }
+  retour $r
+}
+
+fn nl_subst(t: table, nom: chaine, val: table) -> table {
+  $g = nl_genre(t)
+  si ($g == "var") {
+    si (nl_nom(t) == nom) { retour val }
+    retour t
+  }
+  si ($g == "type" ou $g == "_absent") { retour t }
+  si ($g == "app") {
+    retour nl_app(nl_subst(nl_champ(t, "fonction"), nom, val),
+                  nl_subst(nl_champ(t, "argument"), nom, val))
+  }
+  si ($g == "pi" ou $g == "lam") {
+    $b = nl_nom(t)
+    $dom = nl_subst(nl_champ(t, "domaine"), nom, val)
+    # Un Pi porte son codomaine sous « codomaine » ; un Lambda sous « corps ».
+    # nl_corps ne lit que « corps » : pour un Pi il faut lire explicitement
+    # « codomaine », sinon la substitution perd le codomaine (bug).
+    $c = nl_absent()
+    si ($g == "pi") { $c = nl_champ(t, "codomaine") } sinon { $c = nl_corps(t) }
+    si ($b == nom) {
+      si ($g == "pi") { retour nl_pi($b, $dom, $c) }
+      retour nl_lam($b, $dom, $c)
+    }
+    $a_substituer = nl_libre_dans($c, nom, [""])
+    $capture = faux
+    si ($a_substituer) { $capture = nl_libre_dans(val, $b, [""]) }
+    $nb = $b
+    $c2 = $c
+    si ($a_substituer et $capture) {
+      $ev = nl_union_ch(nl_noms(t), nl_libres(val))
+      $ev = noy_ajoute_unique_nl($ev, nom)
+      $nb = nl_frais($b, $ev)
+      $c2 = nl_subst($c, $b, nl_var($nb))
+    }
+    $c3 = nl_subst($c2, nom, val)
+    si ($g == "pi") { retour nl_pi($nb, $dom, $c3) }
+    retour nl_lam($nb, $dom, $c3)
+  }
+  si ($g == "const" ou $g == "constructeur") {
+    $ty = nl_subst(nl_champ(t, "type"), nom, val)
+    si ($g == "const") { retour nl_const(nl_nom(t), $ty) }
+    retour nl_constructeur(nl_nom(t), $ty)
+  }
+  si ($g == "ind") {
+    retour nl_ind(nl_nom(t), nl_subst_liste(nl_champ_liste(t, "params"), nom, val))
+  }
+  si ($g == "elim") {
+    $br = nl_subst_liste(nl_champ_liste(t, "branches"), nom, val)
+    retour nl_elim(nl_nom(t), nl_subst(nl_champ(t, "motif"), nom, val), $br)
+  }
+  retour t
+}
+
+# ───────────── 4. β-réduction (implémentation indépendante) ────────────────
+#
+# Contrairement à noyau.rose (qui empile les pas dans un registre), ce noyau
+# lent réduit en récursion directe avec une garde de profondeur explicite.
+# C'est volontairement plus lent et plus simple : l'indépendance prime.
+
+fn nl_beta_prof(t: table, prof: entier) -> table {
+  si (prof >= 200) { retour t }
+  $g = nl_genre(t)
+  si ($g == "app") {
+    $f = nl_beta_prof(nl_champ(t, "fonction"), prof + 1)
+    $a = nl_beta_prof(nl_champ(t, "argument"), prof + 1)
+    si (nl_genre($f) == "lam") {
+      $corps = nl_subst(nl_corps($f), nl_nom($f), $a)
+      retour nl_beta_prof($corps, prof + 1)
+    }
+    retour nl_app($f, $a)
+  }
+  si ($g == "pi" ou $g == "lam") {
+    $dom = nl_beta_prof(nl_champ(t, "domaine"), prof + 1)
+    # Un Pi porte son codomaine sous la clé « codomaine » ; un Lambda sous
+    # « corps ». nl_corps ne lit que « corps » : pour un Pi il faut lire
+    # explicitement « codomaine », sinon le codomaine est perdu (bug).
+    $corps = nl_absent()
+    si ($g == "pi") { $corps = nl_champ(t, "codomaine") } sinon { $corps = nl_corps(t) }
+    $corps = nl_beta_prof($corps, prof + 1)
+    si ($g == "pi") { retour nl_pi(nl_nom(t), $dom, $corps) }
+    retour nl_lam(nl_nom(t), $dom, $corps)
+  }
+  si ($g == "const" ou $g == "constructeur") {
+    $ty = nl_beta_prof(nl_champ(t, "type"), prof + 1)
+    si ($g == "const") { retour nl_const(nl_nom(t), $ty) }
+    retour nl_constructeur(nl_nom(t), $ty)
+  }
+  si ($g == "ind") {
+    $p = nl_champ_liste(t, "params")
+    $n = longueur($p)
+    $r = [table()]
+    $k = 1
+    tant_que ($k < $n) {
+      joindre($r, nl_beta_prof($p[$k], prof + 1))
+      $k = $k + 1
+    }
+    retour nl_ind(nl_nom(t), $r)
+  }
+  si ($g == "elim") {
+    $m = nl_beta_prof(nl_champ(t, "motif"), prof + 1)
+    $b = nl_champ_liste(t, "branches")
+    $n = longueur($b)
+    $r = [table()]
+    $k = 1
+    tant_que ($k < $n) {
+      joindre($r, nl_beta_prof($b[$k], prof + 1))
+      $k = $k + 1
+    }
+    retour nl_elim(nl_nom(t), $m, $r)
+  }
+  retour t
+}
+
+fn nl_beta(t: table) -> table {
+  retour nl_beta_prof(t, 0)
+}
+
+# ───────────── 5. α-équivalence (indépendante, environnements par chaîne) ──
+
+fn nl_push_env(env: chaine, s: chaine) -> chaine {
+  si (longueur(env) == 0) { retour s }
+  retour s + ";" + env
+}
+
+fn nl_index_env(env: chaine, s: chaine) -> entier {
+  $n = longueur(env)
+  si ($n == 0) { retour 0 }
+  $pos = 1
+  $i = 0
+  tant_que ($i < $n) {
+    $j = $i
+    $tok = ""
+    tant_que ($j < $n et $env[$j] != ";") {
+      $tok = $tok + $env[$j]
+      $j = $j + 1
+    }
+    si ($tok == s) { retour $pos }
+    $pos = $pos + 1
+    $i = $j + 1
+  }
+  retour 0
+}
+
+fn nl_alpha_liste(a: liste<table>, b: liste<table>, ea: chaine, eb: chaine) -> booleen {
+  $na = longueur(a)
+  $nb = longueur(b)
+  si ($na != $nb) { retour faux }
+  $k = 1
+  tant_que ($k < $na) {
+    si (non nl_alpha(a[$k], b[$k], ea, eb)) { retour faux }
+    $k = $k + 1
+  }
+  retour vrai
+}
+
+fn nl_alpha(a: table, b: table, ea: chaine, eb: chaine) -> booleen {
+  $ga = nl_genre(a)
+  $gb = nl_genre(b)
+  si ($ga != $gb) { retour faux }
+  si ($ga == "var") {
+    $ia = nl_index_env(ea, nl_nom(a))
+    $ib = nl_index_env(eb, nl_nom(b))
+    si ($ia > 0 ou $ib > 0) { retour $ia == $ib }
+    retour nl_nom(a) == nl_nom(b)
+  }
+  si ($ga == "type") { retour nl_niveau(a) == nl_niveau(b) }
+  si ($ga == "app") {
+    si (non nl_alpha(nl_champ(a, "fonction"), nl_champ(b, "fonction"), ea, eb)) {
+      retour faux
+    }
+    retour nl_alpha(nl_champ(a, "argument"), nl_champ(b, "argument"), ea, eb)
+  }
+  si ($ga == "pi" ou $ga == "lam") {
+    si (non nl_alpha(nl_champ(a, "domaine"), nl_champ(b, "domaine"), ea, eb)) {
+      retour faux
+    }
+    # Un Pi porte son codomaine sous « codomaine » ; un Lambda sous « corps ».
+    $ca = nl_absent()
+    $cb = nl_absent()
+    si ($ga == "pi") { $ca = nl_champ(a, "codomaine") } sinon { $ca = nl_corps(a) }
+    si ($gb == "pi") { $cb = nl_champ(b, "codomaine") } sinon { $cb = nl_corps(b) }
+    $nea = nl_push_env(ea, nl_nom(a))
+    $neb = nl_push_env(eb, nl_nom(b))
+    retour nl_alpha($ca, $cb, $nea, $neb)
+  }
+  si ($ga == "const" ou $ga == "constructeur") {
+    si (nl_nom(a) != nl_nom(b)) { retour faux }
+    retour nl_alpha(nl_champ(a, "type"), nl_champ(b, "type"), ea, eb)
+  }
+  si ($ga == "ind") {
+    si (nl_nom(a) != nl_nom(b)) { retour faux }
+    retour nl_alpha_liste(nl_champ_liste(a, "params"),
+                          nl_champ_liste(b, "params"), ea, eb)
+  }
+  si ($ga == "elim") {
+    si (nl_nom(a) != nl_nom(b)) { retour faux }
+    si (non nl_alpha(nl_champ(a, "motif"), nl_champ(b, "motif"), ea, eb)) {
+      retour faux
+    }
+    retour nl_alpha_liste(nl_champ_liste(a, "branches"),
+                          nl_champ_liste(b, "branches"), ea, eb)
+  }
+  si ($ga == "_absent") { retour vrai }
+  retour faux
+}
+
+fn nl_convertible(a: table, b: table) -> booleen {
+  $ta = nl_beta(a)
+  $tb = nl_beta(b)
+  $ea = ""
+  $eb = ""
+  retour nl_alpha($ta, $tb, $ea, $eb)
+}
+
+# Cumulativité contrôlée (comme noy_cumul_res_r du noyau rapide) : a ≡ b
+# (beta+alpha) OU les deux sont des univers Type(i), Type(j) avec i ≤ j.
+# Rien d'autre n'est sous-typé.
+fn nl_cumulatif(a: table, b: table) -> booleen {
+  si (nl_convertible(a, b)) { retour vrai }
+  $ta = nl_beta(a)
+  $tb = nl_beta(b)
+  si (nl_genre($ta) == "type" et nl_genre($tb) == "type") {
+    $i = nl_niveau($ta)
+    $j = nl_niveau($tb)
+    si ($i >= 0 et $j >= 0 et $i <= $j) { retour vrai }
+  }
+  retour faux
+}
+
+# ───────────── 6. Contextes ────────────────────────────────────────────────
+
+fn nl_ctx_vide() -> liste<table> {
+  $c = [table()]
+  retour $c
+}
+
+fn nl_ctx_ajouter(ctx: liste<table>, n: chaine, ty: table) -> liste<table> {
+  $r = [table()]
+  $cnt = longueur(ctx)
+  $k = 1
+  tant_que ($k < $cnt) {
+    joindre($r, ctx[$k])
+    $k = $k + 1
+  }
+  $e = table()
+  inserer($e, "nom", n)
+  inserer($e, "type", ty)
+  joindre($r, $e)
+  retour $r
+}
+
+fn nl_ctx_type(ctx: liste<table>, n: chaine) -> table {
+  $r = nl_absent()
+  $cnt = longueur(ctx)
+  $k = $cnt - 1
+  tant_que ($k >= 1) {
+    $e = ctx[$k]
+    si (nl_nom($e) == n) {
+      $r = nl_champ($e, "type")
+      retour $r
+    }
+    $k = $k - 1
+  }
+  retour $r
+}
+
+# ───────────── 7. Synthèse de type (vérificateur indépendant) ──────────────
+#
+# Règles de typage identiques à SPEC.md (Var, Type, Pi, Lam, App, const,
+# ind, elim), mais implémentées en récursion directe avec une garde de
+# profondeur, SANS registre de pas ni remontée d'erreur structurée.
+
+fn nl_univers(t: table, prof: entier) -> entier {
+  si (prof >= 100) { retour -1 }
+  $u = nl_beta(t)
+  si (nl_genre($u) == "type") { retour nl_niveau($u) }
+  retour -1
+}
+
+# Épine d'application : {tete, args, n} avec args[1] = DERNIER argument.
+fn nl_spine(t: table) -> table {
+  $args = [table()]
+  $cur = t
+  $n = 0
+  tant_que (nl_genre($cur) == "app") {
+    joindre($args, nl_champ($cur, "argument"))
+    $cur = nl_champ($cur, "fonction")
+    $n = $n + 1
+  }
+  $r = table()
+  inserer($r, "tete", $cur)
+  inserer($r, "args", $args)
+  inserer($r, "n", $n)
+  retour $r
+}
+
+fn nl_synth(t: table, ctx: liste<table>, prof: entier) -> table {
+  $r = table()
+  inserer($r, "ok", faux)
+  inserer($r, "type", nl_absent())
+  inserer($r, "erreur", "")
+  si (prof >= 200) {
+    inserer($r, "erreur", "garde de profondeur du noyau lent")
+    retour $r
+  }
+  $g = nl_genre(t)
+
+  si ($g == "var") {
+    $ty = nl_ctx_type(ctx, nl_nom(t))
+    si (nl_est_absent($ty)) {
+      inserer($r, "erreur", "variable non liee: " + nl_nom(t))
+      retour $r
+    }
+    inserer($r, "ok", vrai)
+    inserer($r, "type", $ty)
+    retour $r
+  }
+
+  si ($g == "type") {
+    $n = nl_niveau(t)
+    si ($n < 0) {
+      inserer($r, "erreur", "niveau de type negatif")
+      retour $r
+    }
+    inserer($r, "ok", vrai)
+    inserer($r, "type", nl_type($n + 1))
+    retour $r
+  }
+
+  si ($g == "pi") {
+    $r1 = nl_synth(nl_champ(t, "domaine"), ctx, prof + 1)
+    si (non r_ok($r1)) { retour r1 }
+    $i = nl_univers(r_type($r1), prof + 1)
+    si ($i < 0) {
+      inserer($r, "erreur", "domaine de Pi non typé par un univers")
+      retour $r
+    }
+    $ctx2 = nl_ctx_ajouter(ctx, nl_nom(t), nl_champ(t, "domaine"))
+    $r2 = nl_synth(nl_champ(t, "codomaine"), $ctx2, prof + 1)
+    si (non r_ok($r2)) { retour r2 }
+    $j = nl_univers(r_type($r2), prof + 1)
+    si ($j < 0) {
+      inserer($r, "erreur", "codomaine de Pi non typé par un univers")
+      retour $r
+    }
+    $mx = $i
+    si ($j > $mx) { $mx = $j }
+    inserer($r, "ok", vrai)
+    inserer($r, "type", nl_type($mx))
+    retour $r
+  }
+
+  si ($g == "lam") {
+    $r1 = nl_synth(nl_champ(t, "domaine"), ctx, prof + 1)
+    si (non r_ok($r1)) { retour r1 }
+    $i = nl_univers(r_type($r1), prof + 1)
+    si ($i < 0) {
+      inserer($r, "erreur", "domaine de Lambda non typé par un univers")
+      retour $r
+    }
+    $ctx2 = nl_ctx_ajouter(ctx, nl_nom(t), nl_champ(t, "domaine"))
+    $r2 = nl_synth(nl_corps(t), $ctx2, prof + 1)
+    si (non r_ok($r2)) { retour r2 }
+    inserer($r, "ok", vrai)
+    inserer($r, "type", nl_pi(nl_nom(t), nl_champ(t, "domaine"), r_type($r2)))
+    retour $r
+  }
+
+  si ($g == "app") {
+    # Règle App RECURSIVE (comme le noyau rapide noyau.rose l.1523-1556) :
+    # fonction : Πx:A.B, argument : A  =>  B[argument/x].
+    # On synthétise la fonction, on réduit son type, on vérifie le domaine,
+    # puis on substitue l'argument dans le codomaine. Le domaine du Pi
+    # courant peut contenir la variable liée x : on la substitue AUSSI dans
+    # le domaine avant la conversion, sinon le domaine garde la variable de
+    # la signature (ex. P a) au lieu de la valeur réelle (P b).
+    $rf = nl_synth(nl_champ(t, "fonction"), ctx, prof + 1)
+    si (non r_ok($rf)) { retour rf }
+    $ft = nl_beta(r_type($rf))
+    si (nl_genre($ft) != "pi") {
+      inserer($r, "erreur", "application d'un terme dont le type n'est pas un Pi")
+      retour $r
+    }
+    $ra = nl_synth(nl_champ(t, "argument"), ctx, prof + 1)
+    si (non r_ok($ra)) { retour ra }
+    $dom = nl_champ($ft, "domaine")
+    # Cumulativité contrôlée (comme le noyau rapide noy_cumul_res_r) :
+    # on compare le type de l'argument au domaine BRUT du Pi (sans
+    # substitution), exactement comme noyau.rose l.1540-1541. Substituer
+    # l'argument dans le domaine AVANT la conversion était TROP STRICT :
+    # ça cassait fib_sum/nqueens (le domaine instantané ne correspondait
+    # plus au type réel de l'argument). a ≡ b (beta+alpha) OU les deux
+    # sont des univers Type(i), Type(j) avec i ≤ j. Rien d'autre.
+    si (non nl_cumulatif(r_type($ra), $dom)) {
+      inserer($r, "erreur", "type de l'argument incompatible avec le domaine")
+      retour $r
+    }
+    $cod = nl_champ($ft, "codomaine")
+    $res = nl_subst($cod, nl_nom($ft), nl_champ(t, "argument"))
+    $res = nl_beta($res)
+    inserer($r, "ok", vrai)
+    inserer($r, "type", $res)
+    retour $r
+  }
+
+  si ($g == "const" ou $g == "constructeur") {
+    $ann = nl_champ(t, "type")
+    $rt = nl_synth($ann, ctx, prof + 1)
+    si (non r_ok($rt)) { retour rt }
+    $lev = nl_univers(r_type($rt), prof + 1)
+    si ($lev < 0) {
+      inserer($r, "erreur", "annotation de type non bien formée")
+      retour $r
+    }
+    inserer($r, "ok", vrai)
+    inserer($r, "type", $ann)
+    retour $r
+  }
+
+  si ($g == "ind") {
+    $pl = nl_champ_liste(t, "params")
+    $n = longueur($pl)
+    $tys = [table()]
+    $k = 1
+    tant_que ($k < $n) {
+      $rk = nl_synth($pl[$k], ctx, prof + 1)
+      si (non r_ok($rk)) {
+        inserer($r, "erreur", "parametre d'inductif mal typé")
+        retour $r
+      }
+      joindre($tys, r_type($rk))
+      $k = $k + 1
+    }
+    si (nl_nom(t) == "=" et $n == 3) {
+      si (non nl_convertible($tys[1], $tys[2])) {
+        inserer($r, "erreur", "membres d'une egalite de types differents")
+        retour $r
+      }
+      inserer($r, "ok", vrai)
+      inserer($r, "type", nl_type(0))
+      retour $r
+    }
+    si (nl_nom(t) == "Eq" et $n == 4) {
+      $A = $pl[1]
+      si (non nl_convertible($tys[2], $A)) {
+        inserer($r, "erreur", "premier membre de Eq hors de A")
+        retour $r
+      }
+      si (non nl_convertible($tys[3], $A)) {
+        inserer($r, "erreur", "second membre de Eq hors de A")
+        retour $r
+      }
+      inserer($r, "ok", vrai)
+      inserer($r, "type", nl_type(0))
+      retour $r
+    }
+    inserer($r, "ok", vrai)
+    inserer($r, "type", nl_type(0))
+    retour $r
+  }
+
+  si ($g == "elim") {
+    $rm = nl_synth(nl_champ(t, "motif"), ctx, prof + 1)
+    si (non r_ok($rm)) {
+      inserer($r, "erreur", "motif d'elimination mal typé")
+      retour $r
+    }
+    $bl = nl_champ_liste(t, "branches")
+    $n = longueur($bl)
+    $k = 1
+    tant_que ($k < $n) {
+      $rk = nl_synth($bl[$k], ctx, prof + 1)
+      si (non r_ok($rk)) {
+        inserer($r, "erreur", "branche d'elimination mal typée")
+        retour $r
+      }
+      $k = $k + 1
+    }
+    inserer($r, "ok", vrai)
+    inserer($r, "type", nl_type(0))
+    retour $r
+  }
+
+  inserer($r, "erreur", "genre de terme inconnu ou mal formé: " + $g)
+  retour $r
+}
+
+# Helpers d'accès au résultat (indépendants).
+fn r_ok(r: table) -> booleen {
+  $v = faux
+  si (cle_existe(r, "ok")) {
+    $x = r["ok"]
+    si (type($x) == "booleen") { $v = $x }
+  }
+  retour $v
+}
+
+fn r_type(r: table) -> table {
+  retour nl_champ(r, "type")
+}
+
+fn r_erreur(r: table) -> chaine {
+  $v = ""
+  si (cle_existe(r, "erreur")) {
+    $x = r["erreur"]
+    si (type($x) == "chaine") { $v = $x }
+  }
+  retour $v
+}
+
+# ───────────── 8. Interface publique ───────────────────────────────────────
+
+fn nl_verifier(t: table, ctx) -> table {
+  $c = nl_ctx_vide()
+  si (type(ctx) == "liste") { $c = ctx }
+  $r = nl_synth(t, $c, 0)
+  $out = table()
+  inserer($out, "ok", r_ok($r))
+  inserer($out, "type", r_type($r))
+  inserer($out, "erreur", r_erreur($r))
+  inserer($out, "code", "NOYAU_LENT")
+  retour $out
+}
+
+fn nl_bien_forme(t: table, ctx) -> booleen {
+  $g = nl_genre(t)
+  $connu = faux
+  si ($g == "var" ou $g == "type" ou $g == "pi" ou $g == "lam" ou
+      $g == "app" ou $g == "const" ou $g == "ind" ou
+      $g == "constructeur" ou $g == "elim") { $connu = vrai }
+  si (non $connu) { retour faux }
+  $r = nl_verifier(t, ctx)
+  retour r_ok($r)
+}

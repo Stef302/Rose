@@ -1,0 +1,398 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# jardins/symboles.rose — LE JARDIN DES SYMBOLES UNICODE (Codex Symbolica)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Une bibliothèque Rose qui recense des symboles Unicode que votre clavier
+# n'a pas — lettres grecques, opérateurs mathématiques, flèches, signes de
+# base — avec pour chacun : le caractère, un nom français, son codepoint
+# U+XXXX et sa catégorie. Inspiré du HTML « Codex Symbolica » de l'utilisateur.
+#
+# PROVENANCE DES DONNÉES (honnêteté) :
+#   * La section GREC est extraite FIDÈLEMENT du HTML Codex Symbolica
+#     (24 lettres, formes capitales/minuscules, variantes et noms français).
+#   * Les sections MATHS / FLÈCHES / BASE sont un ensemble CURATÉ des
+#     symboles les plus utiles de chaque bloc Unicode (pas l'intégralité des
+#     256 codepoints de chaque planche — le HTML complet en contient ~1000).
+#
+# REPRÉSENTATION : chaque symbole est une chaîne « caractère|nom|code|catégorie »
+# (même convention que les items de jardins/menus.rose, séparateur « | »).
+#
+# API :
+#   symboles_toutes()            -> liste<chaine>   tous les symboles
+#   symboles_categories()        -> liste<chaine>   les catégories
+#   symboles_par_categorie(cat)  -> liste<chaine>   les symboles d'une catégorie
+#   symboles_grec() / _maths() / _fleches() / _base() -> liste<chaine>
+#   symboles_copier(code)        -> chaine          « U+03B1 » (ou « 03B1 ») -> « α »
+#   symboles_code(caractère)     -> chaine          « α » -> « U+03B1 »
+#   symboles_rechercher(texte)   -> liste<chaine>   recherche par nom ou caractère
+#   symboles_champ(s, k)         -> chaine          champ k (1-based) d'un symbole
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ── Utilitaires de chaîne (auto-contenus, calqués sur jardins/casse.rose) ────
+
+fn symboles_commence_par($s: chaine, $prefixe: chaine) -> booleen {
+  $ls = longueur($s)
+  $lp = longueur($prefixe)
+  si ($lp > $ls) { retour faux }
+  retour sous_chaine($s, 0, $lp) == $prefixe
+}
+
+# symboles_contient(s, mot) : « mot » apparaît-il dans « s » ? (recherche manuelle,
+# il n'existe pas de « trouver » natif ; on balaye avec sous_chaine).
+fn symboles_contient($s: chaine, $mot: chaine) -> booleen {
+  $n = longueur($s)
+  $m = longueur($mot)
+  si ($m == 0) { retour vrai }
+  si ($m > $n) { retour faux }
+  $j = 0
+  tant_que ($j + $m <= $n) {
+    si (sous_chaine($s, $j, $j + $m) == $mot) { retour vrai }
+    $j = $j + 1
+  }
+  retour faux
+}
+
+# symboles_champ(s, k) : champ n° k (1-based) d'un symbole « a|b|c|d ».
+# Calqué sur mn_champ de jardins/menus.rose.
+fn symboles_champ($s: chaine, $k: entier) -> chaine {
+  $n = longueur($s)
+  $j = 0
+  $no = 1
+  $debut = 0
+  tant_que ($j < $n) {
+    si ($s[$j] == "|") {
+      si ($no == $k) { retour sous_chaine($s, $debut, $j) }
+      $no = $no + 1
+      $debut = $j + 1
+    }
+    $j = $j + 1
+  }
+  si ($no == $k) { retour sous_chaine($s, $debut, $n) }
+  retour ""
+}
+
+# symboles_hex(hex) : « 03B1 » -> 945 (analyse hexadéc manuelle, ordre()).
+fn symboles_hex($hex: chaine) -> entier {
+  $n = longueur($hex)
+  $val = 0
+  $j = 0
+  tant_que ($j < $n) {
+    $o = ordre($hex[$j])
+    $d = -1
+    si ($o >= ordre("0") et $o <= ordre("9")) { $d = $o - ordre("0") }
+    sinon si ($o >= ordre("a") et $o <= ordre("f")) { $d = $o - ordre("a") + 10 }
+    sinon si ($o >= ordre("A") et $o <= ordre("F")) { $d = $o - ordre("A") + 10 }
+    si ($d >= 0) { $val = $val * 16 + $d }
+    $j = $j + 1
+  }
+  retour $val
+}
+
+# ── Section GREC — extraite fidèlement du HTML Codex Symbolica ──────────────
+# 24 lettres (capitale + minuscule), variantes et noms français.
+# Codepoints : capitales U+0391–U+03A9, minuscules U+03B1–U+03C9,
+# variantes U+03D0–U+03F5.
+fn symboles_grec() -> liste<chaine> {
+  retour [
+    "Α|Alpha|U+0391|grec",
+    "α|alpha|U+03B1|grec",
+    "Β|Bêta|U+0392|grec",
+    "β|bêta|U+03B2|grec",
+    "ϐ|bêta variante|U+03D0|grec",
+    "Γ|Gamma|U+0393|grec",
+    "γ|gamma|U+03B3|grec",
+    "Δ|Delta|U+0394|grec",
+    "δ|delta|U+03B4|grec",
+    "Ε|Epsilon|U+0395|grec",
+    "ε|epsilon|U+03B5|grec",
+    "ϵ|epsilon lunaire|U+03F5|grec",
+    "Ζ|Zêta|U+0396|grec",
+    "ζ|zêta|U+03B6|grec",
+    "Η|Êta|U+0397|grec",
+    "η|êta|U+03B7|grec",
+    "Θ|Thêta|U+0398|grec",
+    "θ|thêta|U+03B8|grec",
+    "ϑ|thêta variante|U+03D1|grec",
+    "Ι|Iota|U+0399|grec",
+    "ι|iota|U+03B9|grec",
+    "Κ|Kappa|U+039A|grec",
+    "κ|kappa|U+03BA|grec",
+    "ϰ|kappa variante|U+03F0|grec",
+    "Λ|Lambda|U+039B|grec",
+    "λ|lambda|U+03BB|grec",
+    "Μ|Mu|U+039C|grec",
+    "μ|mu|U+03BC|grec",
+    "Ν|Nu|U+039D|grec",
+    "ν|nu|U+03BD|grec",
+    "Ξ|Xi|U+039E|grec",
+    "ξ|xi|U+03BE|grec",
+    "Ο|Omicron|U+039F|grec",
+    "ο|omicron|U+03BF|grec",
+    "Π|Pi|U+03A0|grec",
+    "π|pi|U+03C0|grec",
+    "ϖ|pi variante|U+03D6|grec",
+    "Ρ|Rhô|U+03A1|grec",
+    "ρ|rhô|U+03C1|grec",
+    "ϱ|rhô variante|U+03F1|grec",
+    "Σ|Sigma|U+03A3|grec",
+    "σ|sigma|U+03C3|grec",
+    "ς|sigma final|U+03C2|grec",
+    "Τ|Tau|U+03A4|grec",
+    "τ|tau|U+03C4|grec",
+    "Υ|Upsilon|U+03A5|grec",
+    "υ|upsilon|U+03C5|grec",
+    "Φ|Phi|U+03A6|grec",
+    "φ|phi|U+03C6|grec",
+    "ϕ|phi variante|U+03D5|grec",
+    "Χ|Khi|U+03A7|grec",
+    "χ|khi|U+03C7|grec",
+    "Ψ|Psi|U+03A8|grec",
+    "ψ|psi|U+03C8|grec",
+    "Ω|Oméga|U+03A9|grec",
+    "ω|oméga|U+03C9|grec",
+    "Ϝ|Digamma (wau) archaïque|U+03DC|grec",
+    "ϝ|Digamma (wau) archaïque|U+03DD|grec",
+    "Ϛ|Stigma archaïque|U+03DA|grec",
+    "ϛ|Stigma archaïque|U+03DB|grec",
+    "Ϙ|Koppa archaïque|U+03D8|grec",
+    "ϟ|Koppa archaïque|U+03DF|grec",
+    "Ϡ|Sampi archaïque|U+03E0|grec",
+    "ϡ|Sampi archaïque|U+03E1|grec",
+    "Ͱ|Héta archaïque|U+0370|grec",
+    "ͱ|Héta archaïque|U+0371|grec",
+    "Ϻ|San archaïque|U+03FA|grec",
+    "ϻ|San archaïque|U+03FB|grec",
+    "Ϸ|Sho archaïque|U+03F7|grec",
+    "ϸ|Sho archaïque|U+03F8|grec",
+    "Ϗ|Kaï archaïque|U+03CF|grec",
+    "ϗ|Kaï archaïque|U+03D7|grec",
+    "Ͷ|Digamma pamphylien archaïque|U+0376|grec",
+    "ͷ|Digamma pamphylien archaïque|U+0377|grec",
+    "Ϲ|Sigma lunaire archaïque|U+03F9|grec",
+    "ϲ|Sigma lunaire archaïque|U+03F2|grec",
+    "Ͻ|Sigmas épigraphiques archaïque|U+03FD|grec",
+    "Ͼ|Sigmas épigraphiques archaïque|U+03FE|grec",
+    "Ͽ|Sigmas épigraphiques archaïque|U+03FF|grec",
+    "ϼ|Rhô barré archaïque|U+03FC|grec",
+    "϶|Epsilon lunaire renversé archaïque|U+03F6|grec"
+  ]
+}
+
+# ── Section MATHS — ensemble curaté des opérateurs les plus utiles ───────────
+# Bloc Unicode « Mathematical Operators » U+2200–U+22FF.
+fn symboles_maths() -> liste<chaine> {
+  retour [
+    "∀|pour tout|U+2200|maths",
+    "∂|dérivée partielle|U+2202|maths",
+    "∃|il existe|U+2203|maths",
+    "∅|ensemble vide|U+2205|maths",
+    "∇|nabla|U+2207|maths",
+    "∈|appartient|U+2208|maths",
+    "∉|n'appartient pas|U+2209|maths",
+    "∋|contient|U+220B|maths",
+    "∏|produit|U+220F|maths",
+    "∑|somme|U+2211|maths",
+    "−|signe moins|U+2212|maths",
+    "√|racine carrée|U+221A|maths",
+    "∝|proportionnel|U+221D|maths",
+    "∞|infini|U+221E|maths",
+    "∠|angle|U+2220|maths",
+    "∥|parallèle|U+2225|maths",
+    "∧|et logique|U+2227|maths",
+    "∨|ou logique|U+2228|maths",
+    "∩|intersection|U+2229|maths",
+    "∪|union|U+222A|maths",
+    "∫|intégrale|U+222B|maths",
+    "∬|intégrale double|U+222C|maths",
+    "∮|intégrale contour|U+222E|maths",
+    "∴|donc|U+2234|maths",
+    "∵|parce que|U+2235|maths",
+    "∼|tilde|U+223C|maths",
+    "≈|presque égal|U+2248|maths",
+    "≡|identique|U+2261|maths",
+    "≤|inférieur ou égal|U+2264|maths",
+    "≥|supérieur ou égal|U+2265|maths",
+    "≪|beaucoup moins|U+226A|maths",
+    "≫|beaucoup plus|U+226B|maths",
+    "⊂|inclus dans|U+2282|maths",
+    "⊃|contient|U+2283|maths",
+    "⊆|inclus ou égal|U+2286|maths",
+    "⊇|contient ou égal|U+2287|maths",
+    "⊕|plus circonflexe|U+2295|maths",
+    "⊗|fois circonflexe|U+2297|maths",
+    "⊘|division circonflexe|U+2298|maths",
+    "⊙|point circonflexe|U+2299|maths",
+    "⊢|entraîne|U+22A2|maths",
+    "⊣|entraîné|U+22A3|maths",
+    "⊤|bas|U+22A4|maths",
+    "⊥|perpendiculaire|U+22A5|maths",
+    "⊨|satisfait|U+22A8|maths",
+    "⊻|ou exclusif|U+22BB|maths",
+    "⊼|non et|U+22BC|maths",
+    "⊽|non ou|U+22BD|maths"
+  ]
+}
+
+# ── Section FLÈCHES — ensemble curaté ────────────────────────────────────────
+# Blocs « Arrows » U+2190–U+21FF.
+fn symboles_fleches() -> liste<chaine> {
+  retour [
+    "←|flèche gauche|U+2190|flèches",
+    "↑|flèche haut|U+2191|flèches",
+    "→|flèche droite|U+2192|flèches",
+    "↓|flèche bas|U+2193|flèches",
+    "↔|flèche gauche-droite|U+2194|flèches",
+    "↕|flèche haut-bas|U+2195|flèches",
+    "↖|flèche nord-ouest|U+2196|flèches",
+    "↗|flèche nord-est|U+2197|flèches",
+    "↘|flèche sud-est|U+2198|flèches",
+    "↙|flèche sud-ouest|U+2199|flèches",
+    "↦|flèche droite barre|U+21A6|flèches",
+    "↧|flèche bas barre|U+21A7|flèches",
+    "↼|harpon gauche|U+21BC|flèches",
+    "↽|harpon gauche barre|U+21BD|flèches",
+    "↾|harpon droite barre|U+21BE|flèches",
+    "↿|harpon haut barre|U+21BF|flèches",
+    "⇀|harpon droite|U+21C0|flèches",
+    "⇁|harpon droite barre|U+21C1|flèches",
+    "⇄|flèche droite sur gauche|U+21C4|flèches",
+    "⇌|équilibre|U+21CC|flèches",
+    "⇐|double flèche gauche|U+21D0|flèches",
+    "⇒|double flèche droite|U+21D2|flèches",
+    "⇑|double flèche haut|U+21D1|flèches",
+    "⇓|double flèche bas|U+21D3|flèches",
+    "⇔|double flèche gauche-droite|U+21D4|flèches",
+    "⇕|double flèche haut-bas|U+21D5|flèches"
+  ]
+}
+
+# ── Section BASE — signes de base & empruntés (Latin-1, ponctuation, divers) ─
+fn symboles_base() -> liste<chaine> {
+  retour [
+    "°|degré|U+00B0|base",
+    "±|plus moins|U+00B1|base",
+    "×|multiplication|U+00D7|base",
+    "÷|division|U+00F7|base",
+    "½|demi|U+00BD|base",
+    "¼|quart|U+00BC|base",
+    "¾|trois quarts|U+00BE|base",
+    "«|guillemet gauche|U+00AB|base",
+    "»|guillemet droit|U+00BB|base",
+    "€|euro|U+20AC|base",
+    "£|livre|U+00A3|base",
+    "¥|yen|U+00A5|base",
+    "©|copyright|U+00A9|base",
+    "®|marque déposée|U+00AE|base",
+    "™|marque|U+2122|base",
+    "§|section|U+00A7|base",
+    "¶|paragraphe|U+00B6|base",
+    "†|dagger|U+2020|base",
+    "‡|double dagger|U+2021|base",
+    "…|points de suspension|U+2026|base",
+    "–|tiret demi-quadratin|U+2013|base",
+    "—|tiret quadratin|U+2014|base",
+    "•|puce|U+2022|base",
+    "‰|pour mille|U+2030|base",
+    "′|prime|U+2032|base",
+    "″|double prime|U+2033|base",
+    "♠|pique|U+2660|base",
+    "♣|trèfle|U+2663|base",
+    "♥|cœur|U+2665|base",
+    "♦|carreau|U+2666|base",
+    "♪|croche|U+266A|base",
+    "♫|double croche|U+266B|base",
+    "✓|coche|U+2713|base",
+    "✔|grosse coche|U+2714|base",
+    "✗|croix|U+2717|base",
+    "★|étoile noire|U+2605|base",
+    "☆|étoile blanche|U+2606|base",
+    "☑|case cochée|U+2611|base",
+    "☒|case croix|U+2612|base"
+  ]
+}
+
+# ── Agrégation ───────────────────────────────────────────────────────────────
+
+fn symboles_toutes() -> liste<chaine> {
+  $l = symboles_grec()
+  $m = symboles_maths()
+  $f = symboles_fleches()
+  $b = symboles_base()
+  $nm = longueur($m)
+  $nf = longueur($f)
+  $nb = longueur($b)
+  $i = 0
+  tant_que ($i < $nm) { joindre($l, $m[$i]) $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $nf) { joindre($l, $f[$i]) $i = $i + 1 }
+  $i = 0
+  tant_que ($i < $nb) { joindre($l, $b[$i]) $i = $i + 1 }
+  retour $l
+}
+
+fn symboles_categories() -> liste<chaine> {
+  retour ["grec", "maths", "flèches", "base"]
+}
+
+# symboles_par_categorie(cat) : les symboles dont le champ catégorie == cat.
+fn symboles_par_categorie($cat: chaine) -> liste<chaine> {
+  $r = [0 : chaine]
+  $l = symboles_toutes()
+  $n = longueur($l)
+  $i = 0
+  tant_que ($i < $n) {
+    si (symboles_champ($l[$i], 4) == $cat) { joindre($r, $l[$i]) }
+    $i = $i + 1
+  }
+  retour $r
+}
+
+# ── Copie & recherche de code ────────────────────────────────────────────────
+
+# symboles_copier(code) : « U+03B1 » (ou « 03B1 ») -> « α ».
+# D'abord recherche dans la bibliothèque (caractère stocké exact) ; sinon
+# analyse le codepoint hexadécimal et le convertit via caractere().
+fn symboles_copier($code: chaine) -> chaine {
+  $l = symboles_toutes()
+  $n = longueur($l)
+  $i = 0
+  tant_que ($i < $n) {
+    si (symboles_champ($l[$i], 3) == $code) { retour symboles_champ($l[$i], 1) }
+    $i = $i + 1
+  }
+  $c = $code
+  si (symboles_commence_par($c, "U+") ou symboles_commence_par($c, "u+")) {
+    $c = sous_chaine($c, 2, longueur($c))
+  }
+  $v = symboles_hex($c)
+  si ($v <= 0) { retour "" }
+  retour caractere($v)
+}
+
+# symboles_code(caractère) : « α » -> « U+03B1 » (renseigne le code d'un symbole).
+fn symboles_code($car: chaine) -> chaine {
+  $l = symboles_toutes()
+  $n = longueur($l)
+  $i = 0
+  tant_que ($i < $n) {
+    si (symboles_champ($l[$i], 1) == $car) { retour symboles_champ($l[$i], 3) }
+    $i = $i + 1
+  }
+  retour ""
+}
+
+# symboles_rechercher(texte) : symboles dont le nom ou le caractère contient texte.
+fn symboles_rechercher($texte: chaine) -> liste<chaine> {
+  $r = [0 : chaine]
+  $l = symboles_toutes()
+  $n = longueur($l)
+  $i = 0
+  tant_que ($i < $n) {
+    $s = $l[$i]
+    si (symboles_contient(symboles_champ($s, 2), $texte) ou symboles_contient(symboles_champ($s, 1), $texte)) {
+      joindre($r, $s)
+    }
+    $i = $i + 1
+  }
+  retour $r
+}

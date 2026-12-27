@@ -1,0 +1,244 @@
+# jardins/etapes.rose — détail des étapes d'une EXPRESSION (Rose 0.2.0)
+#
+# Une EXPRESSION est un calcul Rose (arithmétique exacte BigInt ou calcul
+# formel sur variables). `rose etapes EXPRESSION` affiche le chemin complet
+# du calcul, étape par étape, sans approximer :
+#
+#   rose etapes "12345678901234567890 * 2 + 7"
+#   rose etapes "3x + 2y - x"
+#
+# API :
+#   etapes_expression(e)     -> trace complète (choisit le bon moteur)
+#   etapes_arithmetique(e)   -> trace des opérations exactes +, -, *, /, %, ^
+#   etapes_formel(e)         -> trace de simplification formelle
+#
+# NOTE sur les listes : [0 : chaine] est une liste vide ordinaire ; ses
+# éléments sont indexés 0..longueur(l)-1. Les listes de formel.rose, elles,
+# stockent leur compteur en [0] et leurs éléments en 1..longueur(l)-1.
+
+importer "jardins/formel.rose"
+
+fn et_est_blanc(c: entier) -> booleen {
+  retour c == 32 ou c == 9 ou c == 10 ou c == 13
+}
+
+fn et_est_chiffre(c: entier) -> booleen {
+  retour c >= 48 et c <= 57
+}
+
+fn et_est_lettre(c: entier) -> booleen {
+  si (c < 128) {
+    retour (c >= 65 et c <= 90) ou (c >= 97 et c <= 122)
+  }
+  retour (c >= 192 et c <= 383) ou (c >= 880 et c <= 1279)
+}
+
+fn et_est_operateur(c: entier) -> booleen {
+  retour c == 43 ou c == 45 ou c == 42 ou c == 47 ou c == 37
+      ou c == 94 ou c == 40 ou c == 41
+}
+
+fn et_pad(n: entier) -> chaine {
+  si (n < 10) { retour "0" + chaine(n) }
+  retour chaine(n)
+}
+
+# Découpe une expression arithmétique en jetons « n:<nombre> » / « o:<op> ».
+fn et_lexer_arith(e: chaine) -> liste<chaine> {
+  $r = [0 : chaine]
+  $i = 0
+  $n = longueur(e)
+  tant_que ($i < $n) {
+    $c = ordre(sous_chaine($e, $i, $i + 1))
+    si (et_est_blanc($c)) {
+      $i = $i + 1
+    } sinon si (et_est_chiffre($c)) {
+      $txt = ""
+      tant_que ($i < $n et et_est_chiffre(ordre(sous_chaine($e, $i, $i + 1)))) {
+        $txt = $txt + sous_chaine($e, $i, $i + 1)
+        $i = $i + 1
+      }
+      joindre($r, "n:" + $txt)
+    } sinon si (et_est_operateur($c)) {
+      joindre($r, "o:" + caractere($c))
+      $i = $i + 1
+    } sinon {
+      joindre($r, "x:" + sous_chaine($e, $i, $i + 1))
+      $i = $i + 1
+    }
+  }
+  retour $r
+}
+
+fn et_est_symbolique(e: chaine) -> booleen {
+  $i = 0
+  $n = longueur(e)
+  tant_que ($i < $n) {
+    $c = ordre(sous_chaine($e, $i, $i + 1))
+    si (et_est_lettre($c)) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+fn et_calculer(a: entier, op: chaine, b: entier) -> entier {
+  si (op == "+") { retour a + b }
+  si (op == "-") { retour a - b }
+  si (op == "*") { retour a * b }
+  si (op == "/") {
+    si (b == 0) { retour 0 }
+    retour a div b
+  }
+  si (op == "%") {
+    si (b == 0) { retour 0 }
+    retour a % b
+  }
+  si (op == "^") {
+    $r = 1
+    $k = 0
+    tant_que ($k < b) { $r = $r * a; $k = $k + 1 }
+    retour $r
+  }
+  retour 0
+}
+
+fn et_prec(op: chaine) -> entier {
+  si (op == "^") { retour 3 }
+  si (op == "*" ou op == "/" ou op == "%") { retour 2 }
+  si (op == "+" ou op == "-") { retour 1 }
+  retour 0
+}
+
+fn et_sans_dernier_chaine(l: liste<chaine>) -> liste<chaine> {
+  $r = [0 : chaine]
+  $i = 0
+  tant_que ($i + 1 < longueur($l)) { joindre($r, $l[$i]); $i = $i + 1 }
+  retour $r
+}
+
+fn et_sans_dernier_entier(l: liste<entier>) -> liste<entier> {
+  $r = [0 : entier]
+  $i = 0
+  tant_que ($i + 1 < longueur($l)) { joindre($r, $l[$i]); $i = $i + 1 }
+  retour $r
+}
+
+fn et_lignes(l: liste<chaine>) -> chaine {
+  $s = ""
+  $i = 0
+  tant_que ($i < longueur($l)) {
+    $s = $s + $l[$i] + "\n"
+    $i = $i + 1
+  }
+  retour $s
+}
+
+# Évalue une expression arithmétique exacte ET produit le journal des étapes.
+fn etapes_arithmetique(e: chaine) -> chaine {
+  $tok = et_lexer_arith(e)
+  $nt = longueur($tok)
+  $journal = [0 : chaine]
+  joindre($journal, "EXPRESSION : " + e)
+  joindre($journal, "Jetons : " + chaine($nt) + " (arithmétique exacte Rose)")
+
+  $vals = [0 : entier]
+  $ops = [0 : chaine]
+  $i = 0
+  $attend_valeur = 1
+  $erreur = ""
+  tant_que ($i < $nt) {
+    $t = $tok[$i]
+    $pref = sous_chaine($t, 0, 2)
+    $cont = sous_chaine($t, 2, longueur($t))
+    si ($pref == "n:") {
+      joindre($vals, entier($cont))
+      joindre($journal, "  étape " + et_pad(longueur($journal)) +
+              " : littéral exact " + $cont)
+      $attend_valeur = 0
+    } sinon si ($pref == "o:") {
+      si ($attend_valeur == 1) {
+        $erreur = "opérateur « " + $cont + " » sans opérande gauche"
+      } sinon {
+        $p = et_prec($cont)
+        tant_que (longueur($ops) > 0
+                  et et_prec($ops[longueur($ops) - 1]) >= $p
+                  et longueur($vals) >= 2) {
+          $op = $ops[longueur($ops) - 1]
+          $ops = et_sans_dernier_chaine($ops)
+          $b = $vals[longueur($vals) - 1]
+          $vals = et_sans_dernier_entier($vals)
+          $a = $vals[longueur($vals) - 1]
+          $vals = et_sans_dernier_entier($vals)
+          $r = et_calculer($a, $op, $b)
+          joindre($vals, $r)
+          joindre($journal, "  étape " + et_pad(longueur($journal)) +
+                  " : " + chaine($a) + " " + $op + " " + chaine($b) +
+                  " = " + chaine($r))
+        }
+        joindre($ops, $cont)
+        $attend_valeur = 1
+      }
+    } sinon {
+      $erreur = "jeton inconnu « " + $cont + " »"
+    }
+    $i = $i + 1
+  }
+  tant_que (longueur($ops) > 0 et longueur($vals) >= 2 et $erreur == "") {
+    $op = $ops[longueur($ops) - 1]
+    $ops = et_sans_dernier_chaine($ops)
+    $b = $vals[longueur($vals) - 1]
+    $vals = et_sans_dernier_entier($vals)
+    $a = $vals[longueur($vals) - 1]
+    $vals = et_sans_dernier_entier($vals)
+    $r = et_calculer($a, $op, $b)
+    joindre($vals, $r)
+    joindre($journal, "  étape " + et_pad(longueur($journal)) +
+            " : " + chaine($a) + " " + $op + " " + chaine($b) +
+            " = " + chaine($r))
+  }
+  si ($erreur != "") {
+    joindre($journal, "ERREUR : " + $erreur)
+  } sinon si (longueur($vals) == 1) {
+    joindre($journal, "RÉSULTAT EXACT : " + chaine($vals[0]))
+  } sinon {
+    joindre($journal, "ERREUR : expression incomplète")
+  }
+  retour et_lignes($journal)
+}
+
+# Trace de simplification formelle : lexer → regroupements → forme canonique.
+fn etapes_formel(e: chaine) -> chaine {
+  $journal = [0 : chaine]
+  joindre($journal, "EXPRESSION : " + e)
+  joindre($journal, "Analyse formelle (calcul exact sur les coefficients)")
+
+  $t = fm_lexer(e)
+  joindre($journal, "  étape 01 : lexer → " + chaine(longueur($t)) + " jetons")
+
+  $n = longueur($t)
+  $i = 1
+  $niv = 0
+  $etape = 2
+  tant_que ($i < $n) {
+    $c = $t[$i]
+    si ($c == 40) { $niv = $niv + 1 }
+    si ($c == 41) { $niv = $niv - 1 }
+    si ($niv == 0 et ($c == 43 ou $c == 45)) {
+      joindre($journal, "  étape " + et_pad($etape) +
+              " : regroupement au signe « " + caractere($c) +
+              " » → " + fm_ecrire(fm_expression_poly(e)))
+      $etape = $etape + 1
+    }
+    $i = $i + 1
+  }
+  $final = formel_normaliser(e)
+  joindre($journal, "  étape " + et_pad($etape) +
+          " : fusion des termes semblables (fm_collect)")
+  joindre($journal, "FORME CANONIQUE : " + $final)
+  retour et_lignes($journal)
+}
+
+fn etapes_expression(e: chaine) -> chaine {
+  si (et_est_symbolique(e)) { retour etapes_formel(e) }
+  retour etapes_arithmetique(e)
+}

@@ -1,0 +1,14 @@
+$deb = temps()
+$s = 0
+$M = 1000000007
+$st = table()
+pour $i de 0 vers 1000000 { inserer($st, $i, $i + 1) }
+$top = 1000000 - 1
+tant_que ($top >= 0) {
+    $s = ($s + $st[$top]) % $M
+    supprimer($st, $top)
+    $top = $top - 1
+}
+$fin = temps()
+>> "RESULT:" + chaine($s)
+>> "INTERNAL_NS:" + chaine(($fin - $deb) * 1000)

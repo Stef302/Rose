@@ -2,7 +2,8 @@
 
 **Constat daté : 20/11/2026.** Document pratique. Toutes les commandes ont été
 réellement exécutées depuis `/home/clausake/Stefan/ROSE` avec `./rose/rose`
-(0.1.6). Le bug `--trace` sur les termes `lam` est reproduit, expliqué et
+(0.1.73 le 28/11 ; 0.1.6 est historique). Le bug `--trace` sur les termes `lam`
+est reproduit, expliqué et (depuis le 28/11) **corrigé** ; voir `ETAT_PRO.md`.
 contourné en §4.3. Les compléments théoriques sont dans `PRO_GUIDE.md` et
 `PRO_LIMITES.md`.
 
@@ -67,7 +68,8 @@ Utiliser le vocabulaire supporté : `pour_tout`, `implique`, `et`, `ou`, `non`,
   ```
   et pour `0 = 1` : `ÉCHEC … : type invalide — membres d'une egalite de types differents`.
   Écrire les preuves avec des **variables** et des lemmes, pas des numeralia.
-- `succ` écrit directement dans un `.thn` : c'est une variable libre.
+- `succ` écrit directement dans un `.thn` : c'est un constructeur depuis le
+  28/11 (`ta_normalise` le mappe vers `ta_succ_symbole`) ; plus de variable libre.
 
 ### Étape 2 — Vérifier que le but est bien typé avant de chercher la preuve
 

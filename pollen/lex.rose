@@ -1,0 +1,81 @@
+# Pollen — lexer une passe (front-end rapide, expérimental).
+# Lit un source Rose (argument 1) et écrit les tokens au format
+#   ligne:colonne type texte
+# identique au `tokens` du compilateur actuel, en une passe sans rescans.
+#
+# Usage : moteur.elf interprete pollen/lex.rose <source.rose>
+
+$chemin = argument(1)
+$src = lire_texte($chemin)
+$nb = longueur($src)
+
+$ln = 1
+$col = 1
+$pos = 0
+
+# emission au fil de l'eau (une ligne par token) : evite d'accumuler une
+# enorme chaine de sortie qui debordait la memoire sur les gros fichiers.
+fn pl_emit($l: chaine, $c: chaine, $t: chaine, $x: chaine) -> chaine {
+  >> chaine($l) + ":" + chaine($c) + " " + $t + " " + $x
+  retour ""
+}
+
+tant_que ($pos < $nb) {
+  $c = sous_chaine($src, $pos, $pos + 1)
+  $oc = ordre($c)
+  si ($oc == 10) {
+    $ln = $ln + 1; $col = 1; $pos = $pos + 1
+  } sinon si ($oc == 32 ou $oc == 9 ou $oc == 13) {
+    $col = $col + 1; $pos = $pos + 1
+  } sinon si ($oc == 35) {
+    tant_que ($pos < $nb et sous_chaine($src, $pos, $pos + 1) != "\n") { $pos = $pos + 1 }
+  } sinon si ($oc == 34) {
+    $qdeb = $pos
+    $pos = $pos + 1
+    $cont = ""
+    $qfini = 0
+    tant_que ($pos < $nb et $qfini == 0) {
+      $qc = sous_chaine($src, $pos, $pos + 1)
+      si ($qc == "\"") { $qfini = 1; $pos = $pos + 1 }
+      sinon si ($qc == "\\" et $pos + 1 < $nb) { $cont = $cont + sous_chaine($src, $pos + 1, $pos + 2); $pos = $pos + 2 }
+      sinon { $cont = $cont + $qc; $pos = $pos + 1 }
+    }
+    pl_emit(chaine($ln), chaine($col), "chaine", $cont)
+    $col = $col + ($pos - $qdeb)
+  } sinon si ($oc == 36) {
+    pl_emit(chaine($ln), chaine($col), "$", "$")
+    $col = $col + 1; $pos = $pos + 1
+  } sinon si (($oc >= 65 et $oc <= 90) ou ($oc >= 97 et $oc <= 122) ou $oc == 95) {
+    $ideb = $pos
+    $isuite = 1
+    tant_que ($pos < $nb et $isuite == 1) {
+      $io = ordre(sous_chaine($src, $pos, $pos + 1))
+      si (($io >= 65 et $io <= 90) ou ($io >= 97 et $io <= 122) ou ($io >= 48 et $io <= 57) ou $io == 95) { $pos = $pos + 1 }
+      sinon { $isuite = 0 }
+    }
+    $imot = sous_chaine($src, $ideb, $pos)
+    $ityp = "ident"
+    si ($imot == "fn" ou $imot == "retour" ou $imot == "si" ou $imot == "sinon" ou $imot == "tant_que" ou $imot == "vrai" ou $imot == "faux") { $ityp = "mot" }
+    pl_emit(chaine($ln), chaine($col), $ityp, $imot)
+    $col = $col + ($pos - $ideb)
+  } sinon si ($oc >= 48 et $oc <= 57) {
+    $ndeb = $pos
+    $nsuite = 1
+    tant_que ($pos < $nb et $nsuite == 1) {
+      $no = ordre(sous_chaine($src, $pos, $pos + 1))
+      si ($no >= 48 et $no <= 57) { $pos = $pos + 1 }
+      sinon { $nsuite = 0 }
+    }
+    $nnum = sous_chaine($src, $ndeb, $pos)
+    pl_emit(chaine($ln), chaine($col), "nombre", $nnum)
+    $col = $col + ($pos - $ndeb)
+  } sinon si ($oc == 62 et $pos + 1 < $nb et sous_chaine($src, $pos + 1, $pos + 2) == ">") {
+    pl_emit(chaine($ln), chaine($col), ">>", ">>")
+    $col = $col + 2; $pos = $pos + 2
+  } sinon {
+    pl_emit(chaine($ln), chaine($col), $c, $c)
+    $col = $col + 1; $pos = $pos + 1
+  }
+}
+
+pl_emit(chaine($ln), "1", "eof", "")

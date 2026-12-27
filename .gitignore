@@ -120,3 +120,4 @@ rose-s
 # de banc, réécrites à chaque salvo. Aucun n'est un livrable : 6 × 10 Mio
 # étaient suivis pour rien.
 bench/perf/out/*.bin
+builds/

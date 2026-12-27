@@ -27,6 +27,16 @@ fn tp_ko(nom: chaine, obtenu: chaine, attendu: chaine) {
   inserer($tp_cpt, "e", $tp_v + 1)
 }
 
+fn tp_sans(nom: chaine, texte: chaine, morceau: chaine) {
+  $trouve = faux
+  $k = 0
+  tant_que ($k <= longueur(texte)) {
+    si (sous_chaine(texte, $k, $k + longueur(morceau)) == morceau) { $trouve = vrai }
+    $k = $k + 1
+  }
+  si (non $trouve) { tp_ok(nom) } sinon { tp_ko(nom, texte, "ne contient pas " + morceau) }
+}
+
 fn tp_egal(nom: chaine, obtenu: chaine, attendu: chaine) {
   si (obtenu == attendu) { tp_ok(nom) } sinon { tp_ko(nom, obtenu, attendu) }
 }
@@ -129,6 +139,102 @@ $tp_code_demo = entier(chaine($tp_r_demo["code"]))
 tp_contient("demo : en-tête", $tp_sortie_demo, "=== " + $tp_ok_slg + " ===")
 tp_egal("demo : bilan global", chaine($tp_total_demo) + "/" + chaine($tp_reussis_demo), "2/2")
 tp_code("demo : code 0", $tp_code_demo, 0)
+
+# ── 6. non-régressions : trace sur lam, numéraux Nat ───────────────────────
+
+$tp_lam_slg = "/tmp/opencode/thorn_pilote_lam.thn"
+$tp_src_lam = "théorème t_lam : pour_tout X : type, pour_tout x : X, X\n" +
+              "preuve\n" +
+              "  introduction X\n" +
+              "  introduction x\n" +
+              "  application x\n" +
+              "fin\n"
+ecrire_texte($tp_lam_slg, $tp_src_lam)
+$tp_r_lam = pilote_executer($tp_lam_slg, vrai)
+$tp_sortie_lam = ""
+$tp_sortie_lam = chaine($tp_r_lam["sortie"])
+$tp_code_lam = 0
+$tp_code_lam = entier(chaine($tp_r_lam["code"]))
+tp_code("trace multi-Pi : code 0", $tp_code_lam, 0)
+tp_contient("trace multi-Pi : OK", $tp_sortie_lam, "OK t_lam")
+tp_contient("trace multi-Pi : lam visible", $tp_sortie_lam, "lam(")
+tp_contient("trace : nom de règle", $tp_sortie_lam, "[trace] t_lam regle = introduction/pi")
+tp_contient("trace : but résiduel", $tp_sortie_lam, "[trace] t_lam but-rest =")
+tp_contient("trace : buts restants", $tp_sortie_lam, "[trace] t_lam buts-restants = 0")
+
+$tp_num_slg = "/tmp/opencode/thorn_pilote_num.thn"
+$tp_src_num = "théorème un : 1 = 1\npreuve reflexivite\nfin\n"
+ecrire_texte($tp_num_slg, $tp_src_num)
+$tp_r_num = pilote_executer($tp_num_slg, faux)
+$tp_code_num = 0
+$tp_code_num = entier(chaine($tp_r_num["code"]))
+tp_code("numéral 1 : code 0", $tp_code_num, 0)
+tp_contient("numéral 1 : OK un", chaine($tp_r_num["sortie"]), "OK un")
+
+$tp_faux_slg = "/tmp/opencode/thorn_pilote_faux.thn"
+ecrire_texte($tp_faux_slg, "théorème faux : 0 = 1\npreuve reflexivite\nfin\n")
+$tp_r_faux = pilote_executer($tp_faux_slg, faux)
+$tp_code_faux = 0
+$tp_code_faux = entier(chaine($tp_r_faux["code"]))
+tp_code("numéraux : 0=1 refusé (code 1)", $tp_code_faux, 1)
+tp_contient("numéraux : raison arithmétique", chaine($tp_r_faux["sortie"]),
+            "les deux membres diffèrent")
+
+# `succ` / `zero` écrits dans un .thn sont des constructeurs, pas des libres.
+$tp_succ_slg = "/tmp/opencode/thorn_pilote_succ.thn"
+ecrire_texte($tp_succ_slg, "théorème succ_ok : succ 0 = succ 0\npreuve reflexivite\nfin\n")
+$tp_r_succ = pilote_executer($tp_succ_slg, faux)
+tp_code("succ : code 0", entier(chaine($tp_r_succ["code"])), 0)
+tp_contient("succ : OK succ_ok", chaine($tp_r_succ["sortie"]), "OK succ_ok")
+
+ecrire_texte($tp_succ_slg, "théorème un_succ : 1 = succ 0\npreuve reflexivite\nfin\n")
+$tp_r_un_succ = pilote_executer($tp_succ_slg, faux)
+tp_code("1 = succ 0 : code 0", entier(chaine($tp_r_un_succ["code"])), 0)
+tp_contient("1 = succ 0 : OK", chaine($tp_r_un_succ["sortie"]), "OK un_succ")
+
+ecrire_texte($tp_succ_slg, "théorème z_succ : 0 = succ 0\npreuve reflexivite\nfin\n")
+$tp_r_z_succ = pilote_executer($tp_succ_slg, faux)
+tp_code("0 = succ 0 : code 1", entier(chaine($tp_r_z_succ["code"])), 1)
+tp_contient("0 = succ 0 : raison arithmétique", chaine($tp_r_z_succ["sortie"]),
+            "les deux membres diffèrent")
+
+# ── 7. existe_intro : témoin trouvé, échec borné explicite ─────────────────
+
+$tp_ex_slg = "/tmp/opencode/thorn_pilote_existe.thn"
+ecrire_texte($tp_ex_slg, "théorème temoin_add : existe x : Nat, x + 3 = 7\n" +
+                         "preuve existe_intro\nfin\n")
+$tp_r_ex = pilote_executer($tp_ex_slg, faux)
+tp_code("existe_intro : code 0", entier(chaine($tp_r_ex["code"])), 0)
+tp_contient("existe_intro : OK temoin_add", chaine($tp_r_ex["sortie"]), "OK temoin_add")
+
+ecrire_texte($tp_ex_slg, "théorème temoin_zero : existe x : Nat, x + 0 = 0\n" +
+                         "preuve existe_intro\nfin\n")
+$tp_r_ex0 = pilote_executer($tp_ex_slg, faux)
+tp_code("existe_intro témoin zéro : code 0", entier(chaine($tp_r_ex0["code"])), 0)
+tp_contient("existe_intro témoin zéro : OK", chaine($tp_r_ex0["sortie"]), "OK temoin_zero")
+
+ecrire_texte($tp_ex_slg, "théorème sans_temoin : existe x : Nat, x + 3 = 100\n" +
+                         "preuve existe_intro\nfin\n")
+$tp_r_exko = pilote_executer($tp_ex_slg, faux)
+tp_code("existe_intro hors borne : code 1", entier(chaine($tp_r_exko["code"])), 1)
+tp_contient("existe_intro hors borne : raison", chaine($tp_r_exko["sortie"]),
+            "aucun témoin entre 0 et 15")
+
+# ── 8. transparence des axiomes (--axioms) ────────────────────────────────
+
+$tp_ax_slg = "/tmp/opencode/thorn_pilote_ax.thn"
+ecrire_texte($tp_ax_slg, "théorème ax_refl : 0 = 0\npreuve reflexivite\nfin\n")
+$tp_r_ax = pilote_executer_opts($tp_ax_slg, faux, vrai)
+tp_code("axioms : code 0", entier(chaine($tp_r_ax["code"])), 0)
+tp_contient("axioms : ligne", chaine($tp_r_ax["sortie"]), "[axioms] ax_refl :")
+tp_contient("axioms : refl listé", chaine($tp_r_ax["sortie"]), "refl")
+$tp_r_noax = pilote_executer($tp_ax_slg, faux)
+tp_sans("axioms : absent sans option", chaine($tp_r_noax["sortie"]), "[axioms]")
+
+$tp_demo_ax = pilote_demo_opts([$tp_ax_slg], faux, vrai)
+tp_code("axioms --demo : code 0", entier(chaine($tp_demo_ax["code"])), 0)
+tp_contient("axioms --demo : ligne", chaine($tp_demo_ax["sortie"]),
+            "[axioms] ax_refl :")
 
 # ── bilan ──────────────────────────────────────────────────────────────────
 

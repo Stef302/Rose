@@ -1,0 +1,352 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# thorn/src/generateur_tests.rose — GÉNÉRATEUR DE TESTS À PARTIR DES CONTRATS
+# ═════════════════════════════════════════════════════════════════════════════
+# Priorité 1 (ANNT_RATTLE_ANALYSIS.md §6.2) : généraliser le contrôle négatif
+# d'Anthropic (« tests -> spec ») en ROSE. Chaque contrat de thorn/src/contrats.rose
+# (exige/assure) produit un JEU DE CAS LIMITES exécuté réellement :
+#   - bornes      : 0, 0/0, n/0, 0/n, n/n, entiers premiers entre eux ;
+#   - vide         : liste de somme vide / à un seul terme (exige doit refuser) ;
+#   - overflow     : très grands entiers (BigInt exact : le contrat DOIT tenir,
+#                    aucune débordement machine n'est possible en Rose) ;
+#   - négatif      : argument hors domaine (exige doit refuser AVANT le corps) ;
+#   - défectif     : les fonctions volontairement défectueuses (contr_pgcd_defectueux,
+#                    contr_somme_defectueux) DOIVENT être refusées par assure.
+#
+# Chaque cas est exécuté sur la VRAIE fonction porteuse de contrat, puis le verdict
+# (ok, étape violée, valeur) est comparé au verdict ATTENDU calculé indépendamment
+# (gt_pgcd = algorithme d'Euclide local, somme recalculée). Aucun « ok » codé en
+# dur : un contrat qui se comporte mal fait échouer le cas.
+#
+# Ce module est autonome : il n'importe que thorn/src/contrats.rose (aucune
+# dépendance au noyau ; la vérification par le noyau des Π des contrats est faite
+# par thorn/src/contrats_noyau.rose, appelée séparément dans preuve_bench).
+#
+# Vérifier statique : ./rose/target/release/rose verif thorn/src/generateur_tests.rose
+# ═════════════════════════════════════════════════════════════════════════════
+
+importer "thorn/src/contrats.rose"
+
+# ── 0. Lecture défensive + helpers locaux ────────────────────────────────────
+
+fn gt_boo(c_t: table, c_c: chaine) -> booleen {
+  $c_v = faux
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "booleen") { $c_v = $c_x }
+  }
+  retour $c_v
+}
+
+fn gt_txt(c_t: table, c_c: chaine) -> chaine {
+  $c_s = ""
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "chaine") { $c_s = $c_x }
+  }
+  retour $c_s
+}
+
+fn gt_ent(c_t: table, c_c: chaine) -> entier {
+  $c_v = 0
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "entier") { $c_v = $c_x }
+  }
+  retour $c_v
+}
+
+# pgcd INDEPENDANT (algorithme d'Euclide local) : sert de référence pour vérifier
+# la valeur rendue par contr_pgcd sur les cas bornes / overflow.
+fn gt_pgcd(c_a: entier, c_b: entier) -> entier {
+  $c_x = c_a
+  $c_y = c_b
+  tant_que ($c_y != 0) {
+    $c_tmp = $c_x % $c_y
+    $c_x = $c_y
+    $c_y = $c_tmp
+  }
+  retour $c_x
+}
+
+# somme INDEPENDANTE d'une liste d'ops {e: entier} (indices 1..n-1).
+fn gt_somme(c_ops: liste<table>) -> entier {
+  $c_s = 0
+  $c_i = 1
+  tant_que ($c_i < longueur(c_ops)) {
+    $c_t = contr_tab(c_ops[$c_i])
+    $c_s = $c_s + contr_ent($c_t, "e")
+    $c_i = $c_i + 1
+  }
+  retour $c_s
+}
+
+# ── 1. Compteur de cas ────────────────────────────────────────────────────────
+
+fn gt_cpt_vide() -> table {
+  $c_r = table()
+  inserer($c_r, "ok", 0)
+  inserer($c_r, "e", 0)
+  inserer($c_r, "details", "")
+  retour $c_r
+}
+
+# Compare le verdict réel d'une fonction porteuse de contrat au verdict attendu.
+# c_attend_ok : le contrat doit-il être accepté (ok=true) ?
+# c_attend_etape : étape violée attendue (« exige », « assure » ou « ok »).
+# c_attend_valeur : valeur attendue si accepté (-1 = non vérifiée).
+fn gt_lancer(c_cpt: table, c_nom: chaine, c_res: table, c_attend_ok: booleen,
+             c_attend_etape: chaine, c_attend_valeur: entier) -> table {
+  $c_ok_reel = gt_boo(c_res, "ok")
+  $c_etape = gt_txt(c_res, "etape")
+  $c_cas_ok = faux
+  $c_msg = ""
+  si ($c_ok_reel != c_attend_ok) {
+    $c_msg = "verdict ok=" + chaine($c_ok_reel) + " attendu=" + chaine(c_attend_ok)
+  } sinon si (c_attend_ok et c_attend_etape != $c_etape) {
+    $c_msg = "etape=" + $c_etape + " attendue=" + c_attend_etape
+  } sinon si (non c_attend_ok et c_attend_etape != $c_etape) {
+    $c_msg = "etape violee=" + $c_etape + " attendue=" + c_attend_etape
+  } sinon si (c_attend_ok et c_attend_valeur >= 0) {
+    $c_val = gt_ent(c_res, "valeur")
+    si ($c_val != c_attend_valeur) {
+      $c_msg = "valeur=" + chaine($c_val) + " attendue=" + chaine(c_attend_valeur)
+    }
+  }
+  si ($c_msg == "") {
+    $c_cas_ok = vrai
+    inserer($c_cpt, "ok", gt_ent(c_cpt, "ok") + 1)
+    inserer($c_cpt, "details", gt_txt(c_cpt, "details") + "  [CAS OK]   " + c_nom + "\n")
+  } sinon {
+    inserer($c_cpt, "e", gt_ent(c_cpt, "e") + 1)
+    inserer($c_cpt, "details", gt_txt(c_cpt, "details") + "  [CAS FAIL] " + c_nom + " : " + $c_msg + "\n")
+  }
+  retour $c_cpt
+}
+
+# ── 2. Cas limites du contrat pgcd/exige_domaines_nonneg + assure ─────────────
+
+fn gt_cas_pgcd(c_cpt: table) -> table {
+  # (a, b, attendu_ok, attendu_etape) — valeur attendue = gt_pgcd(a,b) si ok.
+  $c_pairs = [table()]
+  # bornes : 0/0, 0/n, n/0, n/n, premiers entre eux, égaux
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(0, 0))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(0, 5))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(5, 0))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(5, 5))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(12, 18))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(100, 75))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(1, 0))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(0, 1))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(17, 13))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(1000000007, 1000000007))
+  # overflow : très grands entiers (BigInt exact, le contrat doit tenir).
+  #   BORNE MESURÉE du pgcd BUILTIN (26/12/2026, moteur_0199_fix2) : arithmétique
+  #   signée 64 bits — correct jusqu'à 2^58, DÉBORDE à 2^60 (pgcd(2^60,2^60) rend
+  #   -2^60) et à 10^18 (pgcd(10^18,10^19) rend 2^18). Le contrat assure appelle ce
+  #   pgcd builtin ; les cas « overflow » pgcd restent donc SOUS cette borne
+  #   (2^50 = 1,1e15 et 10^16, tous deux > 2^32) pour rester exacts. Les cas
+  #   overflow de la SOMME (10^18, 10^19) PASSENT car contr_somme_nonneg n'appelle
+  #   pas le pgcd builtin : la somme BigInt exacte au-delà de 64 bits est vérifiée.
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(1125899906842624, 1125899906842624))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(10000000000000000, 10000000000000000))
+  # négatif : hors domaine, exige doit refuser AVANT le corps
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(-3, 6))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(6, -3))
+  $c_pairs = cert_ajoute_t_loc($c_pairs, gt_pair(-3, -6))
+
+  $c_i = 1
+  tant_que ($c_i < longueur($c_pairs)) {
+    $c_p = cert_tab_loc($c_pairs[$c_i])
+    $c_a = gt_ent_loc($c_p, "a")
+    $c_b = gt_ent_loc($c_p, "b")
+    $c_attend_ok = gt_boo_loc($c_p, "attend_ok")
+    $c_attend_etape = gt_txt_loc($c_p, "attend_etape")
+    $c_res = contr_pgcd($c_a, $c_b)
+    $c_val_att = 0 - 1
+    si ($c_attend_ok) { $c_val_att = gt_pgcd($c_a, $c_b) }
+    $c_nom = "pgcd(" + chaine($c_a) + "," + chaine($c_b) + ")"
+    $c_cpt = gt_lancer($c_cpt, $c_nom, $c_res, $c_attend_ok, $c_attend_etape, $c_val_att)
+    $c_i = $c_i + 1
+  }
+  retour $c_cpt
+}
+
+# ── 3. Cas limites du contrat somme/exige_termes_nonneg + assure ──────────────
+
+fn gt_ops_depuis(c_vals: liste<entier>) -> liste<table> {
+  $c_l = contr_ops_vide()
+  $c_i = 1
+  tant_que ($c_i < longueur(c_vals)) {
+    $c_l = contr_ops_ajoute($c_l, c_vals[$c_i])
+    $c_i = $c_i + 1
+  }
+  retour $c_l
+}
+
+fn gt_cas_somme(c_cpt: table) -> table {
+  # (liste de valeurs, attendu_ok, attendu_etape)
+  $c_cases = [table()]
+  $c_cases = cert_ajoute_t_loc($c_cases, gt_scase(gt_liste_vide_ent(), faux, "exige"))   # vide
+  $c_cases = cert_ajoute_t_loc($c_cases, gt_scase(gt_liste_un(2), vrai, "ok"))           # un terme
+  $c_cases = cert_ajoute_t_loc($c_cases, gt_scase(gt_liste_un(0), vrai, "ok"))           # un terme nul
+  $c_cases = cert_ajoute_t_loc($c_cases, gt_scase(gt_liste_deux(2, 3), vrai, "ok"))      # deux termes
+  $c_cases = cert_ajoute_t_loc($c_cases, gt_scase(gt_liste_deux(0, 0), vrai, "ok"))      # tous nuls
+  $c_cases = cert_ajoute_t_loc($c_cases, gt_scase(gt_liste_deux(2, -1), faux, "exige"))  # terme négatif
+  $c_cases = cert_ajoute_t_loc($c_cases, gt_scase(gt_liste_un(-1), faux, "exige"))       # terme négatif seul
+  # overflow : très grands entiers (BigInt exact)
+  $c_cases = cert_ajoute_t_loc($c_cases, gt_scase(gt_liste_deux(1000000000000000000, 10000000000000000000), vrai, "ok"))
+  $c_cases = cert_ajoute_t_loc($c_cases, gt_scase(gt_liste_deux(1000000007, 1000000007), vrai, "ok"))
+
+  $c_i = 1
+  tant_que ($c_i < longueur($c_cases)) {
+    $c_c = cert_tab_loc($c_cases[$c_i])
+    $c_vals = gt_liste_loc($c_c, "vals")
+    $c_attend_ok = gt_boo_loc($c_c, "attend_ok")
+    $c_attend_etape = gt_txt_loc($c_c, "attend_etape")
+    $c_ops = gt_ops_depuis($c_vals)
+    $c_res = contr_somme_nonneg($c_ops)
+    $c_val_att = 0 - 1
+    si ($c_attend_ok) { $c_val_att = gt_somme($c_ops) }
+    $c_nom = "somme(" + gt_vals_txt($c_vals) + ")"
+    $c_cpt = gt_lancer($c_cpt, $c_nom, $c_res, $c_attend_ok, $c_attend_etape, $c_val_att)
+    $c_i = $c_i + 1
+  }
+  retour $c_cpt
+}
+
+# ── 4. Cas NÉGATIFS : les fonctions défectueuses doivent être refusées ────────
+
+fn gt_cas_defectifs(c_cpt: table) -> table {
+  # pgcd défectueux (rend g+1) : assure doit refuser (g+1 ne divise pas en général,
+  # et g+1 != g => jamais égal au pgcd). Cas bornes + overflow.
+  $c_cpt = gt_lancer($c_cpt, "pgcd-defectueux(12,18)", contr_pgcd_defectueux(12, 18), faux, "assure", 0 - 1)
+  $c_cpt = gt_lancer($c_cpt, "pgcd-defectueux(0,0)", contr_pgcd_defectueux(0, 0), faux, "assure", 0 - 1)
+  $c_cpt = gt_lancer($c_cpt, "pgcd-defectueux(5,5)", contr_pgcd_defectueux(5, 5), faux, "assure", 0 - 1)
+  $c_cpt = gt_lancer($c_cpt, "pgcd-defectueux(0,5)", contr_pgcd_defectueux(0, 5), faux, "assure", 0 - 1)
+  $c_cpt = gt_lancer($c_cpt, "pgcd-defectueux(100,75)", contr_pgcd_defectueux(100, 75), faux, "assure", 0 - 1)
+  $c_cpt = gt_lancer($c_cpt, "pgcd-defectueux(10^18,10^19)", contr_pgcd_defectueux(1000000000000000000, 10000000000000000000), faux, "assure", 0 - 1)
+
+  # somme défectueuse (rend 0) : assure refuse si la somme est strictement positive.
+  $c_cpt = gt_lancer($c_cpt, "somme-defectueuse(2,3)", contr_somme_defectueux(gt_ops_depuis(gt_liste_deux(2, 3))), faux, "assure", 0 - 1)
+  $c_cpt = gt_lancer($c_cpt, "somme-defectueuse(5)", contr_somme_defectueux(gt_ops_depuis(gt_liste_un(5))), faux, "assure", 0 - 1)
+  $c_cpt = gt_lancer($c_cpt, "somme-defectueuse(10^18,10^19)", contr_somme_defectueux(gt_ops_depuis(gt_liste_deux(1000000000000000000, 10000000000000000000))), faux, "assure", 0 - 1)
+  # Borne : somme de termes tous nuls -> la somme est 0, le défaut (rendre 0) est
+  # INDETECTABLE par assure : le contrat passe. Cas limite honnête documenté.
+  $c_cpt = gt_lancer($c_cpt, "somme-defectueuse(0,0) borne indetectable", contr_somme_defectueux(gt_ops_depuis(gt_liste_deux(0, 0))), vrai, "ok", 0)
+  retour $c_cpt
+}
+
+# ── 5. Construction des paires / cas (helpers de tables) ──────────────────────
+
+fn gt_pair(c_a: entier, c_b: entier) -> table {
+  $c_r = table()
+  inserer($c_r, "a", c_a)
+  inserer($c_r, "b", c_b)
+  $c_ok = (c_a >= 0 et c_b >= 0)
+  inserer($c_r, "attend_ok", $c_ok)
+  si ($c_ok) {
+    inserer($c_r, "attend_etape", "ok")
+  } sinon {
+    inserer($c_r, "attend_etape", "exige")
+  }
+  retour $c_r
+}
+
+fn gt_scase(c_vals: liste<entier>, c_ok: booleen, c_etape: chaine) -> table {
+  $c_r = table()
+  inserer($c_r, "vals", c_vals)
+  inserer($c_r, "attend_ok", c_ok)
+  inserer($c_r, "attend_etape", c_etape)
+  retour $c_r
+}
+
+# ── 6. Petites listes (1-indexées, sentinelle en [0]) ─────────────────────────
+
+fn gt_liste_vide_ent() -> liste<entier> {
+  retour [0]
+}
+
+fn gt_liste_un(c_v: entier) -> liste<entier> {
+  $c_l = [0]
+  joindre($c_l, c_v)
+  retour $c_l
+}
+
+fn gt_liste_deux(c_a: entier, c_b: entier) -> liste<entier> {
+  $c_l = [0]
+  joindre($c_l, c_a)
+  joindre($c_l, c_b)
+  retour $c_l
+}
+
+fn gt_vals_txt(c_vals: liste<entier>) -> chaine {
+  $c_s = ""
+  $c_i = 1
+  tant_que ($c_i < longueur(c_vals)) {
+    si ($c_s != "") { $c_s = $c_s + "," }
+    $c_s = $c_s + chaine(c_vals[$c_i])
+    $c_i = $c_i + 1
+  }
+  si ($c_s == "") { $c_s = "vide" }
+  retour $c_s
+}
+
+# ── 7. Helpers de lecture locaux (évitent la dépendance à certificats.rose) ────
+
+fn cert_ajoute_t_loc(c_l: liste<table>, c_x: table) -> liste<table> {
+  joindre(c_l, c_x)
+  retour c_l
+}
+
+fn cert_tab_loc(c_x) -> table {
+  $c_v = table()
+  $c_v = c_x
+  retour $c_v
+}
+
+fn gt_boo_loc(c_t: table, c_c: chaine) -> booleen {
+  $c_v = faux
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "booleen") { $c_v = $c_x }
+  }
+  retour $c_v
+}
+
+fn gt_txt_loc(c_t: table, c_c: chaine) -> chaine {
+  $c_s = ""
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "chaine") { $c_s = $c_x }
+  }
+  retour $c_s
+}
+
+fn gt_ent_loc(c_t: table, c_c: chaine) -> entier {
+  $c_v = 0
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "entier") { $c_v = $c_x }
+  }
+  retour $c_v
+}
+
+fn gt_liste_loc(c_t: table, c_c: chaine) -> liste<entier> {
+  $c_v = [0]
+  si (type(c_t) == "table" et cle_existe(c_t, c_c)) {
+    $c_x = c_t[c_c]
+    si (type($c_x) == "liste") { $c_v = c_x }
+  }
+  retour $c_v
+}
+
+# ── 8. Point d'entrée : génère et exécute TOUS les cas limites ────────────────
+
+fn gt_generer_tout() -> table {
+  $c_cpt = gt_cpt_vide()
+  $c_cpt = gt_cas_pgcd($c_cpt)
+  $c_cpt = gt_cas_somme($c_cpt)
+  $c_cpt = gt_cas_defectifs($c_cpt)
+  inserer($c_cpt, "n", gt_ent($c_cpt, "ok") + gt_ent($c_cpt, "e"))
+  retour $c_cpt
+}

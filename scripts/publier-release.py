@@ -263,8 +263,22 @@ def maj_cargo(ancienne: str, version: str, rap: Rapport, dry: bool) -> None:
 
 
 # ─── Étape 4 ────────────────────────────────────────────────────────────
-def maj_marqueurs(ancienne: str, version: str, rap: Rapport, dry: bool) -> None:
+def maj_marqueurs(ancienne: str, version: str, rap: Rapport, dry: bool) -> set[Path]:
     rap.etape(4, "mise à jour des marqueurs de version courante (hors historique)")
+
+    # Marqueurs croisés (Android, tests du pont, skill, VERSION, strings du
+    # composé, version embarquée du WASM) : liste explicite et échec sur
+    # motif absent, cf. scripts/preparer-release.py.
+    import subprocess
+    r = subprocess.run(
+        [sys.executable, str(RACINE / "scripts" / "preparer-release.py"), version],
+        capture_output=True, text=True,
+    )
+    for ligne in r.stdout.splitlines():
+        rap.info(ligne)
+    if r.returncode != 0:
+        raise EchecPublication(
+            "preparer-release.py a échoué : " + (r.stderr.strip() or "voir stdout"))
 
     # README : uniquement le badge shields.io, pas les versions historiques
     # du tableau de bench ni les mentions de release v0.1.5.
@@ -322,6 +336,24 @@ def maj_marqueurs(ancienne: str, version: str, rap: Rapport, dry: bool) -> None:
     if nb:
         ecrire(p, nouveau, rap, dry, f"wikimiroir/CLI.md : titre « Rose {version} »")
 
+    # Artefacts pilotés par scripts/preparer-release.py mais absents de la
+    # liste de commit (l'argument `fichiers` construit par main()) : sans eux,
+    # le commit « chore(release) » pousserait des marqueurs 0.1.x périmés.
+    pour_commit = [
+        RACINE / "scripts" / "preparer-release.py",
+        RACINE / "installateur" / "wasm" / "construire.sh",
+        RACINE / "docs" / "telechargements" / "rose-skill.zip",
+        RACINE / "vscode-rose" / f"rose-langage-{version}.vsix",
+        RACINE / "android" / "app" / "src" / "main" / "AndroidManifest.xml",
+        RACINE / "android" / "app" / "src" / "main" / "res" / "values" / "strings.xml",
+        RACINE / "android" / "app" / "src" / "main" / "assets" / "rose" / "app.js",
+        RACINE / "android" / "app" / "src" / "main" / "assets" / "rose" / "rose.wasm",
+        RACINE / "android" / "test-pont.js",
+        RACINE / "android" / "test-pont-selfhost.js",
+        RACINE / ".opencode" / "skills" / "rose-dev" / "SKILL.md",
+    ]
+    return {p for p in pour_commit if p.exists() or dry}
+
 
 # ─── Étape 5 ────────────────────────────────────────────────────────────
 def construire(version: str, rap: Rapport, dry: bool, no_build: bool) -> None:
@@ -330,7 +362,15 @@ def construire(version: str, rap: Rapport, dry: bool, no_build: bool) -> None:
     commandes = [
         (["sh", "scripts/build-windows-rebuild.sh"], RACINE),
         (["sh", "installateur/velopack/pack-linux.sh", version], RACINE),
-        (["cargo", "build", "--release", "--target", "wasm32-unknown-unknown", "--lib"], ROSE),
+        # Artefacts secondaires alignés sur la version : WASM self-host
+        # (emetteur_wasm.rose), APK Android (barre « À propos » + pont 7/7),
+        # paquet du skill, VSIX de l'extension. Chacun est vérifié juste
+        # après par sources_artefacts() : absent = échec de la publication.
+        (["sh", "installateur/wasm/construire.sh"], RACINE),
+        (["bash", "android/build.sh"], RACINE / "android"),
+        (["sh", "installateur/skill/construire.sh"], RACINE),
+        (["vsce", "package", "--allow-missing-repository", "--no-dependencies"],
+         RACINE / "vscode-rose"),
     ]
     env_wasm = dict(os.environ, CARGO_TARGET_DIR=wasm_target)
 
@@ -377,7 +417,17 @@ def sources_artefacts(version: str) -> list[tuple[Path, str]]:
         (STAGE / "rose.exe", "rose.exe"),
         (STAGE / "rose-shell.exe", "rose-shell.exe"),
         (STAGE / "rose-tray.exe", "rose-tray.exe"),
-        (WASM_TARGET / "rose.wasm", "rose-wasm.wasm"),
+        # Le WASM livré est celui AUTO-HÉBERGÉ (emetteur_wasm.rose), construit
+        # par installateur/wasm/construire.sh et déposé dans telechargements/.
+        # `rose/target/wasm32-.../rose.wasm` (cdylib Rust) n'est PAS le produit :
+        # il exporte `Rose 0.1.6` et ne sert qu'aux tests internes de la lib.
+        (TELECHARGEMENTS / "rose-wasm.wasm", "rose-wasm.wasm"),
+        (TELECHARGEMENTS / "rose-wasm-selfhost.wasm", "rose-wasm-selfhost.wasm"),
+        (RACINE / "android" / "dist" / "rose-android-0.1.0.apk",
+         f"rose-android-{version}.apk"),
+        (TELECHARGEMENTS / "rose-skill.zip", "rose-skill.zip"),
+        (RACINE / "vscode-rose" / f"rose-langage-{version}.vsix",
+         f"rose-langage-{version}.vsix"),
     ]
 
 
@@ -526,12 +576,16 @@ def construire_manifeste(version: str, titre: str, notes: list[str], jour: dt.da
     for v in sorted(detection, key=cle_version, reverse=True):
         meta = anciennes.get(v, {})
         if v == version:
+            # Les notes de la ligne de commande priment : elles décrivent la
+            # release en cours. Sans elles (re-génération, reprise), on
+            # conserve les notes déjà publiées plutôt que de les effacer.
+            notes_v = notes or meta.get("changelog") or []
             entree = {
                 "version": v,
                 "tag": f"v{v}",
-                "titre": titre,
-                "date": jour.isoformat(),
-                "changelog": notes,
+                "titre": titre or meta.get("titre", f"Rose v{v}"),
+                "date": meta.get("date", jour.isoformat()) if not notes else jour.isoformat(),
+                "changelog": notes_v,
             }
         elif meta:
             entree = {
@@ -716,14 +770,38 @@ def git_publier(version: str, rap: Rapport, dry: bool, fichiers: set[Path]) -> N
     if branche != "main":
         raise EchecPublication(f"branche {branche!r} : la publication exige 'main'")
     rap.ok(f"branche : {branche}")
-    relatifs = sorted(str(f.relative_to(RACINE)) for f in fichiers if f.exists() or dry)
-    if not relatifs:
+    # `git add` accepte les suppressions avec `--` ; `git rm --cached` n'est
+    # utile que pour retirer du suivi un fichier encore présent sur le disque
+    # (cas des 22 nupkg historiques élagués le 30/11 : ré-téléchargeables depuis
+    # leurs releases GitHub, ils n'ont plus leur place dans l'arbre du site).
+    fichiers.update(TELECHARGEMENTS / f"Rose-{v}-full.nupkg" for v in (
+        "0.1.72", "0.1.73", "0.1.74", "0.1.75", "0.1.76", "0.1.77", "0.1.78",
+        "0.1.79", "0.1.80", "0.1.81", "0.1.82", "0.1.83", "0.1.84", "0.1.85",
+        "0.1.86", "0.1.87", "0.1.88"))
+    # `git rm --cached` ci-dessous ne retire PAS les fichiers du disque (ils
+    # sont supprimés séparément par le ménage), il les sort seulement du suivi.
+    # Sans lui, `git add -A` sur un fichier absent échouerait.
+    retires = sorted(str(f.relative_to(RACINE)) for f in fichiers
+                     if not f.exists() and not dry)
+    relatifs = sorted(str(f.relative_to(RACINE)) for f in fichiers
+                      if (f.exists() or dry) and f != TELECHARGEMENTS / "VERSION")
+    # VERSION est déjà écrit par copier_artefacts ; on le nomme seulement s'il
+    # porte bien la version en cours (cas d'une reprise après incident).
+    if (TELECHARGEMENTS / "VERSION").is_file() and \
+            (TELECHARGEMENTS / "VERSION").read_text(encoding="utf-8").strip() == version:
+        relatifs.append("docs/telechargements/VERSION")
+    if not relatifs and not retires:
         rap.avert("aucun fichier à committer")
         return
     rap.info(f"fichiers de la release ({len(relatifs)}) : " + ", ".join(relatifs))
+    if retires:
+        rap.info(f"retraits du suivi ({len(retires)}) : " + ", ".join(retires))
     rap.info("les modifications d'autres agents ne sont pas ajoutées")
-    cmds = [
-        ["git", "add", "--"] + relatifs,
+    cmds = []
+    if retires:
+        cmds.append(["git", "rm", "--cached", "--"] + retires)
+    cmds += [
+        ["git", "add", "-A", "--"] + relatifs,
         ["git", "commit", "-m", f"chore(release): publier v{version}"],
         ["git", "push", "origin", "main"],
     ]
@@ -908,13 +986,13 @@ def main(argv: list[str] | None = None) -> int:
         jour = dt.date.today()
 
         maj_cargo(ancienne, version, rap, args.dry_run)
-        maj_marqueurs(ancienne, version, rap, args.dry_run)
+        fichiers = maj_marqueurs(ancienne, version, rap, args.dry_run)
         construire(version, rap, args.dry_run, args.no_build)
         copier_artefacts(version, rap, args.dry_run)
         manifeste = regenerer_manifeste(version, args.titre, notes, jour, rap, args.dry_run)
         maj_html(version, args.titre, notes, jour, manifeste, rap, args.dry_run)
 
-        fichiers = {
+        fichiers |= {
             ROSE / "Cargo.toml", ROSE / "Cargo.lock", RACINE / "README.md",
             RACINE / "docs" / "index.html", RACINE / "wikimiroir" / "Home.md",
             RACINE / "wikimiroir" / "CLI.md",

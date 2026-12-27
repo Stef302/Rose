@@ -120,10 +120,62 @@ fn noy_champ_liste(t: table, cle: chaine) -> liste<table> {
   retour $nx_r
 }
 
+# ── `existe` : le param 0 est un LIEUR, pas un simple nom décoratif ─────────
+# Forme parseur : [var(n), domaine, corps]
+# Forme noyau  : [sentinelle, var(n), domaine, corps]
+fn noy_est_sentinelle(t: table) -> booleen {
+  $nx_g = noy_genre(t)
+  retour ($nx_g == "" ou $nx_g == "_absent")
+}
+
+fn noy_ind_debut(t: table) -> entier {
+  $nx_p = noy_champ_liste(t, "params")
+  si (longueur($nx_p) == 0) { retour 0 }
+  si (noy_est_sentinelle($nx_p[0])) { retour 1 }
+  retour 0
+}
+
+fn noy_ind_est_existe(t: table) -> booleen {
+  si (noy_genre(t) != "ind" ou noy_nom(t) != "existe") { retour faux }
+  $nx_p = noy_champ_liste(t, "params")
+  $nx_d = noy_ind_debut(t)
+  si (longueur($nx_p) < $nx_d + 3) { retour faux }
+  retour (noy_genre($nx_p[$nx_d]) == "var" et noy_nom($nx_p[$nx_d]) != "")
+}
+
+fn noy_ind_lieur(t: table) -> chaine {
+  si (non noy_ind_est_existe(t)) { retour "" }
+  $nx_p = noy_champ_liste(t, "params")
+  retour noy_nom($nx_p[noy_ind_debut(t)])
+}
+
+fn noy_ind_domaine(t: table) -> table {
+  $nx_p = noy_champ_liste(t, "params")
+  retour $nx_p[noy_ind_debut(t) + 1]
+}
+
+fn noy_ind_corps(t: table) -> table {
+  $nx_p = noy_champ_liste(t, "params")
+  retour $nx_p[noy_ind_debut(t) + 2]
+}
+
+fn noy_ind_existe_avec(t: table, n: chaine, dom: table, corps: table) -> table {
+  $nx_p = [noy_var(n)]
+  si (noy_ind_debut(t) != 0) {
+    $nx_q = [table()]
+    joindre($nx_q, noy_var(n))
+    $nx_p = $nx_q
+  }
+  joindre($nx_p, dom)
+  joindre($nx_p, corps)
+  retour noy_ind("existe", $nx_p)
+}
+
 fn noy_corps(t: table) -> table {
   $nx_g = noy_genre(t)
   si ($nx_g == "pi") { retour noy_champ(t, "codomaine") }
   si ($nx_g == "lam") { retour noy_champ(t, "corps") }
+  si ($nx_g == "ind" et noy_ind_est_existe(t)) { retour noy_ind_corps(t) }
   retour noy_absent()
 }
 
@@ -295,6 +347,11 @@ fn noy_libres(t: table) -> liste<chaine> {
   si ($nx_g == "const" ou $nx_g == "constructeur") {
     retour noy_libres(noy_champ(t, "type"))
   }
+  si ($nx_g == "ind" et noy_ind_est_existe(t)) {
+    $nx_r = noy_union_ch(noy_libres(noy_ind_domaine(t)),
+                      noy_sans_ch(noy_libres(noy_ind_corps(t)), noy_ind_lieur(t)))
+    retour $nx_r
+  }
   si ($nx_g == "ind") {
     retour noy_libres_liste(noy_champ_liste(t, "params"))
   }
@@ -392,6 +449,12 @@ fn noy_libre_dans(t: table, nom: chaine, ev: liste<chaine>) -> booleen {
   si ($nx_g == "const" ou $nx_g == "constructeur") {
     retour noy_libre_dans(noy_champ(t, "type"), nom, ev)
   }
+  si ($nx_g == "ind" et noy_ind_est_existe(t)) {
+    $nx_l = noy_ind_lieur(t)
+    si ($nx_l == nom) { retour noy_libre_dans(noy_ind_domaine(t), nom, ev) }
+    si (noy_libre_dans(noy_ind_domaine(t), nom, ev)) { retour vrai }
+    retour noy_libre_dans(noy_ind_corps(t), nom, ev)
+  }
   si ($nx_g == "ind") {
     retour noy_libre_dans_liste(noy_champ_liste(t, "params"), nom, ev)
   }
@@ -470,6 +533,26 @@ fn noy_subst(t: table, nom: chaine, val: table) -> table {
     retour noy_constructeur(noy_nom(t), $nx_ty)
   }
 
+  si ($nx_g == "ind" et noy_ind_est_existe(t)) {
+    $nx_b = noy_ind_lieur(t)
+    $nx_dom = noy_subst(noy_ind_domaine(t), nom, val)
+    $nx_c = noy_ind_corps(t)
+    # Le lieur masque « nom » dans le corps, mais pas dans le domaine.
+    si ($nx_b == nom) { retour noy_ind_existe_avec(t, $nx_b, $nx_dom, $nx_c) }
+    $nx_a_substituer = noy_libre_dans($nx_c, nom, [""])
+    $nx_capture = faux
+    si ($nx_a_substituer) { $nx_capture = noy_libre_dans(val, $nx_b, [""]) }
+    $nx_nb = $nx_b
+    $nx_c2 = $nx_c
+    si ($nx_a_substituer et $nx_capture) {
+      $nx_ev = noy_union_ch(noy_noms(t), noy_libres(val))
+      $nx_ev = noy_ajoute_unique($nx_ev, nom)
+      $nx_nb = noy_frais($nx_b, $nx_ev)
+      $nx_c2 = noy_subst($nx_c, $nx_b, noy_var($nx_nb))
+    }
+    $nx_c3 = noy_subst($nx_c2, nom, val)
+    retour noy_ind_existe_avec(t, $nx_nb, $nx_dom, $nx_c3)
+  }
   si ($nx_g == "ind") {
     retour noy_ind(noy_nom(t), noy_subst_liste(noy_champ_liste(t, "params"), nom, val))
   }
@@ -1144,6 +1227,14 @@ fn noy_alpha(a: table, b: table,
     si (noy_nom(a) != noy_nom(b)) { retour faux }
     retour noy_alpha(noy_champ(a, "type"), noy_champ(b, "type"), ea, eb)
   }
+  si ($nx_ga == "ind" et noy_ind_est_existe(a) et noy_ind_est_existe(b)) {
+    si (non noy_alpha(noy_ind_domaine(a), noy_ind_domaine(b), ea, eb)) { retour faux }
+    # ea/eb sont des chaine (env encodé avec ';') : on empile le lieur avec
+    # noy_push_env (pas noy_copie_ch/joindre qui sont pour liste<chaine>).
+    $nx_nea = noy_push_env(ea, noy_ind_lieur(a))
+    $nx_neb = noy_push_env(eb, noy_ind_lieur(b))
+    retour noy_alpha(noy_ind_corps(a), noy_ind_corps(b), $nx_nea, $nx_neb)
+  }
   si ($nx_ga == "ind") {
     si (noy_nom(a) != noy_nom(b)) { retour faux }
     retour noy_alpha_liste(noy_champ_liste(a, "params"),
@@ -1577,6 +1668,30 @@ fn noy_synth0_r(t: table, ctx: liste<table>, limite: entier, pas0: entier,
   #   ind("=",[a,b])    → a et b doivent avoir des types convertibles
   #   ind("Eq",[A,a,b]) → a et b doivent avoir le type A
   # Les autres inductifs ne sont pas contrôlés au-delà de leurs paramètres.
+  si ($nx_g == "ind" et noy_ind_est_existe(t)) {
+    # existe(n, A, P) : A est typé dans ctx, P est typé dans ctx + (n : A).
+    $nx_dom = noy_ind_domaine(t)
+    $nx_r1 = noy_synth_r($nx_dom, ctx, limite, pas0, reg)
+    si (non noy_est_ok($nx_r1)) {
+      retour noy_err_c(noy_erreur($nx_r1), "IND_PARAM", "ind(existe)/domaine", noy_pas_res($nx_r1))
+    }
+    $nx_p1 = noy_pas_res($nx_r1)
+    $nx_u1 = noy_univers_res_r(noy_type_res($nx_r1), limite - $nx_p1, reg)
+    $nx_pu1 = $nx_p1 + noy_pas_res($nx_u1)
+    si (noy_erreur($nx_u1) != "") {
+      retour noy_err_c(noy_erreur($nx_u1), "GARDE_PAS", "ind(existe)/domaine/univers", $nx_pu1)
+    }
+    $nx_i = noy_entier_champ($nx_u1, "niveau")
+    si ($nx_i < 0) {
+      retour noy_err_c("domaine de existe non typé par un univers", "UNIVERS", "ind(existe)/domaine", $nx_pu1)
+    }
+    $nx_ctx2 = noy_ctx_ajouter(ctx, noy_ind_lieur(t), $nx_dom)
+    $nx_r2 = noy_synth_r(noy_ind_corps(t), $nx_ctx2, limite, $nx_pu1, reg)
+    si (non noy_est_ok($nx_r2)) {
+      retour noy_err_c(noy_erreur($nx_r2), "IND_PARAM", "ind(existe)/corps", noy_pas_res($nx_r2))
+    }
+    retour noy_ok(noy_type(0), noy_pas_res($nx_r2))
+  }
   si ($nx_g == "ind") {
     $nx_pl = noy_champ_liste(t, "params")
     $nx_n = longueur($nx_pl)

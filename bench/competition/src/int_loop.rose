@@ -1,0 +1,8 @@
+$deb = temps()
+$s = 0
+pour $i de 1 vers 10000001 {
+    $s = ($s + $i * $i) % 1000000007
+}
+$fin = temps()
+>> "RESULT:" + chaine($s)
+>> "INTERNAL_NS:" + chaine(($fin - $deb) * 1000)

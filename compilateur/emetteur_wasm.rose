@@ -874,7 +874,7 @@ fn ew_module($rir: chaine) -> chaine {
   $msg = "Rose : erreur : identifiant inconnu" + ew_octet(0)
   $d2 = ew_octet(0) + ew_octet(65) + ew_sleb(132000) + ew_octet(11)
       + ew_uleb(longueur($msg)) + $msg
-  $sig = "ROSE_WASM_SELFHOST_0_1_93" + ew_octet(0)
+  $sig = "ROSE_WASM_SELFHOST_0_1_98" + ew_octet(0)
   $d3 = ew_octet(0) + ew_octet(65) + ew_sleb(132128) + ew_octet(11)
       + ew_uleb(longueur($sig)) + $sig
   $d4 = ew_octet(0) + ew_octet(65) + ew_sleb(133000) + ew_octet(11)

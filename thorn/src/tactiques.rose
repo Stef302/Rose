@@ -329,6 +329,10 @@ fn ta_normalise(t: table) -> table {
   $g = noy_genre(t)
   si ($g == "var") {
     si (noy_nom(t) == "Nat") { retour ta_nat() }
+    # `succ` / `zero` écrits dans un .thn sont les constructeurs de Nat,
+    # pas des variables libres (le parseur ne connaît pas la signature).
+    si (noy_nom(t) == "succ") { retour ta_succ_symbole() }
+    si (noy_nom(t) == "zero") { retour ta_zero() }
     retour t
   }
   si ($g == "const") {
@@ -338,7 +342,10 @@ fn ta_normalise(t: table) -> table {
     # les remplace par leurs symboles de signature (verifies par le noyau).
     si ($nm == "+") { retour ta_plus_symbole() }
     si ($nm == "-") { retour t }
-    retour t
+    # Normaliser AUSSI l'annotation : sinon ind("Nat",[]) (parseur) et
+    # ind("Nat",[sentinelle]) (après normalisation d'un Pi) restent
+    # inconvertibles → EQ_MAL_TYPE sur 0 = succ 0.
+    retour noy_const($nm, ta_normalise(noy_champ(t, "type")))
   }
   si ($g == "app") {
     retour noy_app(ta_normalise(noy_champ(t, "fonction")),
@@ -378,6 +385,7 @@ fn ta_symbole(nom: chaine) -> table {
   si (nom == "plus_s_l") { retour ta_plusSl_symbole() }
   si (nom == "plus_zero_d") { retour ta_plus_zero_d_symbole() }
   si (nom == "plus_succ_d") { retour ta_plus_succ_d_symbole() }
+  si (nom == "existe_intro") { retour ta_existe_intro_symbole() }
   retour noy_var(nom)
 }
 
@@ -976,6 +984,74 @@ fn apply(but, ctx) -> table {
   $b = ta_coerce_table(but)
   $c = ta_coerce_ctx(ctx)
   retour ta_cherche_but($b, $c, 3, "apply/transitif")
+}
+
+# ── 6b. ∃-intro : témoin trouvé par recherche bornée, certificat vérifié ────
+# Périmètre volontairement étroit : `existe x : Nat, x + n = t` avec n et t
+# des numéraux fermés. Tout autre but est refusé proprement, jamais approximé.
+fn ta_existe_intro_symbole() -> table {
+  $P = noy_pi("x", noy_var("A"), noy_type(0))
+  $ex = noy_ind("existe", ta_params3(noy_var("x"), noy_var("A"),
+                                    noy_app(noy_var("P"), noy_var("x"))))
+  $ty = noy_pi("A", noy_type(0), noy_pi("P", $P,
+          noy_pi("x", noy_var("A"),
+            noy_pi("hx", noy_app(noy_var("P"), noy_var("x")), $ex))))
+  retour noy_const("existe_intro", $ty)
+}
+
+fn ta_numeral(k: entier) -> table {
+  $w = ta_zero()
+  $i = 0
+  tant_que ($i < k) { $w = ta_succ($w); $i = $i + 1 }
+  retour $w
+}
+
+fn ta_prouve_plus(m: table, n: table, t: table, ctx: liste<table>) -> table {
+  $but = ta_eq(ta_nat(), ta_plus(m, n), t)
+  # L'ι du noyau calcule plus(m,n) : si le résultat est convertible à t,
+  # refl suffit — exactement comme `rfl` sur 4 + 3 = 7 en Lean.
+  si (convertible(ta_plus(m, n), t)) {
+    retour ta_verifie(ta_ap2(ta_refl_symbole(), ta_nat(), ta_plus(m, n)),
+                      $but, ctx, "existe_intro/rfl")
+  }
+  retour ta_err("existe_intro : somme ≠ cible")
+}
+
+fn ta_existe_intro_rec(but: table, ctx: liste<table>) -> table {
+  si (non noy_ind_est_existe(but)) { retour ta_err("existe_intro : but non-existe") }
+  $x = noy_ind_lieur(but)
+  $A = noy_ind_domaine(but)
+  $corps = noy_ind_corps(but)
+  si (non convertible($A, ta_nat())) {
+    retour ta_err("existe_intro : seul le domaine Nat est supporté")
+  }
+  $k = 0
+  tant_que ($k <= 15) {
+    $w = ta_numeral($k)
+    $prop = noy_subst($corps, $x, $w)
+    # Lire les params SANS beta : sinon l'iota réduit `plus 4 3` en 7.
+    $ps = noy_champ_liste($prop, "params")
+    $a = $ps[1]
+    $b = $ps[2]
+    $f = noy_champ($a, "fonction")
+    $g = noy_champ($f, "fonction")
+    si (noy_genre($g) == "const" et
+        (noy_nom($g) == "plus" ou noy_nom($g) == "+")) {
+      $hp = ta_prouve_plus($w, noy_champ($a, "argument"), $b, ctx)
+      si (ta_boo($hp, "ok")) {
+        $P = noy_lam($x, $A, $corps)
+        $terme = ta_ap4(ta_existe_intro_symbole(), $A, $P, $w,
+                        noy_champ($hp, "terme"))
+        retour ta_verifie($terme, but, ctx, "existe_intro")
+      }
+    }
+    $k = $k + 1
+  }
+  retour ta_err("existe_intro : aucun témoin entre 0 et 15")
+}
+
+fn existe_intro(but, ctx) -> table {
+  retour ta_existe_intro_rec(ta_coerce_table(but), ta_coerce_ctx(ctx))
 }
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -1,0 +1,30 @@
+$deb = temps()
+$s = 0
+$n = 12
+$c = table()
+$d1 = table()
+$d2 = table()
+$col = 0
+tant_que ($col < $n) { inserer($c, $col, 0); $col = $col + 1 }
+$k = 0
+tant_que ($k < 2*$n) { inserer($d1, $k, 0); inserer($d2, $k, 0); $k = $k + 1 }
+fn reine($r: entier, $nn: entier, $cc: table, $dd1: table, $dd2: table) -> entier {
+    si ($r >= $nn) { retour 1 }
+    $t = 0
+    pour $cl de 0 vers $nn {
+        si ($cc[$cl] == 0 et $dd1[$r + $cl] == 0 et $dd2[$r - $cl + $nn] == 0) {
+            inserer($cc, $cl, 1)
+            inserer($dd1, $r + $cl, 1)
+            inserer($dd2, $r - $cl + $nn, 1)
+            $t = $t + reine($r + 1, $nn, $cc, $dd1, $dd2)
+            inserer($cc, $cl, 0)
+            inserer($dd1, $r + $cl, 0)
+            inserer($dd2, $r - $cl + $nn, 0)
+        }
+    }
+    retour $t
+}
+$s = reine(0, $n, $c, $d1, $d2)
+$fin = temps()
+>> "RESULT:" + chaine($s)
+>> "INTERNAL_NS:" + chaine(($fin - $deb) * 1000)

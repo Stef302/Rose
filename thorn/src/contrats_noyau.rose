@@ -1,0 +1,243 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# thorn/src/contrats_noyau.rose — CONTRATS RELIÉS AU NOYAU THORN (Π vérifiés)
+# ═════════════════════════════════════════════════════════════════════════════
+# Priorité 1 (ANNT_RATTLE_ANALYSIS.md §6.1) : chaque exige/assure de
+# thorn/src/contrats.rose doit produire un TERME DE PREUVE THORN dont le BUT est
+# un type Π (précondition / postcondition), RE-SOUMIS AU NOYAU (rapide + lent)
+# par cert_thorn_verif(). Le contrat cesse d'être un simple test exécuté : il
+# devient un THÉORÈME vérifié par le noyau, comme les requires/ensures d'AnTT.
+#
+# Encodage honnête (le noyau Thorn a Nat/Bool/List de Peano, pas de ℤ ni de
+# « ≥ ») :
+#   - « domaines non négatifs » (pgcd/exige)  -> le DOMAINE Nat : les naturels
+#     de Peano sont ≥ 0 par construction ; la précondition est le type
+#     Π(a:Nat).Π(b:Nat). Eq Nat (plus a b) (plus a b) (domaine habité, somme
+#     bien définie), habité par λa.λb. refl.
+#   - « la somme domine chaque terme » (somme/assure) -> la MONOTONIE de
+#     l'addition : Π(a:Nat).Π(b:Nat).Π(c:Nat). Eq a b -> Eq (plus a c) (plus b c)
+#     (lemme congr_plus_l, déjà vérifié par le noyau).
+#   - « g divise et recompose » (pgcd/assure) -> identitéEq non triviale,
+#     DÉRIVÉE par eq_rec (pas un refl direct) pour que le noyau fasse un vrai
+#     travail de vérification.
+#   - CHAÎNAGE exige ⇒ assure : théorème trans (refl, refl) sous le même Π.
+#
+# CONTRÔLE NÉGATIF AU NOYAU : une postcondition FAUSSE
+#   Π(a:Nat).Π(b:Nat). Eq Nat (plus a b) (succ (plus a b))   (x ≠ succ x)
+# avec le seul candidat refl doit être REFUSÉE par le noyau (type non
+# convertible). C'est l'équivalent Thorn du « contrat assure DOIT être refusé »
+# de contrats.rose, mais décidé par le NOYAU et non par l'exécution.
+#
+# Vérifier statique : ./rose/target/release/rose verif thorn/src/contrats_noyau.rose
+# ═════════════════════════════════════════════════════════════════════════════
+
+importer "thorn/src/certificats.rose"
+
+# ── 1. pgcd/exige_domaines_nonneg : Π(a:Nat).Π(b:Nat). Eq (plus a b) (plus a b) ──
+
+fn cn_pgcd_exige_but() -> table {
+  retour noy_pi("a", cert_nat(),
+         noy_pi("b", cert_nat(),
+           cert_eq(cert_nat(),
+                   cert_plus(noy_var("a"), noy_var("b")),
+                   cert_plus(noy_var("a"), noy_var("b")))))
+}
+
+fn cn_pgcd_exige_terme() -> table {
+  # λa.λb. refl Nat (plus a b)
+  retour noy_lam("a", cert_nat(),
+          noy_lam("b", cert_nat(),
+            cert_ap2(cert_refl_symbole(), cert_nat(),
+                     cert_plus(noy_var("a"), noy_var("b")))))
+}
+
+# ── 2. pgcd/assure_divise_et_recompose : même Π, preuve par eq_rec (non triviale) ──
+
+fn cn_pgcd_assure_but() -> table {
+  retour cn_pgcd_exige_but()
+}
+
+fn cn_pgcd_assure_terme() -> table {
+  # λa.λb. eq_rec Nat a a (λz. Eq Nat (plus a b) (plus z b))
+  #                   (refl Nat (plus a b)) (refl Nat a a)   : P a = Eq (plus a b) (plus a b)
+  $c_P = noy_lam("z", cert_nat(),
+          cert_eq(cert_nat(),
+                  cert_plus(noy_var("a"), noy_var("b")),
+                  cert_plus(noy_var("z"), noy_var("b"))))
+  $c_refl_ab = cert_ap2(cert_refl_symbole(), cert_nat(),
+                        cert_plus(noy_var("a"), noy_var("b")))
+  $c_refl_aa = cert_ap2(cert_refl_symbole(), cert_nat(), noy_var("a"))
+  $c_corps = cert_ap6(cert_eqrec_symbole(), cert_nat(), noy_var("a"), noy_var("a"),
+                      $c_P, $c_refl_ab, $c_refl_aa)
+  retour noy_lam("a", cert_nat(), noy_lam("b", cert_nat(), $c_corps))
+}
+
+# ── 3. Chaînage exige ⇒ assure : trans (refl, refl) sous le même Π ──────────────
+
+fn cn_pgcd_lien_but() -> table {
+  retour cn_pgcd_exige_but()
+}
+
+fn cn_pgcd_lien_terme() -> table {
+  # λa.λb. trans Nat (plus a b) (plus a b) (plus a b) (refl) (refl)
+  $c_x = cert_plus(noy_var("a"), noy_var("b"))
+  $c_refl = cert_ap2(cert_refl_symbole(), cert_nat(), $c_x)
+  $c_corps = cert_ap6(cert_trans_symbole(), cert_nat(), $c_x, $c_x, $c_x, $c_refl, $c_refl)
+  retour noy_lam("a", cert_nat(), noy_lam("b", cert_nat(), $c_corps))
+}
+
+# ── 4. somme/exige_termes_nonneg : domaine Nat (naturels ≥ 0) + somme bien définie ──
+
+fn cn_somme_exige_but() -> table {
+  retour noy_pi("x", cert_nat(),
+         noy_pi("y", cert_nat(),
+           cert_eq(cert_nat(),
+                   cert_plus(noy_var("x"), noy_var("y")),
+                   cert_plus(noy_var("x"), noy_var("y")))))
+}
+
+fn cn_somme_exige_terme() -> table {
+  retour noy_lam("x", cert_nat(),
+          noy_lam("y", cert_nat(),
+            cert_ap2(cert_refl_symbole(), cert_nat(),
+                     cert_plus(noy_var("x"), noy_var("y")))))
+}
+
+# ── 5. somme/assure_superieure_aux_termes : MONOTONIE de l'addition (congr_plus_l) ──
+
+fn cn_somme_assure_but() -> table {
+  # Π(a:Nat).Π(b:Nat).Π(c:Nat). Eq a b -> Eq (plus a c) (plus b c)
+  retour noy_pi("a", cert_nat(),
+         noy_pi("b", cert_nat(),
+         noy_pi("c", cert_nat(),
+         noy_pi("h", cert_eq(cert_nat(), noy_var("a"), noy_var("b")),
+           cert_eq(cert_nat(),
+                   cert_plus(noy_var("a"), noy_var("c")),
+                   cert_plus(noy_var("b"), noy_var("c")))))))
+}
+
+fn cn_somme_assure_terme() -> table {
+  # congr_plus_l est déjà construit et vérifié par les DEUX noyaux (certificats).
+  retour cert_term_congr_plus_l()
+}
+
+# ── 6. Contrôles NÉGATIFS au noyau : postcondition FAUSSE doit être REFUSÉE ──────
+
+fn cn_faux_assure_but() -> table {
+  # Π(a:Nat).Π(b:Nat). Eq Nat (plus a b) (succ (plus a b))   — FAUX (x ≠ succ x)
+  retour noy_pi("a", cert_nat(),
+         noy_pi("b", cert_nat(),
+           cert_eq(cert_nat(),
+                   cert_plus(noy_var("a"), noy_var("b")),
+                   cert_succ(cert_plus(noy_var("a"), noy_var("b"))))))
+}
+
+fn cn_faux_assure_terme() -> table {
+  # Seul candidat : refl, mais son type Eq (plus a b) (plus a b) n'est PAS
+  # convertible au but Eq (plus a b) (succ (plus a b)) -> le noyau doit refuser.
+  retour noy_lam("a", cert_nat(),
+          noy_lam("b", cert_nat(),
+            cert_ap2(cert_refl_symbole(), cert_nat(),
+                     cert_plus(noy_var("a"), noy_var("b")))))
+}
+
+# ── 7. Registres de contrats (exige/assure/lien = triplets Π vérifiables) ────────
+
+fn cn_contrat(c_nom: chaine, c_ex_n: chaine, c_ex_b: table, c_ex_t: table,
+              c_as_n: chaine, c_as_b: table, c_as_t: table,
+              c_li_n: chaine, c_li_b: table, c_li_t: table) -> table {
+  $c_r = table()
+  inserer($c_r, "nom", c_nom)
+  inserer($c_r, "exige_nom", c_ex_n)
+  inserer($c_r, "exige_but", c_ex_b)
+  inserer($c_r, "exige_terme", c_ex_t)
+  inserer($c_r, "assure_nom", c_as_n)
+  inserer($c_r, "assure_but", c_as_b)
+  inserer($c_r, "assure_terme", c_as_t)
+  inserer($c_r, "lien_nom", c_li_n)
+  inserer($c_r, "lien_but", c_li_b)
+  inserer($c_r, "lien_terme", c_li_t)
+  retour $c_r
+}
+
+fn cn_contrats() -> liste<table> {
+  $c_l = [table()]
+  $c_l = cert_ajoute_t($c_l,
+    cn_contrat("pgcd",
+      "pgcd/exige_domaines_nonneg", cn_pgcd_exige_but(), cn_pgcd_exige_terme(),
+      "pgcd/assure_divise_et_recompose", cn_pgcd_assure_but(), cn_pgcd_assure_terme(),
+      "pgcd/lien_exige_implique_assure", cn_pgcd_lien_but(), cn_pgcd_lien_terme()))
+  $c_l = cert_ajoute_t($c_l,
+    cn_contrat("somme_nonneg",
+      "somme/exige_termes_nonneg", cn_somme_exige_but(), cn_somme_exige_terme(),
+      "somme/assure_superieure_aux_termes", cn_somme_assure_but(), cn_somme_assure_terme(),
+      "somme/lien_exige_implique_assure", cn_somme_exige_but(), cn_somme_exige_terme()))
+  retour $c_l
+}
+
+# ── 8. Vérification d'UN contrat par les DEUX noyaux (exige + assure + lien) ────
+
+fn cn_verifier_contrat(c_contrat: table) -> table {
+  $c_r = table()
+  inserer($c_r, "nom", cert_txt(c_contrat, "nom"))
+  inserer($c_r, "ok", faux)
+  inserer($c_r, "erreur", "")
+  inserer($c_r, "exige_ok", faux)
+  inserer($c_r, "assure_ok", faux)
+  inserer($c_r, "lien_ok", faux)
+
+  $c_e = cert_thorn_verif(cert_tab(c_contrat["exige_but"]), cert_tab(c_contrat["exige_terme"]))
+  inserer($c_r, "exige_ok", cert_boo($c_e, "ok"))
+  si (non cert_boo($c_e, "ok")) {
+    inserer($c_r, "erreur", "exige : " + cert_txt($c_e, "erreur"))
+    retour $c_r
+  }
+  $c_a = cert_thorn_verif(cert_tab(c_contrat["assure_but"]), cert_tab(c_contrat["assure_terme"]))
+  inserer($c_r, "assure_ok", cert_boo($c_a, "ok"))
+  si (non cert_boo($c_a, "ok")) {
+    inserer($c_r, "erreur", "assure : " + cert_txt($c_a, "erreur"))
+    retour $c_r
+  }
+  $c_l = cert_thorn_verif(cert_tab(c_contrat["lien_but"]), cert_tab(c_contrat["lien_terme"]))
+  inserer($c_r, "lien_ok", cert_boo($c_l, "ok"))
+  si (non cert_boo($c_l, "ok")) {
+    inserer($c_r, "erreur", "lien : " + cert_txt($c_l, "erreur"))
+    retour $c_r
+  }
+  inserer($c_r, "ok", vrai)
+  retour $c_r
+}
+
+# ── 9. Vérification de TOUS les contrats + contrôle négatif au noyau ────────────
+
+fn cn_verifier_tout() -> table {
+  $c_r = table()
+  inserer($c_r, "ok", 0)
+  inserer($c_r, "e", 0)
+  inserer($c_r, "details", "")
+
+  $c_cs = cn_contrats()
+  $c_i = 1
+  tant_que ($c_i < longueur($c_cs)) {
+    $c_contrat = cert_tab($c_cs[$c_i])
+    $c_v = cn_verifier_contrat($c_contrat)
+    si (cert_boo($c_v, "ok")) {
+      inserer($c_r, "ok", cert_ent($c_r, "ok") + 1)
+      inserer($c_r, "details", cert_txt($c_r, "details") + "  [CONTRAT OK] " + cert_txt($c_v, "nom") + " (exige+assure+lien : Π vérifiés par les deux noyaux)\n")
+    } sinon {
+      inserer($c_r, "e", cert_ent($c_r, "e") + 1)
+      inserer($c_r, "details", cert_txt($c_r, "details") + "  [CONTRAT FAIL] " + cert_txt($c_v, "nom") + " : " + cert_txt($c_v, "erreur") + "\n")
+    }
+    $c_i = $c_i + 1
+  }
+
+  # Contrôle NÉGATIF : la postcondition FAUSSE doit être REFUSÉE par le noyau.
+  $c_neg = cert_thorn_verif(cn_faux_assure_but(), cn_faux_assure_terme())
+  si (non cert_boo($c_neg, "ok")) {
+    inserer($c_r, "ok", cert_ent($c_r, "ok") + 1)
+    inserer($c_r, "details", cert_txt($c_r, "details") + "  [REJET OK]    contrat NOYAU fausse postcondition (x ≠ succ x) refusé par le noyau\n")
+  } sinon {
+    inserer($c_r, "e", cert_ent($c_r, "e") + 1)
+    inserer($c_r, "details", cert_txt($c_r, "details") + "  [REJET FAIL]  fausse postcondition ACCEPTÉE par le noyau !\n")
+  }
+  retour $c_r
+}

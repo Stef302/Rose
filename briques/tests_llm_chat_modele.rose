@@ -221,4 +221,51 @@ $mcanon2 = md_apprendre($mc,$toks,$N,5,50000)
 mdt_test_b("pas canonique valide", md_est_valide($mcanon2), 69)
 mdt_test_b("bornes des poids canoniques", mdt_max($mcanon2,longueur($mcanon2)) < 1000000000000, 70)
 
-afficher("TOUS LES CAS SONT VERTS : 70")
+# ─── 6. Cache Q/K/V optionnel (71–76) ─────────────────────────────────────
+# Le cache ne modifie PAS le contrat md_sortie : les cas ci-dessus passent
+# avec la voie complète. Ces cas vérifient l'égalité bit à bit de la voie
+# rapide et son invalidation exacte sur les poids dont dépendent les K/V.
+$cache = md_cache_creer($m)
+mdt_test("cache taille initiale", longueur($cache),
+  5 + 3*$D*$D + md_T()*$D + $V*$D, 71)
+mdt_test_b("cache distribution egale",
+  mdt_egal(md_sortie_avec_cache($m,$toks,$N,$cache), md_sortie($m,$toks,$N)), 72)
+
+$longs = [0,3,5,7,9,2,4,6,1,2,3,4,5,6,7,8,9,10,11,12]
+$cache2 = md_cache_creer($m)
+$j = 1
+$TOUT_OK = vrai
+tant_que ($j < longueur($longs)) {
+  $aa = md_sortie_sans_cache($m,$longs,$j)
+  $bb = md_sortie_avec_cache($m,$longs,$j,$cache2)
+  si (mdt_egal($aa,$bb) == faux) { $TOUT_OK = faux }
+  $j = $j + 1
+}
+mdt_test_b("cache egal sur fenetre glissante", $TOUT_OK, 73)
+mdt_test_b("cache prediction egale",
+  md_prediction_avec_cache($m,$longs,19,$cache2) == md_prediction($m,$longs,19), 74)
+
+# Invalidation : modifier Wq puis E doit rendre la voie cache identique à la
+# voie complète (aucune réutilisation d'un K/V calculé avec d'anciens poids).
+$mw = [$m[0],$m[1],$m[2],$m[3]]
+$k = 4
+tant_que ($k < longueur($m)) {
+  $x = $m[$k]
+  si ($k == md_o_wq($V,$D,$H)+3) { $x = $x + 11 }
+  joindre($mw, $x)
+  $k = $k + 1
+}
+mdt_test_b("cache invalide apres Wq",
+  mdt_egal(md_sortie_sans_cache($mw,$toks,$N), md_sortie_avec_cache($mw,$toks,$N,$cache)), 75)
+$me = [$m[0],$m[1],$m[2],$m[3]]
+$k = 4
+tant_que ($k < longueur($m)) {
+  $x = $m[$k]
+  si ($k == md_o_e($V,$D,$H)+3*$D+2) { $x = $x + 13 }
+  joindre($me, $x)
+  $k = $k + 1
+}
+mdt_test_b("cache invalide apres E",
+  mdt_egal(md_sortie_sans_cache($me,$toks,$N), md_sortie_avec_cache($me,$toks,$N,$cache)), 76)
+
+afficher("TOUS LES CAS SONT VERTS : 76")

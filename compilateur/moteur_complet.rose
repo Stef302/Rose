@@ -4,6 +4,9 @@ importer "jardins/math.rose"
 importer "jardins/hachage.rose"
 # Menus animés de l'interface interne (aide, info, diagnostic, attente).
 importer "jardins/menus.rose"
+# Jardin Unicode (grec dont archaïques, maths, flèches, base) pour l'écran SYMBOLES.
+importer "jardins/symboles.rose"
+importer "jardins/etapes.rose"
 
 # moteur_complet.rose — assemblage J6.7 (GÉNÉRÉ, ne pas éditer à la main).
 # Généré par scripts/build_moteur_sans_rust.sh. modules composés :
@@ -159,7 +162,10 @@ fn lsrc_ls_import_suivant($src: chaine, $debut: entier) -> chaine {
     } sinon {
       si ($c == 35) { $ecl = vrai }
       sinon si ($c == 34) { $egc = vrai }
-      sinon si (sous_chaine($src, $j, $j + 8) == "importer") {
+      # FIX constante : le test 8 octets « importer » ne se fait que si le
+      # caractère courant est 'i' (105) — avant, sous_chaine+comparaison
+      # tournaient À CHAQUE position (2 natifs + 1 allocation par caractère).
+      sinon si ($c == 105 et sous_chaine($src, $j, $j + 8) == "importer") {
         $av = " "
         si ($j > 0) { $av = $src[$j - 1] }
         $ap = " "
@@ -556,11 +562,127 @@ fn lsrc_promote($u1: chaine, $u2: chaine) -> chaine {
 # $fparams[$ix] = « champ|type;champ|type », dans l'ordre de déclaration :
 # l'ordinal d'un champ EST son décalage en cellules.
 
+# ── FIX O(n²) forward-ref : tables globales nom -> index ──────────────────
+# Cause racine du segfault/OOM du compilateur sur les gros sources (> 200
+# fonctions en forward-ref ; mesuré 27/12 : journal noyau, moteur.elf tué par
+# l'OOM-killer à 43-63 Gio RSS, « dumped core ») :
+#   - sc_index balayait $fnoms EN ENTIER À CHAQUE opération binaire (sc_est,
+#     appelé par lsrc_check_bin pour CHAQUE +, -, ==, <…) et à chaque argument
+#     de fonction (sc_compat), en concaténant « @structure: »+nom À CHAQUE
+#     ITÉRATION de la boucle ;
+#   - les sites de résolution d'appel (candidats + première occurrence)
+#     balayaient aussi $fnoms en entier À CHAQUE appel de fonction.
+# Sur un source de ~1,5 Mo / ~1900 fonctions : des milliards de comparaisons
+# ET des milliards de concaténations retenues par le GC -> épuisement mémoire
+# -> OOM-kill / SIGSEGV. Ce n'était PAS une limite du forward-ref : 2000
+# fonctions en chaîne forward-ref compilent (mesuré 46 s, 785 Mo) ; c'est la
+# TAILLE du source (nb fonctions × nb sites d'appel/binops) qui tuait.
+# Correctif : même pattern que $g5_fnmap (commit 8529eec1) — tables GLOBALES
+# natives O(1) (table()/inserer/cle_existe/$t[$k] ; mesuré 27/12 : 20 000
+# lookups sur 5 000 clés = 0,10 s en natif), construites UNE fois par
+# compilation après le parse. Contraintes respectées (voir g5_next) :
+#   - jamais de RÉAFFECTATION d'une globale dans une fonction (un slot LOCAL
+#     ombre le global -> décombres de pile -> SIGSEGV rc=139, mesuré) : on
+#     MUTATE en place (inserer/supprimer) ;
+#   - lecture de valeur : entier(chaine($t[$k])) JAMAIS entier($t[$k])
+#     (l'indexation directe segfaulte le code AOT — mesuré 27/12 : tv_a/tv_c
+#     rc=139, tv_i/tv_j rc=0) ;
+#   - génération : les tables persistent entre les compilations (REPL,
+#     debug-lenteur compile N fois dans le même processus) ; chaque clé porte
+#     la génération courante, une clé périmée n'est donc jamais relue.
+$lsrc_fnmap = table()
+$lsrc_fnmap2 = table()
+$lsrc_strmap = table()
+$lsrc_fngen = table()
+
+# Génération courante des clés (0 avant la première compilation).
+fn lsrc_gen() -> entier {
+  si (cle_existe($lsrc_fngen, "g")) { retour entier(chaine($lsrc_fngen["g"])) }
+  retour 0
+}
+
+# —— FIX GOULOTS QUADRATIQUES (front-end) : tables globales O(1) —————————
+# Même pattern que $lsrc_fnmap (voir le grand commentaire ci-dessus) :
+# mutation EN PLACE (inserer/supprimer, jamais de réaffectation : un slot
+# local ombrerait le global -> SIGSEGV), lecture entier(chaine($t[$k]))
+# JAMAIS entier($t[$k]), clés portant la génération courante (les tables
+# persistent entre les compilations : REPL, debug-lenteur).
+#   $lsrc_vuetab : noeud -> position dans $foi (vues repliées, lsrc_stocker).
+#                  Remplace le balayage O(K) de lsrc_entree à CHAQUE nœud
+#                  vérifié/émis : O(E×K) -> O(E).
+#   $lsrc_memotab : noeud -> position dans $tni (cache MEMOISE de
+#                  lsrc_check_expr + lsrc_own). Remplace le balayage O(M)
+#                  à CHAQUE appel : O(E×M) -> O(E). C'est le terme
+#                  quadratique dominant (mesure : compilation quasi
+#                  purement O(n²) sur 1k/2k/4k lignes).
+#   $lsrc_memogen : génération PROPRE de $lsrc_memotab, distincte de
+#                  lsrc_gen() : la pré-passe globale (tni2/tnt2) et la passe
+#                  principale (tni/tnt) partagent lsrc_check_expr ; chaque
+#                  passe incrémente sa génération avant de tourner, donc les
+#                  positions d'une passe ne sont jamais lues par l'autre.
+$lsrc_vuetab = table()
+$lsrc_memotab = table()
+$lsrc_memogen = table()
+
+# Génération courante des clés de $lsrc_memotab (0 avant la première passe).
+fn lsrc_mgen() -> entier {
+  si (cle_existe($lsrc_memogen, "g")) { retour entier(chaine($lsrc_memogen["g"])) }
+  retour 0
+}
+
+# Index du PREMIER homonyme de $nom dans $fnoms (0 si absent) — O(1).
+# Sémantique identique au balayage linéaire d'origine (première occurrence).
+fn lsrc_fn_pos($nom: chaine) -> entier {
+  si (cle_existe($lsrc_fngen, "g")) {
+    $cle = $nom + "@" + chaine(lsrc_gen())
+    si (cle_existe($lsrc_fnmap, $cle)) { retour entier(chaine($lsrc_fnmap[$cle])) }
+  }
+  retour 0
+}
+
+# Remplit $cands (liste PASSÉE EN PARAMÈTRE, règle G5) avec les indices des
+# homonymes de $nom dans l'ordre de $fnoms — O(1) par lookup. Couvre les
+# surcharges (plusieurs fonctions de même nom) comme le balayage d'origine.
+fn lsrc_fn_cands($nom: chaine, $cands: liste<entier>) {
+  si (cle_existe($lsrc_fngen, "g")) {
+    $g = lsrc_gen()
+    $cle = $nom + "@" + chaine($g)
+    si (cle_existe($lsrc_fnmap, $cle)) {
+      joindre($cands, entier(chaine($lsrc_fnmap[$cle])))
+      $k = 2
+      $clek = $nom + "#" + chaine($k) + "@" + chaine($g)
+      tant_que (cle_existe($lsrc_fnmap2, $clek)) {
+        joindre($cands, entier(chaine($lsrc_fnmap2[$clek])))
+        $k = $k + 1
+        $clek = $nom + "#" + chaine($k) + "@" + chaine($g)
+      }
+    }
+  }
+}
+
+# Index de la structure $nom (0 si absente) — O(1).
+fn lsrc_str_pos($nom: chaine) -> entier {
+  si (cle_existe($lsrc_fngen, "g")) {
+    $cle = "@structure:" + $nom + "@" + chaine(lsrc_gen())
+    si (cle_existe($lsrc_strmap, $cle)) { retour entier(chaine($lsrc_strmap[$cle])) }
+  }
+  retour 0
+}
+
 fn sc_index($nom: chaine, $fnoms: liste<chaine>) -> entier {
+  # FIX O(n²) : lookup O(1) dans la table globale des structures (la clé
+  # porte la génération courante). AVANT : balayage linéaire de $fnoms avec
+  # CONCATÉNATION « @structure: »+nom À CHAQUE ITÉRATION — appelé par sc_est
+  # pour CHAQUE opération binaire : c'était la source principale de
+  # l'explosion mémoire (OOM/segfault) sur les gros sources.
+  si (cle_existe($lsrc_fngen, "g")) { retour lsrc_str_pos($nom) }
+  # Repli : tables jamais construites (compilation hors lsrc_lire_programme_reg)
+  # — sémantique d'origine, concaténation sortie de la boucle.
+  $cib = "@structure:" + $nom
   $j = 1
   $n = longueur($fnoms)
   tant_que ($j < $n) {
-    si ($fnoms[$j] == "@structure:" + $nom) { retour $j }
+    si ($fnoms[$j] == $cib) { retour $j }
     $j = $j + 1
   }
   retour 0
@@ -1924,17 +2046,28 @@ fn lsrc_def_structure($g: liste<chaine>, $x: liste<chaine>, $gl: liste<entier>, 
 # l'arbre replié sans jamais modifier les pools.
 
 fn lsrc_entree($i: entier, $foi: liste<entier>, $fot: liste<chaine>, $fof: liste<chaine>) -> chaine {
-  $n = longueur($foi)
-  $j = 1
-  tant_que ($j < $n) {
-    si ($foi[$j] == $i) { retour "1|" + $fot[$j] + "|" + $fof[$j] }
-    $j = $j + 1
+  # FIX O(E×K) : lookup O(1) dans la table globale des vues repliées (clé =
+  # génération courante). AVANT : balayage linéaire de $foi À CHAQUE nœud
+  # vérifié/émis — la plupart des nœuds ne sont PAS repliés et payaient le
+  # scan complet (terme quadratique, voir le commentaire des tables).
+  $vcle = chaine($i) + "@" + chaine(lsrc_gen())
+  si (cle_existe($lsrc_vuetab, $vcle)) {
+    $j = entier(chaine($lsrc_vuetab[$vcle]))
+    retour "1|" + $fot[$j] + "|" + $fof[$j]
   }
   retour "0"
 }
 
 fn lsrc_stocker($i: entier, $t: chaine, $f: chaine,
            $foi: liste<entier>, $fot: liste<chaine>, $fof: liste<chaine>) {
+  # FIX O(E×K) : mémorise noeud -> position dans $foi AVANT l'ajout (la
+  # position de l'élément ajouté = longueur($foi) avant joindre ; sentinelle
+  # en 0, éléments en 1..n-1 comme le balayage d'origine). Première écriture
+  # gagnante : le balayage d'origine lisait la PREMIÈRE occurrence.
+  $vcle = chaine($i) + "@" + chaine(lsrc_gen())
+  si (non cle_existe($lsrc_vuetab, $vcle)) {
+    inserer($lsrc_vuetab, $vcle, chaine(longueur($foi)))
+  }
   joindre($foi, $i)
   joindre($fot, $t)
   joindre($fof, $f)
@@ -2296,13 +2429,10 @@ fn lsrc_ce_raw($i: entier,
       # CORR7/t3 — un nom de fonction employé comme variable. Le nom de fonction
       # est une valeur de première classe `(fn nom)` : on l'accepte quand il
       # correspond exactement à une fonction déclarée ($fnoms), sinon erreur.
+      # FIX O(n²) : lookup O(1) dans la table globale nom -> index (au lieu
+      # du balayage complet de $fnoms à chaque identifiant employé comme valeur).
       $estfn = 0
-      $jf = 1
-      $nf = longueur($fnoms)
-      tant_que ($jf < $nf et $estfn == 0) {
-        si ($fnoms[$jf] == $nom) { $estfn = 1 }
-        $jf = $jf + 1
-      }
+      si (lsrc_fn_pos($nom) > 0) { $estfn = 1 }
       si ($estfn == 1) {
         # nœud de fonction : rendu (n <nom>) en 3 jetons, comme `(fn nom)` ;
         # l'appel dynamique lit alors vpay = <nom>.
@@ -2651,6 +2781,10 @@ fn lsrc_check_bin($i: entier,
   }
   si ($op == "%") {
     si (lsrc_BASE($tg) == "entier" et lsrc_BASE($td) == "entier") { retour "entier|vide" }
+    # CORRECTIF 0.1.99 : paramètre sans annotation (type « ? ») résolu à
+    # l'exécution, comme la division (audit §3 « typage des paramètres »).
+    si (lsrc_BASE($tg) == "?" ou lsrc_BASE($td) == "?" ou
+        lsrc_BASE($tg) == "entier|?" ou lsrc_BASE($td) == "entier|?") { retour "?|vide" }
     lsrc_signaler($lg0, "Le modulo exige deux entiers", $err)
     retour "vide|vide"
   }
@@ -2774,6 +2908,8 @@ fn lsrc_std_sig($nom: chaine) -> chaine {
   si ($nom == "fraction") { retour "rationnel|entier,entier" }
   si ($nom == "graine") { retour "vide|entier" }
   si ($nom == "hasard") { retour "entier|entier" }
+  si ($nom == "hasard_systeme") { retour "entier|entier" }
+  si ($nom == "graine_systeme") { retour "vide|entier" }
   # CORR4 — alias de `hasard` exposé par front.rs:786 (voir `type` plus haut).
   si ($nom == "prng") { retour "entier|entier" }
   si ($nom == "tampon") { retour "tampon|entier" }
@@ -2881,7 +3017,9 @@ fn lsrc_vargs($i: entier, $codes: chaine, $nom: chaine,
     }
     sinon si ($code == "lct") {
       $bb = lsrc_BASE($ta)
-      si ($bb != "liste" et $bb != "chaine" et $bb != "table" et $bb != "tampon") {
+      si ($bb == "?") {
+        # CORRECTIF 0.1.99 : type inconnu vérifié à l'exécution (audit §3).
+      } sinon si ($bb != "liste" et $bb != "chaine" et $bb != "table" et $bb != "tampon") {
         lsrc_signaler($lg[$i], $nom + ": une liste, une chaîne ou une table est attendue, reçu " + lsrc_nomty($ta), $err)
       }
     }
@@ -2925,19 +3063,19 @@ fn lsrc_check_appel($i: entier,
     $bb = lsrc_BASE($tc)
     si ($bb == "n") {
       $fname = lsrc_fnref_nom($tc)
+      # FIX O(n²) : homonymes via les tables globales (O(1) par lookup), même
+      # ordre que le balayage d'origine : 1er passage = arité exacte, repli =
+      # premier homonyme.
       $sel = 0
-      $u = 1
-      tant_que ($u < longueur($fnoms)) {
-        si ($sel == 0 et $fnoms[$u] == $fname) {
-          si (lsrc_nb_pieces($fparams[$u], 59) == $ac[$i]) { $sel = $u }
-        }
-        $u = $u + 1
+      $candsf = [0]
+      lsrc_fn_cands($fname, $candsf)
+      $uf = 1
+      tant_que ($uf < longueur($candsf) et $sel == 0) {
+        $uc = $candsf[$uf]
+        si (lsrc_nb_pieces($fparams[$uc], 59) == $ac[$i]) { $sel = $uc }
+        $uf = $uf + 1
       }
-      $u = 1
-      tant_que ($u < longueur($fnoms) et $sel == 0) {
-        si ($fnoms[$u] == $fname) { $sel = $u }
-        $u = $u + 1
-      }
+      si ($sel == 0 et longueur($candsf) > 1) { $sel = $candsf[1] }
       si ($sel > 0) { retour $fret[$sel] }
       retour "?|vide"
     }
@@ -2983,14 +3121,11 @@ fn lsrc_check_appel($i: entier,
     retour lsrc_tyb($nom)
   }
   # — fonctions de l'utilisateur (externes comprises) —
+  # FIX O(n²) : candidats via la table globale nom -> index (O(1) par lookup)
+  # au lieu du balayage complet de $fnoms À CHAQUE appel de fonction.
   $cands = [0]
+  lsrc_fn_cands($nom, $cands)
   $choix = 0
-  $u = 1
-  $nf = longueur($fnoms)
-  tant_que ($u < $nf) {
-    si ($fnoms[$u] == $nom) { joindre($cands, $u) }
-    $u = $u + 1
-  }
   si (longueur($cands) > 1) {
     $sa0 = $as[$i]
     $ta_types = [""]
@@ -3027,13 +3162,10 @@ fn lsrc_check_appel($i: entier,
     }
     si ($choix > 0) { retour $fret[$choix] }
   }
+  # FIX O(n²) : première occurrence = premier candidat (table globale), au
+  # lieu d'un second balayage complet de $fnoms.
   $pos = 0
-  $u = 1
-  $nf = longueur($fnoms)
-  tant_que ($u < $nf) {
-    si ($pos == 0 et $fnoms[$u] == $nom) { $pos = $u }
-    $u = $u + 1
-  }
+  si (longueur($cands) > 1) { $pos = $cands[1] }
   si ($pos > 0) {
     $ps = $fparams[$pos]
     $np = lsrc_nb_pieces($ps, 59)
@@ -3249,7 +3381,7 @@ fn lsrc_check_instr($i: entier,
   si ($kd == "si") {
     $t = lsrc_check_expr($ie[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                     $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
-    si (lsrc_BASE($t) != "booleen") {
+    si (lsrc_BASE($t) != "booleen" et lsrc_BASE($t) != "?") {
       lsrc_signaler($lg0, "La condition de si doit être booléenne, trouvé " + lsrc_nomty($t), $err)
       retour 0
     }
@@ -3267,7 +3399,7 @@ fn lsrc_check_instr($i: entier,
   si ($kd == "tq") {
     $t = lsrc_check_expr($ie[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                     $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
-    si (lsrc_BASE($t) != "booleen") {
+    si (lsrc_BASE($t) != "booleen" et lsrc_BASE($t) != "?") {
       lsrc_signaler($lg0, "La condition de tant_que doit être booléenne, trouvé " + lsrc_nomty($t), $err)
       retour 0
     }
@@ -3289,7 +3421,8 @@ fn lsrc_check_instr($i: entier,
                      $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
     $tfin = lsrc_check_expr($ie2[$i], $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                        $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err, $tni, $tnt, $tri, $trt)
-    si (lsrc_BASE($td) != "entier" ou lsrc_BASE($tfin) != "entier") {
+    si ((lsrc_BASE($td) != "entier" et lsrc_BASE($td) != "?") ou
+        (lsrc_BASE($tfin) != "entier" et lsrc_BASE($tfin) != "?")) {
       lsrc_signaler($lg0, "pour…de…vers exige des bornes entières", $err)
       retour 0
     }
@@ -3432,10 +3565,28 @@ fn lsrc_check_expr($i: entier,
               $foi: liste<entier>, $fot: liste<chaine>, $fof: liste<chaine>,
               $err: liste<chaine>, $tni: liste<entier>, $tnt: liste<chaine>,
               $tri: liste<entier>, $trt: liste<chaine>) -> chaine {
+  # MEMOISE : si le type de $i est deja dans le cache (tni/tnt), le retourner
+  # sans recurser. Evite la recursion profonde (stack overflow) quand trop de
+  # fonctions sont en forward-ref (mesure : 190 fonctions -> segfault avant,
+  # OK apres). Le cache est peuple par fonction pendant la verification.
+  # FIX O(E×M) : lookup O(1) dans la table globale $lsrc_memotab (clé =
+  # génération de memo lsrc_mgen()). AVANT : balayage linéaire de $tni À
+  # CHAQUE appel — c'est le terme quadratique dominant du front-end (la
+  # compilation mesurait ~O(n²) sur 1k/2k/4k lignes). Sémantique inchangée :
+  # la recherche d'origine lisait la PREMIÈRE occurrence, la table ne écrit
+  # que la première (les secondes visites recréent des entrées identiques).
+  $mcle = chaine($i) + "@" + chaine(lsrc_mgen())
+  si (cle_existe($lsrc_memotab, $mcle)) {
+    $jc = entier(chaine($lsrc_memotab[$mcle]))
+    retour $tnt[$jc]
+  }
   $t = lsrc_ce_raw($i, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
               $vn, $vt, $gn, $gt, $fnoms, $fparams, $fret, $foi, $fot, $fof, $err,
               $tni, $tnt, $tri, $trt)
   si (longueur($err) == 1) {
+    si (non cle_existe($lsrc_memotab, $mcle)) {
+      inserer($lsrc_memotab, $mcle, chaine(longueur($tni)))
+    }
     joindre($tni, $i)
     joindre($tnt, $t)
   }
@@ -3587,14 +3738,28 @@ fn lsrc_tick_b($bc: liste<entier>) -> chaine {
 
 # type annoté d'un nœud : note de première visite, entrée de repli (littéral
 # reconstitué du monde C++), littéral de source, puis le vide.
+# SECTION_OWN : bornes de la section courante dans $tni (optimisation O(n²)->O(n·k)).
+# $tni est peuple par fonction pendant la verification (ordre trie). L'emission
+# traite les fonctions dans le MEME ordre. On memorise les bornes de chaque
+# section ; lsrc_own ne balaie que la section courante (k noeuds) au lieu de
+# tout $tni (N noeuds). Gain : O(N²) -> O(N·k) ou k = taille moyenne d'une
+# fonction. Mesure : moteur complet 30k lignes, 800 fonctions synthetiques.
+$lsrc_sec_lo = 1
+$lsrc_sec_hi = 0
+$lsrc_marks = [0]   # marks[k] = longueur($tni) apres la verification de la fonction k
 fn lsrc_own($i: entier, $k: liste<chaine>, $tx: liste<chaine>, $tf: liste<chaine>,
        $foi: liste<entier>, $fot: liste<chaine>, $fof: liste<chaine>,
        $tni: liste<entier>, $tnt: liste<chaine>) -> chaine {
-  $n = longueur($tni)
-  $j = 1
-  tant_que ($j < $n) {
-    si ($tni[$j] == $i) { retour $tnt[$j] }
-    $j = $j + 1
+  # FIX O(N×M) : lookup O(1) dans la table globale $lsrc_memotab (clé =
+  # génération de memo). AVANT : (1) balayage de la section courante
+  # (SECTION_OWN, O(k)) puis (2) repli sur TOUT $tni (O(N)) — les appels
+  # croisés et les nœuds hors section payaient le scan complet. La table
+  # donne la PREMIÈRE occurrence, exactement comme les deux balayages
+  # d'origine (les doublons du cache sont identiques — voir MEMOISE).
+  $mcle = chaine($i) + "@" + chaine(lsrc_mgen())
+  si (cle_existe($lsrc_memotab, $mcle)) {
+    $j = entier(chaine($lsrc_memotab[$mcle]))
+    retour $tnt[$j]
   }
   $vue = lsrc_entree($i, $foi, $fot, $fof)
   si ($vue != "0") { retour lsrc_t_entree(lsrc_vue_flag($vue)) }
@@ -4953,6 +5118,8 @@ inserer($cles, "liste", 1)
 inserer($cles, "table", 1)
 
 $dernier = "debut"
+$apres_src = ""
+$apres = 0
 
 tant_que ($i < $N) {
   $c = ordre($src[$i])
@@ -4960,8 +5127,15 @@ tant_que ($i < $N) {
   si ($i + 1 < $N) { $suiv = ordre($src[$i + 1]) }
   $pchar = 10
   si ($i > 0) { $pchar = ordre($src[$i - 1]) }
-  $apres = 0
-  si ($dernier == "nombre" ou $dernier == "flottant" ou $dernier == "chaine" ou $dernier == "ident" ou $dernier == "mot" ou $dernier == "rparen" ou $dernier == "rbracket" ou $dernier == "multifacto" ou $dernier == "diese" ou $dernier == "terminal" ou $dernier == "superfacto" ou $dernier == "chapeau" ou $dernier == "deuxpts") { $apres = 1 }
+  # FIX constante lexeur : $apres ne dépend QUE de $dernier, qui ne change
+  # qu'aux frontières de jeton — les 13 comparaisons de chaînes se font une
+  # fois par JETON au lieu d'une fois par CARACTERE (sémantique identique :
+  # $apres est recalculé dès que $dernier diffère du dernier calcul).
+  si ($dernier != $apres_src) {
+    $apres_src = $dernier
+    $apres = 0
+    si ($dernier == "nombre" ou $dernier == "flottant" ou $dernier == "chaine" ou $dernier == "ident" ou $dernier == "mot" ou $dernier == "rparen" ou $dernier == "rbracket" ou $dernier == "multifacto" ou $dernier == "diese" ou $dernier == "terminal" ou $dernier == "superfacto" ou $dernier == "chapeau" ou $dernier == "deuxpts") { $apres = 1 }
+  }
 
   si ($c == 32 ou $c == 9 ou $c == 13 ou $c == 10) {
     si ($c == 10) { $lnr = $lnr + 1 }
@@ -5276,6 +5450,44 @@ tant_que (lsrc_T0($gen, $p) != "eof") {
 $topb = lsrc_rnat_join($topb_p, 1, longueur($topb_p))
 si (longueur($topb_p) <= 1) { $topb = "" }
 $topb = lsrc_rnat_flat($topb)
+# —— FIX O(n²) forward-ref : tables globales nom -> index, UNE fois par ——
+# compilation (voir le grand commentaire au-dessus de sc_index). Construites
+# ici, le parse étant terminé ($fnoms complet), avant le tri, le repli et la
+# vérification — seules phases qui résolvent des noms. Mutation EN PLACE des
+# tables globales (jamais de réaffectation : un slot local ombrerait le
+# global -> SIGSEGV, voir g5_next). Génération incrémentée : les clés
+# périmées des compilations précédentes ne sont jamais relues.
+$fxg = 0
+si (cle_existe($lsrc_fngen, "g")) { $fxg = entier(chaine($lsrc_fngen["g"])) }
+supprimer($lsrc_fngen, "g")
+$fxg = $fxg + 1
+inserer($lsrc_fngen, "g", $fxg)
+$fxn = longueur($fnoms)
+$fxw = 1
+tant_que ($fxw < $fxn) {
+  $fxnom = $fnoms[$fxw]
+  si (sous_chaine($fxnom, 0, 11) == "@structure:") {
+    $fxcle = $fxnom + "@" + chaine($fxg)
+    si (non cle_existe($lsrc_strmap, $fxcle)) { inserer($lsrc_strmap, $fxcle, $fxw) }
+  } sinon {
+    $fxcle = $fxnom + "@" + chaine($fxg)
+    si (non cle_existe($lsrc_fnmap, $fxcle)) {
+      inserer($lsrc_fnmap, $fxcle, $fxw)
+    } sinon {
+      # surcharge : k-ième homonyme (ordre = ordre de $fnoms, comme le
+      # balayage linéaire d'origine).
+      $fxk = 2
+      $fxcle = $fxnom + "#" + chaine($fxk) + "@" + chaine($fxg)
+      tant_que (cle_existe($lsrc_fnmap2, $fxcle)) {
+        $fxk = $fxk + 1
+        $fxcle = $fxnom + "#" + chaine($fxk) + "@" + chaine($fxg)
+      }
+      inserer($lsrc_fnmap2, $fxcle, $fxw)
+    }
+  }
+  $fxw = $fxw + 1
+}
+
 # —— tri des fonctions par nom (ordre std::map) ——
 # TRI FUSION (mesure mémoire, 09/12/2026) : l'ancien tri par sélection était
 # O(n^2) comparaisons ; chaque comparaison de chaînes indexe 2 caractères
@@ -5384,12 +5596,29 @@ $tri2 = [0]
 $trt2 = [""]
 $lc0 = [""]
 $lct0 = [""]
+# FIX O(E×M) : génération de memo — la pré-passe globale (tni2/tnt2) et la
+# passe principale (tni/tnt) partagent lsrc_check_expr/lsrc_own : chaque
+# passe a SA génération, donc les positions d'une passe ne sont jamais lues
+# par l'autre. Mutation EN PLACE (même règle que $lsrc_fngen : réaffecter
+# une globale dans une fonction = slot local qui ombre = SIGSEGV).
+$mgx = 0
+si (cle_existe($lsrc_memogen, "g")) { $mgx = entier(chaine($lsrc_memogen["g"])) }
+supprimer($lsrc_memogen, "g")
+$mgx = $mgx + 1
+inserer($lsrc_memogen, "g", $mgx)
 si (longueur($err) == 1) {
   lsrc_parcourir($topg, $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
             $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg,
             $gln, $glt, $gln, $glt, $lc0, $lct0,
             $fnoms, $fparams, $fret, $foi, $fot, $fof, 0, "vide|vide", $err2, $tni2, $tnt2, $tri2, $trt2)
 }
+# FIX O(E×M) : la passe principale (fonctions triées puis niveau supérieur)
+# et l'émission RIR (lsrc_own) partagent la génération suivante de la table.
+$mgx = 0
+si (cle_existe($lsrc_memogen, "g")) { $mgx = entier(chaine($lsrc_memogen["g"])) }
+supprimer($lsrc_memogen, "g")
+$mgx = $mgx + 1
+inserer($lsrc_memogen, "g", $mgx)
 $w = 1
 tant_que ($w < longueur($ordre)) {
   si (longueur($err) == 1) {
@@ -5440,6 +5669,8 @@ tant_que ($w < longueur($ordre)) {
                 $fnoms, $fparams, $fret, $foi, $fot, $fof, 1, $fret[$ix], $err, $tni, $tnt, $tri, $trt)
     }
   }
+  # SECTION_OWN : memoriser la fin de la section de cette fonction dans $tni.
+  joindre($lsrc_marks, longueur($tni))
   $w = $w + 1
 }
 
@@ -5472,6 +5703,9 @@ si (longueur($err) == 1) {
     $ix = $ordre[$w]
     si (sous_chaine($fnoms[$ix], 0, 11) != "@structure:") {
       si ($fext[$ix] == "") {
+        # SECTION_OWN : definir les bornes de la section de cette fonction.
+        $lsrc_sec_lo = $lsrc_marks[$w - 1] + 1
+        $lsrc_sec_hi = $lsrc_marks[$w]
         lsrc_em_fonction_rir($fnoms[$ix], $fparams[$ix], $fret[$ix], $fcorps[$ix], faux,
                     $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
                     $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg,
@@ -5482,6 +5716,9 @@ si (longueur($err) == 1) {
     }
     $w = $w + 1
   }
+  # SECTION_OWN : la section du niveau superieur va de la derniere fonction a la fin de $tni.
+  $lsrc_sec_lo = $lsrc_marks[longueur($ordre) - 1] + 1
+  $lsrc_sec_hi = longueur($tni)
   lsrc_em_fonction_rir("$principal", "", "vide|vide", $topb, vrai,
               $k, $tx, $tf, $a, $b, $as, $ac, $lg, $al,
               $ik, $ino, $ie, $ie2, $ib1, $ib2, $ilg,
@@ -5980,7 +6217,28 @@ fn bdivmod($a: chaine, $b: chaine) -> liste<chaine> {
   retour $r
 }
 fn bdiv($a: chaine, $b: chaine) -> chaine { $r = bdivmod($a, $b); retour $r[1] }
-fn bmod($a: chaine, $b: chaine) -> chaine { $r = bdivmod($a, $b); retour $r[2] }
+fn bmod($a: chaine, $b: chaine) -> chaine {
+  # FIX FUITE MEMOIRE : chemin rapide petits entiers (<= 18 chiffres, même
+  # seuil que bdivmod) qui rend le reste directement par `%` natif (modulo
+  # plancher signé), en court-circuitant bdivmod. AVANT : bdivmod calculait
+  # quand même le quotient $qv, le convertissait en chaine(), le joignait
+  # dans une liste, puis bmod ne lisait que $r[2] et abandonnait tout —
+  # ~5-6 allocations/itération sur le tas G5 (bump allocator qui ne libère
+  # jamais, voir rose/docs/G5_MEMOIRE.md). Mesure : 800k itérations `% 1000`
+  # -> 1,8 Go RSS (fuite), fib 700k OK / 800k casse. Le chemin rapide supprime
+  # la liste + chaine($qv) + 2 joindre + ÷ + - ≈ 130-160 o/itération (~30-35 %
+  # du delta). Exactitude : le reste du chemin rapide de bdivmod est
+  # précisément `$x % $y` (commentaire 6191-6193) ; chaine($x % $y) rend $r[2]
+  # à l'identique. Garde $y == 0 suit val_div_ent (évite le SIGFPE natif).
+  si (longueur($a) <= 18 et longueur($b) <= 18) {
+    $x = entier($a)
+    $y = entier($b)
+    si ($y == 0) { retour "0" }
+    retour chaine($x % $y)
+  }
+  $r = bdivmod($a, $b)
+  retour $r[2]
+}
 # bgcd : brique d'ADAPTATION. L'algorithme vit dans jardins/math.rose :
 # pgcd_jardin (Euclide sur l'entier natif).
 fn bgcd($a: chaine, $b: chaine) -> chaine {
@@ -7907,7 +8165,8 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
         ou $name == "ecrire_binaire" ou $name == "lire_octets") {
       $chemin = ""
       si ($rev_nb >= 1) { $chemin = vpay($a[1]) }
-      $inv_preuve = (sous_chaine($chemin, 0, 23) == "/tmp/opencode/rev_etat_")
+      $rev_pfx = dossier_temp() + "/rev_etat_"
+      $inv_preuve = (sous_chaine($chemin, 0, longueur($rev_pfx)) == $rev_pfx)
       si (sous_chaine($chemin, 0, 5) != "/dev/" et non rev_est_suivi($chemin, $rev_fichiers)
           et non $inv_preuve) {
         rev_refuser("I/O externe non suivie : " + $name + "(\"" + $chemin + "\") — déclarez rev_suivre(\"" + $chemin + "\")"); retour "v:"
@@ -8262,7 +8521,29 @@ fn call_prim($name: chaine, $a: liste<chaine>) -> chaine {
     retour vs(argument($ix))
   }
   si ($name == "nb_arguments") { retour vi(chaine(nb_arguments() - 1)) }
-  si ($name == "graine") { si ($n >= 1) { graine(entier(val_str($a[1]))) }; retour "v:" }
+  # FIX temps() : la primitive déclarée n'avait AUCUNE branche d'évaluation
+  # (elle tombait au `retour "v:"` final = valeur vide, donc INTERNAL_NS:0/1
+  # et benchs rose impossibles). Câblée sur l'horloge noyau sysfs RTC
+  # (/sys/class/rtc/rtc0/since_epoch, résolution ~15 ms, max_user_freq=64).
+  # Alias : ms, time, duree, millisecondes.
+  #
+  # SÉMANTIQUE : temps() rend des MILLISECONDS (sysfs en secondes * 1000).
+  # Le sysfs RTC n'a PAS de résolution sub-seconde (mesuré : max_user_freq=64
+  # → ~15 ms), donc on ne peut PAS rendre des µs/ns fiables. Les bancs qui
+  # veulent des NANOSECONDES doivent faire ($fin - $deb) * 1000000 (ms → ns),
+  # PAS * 1000. C'est la limite documentée de l'horloge C0/G5.
+  #
+  # IMPORTANT : on lit le sysfs RTC DIRECTEMENT (sc_lire_horloge_brut), PAS
+  # via sc_horloge_secondes() — celle-ci appelle elle-même temps(), d'où une
+  # RÉCURSION INFINIE si temps() l'appelait.
+  si ($name == "temps" ou $name == "ms" ou $name == "time" ou $name == "duree"
+      ou $name == "millisecondes") {
+    $ts = sc_lire_horloge_brut()
+    $th = entier($ts)
+    si ($th <= 0) { retour vi("0") }
+    retour vi(chaine($th * 1000))
+  }
+  si ($name == "graine" ou $name == "graine_systeme") { si ($n >= 1) { graine(entier(val_str($a[1]))) }; retour "v:" }
   si ($name == "hasard" ou $name == "prng" ou $name == "hasard_systeme") { si ($n < 1) { retour vi("0") }; retour vi(chaine(hasard(entier(val_str($a[1]))))) }
   si ($name == "quitter") { si ($n >= 1) { quitter(entier(val_str($a[1]))) }; retour "v:" }
   si ($name == "afficher_erreur") { si ($n >= 1) { afficher_erreur(vpay($a[1])) }; retour "v:" }
@@ -9571,7 +9852,13 @@ fn exec_fn($m0: table, $base: entier, $fi: entier) -> liste<chaine> {
     $inv_init = rev_encoder(mem_liste($m), rev_lire_fichiers($rev_fichiers))
     $inv_files_cache = rev_lire_fichiers($rev_fichiers)
   }
-  tant_que ($pc < $n et $guard < 5000000) {
+  # Garde-fou anti-boucle-infinie : plafond d'INSTRUCTIONS par appel de fonction.
+  # 5 000 000 était trop bas : une boucle de plus de ~1,25M d'itérations (~4
+  # instructions/itération) l'atteignait et la boucle s'arrêtait SILENCIEUSEMENT
+  # (rc=0, sortie finale jamais atteinte) — bug préexistant 0.1.98. Porté à 10^10
+  # pour que les charges réelles (banc : 10M itérations ≈ 40-400M instructions)
+  # finissent ; la limite effective reste le timeout externe (banc : 180 s).
+  tant_que ($pc < $n et $guard < 10000000000) {
     $guard = $guard + 1
     $gi = $fo + $pc + 1
     $st = $op_start[$gi]
@@ -15423,7 +15710,7 @@ $rep_banniere = $rep_banniere + "│                   \\   /                   
   "│                      |                     │\n" +
   "│                     _|_                    │\n"
 $rep_banniere = $rep_banniere + "│                                            │\n" +
-  "│                Rose 0.1.98                 │\n" +
+  "│                Rose 0.1.99                 │\n" +
   "│            console interactive             │\n" +
   "╰────────────────────────────────────────────╯\n"
 $rep_banniere = $rep_banniere + "Tapez du code Rose. :help pour l'aide, :quit pour sortir.\n" +
@@ -15544,10 +15831,11 @@ tant_que ($rep_ii < longueur($rep_lignes) et non $rep_stop) {
 
 
 # ── module : cli_rose.rose ──
-fn cli_banniere() -> chaine { retour "Rose 0.1.98 — langage de programmation en français (maths exactes, exécution interprétée, AOT, compilation autonome)\n" }
-fn cli_aide() -> chaine { retour "Rose 0.1.98 — langage de programmation en français (maths exactes, exécution interprétée, AOT, compilation autonome)\nUsage :\n  rose methode [prog.rose]       menu en français : choisissez COMMENT exécuter votre programme\n  rose help <commande>           explication détaillée et un exemple pour une commande\n\n  rose prog.rose [args…]         exécute votre programme (mode accéléré habituel)\n  rose run prog.rose [args…]     idem, avec le mot « run » ; interpréteur et accélération\n  rose jit prog.rose [args…]     Choix explicite : accélère les boucles après un court échauffement\n  rose interprete prog.rose      Choix explicite : démarre tout de suite, sans accélération\n  rose comp prog.rose [-o sortie]   exécutable autonome prêt à l'emploi (moteur et source réunis) ; suffixe .exe ajouté sur Windows\n  rose comp-nu prog.rose [-o sortie.bin]   VRAIE compilation machine : binaire NU (ni ELF ni PE, pas un exécutable autonome)\n  rose aot prog.rose [-o sortie] binaire natif le plus rapide, compilé à l'avance ; refuse les programmes trop complexes\n  rose transpile prog.rose --cible js|py|c|wasm [-o sortie]   traduit en JavaScript, Python, C ou WASM ; ne lance rien\n  rose bc prog.rose [-o sortie]   écrit un fichier de bytecode .rosebc ; ne l'exécute pas\n  rose rvm fichier.rosebc [classe] [methode] [args…]   exécute un .rosebc dans la machine virtuelle Rose\n\nAutres commandes :\n  rose latex prog.rose              formule LaTeX du programme entier\n  rose latex prog.rose --apercu     idem, rendu VISIBLE (Unicode, sans LaTeX)\n  rose latex prog.rose --lignes     seulement les lignes marquées %% (LaTeX brut)\n  rose latex prog.rose --lignes --apercu   les lignes %% en rendu visible\n  rose tokens prog.rose             liste les jetons (oracle : ligne:colonne type texte)\n  rose ast prog.rose                arbre syntaxique (oracle, S-expressions)\n  rose rir prog.rose                représentation intermédiaire (RIR)\n  rose verif prog.rose              vérifie le programme (oracle : « vérifié » ou message)\n  rose llvm prog.rose [-o sortie]   génère du code C ; ne lance pas le programme\n  rose link objet.o [-o sortie]     lie un objet natif en exécutable\n  rose info                         état du moteur\n  rose console [fichier.rose]       console interactive (REPL) — :help, :methode, :more [N] (30 chiffres de plus)\n  rose repl [fichier.rose]          identique\n  rose debug-lenteur [-n N] [prog.rose]   OÙ VA LE TEMPS ? lancement, analyse, exécution\n  rose wasm lib.wasm                fonctions exportées d'un module WebAssembly\n  rose update [--dry-run]           installe/met à jour Rose (C0 : dry-run uniquement)\n  rose install [--dry-run]          installation minimale (C0 : dry-run uniquement)\n  rose assoc [--user|--system] [--lang fr|en]   associer .rose à rose.exe (Windows)\n  rose assoc --remove [--user|--system]         retirer l'association .rose\n  rose assoc --dry-run                          afficher les commandes d'association sans les appliquer\nNote : `rose comp prog.rose` suffit pour 99 % des usages (exécutable autonome). Les autres commandes sont des options avancées.\n" }
+fn cli_banniere() -> chaine { retour "Rose 0.1.99 — langage de programmation en français (maths exactes, exécution interprétée, AOT, compilation autonome)\n" }
+fn cli_aide() -> chaine { retour "Rose 0.1.99 — langage de programmation en français (maths exactes, exécution interprétée, AOT, compilation autonome)\nUsage :\n  rose methode [prog.rose]       menu en français : choisissez COMMENT exécuter votre programme\n  rose help <commande>           explication détaillée et un exemple pour une commande\n\n  rose prog.rose [args…]         exécute votre programme (mode accéléré habituel)\n  rose run prog.rose [args…]     idem, avec le mot « run » ; interpréteur et accélération\n  rose jit prog.rose [args…]     Choix explicite : accélère les boucles après un court échauffement\n  rose interprete prog.rose      Choix explicite : démarre tout de suite, sans accélération\n  rose comp prog.rose [-o sortie]   exécutable autonome prêt à l'emploi (moteur et source réunis) ; suffixe .exe ajouté sur Windows\n  rose comp-nu prog.rose [-o sortie.bin]   VRAIE compilation machine : binaire NU (ni ELF ni PE, pas un exécutable autonome)\n  rose aot prog.rose [-o sortie] binaire natif le plus rapide, compilé à l'avance ; refuse les programmes trop complexes\n  rose transpile prog.rose --cible js|py|c|wasm [-o sortie]   traduit en JavaScript, Python, C ou WASM ; ne lance rien\n  rose bc prog.rose [-o sortie]   écrit un fichier de bytecode .rosebc ; ne l'exécute pas\n  rose rvm fichier.rosebc [classe] [methode] [args…]   exécute un .rosebc dans la machine virtuelle Rose\n\nAutres commandes :\n  rose latex prog.rose              formule LaTeX du programme entier\n  rose latex prog.rose --apercu     idem, rendu VISIBLE (Unicode, sans LaTeX)\n  rose latex prog.rose --lignes     seulement les lignes marquées %% (LaTeX brut)\n  rose latex prog.rose --lignes --apercu   les lignes %% en rendu visible\n  rose tokens prog.rose             liste les jetons (oracle : ligne:colonne type texte)\n  rose ast prog.rose                arbre syntaxique (oracle, S-expressions)\n  rose rir prog.rose                représentation intermédiaire (RIR)\n  rose verif prog.rose              vérifie le programme (oracle : « vérifié » ou message)\n  rose llvm prog.rose [-o sortie]   génère du code C ; ne lance pas le programme\n  rose link objet.o [-o sortie]     lie un objet natif en exécutable\n  rose info                         état du moteur\n  rose console [fichier.rose]       console interactive (REPL) — :help, :methode, :more [N] (30 chiffres de plus)\n  rose repl [fichier.rose]          identique\n  rose debug-lenteur [-n N] [prog.rose]   OÙ VA LE TEMPS ? lancement, analyse, exécution
+  rose etapes EXPRESSION            détaille les étapes d'une EXPRESSION (exact / formel)\n  rose wasm lib.wasm                fonctions exportées d'un module WebAssembly\n  rose update [--dry-run]           installe/met à jour Rose (C0 : dry-run uniquement)\n  rose install [--dry-run]          installation minimale (C0 : dry-run uniquement)\n  rose assoc [--user|--system] [--lang fr|en]   associer .rose à rose.exe (Windows)\n  rose assoc --remove [--user|--system]         retirer l'association .rose\n  rose assoc --dry-run                          afficher les commandes d'association sans les appliquer\nNote : `rose comp prog.rose` suffit pour 99 % des usages (exécutable autonome). Les autres commandes sont des options avancées.\n" }
 
-fn cli_info() -> chaine { retour "rose 0.1.98\n  langage           : Rose — langage de programmation en français\n  architecture      : native (selon la cible de compilation)\n  maths exactes     : entiers illimités, rationnels, flottants, irrationnels (√n), complexes (a+bi)\n  exécution         : interpréteur intégré (résultats exacts identiques)\n  compilation       : exécutable autonome (`rose comp`), binaire machine NU (`rose comp-nu`), AOT optionnel\n" }
+fn cli_info() -> chaine { retour "rose 0.1.99\n  langage           : Rose — langage de programmation en français\n  architecture      : native (selon la cible de compilation)\n  maths exactes     : entiers illimités, rationnels, flottants, irrationnels (√n), complexes (a+bi)\n  exécution         : interpréteur intégré (résultats exacts identiques)\n  compilation       : exécutable autonome (`rose comp`), binaire machine NU (`rose comp-nu`), AOT optionnel\n" }
 fn cli_aide_comp() -> chaine { retour "rose comp prog.rose [-o sortie]\n\nCe que ça fait : fabrique un exécutable autonome : le moteur et votre\nsource sont réunis dans un seul fichier. Vous pouvez le copier et le lancer\nsur un autre ordinateur sans installer Rose. Sur Windows, le suffixe .exe\nest ajouté automatiquement.\n\nLimite : le programme est figé au moment de la compilation ; pour le\nmodifier, il faut refabriquer l'exécutable. Ce n'est PAS un binaire natif\noptimisé (voir « rose aot »).\n\nExemple :\n  rose comp exemples/bonjour.rose -o bonjour" }
 fn cli_aide_comp_nu() -> chaine { retour "rose comp-nu prog.rose [-o sortie.bin]\n\nCe que ça fait : VRAIE compilation machine AOT. Le source Rose est abaissé\nen opérations machine, encodé en code natif x86_64 NU puis écrit SANS\nenveloppe ELF/PE par le linker NU. Le fichier produit est du code machine\nbrut : ni ELF, ni PE, et surtout PAS un exécutable autonome avec runtime.\n\nDifférence avec « comp » : comp fabrique un exécutable autonome (moteur +\nsource réunis, ~5 Mo) qui interprète le programme ; comp-nu fabrique un\nbinaire machine nu, sans moteur embarqué.\n\nLimite : sous-ensemble « expression constante » (voir rose/docs/COMP_NU.md).\nTout programme hors de ce sous-ensemble est REFUSÉ, aucun fichier n'est écrit.\n\nExemple :\n  rose comp-nu exemples/bonjour.rose -o bonjour.bin" }
 
@@ -17028,6 +17316,10 @@ fn mc_elf_hex() -> liste<chaine> {
 # ── État (listes append-only ; joindre mute l'objet partagé) ──
 $g5_code = [0 : entier]
 $g5_meta = [0 : chaine]
+# CORRECTIF : table pour le compteur global (Rose 0.1.99 ne supporte pas la
+# mutation de variables globales depuis une fonction, ni l'affectation par index
+# sur une liste ; on utilise une table avec inserer/cle_existe)
+$g5_next_tab = table()
 # G5-LABEL — résolution des étiquettes en O(1) amorti par bucket.
 # AVANT : $g5_lbldef était une liste de chaînes "label|position" et
 # g5_labelidx() faisait une recherche LINÉAIRE qui construisait 2 sous-chaînes
@@ -17054,6 +17346,11 @@ $g5_fnam = [0 : chaine]
 # place ; une liste remplacée par joindre laisserait le slot global sur
 # l'ancien descripteur (mesuré en auto-compilation croisée).
 $g5_fsl = table()
+# FIX O(n²) : table globale nom -> index de fonction, construite UNE fois
+# après g5_parse. Remplace la recherche linéaire dans g5_eval (qui balayait
+# $g5_fn à CHAQUE appel de fonction : 1634 fonctions × milliers d'appels =
+# timeout sur le RIR du moteur). La table est construite dans g5_parse.
+$g5_fnmap = table()
 $g5_gtab = table()
 $g5_fop = [0 : entier]
 $g5_fnop = [0 : entier]
@@ -17626,7 +17923,13 @@ fn g5_essai_boucle($f: entier, $i: entier, $principal: entier, $printl: entier, 
   g5_mark($lgen)
   $j = $i
   tant_que ($j < $T) {
-    si ($j > $i) { g5_mark($g5_oplbl[$g5_fop[$f] + $j]) }
+    # FIX double-marquage : les ops $i..$T-2 ont DEJA ete marquees dans le
+    # chemin rapide (lignes 17638 et 17656). Ne marquer que la derniere op
+    # ($T-1), seule jamais emise par le chemin rapide. Sans cette garde,
+    # g5_mark echouait avec « etiquette marquee deux fois : 1000000000047 »
+    # sur la premiere boucle tant_que du RIR du moteur (an_abaisse_rir),
+    # empechant toute emission AOT du moteur complet.
+    si ($j == $T - 1) { g5_mark($g5_oplbl[$g5_fop[$f] + $j]) }
     g5_op($g5_ops[$g5_fop[$f] + $j], $f, $principal, $printl, $exitl)
     si (longueur($g5_err) > 0) { retour -1 }
     $j = $j + 1
@@ -18215,6 +18518,12 @@ fn g5_emit_bigpromote($lbl: entier) -> entier {
 # (marge de sécurité) puis on RASE les zéros de tête ; zéro => signe 0.
 # N'utilise que x0-x17 (x18/x19+ réservés à l'appelant).
 fn g5_emit_bigmul($lbl: entier) -> entier {
+  # PAS d'initialisation de $g5_next_tab ici : l'affectation d'une globale dans
+  # une fonction fait allouer un slot LOCAL par le front-end qui OMBRE le global
+  # (resolution read_var = local d'abord, CORR6b) ; g5_next lirait alors des
+  # décombres de pile -> SIGSEGV (mesuré : aot sur tout programme, rc=139).
+  # Le global est déjà initialisé en top-level ($g5_next_tab = table(), plus haut)
+  # et dans ea_rir_vers_elf avant tout appel à g5_next ; on ne fait que le LIRE.
   g5_mark($lbl)
   $lzero = g5_next(1)
   $lzeroend = g5_next(2)
@@ -19300,7 +19609,54 @@ fn g5_emit_inser($lbl: entier) -> entier {
   g5_emit(g5_masktag(5, 0))        # x5 = descripteur
   g5_emit(orrr(6, 31, 1))          # x6 = cle
   g5_emit(orrr(7, 31, 2))          # x7 = valeur
+  # FIX-I : une table est une association cle -> valeur ; inserer sur une cle
+  # DEJA PRESENTE doit remplacer la valeur en place, pas ajouter un doublon
+  # (l'indexation g5_emit_idx renvoie la premiere occurrence : sans cette
+  # recherche, inserer($t, k, v2) apres inserer($t, k, v1) laissait lire v1).
+  # Recherche lineaire de x6 dans key_ptr, puis ecriture de x7 dans value_ptr.
+  $lsi = g5_next(1)
+  $lsa = g5_next(2)                # absent -> voie append
+  $lsc = g5_next(3)                # comparaison de valeurs
+  $lsf = g5_next(4)                # cle trouvee -> ecraser
+  $lsk = g5_next(5)                # recherche complete
   g5_emit(ldroff(8, 5, 8))         # x8 = len
+  g5_emit(ldroff(10, 5, 24))       # x10 = key_ptr
+  g5_emit(ldroff(11, 5, 32))       # x11 = value_ptr
+  # O(1) : cle entiere strictement > maxkey => absente garantie.
+  g5_emit(g5_tagbits(21, 6)); g5_emit(cmpi(21, 0))
+  g5_branch(101, $lsk)             # cle non-entiere -> recherche
+  g5_emit(g5_asr3(22, 6))          # x22 = cle non taguee
+  g5_emit(ldroff(23, 5, 40))       # x23 = maxkey
+  g5_emit(cmpr(22, 23))
+  g5_branch(113, $lsk)             # cle <= maxkey -> recherche (113 = b.le)
+  g5_emit(orrr(24, 31, 22)); g5_emit(stroff(24, 5, 40))  # maj maxkey
+  g5_branch(0, $lsa)               # append direct (x8,x10,x11 deja charges)
+  g5_mark($lsk)
+  g5_emit(orrr(20, 31, 30))        # x20 = LR (streq ecrase x30)
+  g5_emit(movz(9, 0))              # x9 = i = 0 (recherche croissante)
+  g5_mark($lsi)
+  g5_emit(cmpr(9, 8))
+  g5_branch(110, $lsa)             # i >= len -> absent -> append
+  g5_emit(addr(12, 9, 9)); g5_emit(addr(12, 12, 12)); g5_emit(addr(12, 12, 12))
+  g5_emit(addr(16, 10, 12)); g5_emit(ldroff(0, 16, 0))  # x0 = cle[i]
+  g5_emit(g5_tagbits(2, 6)); g5_emit(cmpi(2, 1))
+  g5_branch(101, $lsc)             # cle cherchee non-chaine -> cmp valeurs
+  g5_emit(g5_tagbits(2, 16)); g5_emit(cmpi(2, 1))
+  g5_branch(101, $lsc)             # cle[i] non-chaine -> cmp valeurs
+  g5_emit(orrr(0, 31, 16)); g5_emit(orrr(1, 31, 6))
+  g5_branch(1, $g5_RL[13])         # streq -> x0
+  g5_emit(cmpi(0, 0)); g5_branch(101, $lsf)
+  g5_branch(0, $lsc)
+  g5_mark($lsc)
+  g5_emit(addr(16, 10, 12)); g5_emit(ldroff(0, 16, 0))
+  g5_emit(cmpr(0, 6)); g5_branch(100, $lsf)
+  g5_emit(addi(9, 9, 1)); g5_branch(0, $lsi)
+  g5_mark($lsf)
+  g5_emit(addr(16, 11, 12)); g5_emit(stroff(7, 16, 0))  # value[i] = x7
+  g5_emit(orrr(30, 31, 20))
+  g5_emit(orrr(0, 5, 1))           # x0 = table taguee, inchangee
+  g5_emit(RET_I())
+  g5_mark($lsa)
   g5_emit(ldroff(13, 5, 16))       # x13 = cap (negatif)
   g5_emit(ldroff(10, 5, 24))       # x10 = key_ptr
   g5_emit(ldroff(11, 5, 32))       # x11 = value_ptr
@@ -20488,10 +20844,11 @@ fn g5_emit_suppr($lbl: entier) -> entier {
   g5_emit(ldroff(16, 12, 8))       # x16 = len
   g5_emit(ldroff(14, 12, 24))      # x14 = key_ptr
   g5_emit(ldroff(15, 12, 32))      # x15 = value_ptr
-  g5_emit(movz(9, 0))              # x9 = i
+  # Recherche croissante (i = 0 .. len-1).
+  g5_emit(movz(9, 0))              # x9 = i = 0
   g5_mark($lbl + 1)                # boucle de recherche
   g5_emit(cmpr(9, 16))
-  g5_branch(110, $lbl + 6)         # absent -> retour
+  g5_branch(110, $lbl + 6)         # i >= len -> absent (110 = b.ge)
   g5_emit(addr(8, 9, 9)); g5_emit(addr(8, 8, 8)); g5_emit(addr(8, 8, 8))
   g5_emit(addr(17, 14, 8)); g5_emit(ldroff(0, 17, 0))  # x0 = cle[i]
   g5_emit(g5_tagbits(2, 13)); g5_emit(cmpi(2, 1))
@@ -20533,6 +20890,10 @@ fn g5_emit_table($lbl: entier) -> entier {
   g5_load(1, -8); g5_emit(stroff(1, 0, 16))          # cap = -8 (marqueur)
   g5_emit(addi(1, 0, 48)); g5_emit(stroff(1, 0, 24)) # key_ptr
   g5_emit(addi(1, 0, 112)); g5_emit(stroff(1, 0, 32)) # value_ptr
+  # maxkey (non tague) a l'offset 40 : sentinel INT64_MAX = aucune cle entiere
+  # inseree. Permet a g5_emit_inser de prouver l'absence en O(1) sur les
+  # insertions de cles croissantes (stack, matmul, tri).
+  g5_load(1, 9223372036854775807); g5_emit(stroff(1, 0, 40))
   g5_emit(g5_tag2(0, 0))
   g5_emit(RET_I())
   retour 0
@@ -20978,15 +21339,68 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
         }
         g5_emit(g5_asr3(1, 1)); g5_emit(g5_asr3(0, 0))
         si ($g5_run_aot == 1) { g5_emit(cmpi(0, 0)); g5_branch(100, $g5_replil) }
-        g5_emit(sdivr(2, 1, 0))
-        g5_emit(msubr(3, 2, 0, 1))
-        g5_emit(cmpi(3, 0)); g5_branch(100, $lmodok)   # r == 0
-        g5_emit(eorr(4, 3, 0)); g5_emit(cmpi(4, 0))
-        g5_branch(110, $lmodok)                        # meme signe
-        g5_emit(addr(3, 3, 0))                         # r += b
-        g5_mark($lmodok)
-        g5_emit(orrr(0, 31, 3))
-        g5_emit(g5_lsl3(0, 0))
+        # G5-RECIPROKE : diviseur = littéral entier dans [2, 2^60[ -> q =
+        # (x*m)>>(64+s) par SMULH+LSR (Granlund-Montgomery, preuve dans
+        # g5_reciproke). x < 0 -> repli SDIV (modulo plancher exact).
+        # Supprime le sdiv matériel (~25 cycles) des boucles chaudes :
+        # mesuré ~80% du temps de int_loop (91,6 ms -> attendu ~30 ms).
+        $dc = -1
+        # G5-RECIPROKE : le diviseur littéral peut être tokenisé avec la
+        # parenthèse de fermeture COLLÉE (« 1000000007) », mesuré sur int_loop :
+        # le RIR tokenise « (bin » et « 1000000007) » sans espace). g4_entier_ou_zero
+        # rend 0 sur « 1000000007) » (le ')' trailing) -> la réciproque ne se
+        # déclenchait JAMAIS (sdiv au lieu de smulh). On retire le(s) ')' trailing
+        # avant conversion.
+        $dvt = "?"
+        si ($p >= 2) { $dvt = $t[$p - 1] }
+        # retirer les ')' trailing (le diviseur peut être « N » ou « N) » ou « N)) »)
+        $dvn = longueur($dvt)
+        tant_que ($dvn >= 1 et sous_chaine($dvt, $dvn - 1, $dvn) == ")") {
+          $dvn = $dvn - 1
+        }
+        $dvnet = sous_chaine($dvt, 0, $dvn)
+        si ($p >= 4 et $t[$p - 4] == "(" et ($t[$p - 3] == "entier" ou $t[$p - 3] == "n" ou $t[$p - 3] == "f")) {
+          $dv2 = $t[$p - 2]
+          $dv2n = longueur($dv2)
+          tant_que ($dv2n >= 1 et sous_chaine($dv2, $dv2n - 1, $dv2n) == ")") { $dv2n = $dv2n - 1 }
+          $dc = g4_entier_ou_zero(sous_chaine($dv2, 0, $dv2n))
+        } sinon si ($p >= 2 et ($t[$p - 2] == "entier" ou $t[$p - 2] == "n" ou $t[$p - 2] == "flottant")) {
+          $dc = g4_entier_ou_zero($dvnet)
+        }
+        $rec = [0 : chaine]
+        si ($dc >= 2 et $dc <= 1152921504606846975) { $rec = g5_reciproke($dc) }
+        si (longueur($rec) == 2) {
+          $mrec = g4_entier_ou_zero($rec[0])
+          $srec = g4_entier_ou_zero($rec[1])
+          $lsdiv = g5_next(11)
+          g5_emit(cmpi(0, 0)); g5_branch(112, $lsdiv)   # x < 0 -> sdiv
+          g5_load(2, $mrec)
+          g5_emit(smulh(3, 0, 2))                       # x3 = haut64(x*m)
+          g5_emit(g5_lsrk(3, 3, $srec))                 # q = (x*m)>>(64+s)
+          g5_load(4, $dc)
+          g5_emit(msubr(3, 4, 3, 0))                    # r = x - c*q
+          g5_branch(0, $lmodok)
+          g5_mark($lsdiv)
+          g5_emit(sdivr(2, 1, 0))
+          g5_emit(msubr(3, 2, 0, 1))
+          g5_emit(cmpi(3, 0)); g5_branch(100, $lmodok)  # r == 0
+          g5_emit(eorr(4, 3, 0)); g5_emit(cmpi(4, 0))
+          g5_branch(110, $lmodok)                       # meme signe
+          g5_emit(addr(3, 3, 0))                        # r += b
+          g5_mark($lmodok)
+          g5_emit(orrr(0, 31, 3))
+          g5_emit(g5_lsl3(0, 0))
+        } sinon {
+          g5_emit(sdivr(2, 1, 0))
+          g5_emit(msubr(3, 2, 0, 1))
+          g5_emit(cmpi(3, 0)); g5_branch(100, $lmodok)  # r == 0
+          g5_emit(eorr(4, 3, 0)); g5_emit(cmpi(4, 0))
+          g5_branch(110, $lmodok)                       # meme signe
+          g5_emit(addr(3, 3, 0))                        # r += b
+          g5_mark($lmodok)
+          g5_emit(orrr(0, 31, 3))
+          g5_emit(g5_lsl3(0, 0))
+        }
       } sinon si ($op == "^") {
         # G5-BIG : `(bin ^ entier A entier B)` dont le résultat dépasse 2^64
         # est replié à l'émission en descripteur tag 3 via g5_load_val —
@@ -21070,6 +21484,7 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       $i = 0
       tant_que ($i < $k et $i < 30) { g5_emit(ldroff($i, 31, g5_argoff($i, $d))); $i = $i + 1 }
       $lbl = -1
+      si ($nom == "afficher") { $lbl = $g5_RL[0] }
       si ($nom == "longueur") { $lbl = $g5_RL[3] }
       si ($nom == "ordre") { $lbl = $g5_RL[4] }
       si ($nom == "sous_chaine") { $lbl = $g5_RL[5] }
@@ -21118,8 +21533,8 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       si ($nom == "min") { $lbl = $g5_RL[33] }
       si ($nom == "max") { $lbl = $g5_RL[34] }
       si ($nom == "type") { $lbl = $g5_RL[35] }
-      si ($nom == "hasard" ou $nom == "prng") { $lbl = $g5_RL[37] }
-      si ($nom == "graine") { $lbl = $g5_RL[38] }
+      si ($nom == "hasard" ou $nom == "prng" ou $nom == "hasard_systeme") { $lbl = $g5_RL[37] }
+      si ($nom == "graine" ou $nom == "graine_systeme") { $lbl = $g5_RL[38] }
       # SH12 : inserer et supprimer sont de vraies routines de table
       # (cles ET valeurs) ; plus de repli sur joindre pour inserer.
       si ($nom == "table") { $lbl = $g5_RL[16] }
@@ -21131,13 +21546,13 @@ fn g5_eval($t: liste<chaine>, $pos: entier, $d: entier, $f: entier) -> entier {
       si ($nom == "tas_case_lire") { $lbl = $g5_RL[52] }
       si ($nom == "tas_case_ecrire") { $lbl = $g5_RL[53] }
       si ($lbl < 0) {
-        $trouve = 0
-        $fi = 0
-        tant_que ($fi < longueur($g5_fn)) {
-          si ($g5_fn[$fi] == $nom) { $trouve = 1; $lbl = $g5_flbl[$fi] }
-          $fi = $fi + 1
+        # FIX O(n²) : lookup dans la table globale nom -> index de fonction
+        # (remplace la recherche linéaire qui balayait $g5_fn à chaque appel).
+        si (cle_existe($g5_fnmap, $nom)) {
+          $lbl = $g5_flbl[g4_entier_ou_zero(chaine($g5_fnmap[$nom]))]
+        } sinon {
+          $lbl = $g5_RL[14]
         }
-        si ($trouve == 0) { $lbl = $g5_RL[14] }
       }
       g5_branch(1, $lbl)
       # SH2 : Rose fait `joindre($liste, v)` SANS reaffecter : joindre mute
@@ -21458,6 +21873,62 @@ fn g5_lsl3($rd: entier, $rn: entier) -> entier { retour 3548246016 + $rn * 32 + 
 
 fn g5_lsr3($rd: entier, $rn: entier) -> entier { retour 3544448000 + $rn * 32 + $rd }
 
+# LSR immédiat 64 bits : UBFM #k,#63 (encodage vérifié sur as/objdump : LSR #28 = 0xD35CFC22).
+fn g5_lsrk($rd: entier, $rn: entier, $k: entier) -> entier { retour 3544251392 + $k * 65536 + $rn * 32 + $rd }
+
+# G5-RECIPROKE : (m, s) avec floor(x/c) = (x*m)>>(64+s) pour tout 0 <= x < 2^60.
+# Algorithme : s croissant ; condition suffisante c <= 2^(s+4) (ou s >= 57 :
+# automatique car e < c <= 2^60 <= 2^(s+4)) ; puis division longue binaire de
+# 2^(64+s) par c — arithmétique 64 bits uniquement (r < c <= 2^60 ; au premier
+# s valide, c > 2^(s+3) donc m = floor(2^(64+s)/c) <= 2^61 : pas de débordement).
+# PREUVE : e = m_ceil*c - 2^(64+s) < c <= 2^(s+4), donc e*(2^60-1) <
+# 2^(s+4)*2^60 = 2^(64+s) : pour x >= 0, x*e < 2^(64+s) et
+# floor(x/c + x*e/(c*2^(64+s))) = floor(x/c). Vérifié numériquement
+# (200 013 valeurs pour c = 1000000007 : m = 1237940030619800061, s = 26).
+fn g5_reciproke($c: entier) -> liste<chaine> {
+  $vide = [0 : chaine]
+  $s = 1
+  tant_que ($s <= 62) {
+    $ok = 0
+    si ($s >= 57) { $ok = 1 }
+    sinon {
+      $lim = 1
+      $j = 0
+      tant_que ($j < $s + 4) { $lim = $lim * 2; $j = $j + 1 }
+      si ($c <= $lim) { $ok = 1 }
+    }
+    si ($ok == 1) {
+      $m = 0
+      $r = 0
+      $i = 0
+      $nb = 64 + $s
+      $trop = 0
+      tant_que ($i <= $nb et $trop == 0) {
+        $bit = 0
+        si ($i == 0) { $bit = 1 }
+        $r = $r * 2 + $bit
+        $qb = 0
+        si ($r >= $c) { $r = $r - $c; $qb = 1 }
+        si ($m >= 4611686018427387904) { $trop = 1 }
+        sinon { $m = $m * 2 + $qb }
+        $i = $i + 1
+      }
+      si ($trop == 0) {
+        $mc = $m
+        si ($r > 0) { $mc = $m + 1 }
+        si ($mc < 4611686018427387904) {
+          $res = [0 : chaine]
+          joindre($res, chaine($mc))
+          joindre($res, chaine($s))
+          retour $res
+        }
+      }
+    }
+    $s = $s + 1
+  }
+  retour $vide
+}
+
 fn g5_make_str($s: chaine) -> entier {
   $cps = g5_cps($s)
   $n = longueur($cps)
@@ -21547,7 +22018,29 @@ fn g5_masktag($rd: entier, $rn: entier) -> entier { retour 2457726976 + $rn * 32
 fn g5_next($k: entier) -> entier {
   # Base haute PROPRE (voir g5_parse) : les étiquettes de runtime (g5_lctr)
   # restent sous ~1000, celles-ci vivent entre 1e9 et 1e9+64*longueur(code).
-  retour 1000000000 + (longueur($g5_code) + 16) * 64 + $k
+  # CORRECTIF : utiliser une table globale pour le compteur (Rose 0.1.99 ne
+  # supporte pas la mutation de variables globales depuis une fonction, ni
+  # l'affectation par index sur une liste). La table est initialisée EN
+  # TOP-LEVEL ($g5_next_tab = table(), section AOT_SELF) avant tout appel à
+  # g5_next ; g5_next ne fait que la LIRE (jamais d'affectation ici : voir le
+  # commentaire ci-dessous). L'affectation présente dans ea_rir_vers_elf est
+  # redondante et ineffective (slot LOCAL, CORR6b) mais inoffensive.
+  # IMPORTANT : inserer sur une clé existante crée un doublon (g5_emit_inser
+  # AJOUTE sans rechercher), donc il faut supprimer puis inserer pour remplacer.
+  $ctr = 0
+  # PAS d'initialisation ici : AFFECTER $g5_next_tab ferait allouer un slot
+  # LOCAL par le front-end qui OMBRE le global (resolution read_var = local
+  # d'abord, CORR6b) et lirait des décombres de pile -> longueur(<entier taggé>)
+  # -> SIGSEGV (mesuré : aot sur tout programme, rc=139). Le global est déjà
+  # initialisé en top-level ($g5_next_tab = table()) avant tout appel à g5_next ;
+  # on ne fait que le LIRE. inserer/supprimer mutent la table partagée en place.
+  si (cle_existe($g5_next_tab, "ctr")) {
+    $ctr = $g5_next_tab["ctr"]
+    supprimer($g5_next_tab, "ctr")
+  }
+  $ctr = $ctr + 1
+  inserer($g5_next_tab, "ctr", $ctr)
+  retour 1000000000 + $ctr * 64 + $k
 }
 
 fn g5_noms($s: chaine) -> chaine {
@@ -21793,7 +22286,7 @@ fn g5_parse($src: chaine) -> entier {
   $i = 1
   # Compteur d'étiquettes LOCAL (les mutations locales persistent dans une
   # fonction ; les mutations de globales depuis une fonction ne persistent pas
-  # sous Rose 0.1.98).
+  # sous Rose 0.1.99).
   # TROIS espaces d'étiquettes DISJOINTS (invariant à préserver) :
   #   runtime (g5_lctr)        : 0 .. quelques centaines ;
   #   locales g5_next         : 1 000 000 000 + (position+16)*64 + k ;
@@ -21843,6 +22336,9 @@ fn g5_parse($src: chaine) -> entier {
       # les fonctions compilées ensuite résolvent leurs noms non locaux ici.
       si ($nm == "$principal") { g5_set_globaux($noms, $globaux) }
       joindre($g5_fn, $nm)
+      # FIX O(n²) : table globale nom -> index de fonction (remplace la
+      # recherche linéaire dans g5_eval). La première occurrence gagne.
+      si (non cle_existe($g5_fnmap, $nm)) { inserer($g5_fnmap, $nm, longueur($g5_fn) - 1) }
       joindre($g5_fnslot, $slot)
       $nmstr = g5_noms($noms)
       joindre($g5_fnam, $nmstr)
@@ -21872,18 +22368,23 @@ fn g5_patch() -> liste<entier> {
       $l = g4_entier_ou_zero(g5_sub($m, 1, $bar))
       $kind = g4_entier_ou_zero(g5_sub($m, $bar + 1, longueur($m)))
       $t = g5_labelidx($l)
-      $off = $t - $i
-      # Portée des encodages : B imm26 (±2^25 mots), B.cond/CBZ imm19
-      # (±2^18 mots). Un dépassement était silencieusement replié par
-      # g5_wrap (saut vers une adresse arbitraire) : on échoue bruyamment.
-      si ($kind <= 1) {
-        si ($off < -33554432 ou $off > 33554431) { g5_fail("branche B hors portée : " + chaine($off)) }
+      si ($t < 0) {
+        g5_fail("étiquette inconnue ou non marquée : " + chaine($l))
+        joindre($out, 0)
       } sinon {
-        si ($off < -262144 ou $off > 262143) { g5_fail("branche conditionnelle hors portée : " + chaine($off)) }
+        $off = $t - $i
+        # Portée des encodages : B imm26 (±2^25 mots), B.cond/CBZ imm19
+        # (±2^18 mots). Un dépassement était silencieusement replié par
+        # g5_wrap (saut vers une adresse arbitraire) : on échoue bruyamment.
+        si ($kind <= 1) {
+          si ($off < -33554432 ou $off > 33554431) { g5_fail("branche B hors portée : " + chaine($off)) }
+        } sinon {
+          si ($off < -262144 ou $off > 262143) { g5_fail("branche conditionnelle hors portée : " + chaine($off)) }
+        }
+        si ($kind == 0) { joindre($out, 335544320 + g5_wrap($off, 67108864))
+        } sinon si ($kind == 1) { joindre($out, 2483027968 + g5_wrap($off, 67108864))
+        } sinon { joindre($out, 1409286144 + g5_wrap($off, 524288) * 32 + ($kind - 100)) }
       }
-      si ($kind == 0) { joindre($out, 335544320 + g5_wrap($off, 67108864))
-      } sinon si ($kind == 1) { joindre($out, 2483027968 + g5_wrap($off, 67108864))
-      } sinon { joindre($out, 1409286144 + g5_wrap($off, 524288) * 32 + ($kind - 100)) }
     }
     $i = $i + 1
   }
@@ -22270,6 +22771,7 @@ fn strxr($rt: entier, $rn: entier, $rm: entier) -> entier { retour 4162873344 + 
 # Contrat : "OK|<octets ELF>" en réussite, "ERR|<message>" sinon.
 fn ea_rir_vers_elf($rir: chaine) -> chaine {
 $g5_lctr = 0
+$g5_next_tab = table()
 $nfn = g5_parse($rir)
 $principal = 0
 $i = 0
@@ -23108,7 +23610,7 @@ fn js_compiler($rir: chaine) -> chaine {
 fn js_run($rir: chaine) -> entier {
   $elf = js_compiler($rir)
   si (longueur($elf) < 4 ou sous_chaine($elf, 0, 3) != "OK|") { retour 0 }
-  $chemin = "/tmp/rose_jit_self.elf"
+  $chemin = dossier_temp() + "/rose_jit_self.elf"
   ecrire_bytes($chemin, sous_chaine($elf, 3, longueur($elf)))
   chmod($chemin, 493)
   execve($chemin)
@@ -23226,18 +23728,24 @@ fn mc_hashes($src: chaine) -> chaine {
   }
   retour chaine($h1) + "-" + chaine($h2) + "-" + chaine($n)
 }
+# dossier_temp() : dossier réel des caches/JIT/AOT. Les moteurs Linux rendent
+# /tmp/opencode ; sur PE Windows le corps est REMPLACÉ par l'émetteur PE pour
+# appeler GetTempPathA et rendre %TEMP% sans séparateur final (Windows n'a pas
+# de dossier /tmp/opencode et ecrire_bytes y échouait pour tout programme lancé).
+fn dossier_temp() -> chaine { retour "/tmp/opencode" }
+
 fn mc_cache_chemin($src: chaine) -> chaine {
   # L4 : détecter un import RÉEL (scanner qui ignore commentaires et chaînes).
   # Avant, le mot « importer » dans un simple commentaire désactivait le cache.
   $r = lsrc_ls_import_suivant($src, 0)
   si (entier(lsrc_ls_champ($r, 0)) >= 0) { retour "" }
-  retour "/tmp/opencode/rircache_v2front2_" + mc_hashes($src) + ".rir"
+  retour dossier_temp() + "/rircache_v2front2_" + mc_hashes($src) + ".rir"
 }
 
 fn mc_cache_chemin_sh($src: chaine, $sh: chaine) -> chaine {
   $r = lsrc_ls_import_suivant($src, 0)
   si (entier(lsrc_ls_champ($r, 0)) >= 0) { retour "" }
-  retour "/tmp/opencode/rircache_v2front2_" + $sh + ".rir"
+  retour dossier_temp() + "/rircache_v2front2_" + $sh + ".rir"
 }
 
 # ── Cache de résultat : critère de déterminisme ─────────────────────────
@@ -26407,8 +26915,31 @@ si ($mc_n >= 1) { $mc_cmd = argument(0) }
 $mc_t0 = sc_horloge_secondes()
 
 si ($mc_n == 0) {
-  ecrire_bytes("/dev/stderr", cli_aide())
-  quitter(1)
+  # `rose` sans argument : MENU TUI (jardins/menus.rose), pas le texte d'aide.
+  $mc_men0 = mn_ecran_aide(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+  ecrire_bytes("/dev/stdout", $mc_men0[1])
+  $mc_men0_t = cli_aide_pour($mc_men0[2])
+  si (longueur($mc_men0_t) > 0) { ecrire_bytes("/dev/stdout", $mc_men0_t) }
+  # Rubriques ÉDITEUR / SYMBOLES : écrans dédiés (jardins/menus.rose).
+  $mc_men0_c = $mc_men0[2]
+  si ($mc_men0_c == "editeur") {
+    $mc_ed0 = mn_ecran_editeur(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+    ecrire_bytes("/dev/stdout", $mc_ed0[1])
+    si (sous_chaine($mc_ed0[2], 0, 8) == "editeur:") {
+      ecrire_bytes("/dev/stdout", "Éditeur : fichier écrit — " + sous_chaine($mc_ed0[2], 8, longueur($mc_ed0[2])) + "\n")
+    }
+    quitter(0)
+  }
+  si ($mc_men0_c == "symbole") {
+    $mc_sy0 = mn_ecran_symbole(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+    ecrire_bytes("/dev/stdout", $mc_sy0[1])
+    si (sous_chaine($mc_sy0[2], 0, 8) == "symbole:") {
+      $mc_sy_code = sous_chaine($mc_sy0[2], 8, longueur($mc_sy0[2]))
+      ecrire_bytes("/dev/stdout", "Symbole copié : " + $mc_sy_code + " → " + symboles_copier($mc_sy_code) + "\n")
+    }
+    quitter(0)
+  }
+  quitter(0)
 }
 
 # `aide` : MENU ANIMÉ des rubriques (jardins/menus.rose). Un script de
@@ -26461,8 +26992,31 @@ $mc_cmd = ""
 si ($mc_n >= 1) { $mc_cmd = argument(0) }
 
 si ($mc_n == 0) {
-  ecrire_bytes("/dev/stderr", cli_aide())
-  quitter(1)
+  # `rose` sans argument : MENU TUI (jardins/menus.rose), pas le texte d'aide.
+  $mc_men1 = mn_ecran_aide(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+  ecrire_bytes("/dev/stdout", $mc_men1[1])
+  $mc_men1_t = cli_aide_pour($mc_men1[2])
+  si (longueur($mc_men1_t) > 0) { ecrire_bytes("/dev/stdout", $mc_men1_t) }
+  # Rubriques ÉDITEUR / SYMBOLES : écrans dédiés (jardins/menus.rose).
+  $mc_men1_c = $mc_men1[2]
+  si ($mc_men1_c == "editeur") {
+    $mc_ed1 = mn_ecran_editeur(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+    ecrire_bytes("/dev/stdout", $mc_ed1[1])
+    si (sous_chaine($mc_ed1[2], 0, 8) == "editeur:") {
+      ecrire_bytes("/dev/stdout", "Éditeur : fichier écrit — " + sous_chaine($mc_ed1[2], 8, longueur($mc_ed1[2])) + "\n")
+    }
+    quitter(0)
+  }
+  si ($mc_men1_c == "symbole") {
+    $mc_sy1 = mn_ecran_symbole(mn_cles(lire_texte("/dev/stdin")), 0, 80, 24)
+    ecrire_bytes("/dev/stdout", $mc_sy1[1])
+    si (sous_chaine($mc_sy1[2], 0, 8) == "symbole:") {
+      $mc_sy_code = sous_chaine($mc_sy1[2], 8, longueur($mc_sy1[2]))
+      ecrire_bytes("/dev/stdout", "Symbole copié : " + $mc_sy_code + " → " + symboles_copier($mc_sy_code) + "\n")
+    }
+    quitter(0)
+  }
+  quitter(0)
 }
 
 si ($mc_cmd == "version" ou $mc_cmd == "--version") {
@@ -26486,6 +27040,26 @@ si ($mc_cmd == "help" ou $mc_cmd == "--help" ou $mc_cmd == "-h" ou $mc_cmd == "-
 
 si ($mc_cmd == "info") {
   ecrire_bytes("/dev/stdout", cli_info())
+  quitter(0)
+}
+
+
+# ── etapes / expression : détailler les étapes d'une EXPRESSION ───────────
+#   rose etapes "12345678901234567890 * 2 + 7"   → opérations BigInt pas à pas
+#   rose etapes "3x + 2y - x"                     → simplification formelle pas à pas
+#   rose expression EXPR                          → alias
+# Le mot « expression » désigne le calcul (arithmétique exacte ou formel) ;
+# les symboles sont prioritaires sur les noms de fonctions (0.2.0).
+si ($mc_cmd == "etapes" ou $mc_cmd == "expression") {
+  si ($mc_n < 2) { cli_err("rose " + $mc_cmd + " : expression attendue"); quitter(1) }
+  $et_expr = ""
+  $et_i = 1
+  tant_que ($et_i < $mc_n) {
+    si ($et_i > 1) { $et_expr = $et_expr + " " }
+    $et_expr = $et_expr + argument($et_i)
+    $et_i = $et_i + 1
+  }
+  ecrire_bytes("/dev/stdout", etapes_expression($et_expr))
   quitter(0)
 }
 
@@ -26647,7 +27221,7 @@ si ($mc_cmd == "update" ou $mc_cmd == "install") {
     quitter(4)
   }
   $mc_rac = c0_valeur($mc_n, "--racine")
-  si (longueur($mc_rac) == 0) { $mc_rac = "/tmp/opencode" }
+  si (longueur($mc_rac) == 0) { $mc_rac = dossier_temp() }
   $mc_base = mc_base($mc_pkg)
   $mc_cible = $mc_rac + "/" + $mc_base
   ecrire_bytes($mc_cible, c0_octets_bruts($mc_oct))
@@ -26921,7 +27495,7 @@ si ($mc_cmd == "debug-lenteur" ou $mc_cmd == "lenteur") {
     }
     $db_i = $db_i + 1
   }
-  $db_tmp = "/tmp/opencode/rose-debug-lenteur.rose"
+  $db_tmp = dossier_temp() + "/rose-debug-lenteur.rose"
   ecrire_bytes($db_tmp, "afficher(\"bonjour\")\n")
   $db_depart = sc_horloge_secondes() - $mc_t0
   $db_t = sc_horloge_secondes()
@@ -27066,14 +27640,18 @@ fn bu_operation(nom: chaine, args: liste<entier>) -> entier {
   retour longueur($cn_ops_idx) - 1
 }
 
-# Entier -> $nb octets little-endian, mod 2^64 (valeur Rose exacte).
+# Entier -> $nb octets little-endian, complement a 2 sur 64 bits.
+# Pas de litteral 2^64 : sous l'emetteur PE x64 (entiers etiquetes 64 bits),
+# 8 * 2^64 deborde et devient 0, provoquant un `% 0` (division par zero).
+# Le calcul octet par octet fonctionne pour tout entier, positif ou negatif.
 fn cn_le($v: entier, $nb: entier, $r: liste<entier>) -> entier {
-  $x = $v % 18446744073709551616
-  si ($x < 0) { $x = $x + 18446744073709551616 }
+  $x = $v
   $k = 0
   tant_que ($k < $nb) {
-    joindre($r, $x % 256)
-    $x = partie_entiere($x / 256)
+    $o = $x % 256
+    si ($o < 0) { $o = $o + 256 }
+    joindre($r, $o)
+    $x = partie_entiere(($x - $o) / 256)
     $k = $k + 1
   }
   retour longueur($r) - 1
@@ -27636,7 +28214,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27686,7 +28264,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27736,7 +28314,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27786,7 +28364,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27836,7 +28414,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27886,7 +28464,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27936,7 +28514,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -27986,7 +28564,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28036,7 +28614,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28086,7 +28664,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28136,7 +28714,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28186,7 +28764,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28236,7 +28814,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28286,7 +28864,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -28336,7 +28914,7 @@ si ($mc_cmd == "comp") {
   # `longueur`/`sous_chaine` comptent en points de code.
   $mc_modele = lire_texte("/home/clausake/Stefan/ROSE/rose/target/release/rose")
   si (longueur($mc_modele) == 0) {
-    cli_err("rose comp : moteur référence illisible")
+    cli_err("rose comp : moteur de référence Linux introuvable (« /home/clausake/Stefan/ROSE/rose/target/release/rose »). Sur Windows, utiliser « rose comp-nu » (binaire machine NU) ou « rose aot » (ELF natif) ; la fabrication d'un exécutable autonome par concaténation du moteur Rust n'est pas disponible dans le moteur C0 Windows.")
     quitter(1)
   }
   $mc_src_txt = lire_texte($mc_src)
@@ -29776,7 +30354,7 @@ tant_que ($mc_ak < $mc_n) {
   }
   $mc_ak = $mc_ak + 1
 }
-$mc_tpath = "/tmp/opencode/trace_v3_" + $mc_sh + "-" + $mc_argsig + ".txt"
+$mc_tpath = dossier_temp() + "/trace_v3_" + $mc_sh + "-" + $mc_argsig + ".txt"
 $mc_mpath = $mc_tpath + ".meta"
 $mc_trace = ""
 si ($rev_actif == 0) { $mc_trace = lire_texte($mc_tpath) }
@@ -29789,7 +30367,7 @@ si (longueur($mc_trace) > 0) {
     quitter(0)
   }
 }
-$mc_sfc = "/tmp/opencode/srcfold_v1_" + $mc_sh + ".txt"
+$mc_sfc = dossier_temp() + "/srcfold_v1_" + $mc_sh + ".txt"
 $mc_cached = ""
 si ($rev_actif == 0) { $mc_cached = lire_texte($mc_sfc) }
 si (longueur($mc_cached) > 0) {
@@ -29798,7 +30376,7 @@ si (longueur($mc_cached) > 0) {
 }
 # NOUVEAU : repli persistant des comparaisons (clé de cache dédiée). Écrit
 # une seule fois à la création du cache RIR ; aucun coût au lancement.
-$mc_cfp = "/tmp/opencode/constfold_v2_" + $mc_sh + ".txt"
+$mc_cfp = dossier_temp() + "/constfold_v2_" + $mc_sh + ".txt"
 $mc_cached = ""
 si ($rev_actif == 0) { $mc_cached = lire_texte($mc_cfp) }
 si (longueur($mc_cached) > 0) {
@@ -29838,14 +30416,26 @@ si (longueur($mc_cached) > 4 et sous_chaine($mc_cached, 0, 4) == "rir\n") {
 # tamponnée ; tout cas non prouvé EXÉCUTE le script de repli qui rejoue le
 # programme par l'interpréteur : le résultat reste exact dans tous les cas.
 # execve ne revient qu'en cas d'échec : on retombe alors sur l'interprété.
-si ($rev_actif == 0 et $mc_cmd != "interprete" et mc_aot_auto_possible($mc_rir) == 1) {
+#
+# AOT auto DÉSACTIVÉ (25/12/2026) : l'émetteur de scripts ea_rir_vers_elf du
+# moteur 0.1.99 est mal compilé par l'aot-rir de fix10b (0.1.98). Le ELF natif
+# émis segfaulte (mesuré : `afficher("bonjour")` → rc=139 en mode défaut, alors
+# que `rose interprete` l'affiche correctement ; `rose aot` segfaulte aussi), et
+# le script de repli aotbail ne se déclenche que si execve ÉCHOUE — pas après un
+# segfault post-execve. Les scripts avec `importer` évitaient l'AOT
+# (mc_aot_auto_possible refuse) et marchaient via le repli interprété : d'où
+# l'illusion que « l'import empêche le crash ». On retombe donc sur l'INTERPRÉTÉ
+# par défaut (sûr, exact — vérifié : chaine, fn sans/avec param, récursion,
+# boucles, 2^60, i64::MAX). À réactiver quand ea_rir_vers_elf sera corrigé.
+si (faux et $rev_actif == 0 et $mc_cmd != "interprete"
+    et mc_aot_auto_possible($mc_rir) == 1) {
   $mc_aot_cle = mc_hashes($mc_rir)
-  $mc_aot_elf_p = "/tmp/opencode/aotelf_v1_" + $mc_aot_cle + ".elf"
+  $mc_aot_elf_p = dossier_temp() + "/aotelf_v1_" + $mc_aot_cle + ".elf"
   $mc_aot_ok = 0
   si (lire_texte($mc_aot_elf_p + ".ok") == "ok") { $mc_aot_ok = 1 }
   sinon {
     $g5_run_aot = 1
-    $g5_aot_script = "/tmp/opencode/aotbail_v1_" + $mc_aot_cle + ".sh"
+    $g5_aot_script = dossier_temp() + "/aotbail_v1_" + $mc_aot_cle + ".sh"
     $mc_aot_elf = ea_rir_vers_elf($mc_rir)
     $g5_run_aot = 0
     si (longueur($mc_aot_elf) > 4 et sous_chaine($mc_aot_elf, 0, 3) == "OK|") {
@@ -29856,13 +30446,13 @@ si ($rev_actif == 0 et $mc_cmd != "interprete" et mc_aot_auto_possible($mc_rir) 
     }
   }
   si ($mc_aot_ok == 1) {
-    $mc_aot_bail = "/tmp/opencode/aotbail_v1_" + $mc_aot_cle + ".sh"
+    $mc_aot_bail = dossier_temp() + "/aotbail_v1_" + $mc_aot_cle + ".sh"
     # Chemin du moteur pour le script de repli : argv[0] quand le runtime le
     # donne ; sinon (bootstrap : C0 ne connaît pas encore la routine) on copie
     # le moteur depuis /proc/self/exe, lisible sans argv[0].
     $mc_aot_eng = mc_argv0()
     si (longueur($mc_aot_eng) == 0) {
-      $mc_aot_eng = "/tmp/opencode/aotmoteur_v1.elf"
+      $mc_aot_eng = dossier_temp() + "/aotmoteur_v1.elf"
       # Marqueur de 2 octets : vérifier par le contenu du binaire coûterait
       # la lecture de 5 Mio à CHAQUE lancement.
       si (lire_texte($mc_aot_eng + ".ok") != "ok") {
@@ -29914,7 +30504,7 @@ parse_rir($mc_rir)
 # ── RÉVERSIBILITÉ : empreinte de preuve + fichiers suivis + refus ───────
 si ($rev_actif == 1) {
   $rev_principal_fi = find_fn("$principal")
-  $rev_base = "/tmp/opencode/rev_etat_" + mc_hashes($mc_src_txt)
+  $rev_base = dossier_temp() + "/rev_etat_" + mc_hashes($mc_src_txt)
   # Extraction statique des rev_suivre("chemin") : la primitive ne peut pas
   # écrire un global depuis un appel de fonction dans le moteur G5.
   $rev_fichiers = rev_extraire_chaines($mc_src_txt, "rev_suivre(\"")

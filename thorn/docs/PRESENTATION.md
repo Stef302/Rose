@@ -243,7 +243,8 @@ elles ne sont pas des défauts cachés.
    forme de trous typés ; les branches sont fournies explicitement par le code
    Rose. `symetrie` exige une hypothèse de type exact (modulo β/α) ;
    `application` essaie une ou deux applications, sans unification générale.
-6. **Preuves de démonstration partiellement cassées.** Le chantier TH1 corrige
+6. **Preuves de démonstration partiellement cassées (état du 21/11, corrigé
+   depuis : 5/5 le 28/11, voir `ETAT_PRO.md`).** Le chantier TH1 corrige
    en parallèle les preuves de `thorn/preuves/` le 21/11 (les `.slg` y ont été
    renommés en `.thn` pendant cette rédaction). Deux constats du même jour :
    `./rose/rose thorn/src/principal.rose --demo` a rendu
