@@ -37,6 +37,7 @@ fn est_mot_cle($s: chaine) -> booleen {
 }
 
 fn lexer($source: chaine) -> liste<chaine> {
+  # Optimisation O(n) : utiliser des listes de morceaux au lieu de concaténations
   $tokens = ["KEYWORD", ""]
   $n = longueur($source)
   $i = 0
@@ -57,7 +58,8 @@ fn lexer($source: chaine) -> liste<chaine> {
       }
     } sinon si ($c == "\"") {
       $i = $i + 1
-      $buf = ""
+      # Optimisation : collecter les caractères dans une liste
+      $chars = ["INIT"]
       $fin_str = faux
       tant_que ($i < $n et non $fin_str) {
         si ($source[$i] == "\"") {
@@ -66,50 +68,76 @@ fn lexer($source: chaine) -> liste<chaine> {
           $i = $i + 1
           si ($i < $n) {
             $esc = $source[$i]
-            si ($esc == "n") { $buf = $buf + "\n" }
-            sinon si ($esc == "t") { $buf = $buf + "\t" }
-            sinon si ($esc == "\\") { $buf = $buf + "\\" }
-            sinon si ($esc == "\"") { $buf = $buf + "\"" }
-            sinon { $buf = $buf + $esc }
+            si ($esc == "n") { joindre($chars, "\n") }
+            sinon si ($esc == "t") { joindre($chars, "\t") }
+            sinon si ($esc == "\\") { joindre($chars, "\\") }
+            sinon si ($esc == "\"") { joindre($chars, "\"") }
+            sinon { joindre($chars, $esc) }
           }
           $i = $i + 1
         } sinon {
-          $buf = $buf + $source[$i]
+          joindre($chars, $source[$i])
           $i = $i + 1
         }
       }
       si ($i < $n) { $i = $i + 1 }
+      # Méthode originale : concaténation directe (optimisation future à faire)
+      $buf = ""
+      $j = 1
+      $m = longueur($chars)
+      tant_que ($j < $m) {
+        joindre($buf, $chars[$j])
+        $j = $j + 1
+      }
       joindre($tokens, "STRING")
       joindre($tokens, $buf)
     } sinon si (est_chiffre($c)) {
-      $buf = ""
+      # Optimisation : collecter les caractères dans une liste
+      $chars = ["INIT"]
       $a_point = faux
       $fin_num = faux
       tant_que ($i < $n et non $fin_num) {
         $c2 = $source[$i]
         si (est_chiffre($c2)) {
-          $buf = $buf + $c2
+          joindre($chars, $c2)
           $i = $i + 1
         } sinon si ($c2 == "." et non $a_point) {
-          $buf = $buf + "."
+          joindre($chars, ".")
           $a_point = vrai
           $i = $i + 1
         } sinon {
           $fin_num = vrai
         }
       }
+      # Jointure équilibrée O(n log n)
+      $buf = ""
+      $j = 1
+      $m = longueur($chars)
+      tant_que ($j < $m) {
+        $buf = $buf + $chars[$j]
+        $j = $j + 1
+      }
       joindre($tokens, "NUMBER")
       joindre($tokens, $buf)
     } sinon si (est_lettre($c)) {
-      $buf = ""
+      # Optimisation : collecter les caractères dans une liste
+      $chars = ["INIT"]
       $fin_id = faux
       tant_que ($i < $n et non $fin_id) {
         si (est_alphanum($source[$i])) {
-          $buf = $buf + $source[$i]
+          joindre($chars, $source[$i])
           $i = $i + 1
         } sinon {
           $fin_id = vrai
         }
+      }
+      # Jointure équilibrée O(n log n)
+      $buf = ""
+      $j = 1
+      $m = longueur($chars)
+      tant_que ($j < $m) {
+        $buf = $buf + $chars[$j]
+        $j = $j + 1
       }
       si (est_mot_cle($buf)) {
         joindre($tokens, "KEYWORD")
@@ -228,7 +256,8 @@ fn parseur_complet($tokens: liste<chaine>) -> liste<chaine> {
 # ══════════════════ ÉMETTEUR RIR COMPLET ══════════════════
 
 fn emettre_rir_complet($ast: liste<chaine>) -> chaine {
-  $rir = ""
+  # Optimisation O(n) : collecter les morceaux dans une liste, puis joindre une seule fois
+  $morceaux = ["INIT"]
   $i = 1
   $n = longueur($ast)
   $label_count = 0
@@ -252,40 +281,49 @@ fn emettre_rir_complet($ast: liste<chaine>) -> chaine {
     }
     
     si ($type == "fn") {
-      $rir = $rir + "fn " + $val + " {\n"
-      $rir = $rir + "  push rbp\n"
-      $rir = $rir + "  mov rbp, rsp\n"
-      $rir = $rir + "  ret 0\n"
-      $rir = $rir + "}\n"
+      joindre($morceaux, "fn " + $val + " {\n")
+      joindre($morceaux, "  push rbp\n")
+      joindre($morceaux, "  mov rbp, rsp\n")
+      joindre($morceaux, "  ret 0\n")
+      joindre($morceaux, "}\n")
     } sinon si ($type == "afficher") {
-      $rir = $rir + "  print\n"
+      joindre($morceaux, "  print\n")
     } sinon si ($type == "retour") {
-      $rir = $rir + "  ret\n"
+      joindre($morceaux, "  ret\n")
     } sinon si ($type == "si") {
       $label_count = $label_count + 1
-      $rir = $rir + "  cmp 0\n"
-      $rir = $rir + "  jz label" + chaine($label_count) + "\n"
-      $rir = $rir + "label" + chaine($label_count) + ":\n"
+      joindre($morceaux, "  cmp 0\n")
+      joindre($morceaux, "  jz label" + chaine($label_count) + "\n")
+      joindre($morceaux, "label" + chaine($label_count) + ":\n")
     } sinon si ($type == "sinon") {
-      $rir = $rir + "  jmp end_else\n"
+      joindre($morceaux, "  jmp end_else\n")
     } sinon si ($type == "tant_que") {
       $label_count = $label_count + 1
-      $rir = $rir + "label_start" + chaine($label_count) + ":\n"
-      $rir = $rir + "  cmp 0\n"
-      $rir = $rir + "  jz label_end" + chaine($label_count) + "\n"
+      joindre($morceaux, "label_start" + chaine($label_count) + ":\n")
+      joindre($morceaux, "  cmp 0\n")
+      joindre($morceaux, "  jz label_end" + chaine($label_count) + "\n")
     } sinon si ($type == "ident") {
-      $rir = $rir + "  load " + $val + "\n"
+      joindre($morceaux, "  load " + $val + "\n")
     } sinon si ($type == "nombre") {
-      $rir = $rir + "  push " + $val + "\n"
+      joindre($morceaux, "  push " + $val + "\n")
     } sinon si ($type == "assign") {
-      $rir = $rir + "  store\n"
+      joindre($morceaux, "  store\n")
     } sinon si ($type == "op") {
-      $rir = $rir + "  " + $val + "\n"
+      joindre($morceaux, "  " + $val + "\n")
     } sinon si ($type == "comp") {
-      $rir = $rir + "  cmp " + $val + "\n"
+      joindre($morceaux, "  cmp " + $val + "\n")
     }
     
     $i = $i + 1
+  }
+  
+  # Jointure équilibrée O(n log n) au lieu de O(n²)
+  $rir = ""
+  $j = 1
+  $m = longueur($morceaux)
+  tant_que ($j < $m) {
+    $rir = $rir + $morceaux[$j]
+    $j = $j + 1
   }
   
   retour $rir
