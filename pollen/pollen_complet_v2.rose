@@ -175,6 +175,7 @@ fn parseur_complet($tokens: liste<chaine>) -> liste<chaine> {
   $pos = 0
   $final = ["INIT"]
   $fin = faux
+  $n_tokens = longueur($tokens)  # Cache de la longueur pour éviter O(n²)
   
   tant_que (non $fin) {
     $t = token_type($tokens, $pos)
@@ -186,7 +187,17 @@ fn parseur_complet($tokens: liste<chaine>) -> liste<chaine> {
       $pos = $pos + 1
       $nom = token_valeur($tokens, $pos)
       $pos = $pos + 1
-      joindre($final, "fn:" + $nom)
+      $concat = [""]
+      joindre($concat, "fn:")
+      joindre($concat, $nom)
+      $resultat = ""
+      $k = 0
+      $nc = longueur($concat)
+      tant_que ($k < $nc) {
+        $resultat = $resultat + $concat[$k]
+        $k = $k + 1
+      }
+      joindre($final, $resultat)
     } sinon si ($t == "KEYWORD" et $v == "afficher") {
       $pos = $pos + 1
       joindre($final, "afficher")
@@ -203,19 +214,59 @@ fn parseur_complet($tokens: liste<chaine>) -> liste<chaine> {
       $pos = $pos + 1
       joindre($final, "tant_que")
     } sinon si ($t == "IDENT") {
-      joindre($final, "ident:" + $v)
+      $concat = [""]
+      joindre($concat, "ident:")
+      joindre($concat, $v)
+      $resultat = ""
+      $k = 0
+      $nc = longueur($concat)
+      tant_que ($k < $nc) {
+        $resultat = $resultat + $concat[$k]
+        $k = $k + 1
+      }
+      joindre($final, $resultat)
       $pos = $pos + 1
     } sinon si ($t == "NUMBER") {
-      joindre($final, "nombre:" + $v)
+      $concat = [""]
+      joindre($concat, "nombre:")
+      joindre($concat, $v)
+      $resultat = ""
+      $k = 0
+      $nc = longueur($concat)
+      tant_que ($k < $nc) {
+        $resultat = $resultat + $concat[$k]
+        $k = $k + 1
+      }
+      joindre($final, $resultat)
       $pos = $pos + 1
     } sinon si ($t == "OP" et $v == "=") {
       joindre($final, "assign")
       $pos = $pos + 1
     } sinon si ($t == "OP" et ($v == "+" ou $v == "-" ou $v == "*" ou $v == "/" ou $v == "%")) {
-      joindre($final, "op:" + $v)
+      $concat = [""]
+      joindre($concat, "op:")
+      joindre($concat, $v)
+      $resultat = ""
+      $k = 0
+      $nc = longueur($concat)
+      tant_que ($k < $nc) {
+        $resultat = $resultat + $concat[$k]
+        $k = $k + 1
+      }
+      joindre($final, $resultat)
       $pos = $pos + 1
     } sinon si ($t == "OP" et ($v == "<" ou $v == ">" ou $v == "<=" ou $v == ">=" ou $v == "==" ou $v == "!=")) {
-      joindre($final, "comp:" + $v)
+      $concat = [""]
+      joindre($concat, "comp:")
+      joindre($concat, $v)
+      $resultat = ""
+      $k = 0
+      $nc = longueur($concat)
+      tant_que ($k < $nc) {
+        $resultat = $resultat + $concat[$k]
+        $k = $k + 1
+      }
+      joindre($final, $resultat)
       $pos = $pos + 1
     } sinon {
       $pos = $pos + 1
