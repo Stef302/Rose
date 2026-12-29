@@ -1,0 +1,72 @@
+# Pollen 2.0 — Parseur minimal, complexité linéaire O(n)
+# Version simplifiée — AST stocké comme liste de chaînes
+
+fn token_type($tokens: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos * 2 >= longueur($tokens)) { retour "EOF" }
+  retour $tokens[$pos * 2]
+}
+
+fn token_valeur($tokens: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos * 2 + 1 >= longueur($tokens)) { retour "" }
+  retour $tokens[$pos * 2 + 1]
+}
+
+fn parseur($tokens: liste<chaine>) -> liste<chaine> {
+  $pos = 0
+  $instrs = ["INIT"]
+  $fin = faux
+  
+  tant_que (non $fin) {
+    $t = token_type($tokens, $pos)
+    $v = token_valeur($tokens, $pos)
+    
+    si ($t == "EOF") {
+      $fin = vrai
+    } sinon si ($t == "KEYWORD" et $v == "fn") {
+      $pos = $pos + 1
+      $nom = token_valeur($tokens, $pos)
+      $pos = $pos + 1
+      
+      # stocker "fn:nom"
+      joindre($instrs, "fn:" + $nom)
+    } sinon si ($t == "KEYWORD" et $v == "afficher") {
+      $pos = $pos + 1
+      joindre($instrs, "afficher")
+    } sinon si ($t == "KEYWORD" et $v == "retour") {
+      $pos = $pos + 1
+      joindre($instrs, "retour")
+    } sinon si ($t == "IDENT") {
+      joindre($instrs, "ident:" + $v)
+      $pos = $pos + 1
+    } sinon {
+      $pos = $pos + 1
+    }
+  }
+  
+  retour $instrs
+}
+
+fn test_parseur() {
+  afficher("Test du parseur Pollen 2.0")
+  
+  $source = "fn carre(x) { retour x * x }"
+  afficher("Source: " + $source)
+  
+  # lexer d'abord
+  $tokens = lexer($source)
+  afficher("Tokens générés: " + chaine(longueur($tokens) / 2))
+  
+  # parser
+  $ast = parseur($tokens)
+  afficher("Instructions AST: " + chaine(longueur($ast)))
+  
+  $i = 0
+  $n = longueur($ast)
+  tant_que ($i < $n) {
+    $noeud = $ast[$i]
+    afficher("  Nœud " + chaine($i + 1) + ": " + $noeud)
+    $i = $i + 1
+  }
+}
+
+test_parseur()

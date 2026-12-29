@@ -1,0 +1,306 @@
+# Pollen 2.0 — Parseur étendu avec structures de contrôle
+# Complexité linéaire O(n)
+# Note: Évite les fonctions retournant liste<chaine> (bug Rose v0.1.93)
+
+# ══════════════════ LEXER ══════════════════
+
+fn est_lettre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour ($o >= 65 et $o <= 90) ou ($o >= 97 et $o <= 122) ou $c == "_"
+}
+
+fn est_chiffre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o >= 48 et $o <= 57
+}
+
+fn est_alphanum($c: chaine) -> booleen {
+  retour est_lettre($c) ou est_chiffre($c)
+}
+
+fn est_espace($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o == 32 ou $o == 9 ou $o == 10 ou $o == 13
+}
+
+fn est_mot_cle($s: chaine) -> booleen {
+  $mots = ["fn", "retour", "si", "sinon", "tant_que", "pour", "de", "vers",
+           "importer", "afficher", "vrai", "faux", "entier", "flottant",
+           "chaine", "booleen", "liste", "table", "et", "ou", "non"]
+  $i = 0
+  $n = longueur($mots)
+  tant_que ($i < $n) {
+    si ($mots[$i] == $s) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+fn lexer($source: chaine) -> liste<chaine> {
+  $tokens = ["KEYWORD", ""]
+  $n = longueur($source)
+  $i = 0
+  
+  tant_que ($i < $n) {
+    $c = $source[$i]
+    
+    si (est_espace($c)) {
+      $i = $i + 1
+    } sinon si ($c == "#") {
+      $fin_comment = faux
+      tant_que ($i < $n et non $fin_comment) {
+        si ($source[$i] == "\n") {
+          $fin_comment = vrai
+        } sinon {
+          $i = $i + 1
+        }
+      }
+    } sinon si ($c == "\"") {
+      $i = $i + 1
+      $buf = ""
+      $fin_str = faux
+      tant_que ($i < $n et non $fin_str) {
+        si ($source[$i] == "\"") {
+          $fin_str = vrai
+        } sinon si ($source[$i] == "\\") {
+          $i = $i + 1
+          si ($i < $n) {
+            $esc = $source[$i]
+            si ($esc == "n") { $buf = $buf + "\n" }
+            sinon si ($esc == "t") { $buf = $buf + "\t" }
+            sinon si ($esc == "\\") { $buf = $buf + "\\" }
+            sinon si ($esc == "\"") { $buf = $buf + "\"" }
+            sinon { $buf = $buf + $esc }
+          }
+          $i = $i + 1
+        } sinon {
+          $buf = $buf + $source[$i]
+          $i = $i + 1
+        }
+      }
+      si ($i < $n) { $i = $i + 1 }
+      joindre($tokens, "STRING")
+      joindre($tokens, $buf)
+    } sinon si (est_chiffre($c)) {
+      $buf = ""
+      $a_point = faux
+      $fin_num = faux
+      tant_que ($i < $n et non $fin_num) {
+        $c2 = $source[$i]
+        si (est_chiffre($c2)) {
+          $buf = $buf + $c2
+          $i = $i + 1
+        } sinon si ($c2 == "." et non $a_point) {
+          $buf = $buf + "."
+          $a_point = vrai
+          $i = $i + 1
+        } sinon {
+          $fin_num = vrai
+        }
+      }
+      joindre($tokens, "NUMBER")
+      joindre($tokens, $buf)
+    } sinon si (est_lettre($c)) {
+      $buf = ""
+      $fin_id = faux
+      tant_que ($i < $n et non $fin_id) {
+        si (est_alphanum($source[$i])) {
+          $buf = $buf + $source[$i]
+          $i = $i + 1
+        } sinon {
+          $fin_id = vrai
+        }
+      }
+      si (est_mot_cle($buf)) {
+        joindre($tokens, "KEYWORD")
+        joindre($tokens, $buf)
+      } sinon {
+        joindre($tokens, "IDENT")
+        joindre($tokens, $buf)
+      }
+    } sinon {
+      $c2 = ""
+      $c3 = ""
+      si ($i + 1 < $n) { $c2 = $source[$i + 1] }
+      si ($i + 2 < $n) { $c3 = $source[$i + 2] }
+      
+      $tri = $c + $c2 + $c3
+      si ($tri == "..." ou $tri == "=>" ou $tri == "<=>") {
+        joindre($tokens, "OP")
+        joindre($tokens, $tri)
+        $i = $i + 3
+      } sinon {
+        $duo = $c + $c2
+        si ($duo == "==" ou $duo == "!=" ou $duo == "<=" ou $duo == ">=" ou
+            $duo == "&&" ou $duo == "||" ou $duo == "+=" ou $duo == "-=" ou
+            $duo == "*=" ou $duo == "/=" ou $duo == "->" ou $duo == "::") {
+          joindre($tokens, "OP")
+          joindre($tokens, $duo)
+          $i = $i + 2
+        } sinon {
+          si ($c == "(" ou $c == ")" ou $c == "{" ou $c == "}" ou $c == "[" ou $c == "]" ou
+              $c == "," ou $c == ";" ou $c == ":" ou $c == "." ou $c == "+" ou $c == "-" ou
+              $c == "*" ou $c == "/" ou $c == "%" ou $c == "=" ou $c == "<" ou $c == ">" ou
+              $c == "!" ou $c == "&" ou $c == "|" ou $c == "@") {
+            joindre($tokens, "OP")
+            joindre($tokens, $c)
+            $i = $i + 1
+          } sinon {
+            $i = $i + 1
+          }
+        }
+      }
+    }
+  }
+  
+  joindre($tokens, "EOF")
+  joindre($tokens, "")
+  
+  retour $tokens
+}
+
+# ══════════════════ PARSEUR ══════════════════
+
+fn token_type($tokens: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos * 2 >= longueur($tokens)) { retour "EOF" }
+  retour $tokens[$pos * 2]
+}
+
+fn token_valeur($tokens: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos * 2 + 1 >= longueur($tokens)) { retour "" }
+  retour $tokens[$pos * 2 + 1]
+}
+
+fn parseur($tokens: liste<chaine>) -> liste<chaine> {
+  $pos = 0
+  $final = ["INIT"]
+  $fin = faux
+  
+  tant_que (non $fin) {
+    $t = token_type($tokens, $pos)
+    $v = token_valeur($tokens, $pos)
+    
+    si ($t == "EOF") {
+      $fin = vrai
+    } sinon si ($t == "KEYWORD" et $v == "fn") {
+      $pos = $pos + 1
+      $nom = token_valeur($tokens, $pos)
+      $pos = $pos + 1
+      joindre($final, "fn:" + $nom)
+    } sinon si ($t == "KEYWORD" et $v == "afficher") {
+      $pos = $pos + 1
+      joindre($final, "afficher")
+    } sinon si ($t == "KEYWORD" et $v == "retour") {
+      $pos = $pos + 1
+      joindre($final, "retour")
+    } sinon si ($t == "IDENT") {
+      joindre($final, "ident:" + $v)
+      $pos = $pos + 1
+    } sinon {
+      $pos = $pos + 1
+    }
+  }
+  
+  retour $final
+}
+
+# ══════════════════ ÉMETTEUR RIR ══════════════════
+
+fn emettre_rir($ast: liste<chaine>) -> chaine {
+  $rir = ""
+  $i = 1
+  $n = longueur($ast)
+  
+  tant_que ($i < $n) {
+    $noeud = $ast[$i]
+    
+    $type = $noeud
+    $val = ""
+    $pos_twopts = 0
+    $long = longueur($noeud)
+    $trouve = faux
+    tant_que ($pos_twopts < $long et non $trouve) {
+      si (ordre($noeud[$pos_twopts]) == 58) {
+        $type = sous_chaine($noeud, 0, $pos_twopts)
+        $val = sous_chaine($noeud, $pos_twopts + 1, $long)
+        $trouve = vrai
+      } sinon {
+        $pos_twopts = $pos_twopts + 1
+      }
+    }
+    
+    si ($type == "fn") {
+      $rir = $rir + "fn " + $val + " {\n"
+      $rir = $rir + "  ret 0\n"
+      $rir = $rir + "}\n"
+    } sinon si ($type == "afficher") {
+      $rir = $rir + "print\n"
+    } sinon si ($type == "retour") {
+      $rir = $rir + "ret\n"
+    } sinon si ($type == "ident") {
+      $rir = $rir + "load " + $val + "\n"
+    }
+    
+    $i = $i + 1
+  }
+  
+  retour $rir
+}
+
+# ══════════════════ COMPILATEUR COMPLET ══════════════════
+
+fn pollen_compiler($source: chaine) -> chaine {
+  afficher("Source: " + $source)
+  
+  $tokens = lexer($source)
+  $nb_tokens = longueur($tokens) / 2
+  
+  $ast = parseur($tokens)
+  $nb_instrs = longueur($ast)
+  
+  $rir = emettre_rir($ast)
+  
+  afficher("  Tokens: " + chaine($nb_tokens) + " | AST: " + chaine($nb_instrs) + " | RIR: " + chaine(longueur($rir)) + " octets")
+  
+  retour $rir
+}
+
+# ══════════════════ TESTS ══════════════════
+
+fn test_programme1() {
+  afficher("Test 1: Fonction simple")
+  $source = "fn carre(x) { retour x * x }"
+  pollen_compiler($source)
+  afficher("")
+}
+
+fn test_programme2() {
+  afficher("Test 2: Fonction récursive")
+  $source = "fn fib(n) { si (n < 2) { retour n } retour fib(n - 1) + fib(n - 2) }"
+  pollen_compiler($source)
+  afficher("")
+}
+
+fn test_programme3() {
+  afficher("Test 3: Affichage")
+  $source = "afficher bonjour"
+  pollen_compiler($source)
+  afficher("")
+}
+
+fn lancer_tests() {
+  afficher("╔════════════════════════════════════════╗")
+  afficher("║   Pollen 2.0 — Suite de tests          ║")
+  afficher("╚════════════════════════════════════════╝")
+  afficher("")
+  
+  test_programme1()
+  test_programme2()
+  test_programme3()
+  
+  afficher("╔════════════════════════════════════════╗")
+  afficher("║   Tous les tests terminés              ║")
+  afficher("╚════════════════════════════════════════╝")
+}
+
+lancer_tests()

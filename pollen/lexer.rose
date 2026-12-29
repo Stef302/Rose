@@ -1,0 +1,199 @@
+# Pollen 2.0 — Lexer en une passe, complexité linéaire O(n)
+# Analyse le source Rose et produit une liste de tokens
+
+# ══════════════════ utilitaires de base ══════════════════
+
+fn est_lettre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour ($o >= 65 et $o <= 90) ou ($o >= 97 et $o <= 122) ou $c == "_"
+}
+
+fn est_chiffre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o >= 48 et $o <= 57
+}
+
+fn est_alphanum($c: chaine) -> booleen {
+  retour est_lettre($c) ou est_chiffre($c)
+}
+
+fn est_espace($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o == 32 ou $o == 9 ou $o == 10 ou $o == 13
+}
+
+# ══════════════════ table des mots-clés ══════════════════
+
+fn est_mot_cle($s: chaine) -> booleen {
+  $mots = ["fn", "retour", "si", "sinon", "tant_que", "pour", "de", "vers",
+           "importer", "afficher", "sauter_ligne", "vrai", "faux", "entier",
+           "flottant", "chaine", "booleen", "liste", "table", "et", "ou", "non",
+           "est", "n_est_pas", "plus_grand", "plus_petit", "plus_ou_egal",
+           "moins_ou_egal", "egal", "different"]
+  $i = 0
+  $n = longueur($mots)
+  tant_que ($i < $n) {
+    si ($mots[$i] == $s) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+# ══════════════════ lexer principal ══════════════════
+
+fn lexer($source: chaine) -> liste<chaine> {
+  $tokens = ["INIT"]
+  $n = longueur($source)
+  $i = 0
+  
+  tant_que ($i < $n) {
+    $c = $source[$i]
+    
+    # chaîne de conditions imbriquées — pas de continue/break
+    si (est_espace($c)) {
+      $i = $i + 1
+    } sinon si ($c == "#") {
+      # commentaires — sauter jusqu'à fin de ligne
+      $fin_comment = faux
+      tant_que ($i < $n et non $fin_comment) {
+        si ($source[$i] == "\n") {
+          $fin_comment = vrai
+        } sinon {
+          $i = $i + 1
+        }
+      }
+    } sinon si ($c == "\"") {
+      # chaînes de caractères
+      $i = $i + 1
+      $buf = ""
+      $fin_str = faux
+      tant_que ($i < $n et non $fin_str) {
+        si ($source[$i] == "\"") {
+          $fin_str = vrai
+        } sinon si ($source[$i] == "\\") {
+          $i = $i + 1
+          si ($i < $n) {
+            $esc = $source[$i]
+            si ($esc == "n") { $buf = $buf + "\n" }
+            sinon si ($esc == "t") { $buf = $buf + "\t" }
+            sinon si ($esc == "\\") { $buf = $buf + "\\" }
+            sinon si ($esc == "\"") { $buf = $buf + "\"" }
+            sinon { $buf = $buf + $esc }
+          }
+          $i = $i + 1
+        } sinon {
+          $buf = $buf + $source[$i]
+          $i = $i + 1
+        }
+      }
+      si ($i < $n) { $i = $i + 1 }  # sauter le guillemet fermant
+      joindre($tokens, "STRING")
+      joindre($tokens, $buf)
+    } sinon si (est_chiffre($c)) {
+      # nombres
+      $buf = ""
+      $a_point = faux
+      $fin_num = faux
+      tant_que ($i < $n et non $fin_num) {
+        $c2 = $source[$i]
+        si (est_chiffre($c2)) {
+          $buf = $buf + $c2
+          $i = $i + 1
+        } sinon si ($c2 == "." et non $a_point) {
+          $buf = $buf + "."
+          $a_point = vrai
+          $i = $i + 1
+        } sinon {
+          $fin_num = vrai
+        }
+      }
+      joindre($tokens, "NUMBER")
+      joindre($tokens, $buf)
+    } sinon si (est_lettre($c)) {
+      # identificateurs et mots-clés
+      $buf = ""
+      $fin_id = faux
+      tant_que ($i < $n et non $fin_id) {
+        si (est_alphanum($source[$i])) {
+          $buf = $buf + $source[$i]
+          $i = $i + 1
+        } sinon {
+          $fin_id = vrai
+        }
+      }
+      si (est_mot_cle($buf)) {
+        joindre($tokens, "KEYWORD")
+        joindre($tokens, $buf)
+      } sinon {
+        joindre($tokens, "IDENT")
+        joindre($tokens, $buf)
+      }
+    } sinon {
+      # opérateurs et ponctuation
+      $c2 = ""
+      $c3 = ""
+      si ($i + 1 < $n) { $c2 = $source[$i + 1] }
+      si ($i + 2 < $n) { $c3 = $source[$i + 2] }
+      
+      # opérateurs 3 caractères
+      $tri = $c + $c2 + $c3
+      si ($tri == "..." ou $tri == "==>" ou $tri == "<=>") {
+        joindre($tokens, "OP")
+        joindre($tokens, $tri)
+        $i = $i + 3
+      } sinon {
+        # opérateurs 2 caractères
+        $duo = $c + $c2
+        si ($duo == "==" ou $duo == "!=" ou $duo == "<=" ou $duo == ">=" ou
+            $duo == "&&" ou $duo == "||" ou $duo == "+=" ou $duo == "-=" ou
+            $duo == "*=" ou $duo == "/=" ou $duo == "->" ou $duo == "::") {
+          joindre($tokens, "OP")
+          joindre($tokens, $duo)
+          $i = $i + 2
+        } sinon {
+          # caractères simples
+          si ($c == "(" ou $c == ")" ou $c == "{" ou $c == "}" ou $c == "[" ou $c == "]" ou
+              $c == "," ou $c == ";" ou $c == ":" ou $c == "." ou $c == "+" ou $c == "-" ou
+              $c == "*" ou $c == "/" ou $c == "%" ou $c == "=" ou $c == "<" ou $c == ">" ou
+              $c == "!" ou $c == "&" ou $c == "|" ou $c == "@") {
+            joindre($tokens, "OP")
+            joindre($tokens, $c)
+            $i = $i + 1
+          } sinon {
+            # caractère inconnu — ignorer
+            $i = $i + 1
+          }
+        }
+      }
+    }
+  }
+  
+  # marqueur de fin
+  joindre($tokens, "EOF")
+  joindre($tokens, "")
+  
+  retour $tokens
+}
+
+# ══════════════════ test ══════════════════
+
+fn test_lexer() {
+  afficher("Test du lexer Pollen 2.0")
+  
+  $source = "fn carre(x) { retour x * x }"
+  $tokens = lexer($source)
+  
+  afficher("Source: " + $source)
+  afficher("Tokens générés:")
+  
+  $i = 0
+  $n = longueur($tokens)
+  tant_que ($i + 1 < $n) {
+    $type = $tokens[$i]
+    $val = $tokens[$i + 1]
+    afficher("  " + $type + ": " + $val)
+    $i = $i + 2
+  }
+}
+
+test_lexer()

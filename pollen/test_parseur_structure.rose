@@ -1,0 +1,525 @@
+# Pollen 2.0 — Parseur structuré avec AST imbriqué
+# Complexité linéaire O(n)
+# AST: chaque nœud = [type, ...enfants]
+
+# ══════════════════ LEXER ══════════════════
+
+fn est_lettre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour ($o >= 65 et $o <= 90) ou ($o >= 97 et $o <= 122) ou $c == "_"
+}
+
+fn est_chiffre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o >= 48 et $o <= 57
+}
+
+fn est_alphanum($c: chaine) -> booleen {
+  retour est_lettre($c) ou est_chiffre($c)
+}
+
+fn est_espace($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o == 32 ou $o == 9 ou $o == 10 ou $o == 13
+}
+
+fn est_mot_cle($s: chaine) -> booleen {
+  $mots = ["fn", "retour", "si", "sinon", "tant_que", "pour", "de", "vers",
+           "importer", "afficher", "vrai", "faux", "entier", "flottant",
+           "chaine", "booleen", "liste", "table", "et", "ou", "non"]
+  $i = 0
+  $n = longueur($mots)
+  tant_que ($i < $n) {
+    si ($mots[$i] == $s) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+fn lexer($source: chaine) -> liste<chaine> {
+  $tokens = ["KEYWORD", ""]
+  $n = longueur($source)
+  $i = 0
+  
+  tant_que ($i < $n) {
+    $c = $source[$i]
+    
+    si (est_espace($c)) {
+      $i = $i + 1
+    } sinon si ($c == "#") {
+      $fin_comment = faux
+      tant_que ($i < $n et non $fin_comment) {
+        si ($source[$i] == "\n") {
+          $fin_comment = vrai
+        } sinon {
+          $i = $i + 1
+        }
+      }
+    } sinon si ($c == "\"") {
+      $i = $i + 1
+      $buf = ""
+      $fin_str = faux
+      tant_que ($i < $n et non $fin_str) {
+        si ($source[$i] == "\"") {
+          $fin_str = vrai
+        } sinon si ($source[$i] == "\\") {
+          $i = $i + 1
+          si ($i < $n) {
+            $esc = $source[$i]
+            si ($esc == "n") { $buf = $buf + "\n" }
+            sinon si ($esc == "t") { $buf = $buf + "\t" }
+            sinon si ($esc == "\\") { $buf = $buf + "\\" }
+            sinon si ($esc == "\"") { $buf = $buf + "\"" }
+            sinon { $buf = $buf + $esc }
+          }
+          $i = $i + 1
+        } sinon {
+          $buf = $buf + $source[$i]
+          $i = $i + 1
+        }
+      }
+      si ($i < $n) { $i = $i + 1 }
+      joindre($tokens, "STRING")
+      joindre($tokens, $buf)
+    } sinon si (est_chiffre($c)) {
+      $buf = ""
+      $a_point = faux
+      $fin_num = faux
+      tant_que ($i < $n et non $fin_num) {
+        $c2 = $source[$i]
+        si (est_chiffre($c2)) {
+          $buf = $buf + $c2
+          $i = $i + 1
+        } sinon si ($c2 == "." et non $a_point) {
+          $buf = $buf + "."
+          $a_point = vrai
+          $i = $i + 1
+        } sinon {
+          $fin_num = vrai
+        }
+      }
+      joindre($tokens, "NUMBER")
+      joindre($tokens, $buf)
+    } sinon si (est_lettre($c)) {
+      $buf = ""
+      $fin_id = faux
+      tant_que ($i < $n et non $fin_id) {
+        si (est_alphanum($source[$i])) {
+          $buf = $buf + $source[$i]
+          $i = $i + 1
+        } sinon {
+          $fin_id = vrai
+        }
+      }
+      si (est_mot_cle($buf)) {
+        joindre($tokens, "KEYWORD")
+        joindre($tokens, $buf)
+      } sinon {
+        joindre($tokens, "IDENT")
+        joindre($tokens, $buf)
+      }
+    } sinon {
+      $c2 = ""
+      $c3 = ""
+      si ($i + 1 < $n) { $c2 = $source[$i + 1] }
+      si ($i + 2 < $n) { $c3 = $source[$i + 2] }
+      
+      $tri = $c + $c2 + $c3
+      si ($tri == "..." ou $tri == "==>" ou $tri == "<=>") {
+        joindre($tokens, "OP")
+        joindre($tokens, $tri)
+        $i = $i + 3
+      } sinon {
+        $duo = $c + $c2
+        si ($duo == "==" ou $duo == "!=" ou $duo == "<=" ou $duo == ">=" ou
+            $duo == "&&" ou $duo == "||" ou $duo == "+=" ou $duo == "-=" ou
+            $duo == "*=" ou $duo == "/=" ou $duo == "->" ou $duo == "::") {
+          joindre($tokens, "OP")
+          joindre($tokens, $duo)
+          $i = $i + 2
+        } sinon {
+          si ($c == "(" ou $c == ")" ou $c == "{" ou $c == "}" ou $c == "[" ou $c == "]" ou
+              $c == "," ou $c == ";" ou $c == ":" ou $c == "." ou $c == "+" ou $c == "-" ou
+              $c == "*" ou $c == "/" ou $c == "%" ou $c == "=" ou $c == "<" ou $c == ">" ou
+              $c == "!" ou $c == "&" ou $c == "|" ou $c == "@") {
+            joindre($tokens, "OP")
+            joindre($tokens, $c)
+            $i = $i + 1
+          } sinon {
+            $i = $i + 1
+          }
+        }
+      }
+    }
+  }
+  
+  joindre($tokens, "EOF")
+  joindre($tokens, "")
+  
+  retour $tokens
+}
+
+# ══════════════════ HELPERS TOKENS ══════════════════
+
+fn token_type($tokens: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos * 2 >= longueur($tokens)) { retour "EOF" }
+  retour $tokens[$pos * 2]
+}
+
+fn token_valeur($tokens: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos * 2 + 1 >= longueur($tokens)) { retour "" }
+  retour $tokens[$pos * 2 + 1]
+}
+
+# ══════════════════ PARSEUR STRUCTURÉ ══════════════════
+# AST: chaque nœud est une liste [type, ...enfants]
+# Exemple: ["fn", "carre", ["param", "x"], ["retour", ["ident", "x"], "*", ["ident", "x"]]]
+
+fn parseur_expression($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $p = $pos
+  $t = token_type($tokens, $p)
+  $v = token_valeur($tokens, $p)
+  
+  si ($t == "IDENT") {
+    $noeud = ["ident", $v]
+    $p = $p + 1
+    retour $noeud
+  } sinon si ($t == "NUMBER") {
+    $noeud = ["nombre", $v]
+    $p = $p + 1
+    retour $noeud
+  } sinon si ($t == "STRING") {
+    $noeud = ["chaine", $v]
+    $p = $p + 1
+    retour $noeud
+  } sinon si ($t == "OP" et $v == "(") {
+    $p = $p + 1
+    $expr = parseur_expression($tokens, $p)
+    $p = $expr[1]  # position après l'expression
+    $p = $p + 1  # sauter ")"
+    
+    # construire le nœud groupe
+    $noeud = ["groupe"]
+    $i = 1
+    $n = longueur($expr)
+    tant_que ($i < $n) {
+      joindre($noeud, $expr[$i])
+      $i = $i + 1
+    }
+    retour $noeud
+  }
+  
+  # par défaut, avancer d'un token
+  $p = $p + 1
+  retour ["vide"]
+}
+
+fn parseur_appel($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $p = $pos
+  $t = token_type($tokens, $p)
+  $v = token_valeur($tokens, $p)
+  
+  si ($t == "IDENT") {
+    $nom = $v
+    $p = $p + 1
+    
+    # vérifier si c'est un appel (suivi de "(")
+    si (token_valeur($tokens, $p) == "(") {
+      $p = $p + 1
+      $args = ["args"]
+      
+      # parser les arguments jusqu'à ")"
+      $fin_args = faux
+      tant_que (non $fin_args) {
+        $at = token_type($tokens, $p)
+        $av = token_valeur($tokens, $p)
+        
+        si ($at == "EOF" ou $av == ")") {
+          $fin_args = vrai
+          $p = $p + 1
+        } sinon si ($av == ",") {
+          $p = $p + 1
+        } sinon {
+          $arg = parseur_expression($tokens, $p)
+          $p = $arg[1]
+          joindre($args, $arg)
+        }
+      }
+      
+      # construire le nœud appel
+      $noeud = ["appel", $nom]
+      $i = 1
+      $n = longueur($args)
+      tant_que ($i < $n) {
+        joindre($noeud, $args[$i])
+        $i = $i + 1
+      }
+      retour $noeud
+    } sinon {
+      retour ["ident", $nom]
+    }
+  }
+  
+  $p = $p + 1
+  retour ["vide"]
+}
+
+fn parseur_expression_binaire($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $p = $pos
+  $gauche = parseur_appel($tokens, $p)
+  $p = $gauche[1]
+  
+  # vérifier s'il y a un opérateur binaire
+  $t = token_type($tokens, $p)
+  $v = token_valeur($tokens, $p)
+  
+  si ($t == "OP" et ( $v == "+" ou $v == "-" ou $v == "*" ou $v == "/" ou $v == "%" ou
+                       $v == "==" ou $v == "!=" ou $v == "<" ou $v == ">" ou $v == "<=" ou $v == ">=" )) {
+    $op = $v
+    $p = $p + 1
+    $droite = parseur_expression_binaire($tokens, $p)
+    $p = $droite[1]
+    retour ["binaire", $op, $gauche, $droite]
+  }
+  
+  retour $gauche
+}
+
+fn parseur_instruction($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $p = $pos
+  $t = token_type($tokens, $p)
+  $v = token_valeur($tokens, $p)
+  
+  si ($t == "KEYWORD" et $v == "retour") {
+    $p = $p + 1
+    $expr = parseur_expression_binaire($tokens, $p)
+    $p = $expr[1]
+    retour ["retour", $expr]
+  } sinon si ($t == "KEYWORD" et $v == "afficher") {
+    $p = $p + 1
+    $expr = parseur_expression_binaire($tokens, $p)
+    $p = $expr[1]
+    retour ["afficher", $expr]
+  } sinon si ($t == "KEYWORD" et $v == "si") {
+    $p = $p + 1
+    $cond = parseur_expression_binaire($tokens, $p)
+    $p = $cond[1]
+    $bloc = parseur_bloc($tokens, $p)
+    $p = $bloc[1]
+    
+    # construire le nœud si avec condition et bloc
+    $noeud = ["si", $cond]
+    $i = 2
+    $n = longueur($bloc)
+    tant_que ($i < $n) {
+      joindre($noeud, $bloc[$i])
+      $i = $i + 1
+    }
+    retour $noeud
+  } sinon si ($t == "IDENT") {
+    $expr = parseur_expression_binaire($tokens, $p)
+    $p = $expr[1]
+    retour $expr
+  }
+  
+  $p = $p + 1
+  retour ["vide"]
+}
+
+fn parseur_bloc($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $p = $pos
+  $resultat = ["bloc"]
+  
+  si (token_valeur($tokens, $p) == "{") {
+    $p = $p + 1
+    
+    $fin_bloc = faux
+    tant_que (non $fin_bloc) {
+      $t = token_type($tokens, $p)
+      $v = token_valeur($tokens, $p)
+      
+      si ($t == "EOF") {
+        $fin_bloc = vrai
+      } sinon si ($v == "}") {
+        $fin_bloc = vrai
+        $p = $p + 1
+      } sinon {
+        $instr = parseur_instruction($tokens, $p)
+        $p = $instr[1]
+        joindre($resultat, $instr)
+      }
+    }
+  }
+  
+  # ajouter la position finale
+  joindre($resultat, $p)
+  retour $resultat
+}
+
+fn parseur_corps($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $p = $pos
+  $resultat = ["corps"]
+  
+  si (token_valeur($tokens, $p) == "{") {
+    $p = $p + 1
+    
+    $fin_corps = faux
+    tant_que (non $fin_corps) {
+      $t = token_type($tokens, $p)
+      $v = token_valeur($tokens, $p)
+      
+      si ($t == "EOF") {
+        $fin_corps = vrai
+      } sinon si ($v == "}") {
+        $fin_corps = vrai
+        $p = $p + 1
+      } sinon {
+        $instr = parseur_instruction($tokens, $p)
+        $p = $instr[1]
+        joindre($resultat, $instr)
+      }
+    }
+  }
+  
+  joindre($resultat, $p)
+  retour $resultat
+}
+
+fn parseur_structuré($tokens: liste<chaine>) -> liste<chaine> {
+  $pos = 0
+  $final = ["programme"]
+  $fin = faux
+  
+  tant_que (non $fin) {
+    $t = token_type($tokens, $pos)
+    $v = token_valeur($tokens, $pos)
+    
+    si ($t == "EOF") {
+      $fin = vrai
+    } sinon si ($t == "KEYWORD" et $v == "fn") {
+      $pos = $pos + 1
+      $nom = token_valeur($tokens, $pos)
+      $pos = $pos + 1
+      
+      # parser les paramètres
+      $params = ["params"]
+      si (token_valeur($tokens, $pos) == "(") {
+        $pos = $pos + 1
+        $fin_params = faux
+        tant_que (non $fin_params) {
+          $pt = token_type($tokens, $pos)
+          $pv = token_valeur($tokens, $pos)
+          
+          si ($pt == "EOF" ou $pv == ")") {
+            $fin_params = vrai
+            $pos = $pos + 1
+          } sinon si ($pv == ",") {
+            $pos = $pos + 1
+          } sinon si ($pt == "IDENT") {
+            joindre($params, $pv)
+            $pos = $pos + 1
+          } sinon {
+            $pos = $pos + 1
+          }
+        }
+      }
+      
+      # parser le corps
+      $corps = parseur_corps($tokens, $pos)
+      $pos = $corps[1]
+      
+      # construire le nœud fonction
+      $fonction = ["fn", $nom]
+      $i = 1
+      $n = longueur($params)
+      tant_que ($i < $n) {
+        joindre($fonction, $params[$i])
+        $i = $i + 1
+      }
+      $i = 1
+      $n = longueur($corps)
+      tant_que ($i < $n) {
+        joindre($fonction, $corps[$i])
+        $i = $i + 1
+      }
+      joindre($final, $fonction)
+      
+    } sinon si ($t == "KEYWORD" et $v == "retour") {
+      $pos = $pos + 1
+      $expr = parseur_expression_binaire($tokens, $pos)
+      $pos = $expr[1]
+      joindre($final, ["retour", $expr])
+      
+    } sinon si ($t == "KEYWORD" et $v == "afficher") {
+      $pos = $pos + 1
+      $expr = parseur_expression_binaire($tokens, $pos)
+      $pos = $expr[1]
+      joindre($final, ["afficher", $expr])
+      
+    } sinon si ($t == "IDENT") {
+      $expr = parseur_expression_binaire($tokens, $pos)
+      $pos = $expr[1]
+      joindre($final, $expr)
+      
+    } sinon {
+      $pos = $pos + 1
+    }
+  }
+  
+  retour $final
+}
+
+# ══════════════════ AFFICHAGE AST ══════════════════
+
+fn afficher_ast($noeud: liste<chaine>, $indent: entier) {
+  $prefixe = ""
+  $i = 0
+  tant_que ($i < $indent) {
+    $prefixe = $prefixe + "  "
+    $i = $i + 1
+  }
+  
+  $type = $noeud[0]
+  si (longueur($noeud) > 1) {
+    $val = $noeud[1]
+    afficher($prefixe + $type + ": " + $val)
+  } sinon {
+    afficher($prefixe + $type)
+  }
+  
+  # afficher les enfants (à partir de l'index 2 pour les fonctions, 1 pour les autres)
+  $depart = 1
+  si ($type == "fn") { $depart = 2 }
+  
+  $i = $depart
+  $n = longueur($noeud)
+  tant_que ($i < $n) {
+    $enfant = $noeud[$i]
+    si (longueur($enfant) > 0 et ordre($enfant[0]) != 0) {
+      # c'est probablement une liste (nœud AST)
+      afficher_ast($enfant, $indent + 1)
+    }
+    $i = $i + 1
+  }
+}
+
+# ══════════════════ TEST ══════════════════
+
+fn test_parseur_structure() {
+  afficher("═══ Test parseur structuré ═══")
+  
+  $source = "fn carre(x) { retour x * x }"
+  afficher("Source: " + $source)
+  
+  $tokens = lexer($source)
+  afficher("Tokens: " + chaine(longueur($tokens) / 2))
+  
+  $ast = parseur_structuré($tokens)
+  afficher("AST:")
+  afficher_ast($ast, 0)
+  
+  afficher("")
+  afficher("═══ Test terminé ═══")
+}
+
+test_parseur_structure()

@@ -1,0 +1,76 @@
+# Pollen 2.0 — Émetteur RIR (Rose Intermediate Representation)
+# Complexité linéaire O(n) — conversion AST → RIR
+
+# ══════════════════ émetteur RIR ══════════════════
+
+fn emettre_rir($ast: liste<chaine>) -> chaine {
+  $rir = ""
+  $i = 0
+  $n = longueur($ast)
+  
+  # sauter le marqueur INIT
+  $i = 1
+  
+  tant_que ($i < $n) {
+    $noeud = $ast[$i]
+    
+    # extraire le type du nœud (avant les :)
+    $type = $noeud
+    $val = ""
+    $pos_twopts = 0
+    $long = longueur($noeud)
+    $trouve = faux
+    tant_que ($pos_twopts < $long et non $trouve) {
+      si (ordre($noeud[$pos_twopts]) == 58) {  # ':'
+        $type = sous_chaine($noeud, 0, $pos_twopts)
+        $val = sous_chaine($noeud, $pos_twopts + 1, $long)
+        $trouve = vrai
+      } sinon {
+        $pos_twopts = $pos_twopts + 1
+      }
+    }
+    
+    si ($type == "fn") {
+      $rir = $rir + "fn " + $val + " {\n"
+      $rir = $rir + "  ret 0\n"
+      $rir = $rir + "}\n"
+    } sinon si ($type == "afficher") {
+      $rir = $rir + "print\n"
+    } sinon si ($type == "retour") {
+      $rir = $rir + "ret\n"
+    } sinon si ($type == "ident") {
+      $rir = $rir + "load " + $val + "\n"
+    }
+    
+    $i = $i + 1
+  }
+  
+  retour $rir
+}
+
+# ══════════════════ test ══════════════════
+
+fn test_emetteur() {
+  afficher("═══ Test émetteur RIR Pollen 2.0 ═══")
+  afficher("")
+  
+  # AST de test (simulé)
+  $ast = ["INIT", "fn:carre", "ident:x", "retour", "ident:x", "ident:x"]
+  
+  afficher("AST:")
+  $i = 0
+  $n = longueur($ast)
+  tant_que ($i < $n) {
+    afficher("  " + $ast[$i])
+    $i = $i + 1
+  }
+  
+  afficher("")
+  afficher("RIR généré:")
+  $rir = emettre_rir($ast)
+  afficher($rir)
+  
+  afficher("═══ Test terminé ═══")
+}
+
+test_emetteur()

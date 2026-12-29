@@ -1,0 +1,330 @@
+# Pollen 2.0 — Test parseur étendu (autonome avec lexer)
+# Complexité linéaire O(n)
+
+# ══════════════════ LEXER (copié) ══════════════════
+
+fn est_lettre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour ($o >= 65 et $o <= 90) ou ($o >= 97 et $o <= 122) ou $c == "_"
+}
+
+fn est_chiffre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o >= 48 et $o <= 57
+}
+
+fn est_alphanum($c: chaine) -> booleen {
+  retour est_lettre($c) ou est_chiffre($c)
+}
+
+fn est_espace($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o == 32 ou $o == 9 ou $o == 10 ou $o == 13
+}
+
+fn est_mot_cle($s: chaine) -> booleen {
+  $mots = ["fn", "retour", "si", "sinon", "tant_que", "pour", "de", "vers",
+           "importer", "afficher", "vrai", "faux", "entier", "flottant",
+           "chaine", "booleen", "liste", "table", "et", "ou", "non"]
+  $i = 0
+  $n = longueur($mots)
+  tant_que ($i < $n) {
+    si ($mots[$i] == $s) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+fn lexer($source: chaine) -> liste<chaine> {
+  $tokens = ["KEYWORD", ""]
+  $n = longueur($source)
+  $i = 0
+  
+  tant_que ($i < $n) {
+    $c = $source[$i]
+    
+    si (est_espace($c)) {
+      $i = $i + 1
+    } sinon si ($c == "#") {
+      $fin_comment = faux
+      tant_que ($i < $n et non $fin_comment) {
+        si ($source[$i] == "\n") {
+          $fin_comment = vrai
+        } sinon {
+          $i = $i + 1
+        }
+      }
+    } sinon si ($c == "\"") {
+      $i = $i + 1
+      $buf = ""
+      $fin_str = faux
+      tant_que ($i < $n et non $fin_str) {
+        si ($source[$i] == "\"") {
+          $fin_str = vrai
+        } sinon si ($source[$i] == "\\") {
+          $i = $i + 1
+          si ($i < $n) {
+            $esc = $source[$i]
+            si ($esc == "n") { $buf = $buf + "\n" }
+            sinon si ($esc == "t") { $buf = $buf + "\t" }
+            sinon si ($esc == "\\") { $buf = $buf + "\\" }
+            sinon si ($esc == "\"") { $buf = $buf + "\"" }
+            sinon { $buf = $buf + $esc }
+          }
+          $i = $i + 1
+        } sinon {
+          $buf = $buf + $source[$i]
+          $i = $i + 1
+        }
+      }
+      si ($i < $n) { $i = $i + 1 }
+      joindre($tokens, "STRING")
+      joindre($tokens, $buf)
+    } sinon si (est_chiffre($c)) {
+      $buf = ""
+      $a_point = faux
+      $fin_num = faux
+      tant_que ($i < $n et non $fin_num) {
+        $c2 = $source[$i]
+        si (est_chiffre($c2)) {
+          $buf = $buf + $c2
+          $i = $i + 1
+        } sinon si ($c2 == "." et non $a_point) {
+          $buf = $buf + "."
+          $a_point = vrai
+          $i = $i + 1
+        } sinon {
+          $fin_num = vrai
+        }
+      }
+      joindre($tokens, "NUMBER")
+      joindre($tokens, $buf)
+    } sinon si (est_lettre($c)) {
+      $buf = ""
+      $fin_id = faux
+      tant_que ($i < $n et non $fin_id) {
+        si (est_alphanum($source[$i])) {
+          $buf = $buf + $source[$i]
+          $i = $i + 1
+        } sinon {
+          $fin_id = vrai
+        }
+      }
+      si (est_mot_cle($buf)) {
+        joindre($tokens, "KEYWORD")
+        joindre($tokens, $buf)
+      } sinon {
+        joindre($tokens, "IDENT")
+        joindre($tokens, $buf)
+      }
+    } sinon {
+      $c2 = ""
+      $c3 = ""
+      si ($i + 1 < $n) { $c2 = $source[$i + 1] }
+      si ($i + 2 < $n) { $c3 = $source[$i + 2] }
+      
+      $tri = $c + $c2 + $c3
+      si ($tri == "..." ou $tri == "==>" ou $tri == "<=>") {
+        joindre($tokens, "OP")
+        joindre($tokens, $tri)
+        $i = $i + 3
+      } sinon {
+        $duo = $c + $c2
+        si ($duo == "==" ou $duo == "!=" ou $duo == "<=" ou $duo == ">=" ou
+            $duo == "&&" ou $duo == "||" ou $duo == "+=" ou $duo == "-=" ou
+            $duo == "*=" ou $duo == "/=" ou $duo == "->" ou $duo == "::") {
+          joindre($tokens, "OP")
+          joindre($tokens, $duo)
+          $i = $i + 2
+        } sinon {
+          si ($c == "(" ou $c == ")" ou $c == "{" ou $c == "}" ou $c == "[" ou $c == "]" ou
+              $c == "," ou $c == ";" ou $c == ":" ou $c == "." ou $c == "+" ou $c == "-" ou
+              $c == "*" ou $c == "/" ou $c == "%" ou $c == "=" ou $c == "<" ou $c == ">" ou
+              $c == "!" ou $c == "&" ou $c == "|" ou $c == "@") {
+            joindre($tokens, "OP")
+            joindre($tokens, $c)
+            $i = $i + 1
+          } sinon {
+            $i = $i + 1
+          }
+        }
+      }
+    }
+  }
+  
+  joindre($tokens, "EOF")
+  joindre($tokens, "")
+  
+  retour $tokens
+}
+
+# ══════════════════ HELPERS TOKENS ══════════════════
+
+fn token_type($tokens: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos * 2 >= longueur($tokens)) { retour "EOF" }
+  retour $tokens[$pos * 2]
+}
+
+fn token_valeur($tokens: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos * 2 + 1 >= longueur($tokens)) { retour "" }
+  retour $tokens[$pos * 2 + 1]
+}
+
+# ══════════════════ PARSEUR ÉTENDU ══════════════════
+
+fn parseur_bloc($tokens: liste<chaine>, $pos: entier) -> entier {
+  $p = $pos
+  
+  si (token_valeur($tokens, $p) == "{") {
+    $p = $p + 1
+    
+    $fin_bloc = faux
+    tant_que (non $fin_bloc) {
+      $t = token_type($tokens, $p)
+      $v = token_valeur($tokens, $p)
+      
+      si ($t == "EOF") {
+        $fin_bloc = vrai
+      } sinon si ($v == "}") {
+        $fin_bloc = vrai
+        $p = $p + 1
+      } sinon {
+        $p = parseur_instruction($tokens, $p)
+      }
+    }
+  }
+  
+  retour $p
+}
+
+fn parseur_instruction($tokens: liste<chaine>, $pos: entier) -> entier {
+  $p = $pos
+  $t = token_type($tokens, $p)
+  $v = token_valeur($tokens, $p)
+  
+  si ($t == "KEYWORD" et $v == "retour") {
+    $p = $p + 1
+    $p = parseur_expression($tokens, $p)
+  } sinon si ($t == "IDENT") {
+    $p = $p + 1
+  } sinon {
+    $p = $p + 1
+  }
+  
+  retour $p
+}
+
+fn parseur_expression($tokens: liste<chaine>, $pos: entier) -> entier {
+  $p = $pos
+  $t = token_type($tokens, $p)
+  
+  si ($t == "IDENT" ou $t == "NUMBER" ou $t == "STRING") {
+    $p = $p + 1
+  }
+  
+  retour $p
+}
+
+fn parseur_corps($tokens: liste<chaine>, $pos: entier) -> entier {
+  $p = $pos
+  
+  si (token_valeur($tokens, $p) == "{") {
+    $p = $p + 1
+    
+    $fin_corps = faux
+    tant_que (non $fin_corps) {
+      $t = token_type($tokens, $p)
+      $v = token_valeur($tokens, $p)
+      
+      si ($t == "EOF") {
+        $fin_corps = vrai
+      } sinon si ($v == "}") {
+        $fin_corps = vrai
+        $p = $p + 1
+      } sinon {
+        $p = parseur_instruction($tokens, $p)
+      }
+    }
+  }
+  
+  retour $p
+}
+
+fn parseur_etendu($tokens: liste<chaine>) -> liste<chaine> {
+  $pos = 0
+  $final = ["INIT"]
+  $fin = faux
+  
+  tant_que (non $fin) {
+    $t = token_type($tokens, $pos)
+    $v = token_valeur($tokens, $pos)
+    
+    si ($t == "EOF") {
+      $fin = vrai
+    } sinon si ($t == "KEYWORD" et $v == "fn") {
+      $pos = $pos + 1
+      $nom = token_valeur($tokens, $pos)
+      $pos = $pos + 1
+      joindre($final, "fn:" + $nom)
+      $pos = parseur_corps($tokens, $pos)
+      
+    } sinon si ($t == "KEYWORD" et $v == "si") {
+      $pos = $pos + 1
+      joindre($final, "si")
+      
+      $ct = token_type($tokens, $pos)
+      $cv = token_valeur($tokens, $pos)
+      si ($ct == "IDENT") {
+        joindre($final, "cond:" + $cv)
+        $pos = $pos + 1
+      }
+      
+      $pos = parseur_bloc($tokens, $pos)
+      
+    } sinon si ($t == "KEYWORD" et $v == "retour") {
+      $pos = $pos + 1
+      joindre($final, "retour")
+      $pos = parseur_expression($tokens, $pos)
+      
+    } sinon si ($t == "KEYWORD" et $v == "afficher") {
+      $pos = $pos + 1
+      joindre($final, "afficher")
+      $pos = parseur_expression($tokens, $pos)
+      
+    } sinon si ($t == "IDENT") {
+      joindre($final, "ident:" + $v)
+      $pos = $pos + 1
+      
+    } sinon {
+      $pos = $pos + 1
+    }
+  }
+  
+  retour $final
+}
+
+# ══════════════════ TEST ══════════════════
+
+fn test_parseur_etendu() {
+  afficher("═══ Test parseur étendu ═══")
+  
+  $source = "fn fib(n) { si (n < 2) { retour n } retour fib(n - 1) + fib(n - 2) }"
+  afficher("Source: " + $source)
+  
+  $tokens = lexer($source)
+  afficher("Tokens: " + chaine(longueur($tokens) / 2))
+  
+  $ast = parseur_etendu($tokens)
+  afficher("Instructions AST: " + chaine(longueur($ast)))
+  
+  $i = 0
+  $n = longueur($ast)
+  tant_que ($i < $n) {
+    afficher("  " + $ast[$i])
+    $i = $i + 1
+  }
+  
+  afficher("═══ Test terminé ═══")
+}
+
+test_parseur_etendu()

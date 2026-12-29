@@ -1,0 +1,9 @@
+# Test Pollen 2.0 — Programme Rose complet
+fn fib(n) {
+  si (n < 2) {
+    retour n
+  }
+  retour fib(n - 1) + fib(n - 2)
+}
+
+afficher fib(10)
