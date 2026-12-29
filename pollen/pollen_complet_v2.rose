@@ -268,11 +268,15 @@ fn parseur_complet($tokens: liste<chaine>) -> liste<chaine> {
 # ══════════════════ ÉMETTEUR RIR COMPLET ══════════════════
 
 fn emettre_rir_complet($ast: liste<chaine>) -> chaine {
-  $rir = ""
+  # Émet un RIR au format structuré attendu par parse_rir
+  # Format: fonction NOM\n  param type\n  retour type\n  n_slots N\n  noms [...]\n  ops\n    0000 op\n...
+  
+  $rir = "rir\n"
   $i = 1
   $n = longueur($ast)
-  $label_count = 0
+  $op_count = 0
   
+  # Compter les fonctions et générer la structure
   tant_que ($i < $n) {
     $noeud = $ast[$i]
     
@@ -292,37 +296,23 @@ fn emettre_rir_complet($ast: liste<chaine>) -> chaine {
     }
     
     si ($type == "fn") {
-      $rir = $rir + "fn " + $val + " {\n"
-      $rir = $rir + "  push rbp\n"
-      $rir = $rir + "  mov rbp, rsp\n"
-      $rir = $rir + "  ret 0\n"
-      $rir = $rir + "}\n"
-    } sinon si ($type == "afficher") {
-      $rir = $rir + "  print\n"
+      $rir = $rir + "fonction " + $val + "\n"
+      $rir = $rir + "  retour entier\n"
+      $rir = $rir + "  n_slots 0\n"
+      $rir = $rir + "  noms\n"
+      $rir = $rir + "  ops\n"
     } sinon si ($type == "retour") {
-      $rir = $rir + "  ret\n"
-    } sinon si ($type == "si") {
-      $label_count = $label_count + 1
-      $rir = $rir + "  cmp 0\n"
-      $rir = $rir + "  jz label" + chaine($label_count) + "\n"
-      $rir = $rir + "label" + chaine($label_count) + ":\n"
-    } sinon si ($type == "sinon") {
-      $rir = $rir + "  jmp end_else\n"
-    } sinon si ($type == "tant_que") {
-      $label_count = $label_count + 1
-      $rir = $rir + "label_start" + chaine($label_count) + ":\n"
-      $rir = $rir + "  cmp 0\n"
-      $rir = $rir + "  jz label_end" + chaine($label_count) + "\n"
-    } sinon si ($type == "ident") {
-      $rir = $rir + "  load " + $val + "\n"
-    } sinon si ($type == "nombre") {
-      $rir = $rir + "  push " + $val + "\n"
+      $op_count = $op_count + 1
+      $rir = $rir + "    " + chaine($op_count) + " retour_abstrait " + $val + "\n"
+    } sinon si ($type == "afficher") {
+      $op_count = $op_count + 1
+      $rir = $rir + "    " + chaine($op_count) + " afficher_abstrait " + $val + "\n"
     } sinon si ($type == "assign") {
-      $rir = $rir + "  store\n"
+      $op_count = $op_count + 1
+      $rir = $rir + "    " + chaine($op_count) + " affect slot 0 = " + $val + "\n"
     } sinon si ($type == "op") {
-      $rir = $rir + "  " + $val + "\n"
-    } sinon si ($type == "comp") {
-      $rir = $rir + "  cmp " + $val + "\n"
+      $op_count = $op_count + 1
+      $rir = $rir + "    " + chaine($op_count) + " expr (app " + $val + ")\n"
     }
     
     $i = $i + 1
