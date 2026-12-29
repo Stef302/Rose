@@ -381,4 +381,32 @@ fn lancer_tests_complets() {
   afficher("╚════════════════════════════════════════════════════════╝")
 }
 
-lancer_tests_complets()
+# ══════════════════ POINT D'ENTRÉE ══════════════════
+
+fn main() {
+  si (nb_arguments() >= 1) {
+    $fichier = argument(0)
+    $source = lire_texte($fichier)
+    si (longueur($source) == 0) {
+      afficher("Erreur : impossible de lire " + $fichier)
+      retour 1
+    }
+    
+    afficher("Compilation de : " + $fichier)
+    afficher("Taille source : " + chaine(longueur($source)) + " octets")
+    afficher("")
+    
+    $rir = pollen_compiler_complet($source)
+    
+    afficher("")
+    afficher("═════════════════ RIR GÉNÉRÉ ═════════════════")
+    afficher($rir)
+    afficher("═══════════════════════════════════════════════")
+    retour 0
+  } sinon {
+    lancer_tests_complets()
+    retour 0
+  }
+}
+
+main()

@@ -251,7 +251,7 @@ fn lsrc_ls_charger($chemin: chaine, $inclu: chaine, $noms: liste<chaine>,
         # côté de l'importateur (les deux branches ci-dessus l'ont posé).
         si (lsrc_ls_cherche(lsrc_ls_norm($cand), $noms) < 0) {
           joindre($err, "Rose : erreur — importer : fichier introuvable '" + $nom + "' (depuis '" + $chemin + "')")
-          retour ""
+          $j = $k + 1
         }
       } sinon {
         # Hors registre : disque. Deux candidats au plus, dans cet ordre.
@@ -268,7 +268,7 @@ fn lsrc_ls_charger($chemin: chaine, $inclu: chaine, $noms: liste<chaine>,
         $cand = $trouve
       }
       $enfant = lsrc_ls_charger($cand, $chemin, $noms, $srcs, $visites, $prof + 1, $err)
-      si (longueur($err) > 1) { retour "" }
+      si (longueur($err) > 1) { $j = $k + 1 }
       $blanc = ""
       $z = $pos
       tant_que ($z <= $fin + 1) { $blanc = $blanc + " "; $z = $z + 1 }
