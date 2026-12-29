@@ -37,7 +37,6 @@ fn est_mot_cle($s: chaine) -> booleen {
 }
 
 fn lexer($source: chaine) -> liste<chaine> {
-  # Optimisation O(n) : utiliser des listes de morceaux au lieu de concaténations
   $tokens = ["KEYWORD", ""]
   $n = longueur($source)
   $i = 0
@@ -58,8 +57,7 @@ fn lexer($source: chaine) -> liste<chaine> {
       }
     } sinon si ($c == "\"") {
       $i = $i + 1
-      # Optimisation : collecter les caractères dans une liste
-      $chars = ["INIT"]
+      $buf = ""
       $fin_str = faux
       tant_que ($i < $n et non $fin_str) {
         si ($source[$i] == "\"") {
@@ -68,76 +66,50 @@ fn lexer($source: chaine) -> liste<chaine> {
           $i = $i + 1
           si ($i < $n) {
             $esc = $source[$i]
-            si ($esc == "n") { joindre($chars, "\n") }
-            sinon si ($esc == "t") { joindre($chars, "\t") }
-            sinon si ($esc == "\\") { joindre($chars, "\\") }
-            sinon si ($esc == "\"") { joindre($chars, "\"") }
-            sinon { joindre($chars, $esc) }
+            si ($esc == "n") { $buf = $buf + "\n" }
+            sinon si ($esc == "t") { $buf = $buf + "\t" }
+            sinon si ($esc == "\\") { $buf = $buf + "\\" }
+            sinon si ($esc == "\"") { $buf = $buf + "\"" }
+            sinon { $buf = $buf + $esc }
           }
           $i = $i + 1
         } sinon {
-          joindre($chars, $source[$i])
+          $buf = $buf + $source[$i]
           $i = $i + 1
         }
       }
       si ($i < $n) { $i = $i + 1 }
-      # Méthode originale : concaténation directe (optimisation future à faire)
-      $buf = ""
-      $j = 1
-      $m = longueur($chars)
-      tant_que ($j < $m) {
-        joindre($buf, $chars[$j])
-        $j = $j + 1
-      }
       joindre($tokens, "STRING")
       joindre($tokens, $buf)
     } sinon si (est_chiffre($c)) {
-      # Optimisation : collecter les caractères dans une liste
-      $chars = ["INIT"]
+      $buf = ""
       $a_point = faux
       $fin_num = faux
       tant_que ($i < $n et non $fin_num) {
         $c2 = $source[$i]
         si (est_chiffre($c2)) {
-          joindre($chars, $c2)
+          $buf = $buf + $c2
           $i = $i + 1
         } sinon si ($c2 == "." et non $a_point) {
-          joindre($chars, ".")
+          $buf = $buf + "."
           $a_point = vrai
           $i = $i + 1
         } sinon {
           $fin_num = vrai
         }
       }
-      # Jointure équilibrée O(n log n)
-      $buf = ""
-      $j = 1
-      $m = longueur($chars)
-      tant_que ($j < $m) {
-        $buf = $buf + $chars[$j]
-        $j = $j + 1
-      }
       joindre($tokens, "NUMBER")
       joindre($tokens, $buf)
     } sinon si (est_lettre($c)) {
-      # Optimisation : collecter les caractères dans une liste
-      $chars = ["INIT"]
+      $buf = ""
       $fin_id = faux
       tant_que ($i < $n et non $fin_id) {
         si (est_alphanum($source[$i])) {
-          joindre($chars, $source[$i])
+          $buf = $buf + $source[$i]
           $i = $i + 1
         } sinon {
           $fin_id = vrai
         }
-      }
-      # Jointure équilibrée O(n log n)
-      $buf = ""
-      $j = 1
-      $m = longueur($chars)
-      tant_que ($j < $m) {
-        $buf = $buf + $chars[$j]
-        $j = $j + 1
       }
       si (est_mot_cle($buf)) {
         joindre($tokens, "KEYWORD")
@@ -256,7 +228,7 @@ fn parseur_complet($tokens: liste<chaine>) -> liste<chaine> {
 # ══════════════════ ÉMETTEUR RIR COMPLET ══════════════════
 
 fn emettre_rir_complet($ast: liste<chaine>) -> chaine {
-  # Optimisation O(n) : collecter les morceaux dans une liste, puis joindre une seule fois
+  # Collecter les morceaux dans une liste (O(1) amorti par joindre)
   $morceaux = ["INIT"]
   $i = 1
   $n = longueur($ast)
