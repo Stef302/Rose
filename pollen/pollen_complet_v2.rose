@@ -428,6 +428,11 @@ fn main() {
     
     $rir = pollen_compiler_complet($source)
     
+    # Exporter le RIR dans un fichier
+    $rir_file = $fichier + ".rir"
+    ecrire_texte($rir_file, $rir)
+    afficher("RIR exporté : " + $rir_file + " (" + chaine(longueur($rir)) + " octets)")
+    
     afficher("")
     afficher("═════════════════ RIR GÉNÉRÉ ═════════════════")
     afficher($rir)

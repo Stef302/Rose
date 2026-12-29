@@ -1,0 +1,163 @@
+# Validation du RIR généré par Pollen 2.0
+# Vérifie que le format est correct et structuré
+
+$rir_file = "compilateur/moteur_complet.rose.rir"
+
+# Lire le fichier RIR
+$rir = lire_texte($rir_file)
+
+si (longueur($rir) == 0) {
+    afficher("ERREUR: Fichier RIR vide ou introuvable: " + $rir_file)
+    quitter(1)
+}
+
+afficher("╔════════════════════════════════════════════════════════╗")
+afficher("║   Validation du RIR généré par Pollen 2.0            ║")
+afficher("╚════════════════════════════════════════════════════════╝")
+afficher("")
+afficher("Fichier: " + $rir_file)
+afficher("Taille: " + chaine(longueur($rir)) + " octets")
+afficher("")
+
+# Analyser la structure
+$lines = decouper($rir, "\n")
+$fn_count = 0
+$op_count = 0
+$current_fn = ""
+$fn_ops = 0
+
+pour $i de 0 vers longueur($lines) - 1 {
+    $line = $lines[$i]
+    
+    # Compter les fonctions
+    si (commence_par($line, "fonction ")) {
+        $fn_count = $fn_count + 1
+        $current_fn = sous_chaine($line, 9, longueur($line))
+        $fn_ops = 0
+    }
+    
+    # Compter les opérations (lignes avec numéro)
+    si (longueur($line) >= 3) {
+        $trimmed = trim($line)
+        $pos = 0
+        $valid_number = vrai
+        $long = longueur($trimmed)
+        
+        # Vérifier que ça commence par des chiffres
+        tant_que ($pos < $long et $valid_number) {
+            $c = caractere($trimmed, $pos)
+            si ((c < "0") ou (c > "9")) {
+                $valid_number = faux
+            }
+            $pos = $pos + 1
+        }
+        
+        # Si on a au moins un chiffre suivi d'espace
+        si ($valid_number et $pos > 0 et $pos < $long et caractere($trimmed, $pos) == " ") {
+            $op_count = $op_count + 1
+            $fn_ops = $fn_ops + 1
+        }
+    }
+}
+
+afficher("=== Statistiques ===")
+afficher("Fonctions: " + chaine($fn_count))
+afficher("Opérations: " + chaine($op_count))
+afficher("")
+
+# Vérifier la structure de base
+$has_rir_header = faux
+$has_fn_keyword = faux
+$has_ops_section = faux
+
+pour $i de 0 vers min(20, longueur($lines)) - 1 {
+    $line = $lines[$i]
+    si ($line == "rir") { $has_rir_header = vrai }
+    si (commence_par($line, "fonction ")) { $has_fn_keyword = vrai }
+    si (commence_par($line, "  ops")) { $has_ops_section = vrai }
+}
+
+afficher("=== Structure ===")
+$hdr_str = "✗ non"
+si ($has_rir_header) { $hdr_str = "✓ oui" }
+afficher("En-tête 'rir': " + $hdr_str)
+
+$fn_str = "✗ non"
+si ($has_fn_keyword) { $fn_str = "✓ oui" }
+afficher("Mot-clé 'fonction': " + $fn_str)
+
+$ops_str = "✗ non"
+si ($has_ops_section) { $ops_str = "✓ oui" }
+afficher("Section 'ops': " + $ops_str)
+afficher("")
+
+# Vérifier quelques instructions communes
+$has_retour = faux
+$has_affect = faux
+$has_expr = faux
+
+pour $i de 0 vers longueur($lines) - 1 {
+    $line = $lines[$i]
+    si (contient($line, "retour_abstrait")) { $has_retour = vrai }
+    si (contient($line, "affect slot")) { $has_affect = vrai }
+    si (contient($line, "expr (app")) { $has_expr = vrai }
+}
+
+afficher("=== Instructions trouvées ===")
+$ret_str = "✗ non"
+si ($has_retour) { $ret_str = "✓ oui" }
+afficher("retour_abstrait: " + $ret_str)
+
+$aff_str = "✗ non"
+si ($has_affect) { $aff_str = "✓ oui" }
+afficher("affect slot: " + $aff_str)
+
+$expr_str = "✗ non"
+si ($has_expr) { $expr_str = "✓ oui" }
+afficher("expr (app: " + $expr_str)
+afficher("")
+
+# Validation finale
+$valid = vrai
+$erreurs = 0
+
+si (non $has_rir_header) {
+    afficher("ERREUR: En-tête 'rir' manquant")
+    $erreurs = $erreurs + 1
+    $valid = faux
+}
+
+si ($fn_count == 0) {
+    afficher("ERREUR: Aucune fonction trouvée")
+    $erreurs = $erreurs + 1
+    $valid = faux
+}
+
+si ($op_count == 0) {
+    afficher("ERREUR: Aucune opération trouvée")
+    $erreurs = $erreurs + 1
+    $valid = faux
+}
+
+si (non $has_retour) {
+    afficher("AVERTISSEMENT: Aucune instruction 'retour_abstrait' trouvée")
+}
+
+si (non $has_affect) {
+    afficher("AVERTISSEMENT: Aucune instruction 'affect slot' trouvée")
+}
+
+afficher("")
+si ($valid) {
+    afficher("╔════════════════════════════════════════════════════════╗")
+    afficher("║   ✓ VALIDATION RÉUSSIE                                 ║")
+    afficher("║   Le RIR est structurellement valide                   ║")
+    afficher("╚════════════════════════════════════════════════════════╝")
+    quitter(0)
+} sinon {
+    afficher("╔════════════════════════════════════════════════════════╗")
+    afficher("║   ✗ VALIDATION ÉCHOUÉE                                 ║")
+    afficher("║   " + chaine($erreurs) + " erreur(s) trouvée(s)                        ║")
+    afficher("╚════════════════════════════════════════════════════════╝")
+    quitter(1)
+}
