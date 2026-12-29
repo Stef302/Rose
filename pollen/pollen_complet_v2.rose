@@ -36,20 +36,57 @@ fn est_mot_cle($s: chaine) -> booleen {
   retour faux
 }
 
+fn pollen_scan_caracteres($s: chaine) -> liste<chaine> {
+  # Sous G5, $s[$i] rebalayage la chaîne depuis le début : lire la source
+  # caractère par caractère coûte O(n²). On découpe donc la source en blocs
+  # de 64 points de code (sous_chaine O(64)), puis on indexe la liste
+  # résultante en O(1). Même sémantique que mc_scan_caracteres du moteur.
+  $r = [""]
+  $n = longueur($s)
+  $i = 0
+  $pas = 64
+  tant_que ($i < $n) {
+    $fin = $i + $pas
+    si ($fin > $n) { $fin = $n }
+    $bloc = sous_chaine($s, $i, $fin)
+    $bn = longueur($bloc)
+    $j = 0
+    tant_que ($j < $bn) {
+      joindre($r, sous_chaine($bloc, $j, $j + 1))
+      $j = $j + 1
+    }
+    $i = $fin
+  }
+  retour $r
+}
+
+fn pollen_join($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
+  # Jointure récursive équilibrée : chaque niveau recopie au plus la
+  # longueur totale, donc O(n log n) octets au lieu de O(n²) pour
+  # `$s = $s + morceau`. Même principe que lsrc_rnat_join du moteur.
+  si ($f - $d <= 1) {
+    si ($f - $d == 1) { retour $p[$d] }
+    retour ""
+  }
+  $m = $d + (($f - $d) - (($f - $d) % 2)) div 2
+  retour pollen_join($p, $d, $m) + pollen_join($p, $m, $f)
+}
+
 fn lexer($source: chaine) -> liste<chaine> {
   $tokens = ["KEYWORD", ""]
-  $n = longueur($source)
+  $car = pollen_scan_caracteres($source)
+  $n = longueur($car)
   $i = 0
   
   tant_que ($i < $n) {
-    $c = $source[$i]
+    $c = $car[$i + 1]
     
     si (est_espace($c)) {
       $i = $i + 1
     } sinon si ($c == "#") {
       $fin_comment = faux
       tant_que ($i < $n et non $fin_comment) {
-        si ($source[$i] == "\n") {
+        si ($car[$i + 1] == "\n") {
           $fin_comment = vrai
         } sinon {
           $i = $i + 1
@@ -57,41 +94,41 @@ fn lexer($source: chaine) -> liste<chaine> {
       }
     } sinon si ($c == "\"") {
       $i = $i + 1
-      $buf = ""
+      $parts = [""]
       $fin_str = faux
       tant_que ($i < $n et non $fin_str) {
-        si ($source[$i] == "\"") {
+        si ($car[$i + 1] == "\"") {
           $fin_str = vrai
-        } sinon si ($source[$i] == "\\") {
+        } sinon si ($car[$i + 1] == "\\") {
           $i = $i + 1
           si ($i < $n) {
-            $esc = $source[$i]
-            si ($esc == "n") { $buf = $buf + "\n" }
-            sinon si ($esc == "t") { $buf = $buf + "\t" }
-            sinon si ($esc == "\\") { $buf = $buf + "\\" }
-            sinon si ($esc == "\"") { $buf = $buf + "\"" }
-            sinon { $buf = $buf + $esc }
+            $esc = $car[$i + 1]
+            si ($esc == "n") { joindre($parts, "\n") }
+            sinon si ($esc == "t") { joindre($parts, "\t") }
+            sinon si ($esc == "\\") { joindre($parts, "\\") }
+            sinon si ($esc == "\"") { joindre($parts, "\"") }
+            sinon { joindre($parts, $esc) }
           }
           $i = $i + 1
         } sinon {
-          $buf = $buf + $source[$i]
+          joindre($parts, $car[$i + 1])
           $i = $i + 1
         }
       }
       si ($i < $n) { $i = $i + 1 }
       joindre($tokens, "STRING")
-      joindre($tokens, $buf)
+      joindre($tokens, pollen_join($parts, 1, longueur($parts)))
     } sinon si (est_chiffre($c)) {
-      $buf = ""
+      $parts = [""]
       $a_point = faux
       $fin_num = faux
       tant_que ($i < $n et non $fin_num) {
-        $c2 = $source[$i]
+        $c2 = $car[$i + 1]
         si (est_chiffre($c2)) {
-          $buf = $buf + $c2
+          joindre($parts, $c2)
           $i = $i + 1
         } sinon si ($c2 == "." et non $a_point) {
-          $buf = $buf + "."
+          joindre($parts, ".")
           $a_point = vrai
           $i = $i + 1
         } sinon {
@@ -99,18 +136,19 @@ fn lexer($source: chaine) -> liste<chaine> {
         }
       }
       joindre($tokens, "NUMBER")
-      joindre($tokens, $buf)
+      joindre($tokens, pollen_join($parts, 1, longueur($parts)))
     } sinon si (est_lettre($c)) {
-      $buf = ""
+      $parts = [""]
       $fin_id = faux
       tant_que ($i < $n et non $fin_id) {
-        si (est_alphanum($source[$i])) {
-          $buf = $buf + $source[$i]
+        si (est_alphanum($car[$i + 1])) {
+          joindre($parts, $car[$i + 1])
           $i = $i + 1
         } sinon {
           $fin_id = vrai
         }
       }
+      $buf = pollen_join($parts, 1, longueur($parts))
       si (est_mot_cle($buf)) {
         joindre($tokens, "KEYWORD")
         joindre($tokens, $buf)
@@ -121,10 +159,8 @@ fn lexer($source: chaine) -> liste<chaine> {
     } sinon {
       $c2 = ""
       $c3 = ""
-      si ($i + 1 < $n) { $c2 = $source[$i + 1] }
-      si ($i + 2 < $n) { $c3 = $source[$i + 2] }
-      
-      $tri = $c + $c2 + $c3
+      si ($i + 1 < $n) { $c2 = $car[$i + 2] }
+      si ($i + 2 < $n) { $c3 = $car[$i + 3] }
       si ($tri == "..." ou $tri == "=>" ou $tri == "<=>") {
         joindre($tokens, "OP")
         joindre($tokens, $tri)
@@ -340,16 +376,10 @@ fn emettre_rir_complet($ast: liste<chaine>) -> chaine {
     $i = $i + 1
   }
   
-  # Jointure équilibrée O(n log n) au lieu de O(n²)
-  $rir = ""
-  $j = 1
+  # Jointure équilibrée O(n log n) au lieu de O(n²) : pollen_join est
+  # récursif et divise la liste en deux moitiés à chaque niveau.
   $m = longueur($morceaux)
-  tant_que ($j < $m) {
-    $rir = $rir + $morceaux[$j]
-    $j = $j + 1
-  }
-  
-  retour $rir
+  retour pollen_join($morceaux, 1, $m)
 }
 
 # ══════════════════ COMPILATEUR COMPLET ══════════════════
