@@ -75,7 +75,7 @@ fn pollen_join($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
 fn lexer($source: chaine) -> liste<chaine> {
   $tokens = ["KEYWORD", ""]
   $car = pollen_scan_caracteres($source)
-  $n = longueur($car)
+  $n = longueur($car) - 1  # La liste est rembourrée à l'index 0
   $i = 0
   
   tant_que ($i < $n) {
@@ -119,9 +119,10 @@ fn lexer($source: chaine) -> liste<chaine> {
       joindre($tokens, "STRING")
       joindre($tokens, pollen_join($parts, 1, longueur($parts)))
     } sinon si (est_chiffre($c)) {
-      $parts = [""]
+      $buf = ""
       $a_point = faux
       $fin_num = faux
+      $parts = [""]
       tant_que ($i < $n et non $fin_num) {
         $c2 = $car[$i + 1]
         si (est_chiffre($c2)) {
@@ -138,6 +139,7 @@ fn lexer($source: chaine) -> liste<chaine> {
       joindre($tokens, "NUMBER")
       joindre($tokens, pollen_join($parts, 1, longueur($parts)))
     } sinon si (est_lettre($c)) {
+      $buf = ""
       $parts = [""]
       $fin_id = faux
       tant_que ($i < $n et non $fin_id) {
@@ -161,12 +163,14 @@ fn lexer($source: chaine) -> liste<chaine> {
       $c3 = ""
       si ($i + 1 < $n) { $c2 = $car[$i + 2] }
       si ($i + 2 < $n) { $c3 = $car[$i + 3] }
+      
+      $tri = $c + $c2 + $c3
       si ($tri == "..." ou $tri == "=>" ou $tri == "<=>") {
         joindre($tokens, "OP")
         joindre($tokens, $tri)
         $i = $i + 3
       } sinon {
-        $duo = $c + $c2
+        $duo = pollen_join([$c, $c2], 1, 2)
         si ($duo == "==" ou $duo == "!=" ou $duo == "<=" ou $duo == ">=" ou
             $duo == "&&" ou $duo == "||" ou $duo == "+=" ou $duo == "-=" ou
             $duo == "*=" ou $duo == "/=" ou $duo == "->" ou $duo == "::") {
@@ -211,7 +215,6 @@ fn parseur_complet($tokens: liste<chaine>) -> liste<chaine> {
   $pos = 0
   $final = ["INIT"]
   $fin = faux
-  $n_tokens = longueur($tokens)  # Cache de la longueur pour éviter O(n²)
   
   tant_que (non $fin) {
     $t = token_type($tokens, $pos)
@@ -223,17 +226,7 @@ fn parseur_complet($tokens: liste<chaine>) -> liste<chaine> {
       $pos = $pos + 1
       $nom = token_valeur($tokens, $pos)
       $pos = $pos + 1
-      $concat = [""]
-      joindre($concat, "fn:")
-      joindre($concat, $nom)
-      $resultat = ""
-      $k = 0
-      $nc = longueur($concat)
-      tant_que ($k < $nc) {
-        $resultat = $resultat + $concat[$k]
-        $k = $k + 1
-      }
-      joindre($final, $resultat)
+      joindre($final, "fn:" + $nom)
     } sinon si ($t == "KEYWORD" et $v == "afficher") {
       $pos = $pos + 1
       joindre($final, "afficher")
@@ -250,59 +243,19 @@ fn parseur_complet($tokens: liste<chaine>) -> liste<chaine> {
       $pos = $pos + 1
       joindre($final, "tant_que")
     } sinon si ($t == "IDENT") {
-      $concat = [""]
-      joindre($concat, "ident:")
-      joindre($concat, $v)
-      $resultat = ""
-      $k = 0
-      $nc = longueur($concat)
-      tant_que ($k < $nc) {
-        $resultat = $resultat + $concat[$k]
-        $k = $k + 1
-      }
-      joindre($final, $resultat)
+      joindre($final, "ident:" + $v)
       $pos = $pos + 1
     } sinon si ($t == "NUMBER") {
-      $concat = [""]
-      joindre($concat, "nombre:")
-      joindre($concat, $v)
-      $resultat = ""
-      $k = 0
-      $nc = longueur($concat)
-      tant_que ($k < $nc) {
-        $resultat = $resultat + $concat[$k]
-        $k = $k + 1
-      }
-      joindre($final, $resultat)
+      joindre($final, "nombre:" + $v)
       $pos = $pos + 1
     } sinon si ($t == "OP" et $v == "=") {
       joindre($final, "assign")
       $pos = $pos + 1
     } sinon si ($t == "OP" et ($v == "+" ou $v == "-" ou $v == "*" ou $v == "/" ou $v == "%")) {
-      $concat = [""]
-      joindre($concat, "op:")
-      joindre($concat, $v)
-      $resultat = ""
-      $k = 0
-      $nc = longueur($concat)
-      tant_que ($k < $nc) {
-        $resultat = $resultat + $concat[$k]
-        $k = $k + 1
-      }
-      joindre($final, $resultat)
+      joindre($final, "op:" + $v)
       $pos = $pos + 1
     } sinon si ($t == "OP" et ($v == "<" ou $v == ">" ou $v == "<=" ou $v == ">=" ou $v == "==" ou $v == "!=")) {
-      $concat = [""]
-      joindre($concat, "comp:")
-      joindre($concat, $v)
-      $resultat = ""
-      $k = 0
-      $nc = longueur($concat)
-      tant_que ($k < $nc) {
-        $resultat = $resultat + $concat[$k]
-        $k = $k + 1
-      }
-      joindre($final, $resultat)
+      joindre($final, "comp:" + $v)
       $pos = $pos + 1
     } sinon {
       $pos = $pos + 1
@@ -315,8 +268,7 @@ fn parseur_complet($tokens: liste<chaine>) -> liste<chaine> {
 # ══════════════════ ÉMETTEUR RIR COMPLET ══════════════════
 
 fn emettre_rir_complet($ast: liste<chaine>) -> chaine {
-  # Collecter les morceaux dans une liste (O(1) amorti par joindre)
-  $morceaux = ["INIT"]
+  $rir = ""
   $i = 1
   $n = longueur($ast)
   $label_count = 0
@@ -340,46 +292,43 @@ fn emettre_rir_complet($ast: liste<chaine>) -> chaine {
     }
     
     si ($type == "fn") {
-      joindre($morceaux, "fn " + $val + " {\n")
-      joindre($morceaux, "  push rbp\n")
-      joindre($morceaux, "  mov rbp, rsp\n")
-      joindre($morceaux, "  ret 0\n")
-      joindre($morceaux, "}\n")
+      $rir = $rir + "fn " + $val + " {\n"
+      $rir = $rir + "  push rbp\n"
+      $rir = $rir + "  mov rbp, rsp\n"
+      $rir = $rir + "  ret 0\n"
+      $rir = $rir + "}\n"
     } sinon si ($type == "afficher") {
-      joindre($morceaux, "  print\n")
+      $rir = $rir + "  print\n"
     } sinon si ($type == "retour") {
-      joindre($morceaux, "  ret\n")
+      $rir = $rir + "  ret\n"
     } sinon si ($type == "si") {
       $label_count = $label_count + 1
-      joindre($morceaux, "  cmp 0\n")
-      joindre($morceaux, "  jz label" + chaine($label_count) + "\n")
-      joindre($morceaux, "label" + chaine($label_count) + ":\n")
+      $rir = $rir + "  cmp 0\n"
+      $rir = $rir + "  jz label" + chaine($label_count) + "\n"
+      $rir = $rir + "label" + chaine($label_count) + ":\n"
     } sinon si ($type == "sinon") {
-      joindre($morceaux, "  jmp end_else\n")
+      $rir = $rir + "  jmp end_else\n"
     } sinon si ($type == "tant_que") {
       $label_count = $label_count + 1
-      joindre($morceaux, "label_start" + chaine($label_count) + ":\n")
-      joindre($morceaux, "  cmp 0\n")
-      joindre($morceaux, "  jz label_end" + chaine($label_count) + "\n")
+      $rir = $rir + "label_start" + chaine($label_count) + ":\n"
+      $rir = $rir + "  cmp 0\n"
+      $rir = $rir + "  jz label_end" + chaine($label_count) + "\n"
     } sinon si ($type == "ident") {
-      joindre($morceaux, "  load " + $val + "\n")
+      $rir = $rir + "  load " + $val + "\n"
     } sinon si ($type == "nombre") {
-      joindre($morceaux, "  push " + $val + "\n")
+      $rir = $rir + "  push " + $val + "\n"
     } sinon si ($type == "assign") {
-      joindre($morceaux, "  store\n")
+      $rir = $rir + "  store\n"
     } sinon si ($type == "op") {
-      joindre($morceaux, "  " + $val + "\n")
+      $rir = $rir + "  " + $val + "\n"
     } sinon si ($type == "comp") {
-      joindre($morceaux, "  cmp " + $val + "\n")
+      $rir = $rir + "  cmp " + $val + "\n"
     }
     
     $i = $i + 1
   }
   
-  # Jointure équilibrée O(n log n) au lieu de O(n²) : pollen_join est
-  # récursif et divise la liste en deux moitiés à chaque niveau.
-  $m = longueur($morceaux)
-  retour pollen_join($morceaux, 1, $m)
+  retour $rir
 }
 
 # ══════════════════ COMPILATEUR COMPLET ══════════════════
