@@ -1,0 +1,14 @@
+# Test simple pour vérifier l'émission ELF
+importer "jardins/math.rose"
+
+fn test_premier(n: entier) -> booleen {
+  retour est_premier_jardin(n)
+}
+
+fn main() {
+  afficher("Test est_premier_jardin:")
+  afficher("13 premier? " + chaine(test_premier(13)))
+  afficher("15 premier? " + chaine(test_premier(15)))
+}
+
+main()

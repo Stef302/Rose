@@ -1,0 +1,32 @@
+# Test avec un programme plus réaliste (similaire à moteur_complet.rose)
+fn carre(x: entier) -> entier {
+  retour x * x
+}
+
+fn factorielle(n: entier) -> entier {
+  si (n <= 1) { retour 1 }
+  retour n * factorielle(n - 1)
+}
+
+fn somme_liste(lst: liste<entier>) -> entier {
+  $s = 0
+  $i = 0
+  tant_que ($i < longueur(lst)) {
+    $s = $s + lst[$i]
+    $i = $i + 1
+  }
+  retour $s
+}
+
+fn main() {
+  afficher("=== Test ELF avec programme réaliste ===")
+  afficher("carre(5) = " + chaine(carre(5)))
+  afficher("factorielle(10) = " + chaine(factorielle(10)))
+  
+  $nombres = [1, 2, 3, 4, 5]
+  afficher("somme([1,2,3,4,5]) = " + chaine(somme_liste($nombres)))
+  
+  afficher("=== Test réussi ===")
+}
+
+main()
