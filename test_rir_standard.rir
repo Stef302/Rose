@@ -1,0 +1,13 @@
+rir
+fonction carre
+  param x ?
+  retour ?
+  n_slots 1
+  noms [0]x
+  ops
+    0000 retour_abstrait (bin * slot 0 slot 0)
+fonction $principal
+  retour vide
+  n_slots 0
+  noms
+  ops

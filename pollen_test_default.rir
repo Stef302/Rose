@@ -1,0 +1,13 @@
+rir
+fonction test
+  param x ?
+  retour ?
+  n_slots 1
+  noms [0]x
+  ops
+    1 retour_abstrait (bin + slot 0 entier 0)
+fonction $principal
+  retour vide
+  n_slots 0
+  noms
+  ops
