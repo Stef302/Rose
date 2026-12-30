@@ -337,6 +337,32 @@ fn emettre_rir_complet($ast: liste<chaine>) -> chaine {
 
 fn pollen_compiler_complet($source: chaine) -> chaine {
   afficher("Source: " + $source)
+
+# Suppression des directives d'import "importer "chemin"" pour éviter
+  # l'erreur "profondeur maximale dépassée" provoquée par Pollen
+  $source_fin = ""
+  $pos = 1
+  $n = longueur($source)
+  $en_ligne_importer = faux
+  tant_que ($pos <= $n) {
+    si ($en_ligne_importer) {
+      si (sous_chaine($source, $pos, $pos) == "
+" ou sous_chaine($source, $pos, $pos) == "") {
+        $en_ligne_importer = faux
+      } sinon {
+        $pos = $pos + 1
+      }
+    } sinon {
+      si (sous_chaine($source, $pos, $pos + 7) == "importer") {
+        $en_ligne_importer = vrai
+        $pos = $pos + 1
+      } sinon {
+        $source_fin = $source_fin + sous_chaine($source, $pos, $pos)
+        $pos = $pos + 1
+      }
+    }
+  }
+  $source = $source_fin
   
   $tokens = lexer($source)
   $nb_tokens = longueur($tokens) / 2
