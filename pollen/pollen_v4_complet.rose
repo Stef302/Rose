@@ -1,0 +1,661 @@
+# pollen_lexer_ameliore.rose — Lexer robuste pour Pollen v4
+#
+# Améliorations :
+# - Gestion complète des commentaires (une ligne)
+# - Échappement dans les chaînes (\n, \t, \", \\)
+# - Nombres flottants
+# - Opérateurs composés (==, !=, <=, >=, &&, ||)
+# - Tokens typés et structurés
+
+# ══════════════════ UTILITAIRES ══════════════════
+
+fn est_lettre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour ($o >= 65 et $o <= 90) ou ($o >= 97 et $o <= 122) ou $c == "_"
+}
+
+fn est_chiffre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o >= 48 et $o <= 57
+}
+
+fn est_alphanum($c: chaine) -> booleen {
+  retour est_lettre($c) ou est_chiffre($c)
+}
+
+fn est_espace($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o == 32 ou $o == 9 ou $o == 10 ou $o == 13
+}
+
+fn est_mot_cle($s: chaine) -> booleen {
+  $mots = ["fn", "retour", "si", "sinon", "tant_que", "pour", "de", "vers",
+           "importer", "afficher", "vrai", "faux", "entier", "flottant",
+           "chaine", "booleen", "liste", "table", "et", "ou", "non"]
+  $i = 0
+  $n = longueur($mots)
+  tant_que ($i < $n) {
+    si ($mots[$i] == $s) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+# ══════════════════ LEXER PRINCIPAL ══════════════════
+
+fn lexer_ameliore($source: chaine) -> liste<chaine> {
+  $tokens = [""]
+  $i = 0
+  $n = longueur($source)
+  
+  tant_que ($i < $n) {
+    $c = $source[$i]
+    
+    # Espaces
+    si (est_espace($c)) {
+      $i = $i + 1
+    }
+    # Commentaires (une ligne)
+    sinon si ($c == "#") {
+      $fin_comment = faux
+      tant_que ($i < $n et non $fin_comment) {
+        si ($source[$i] == "\n") {
+          $fin_comment = vrai
+        }
+        $i = $i + 1
+      }
+    }
+    # Chaînes de caractères
+    sinon si ($c == "\"") {
+      $i = $i + 1
+      $str = "\""
+      $fin_str = faux
+      tant_que ($i < $n et non $fin_str) {
+        $car = $source[$i]
+        si ($car == "\"") {
+          $str = $str + "\""
+          $fin_str = vrai
+        } sinon si ($car == "\\") {
+          # Échappement
+          $i = $i + 1
+          si ($i < $n) {
+            $esc = $source[$i]
+            si ($esc == "n") {
+              $str = $str + "\\n"
+            } sinon si ($esc == "t") {
+              $str = $str + "\\t"
+            } sinon si ($esc == "\"") {
+              $str = $str + "\\\""
+            } sinon si ($esc == "\\") {
+              $str = $str + "\\\\"
+            } sinon {
+              $str = $str + "\\" + $esc
+            }
+          }
+        } sinon {
+          $str = $str + $car
+        }
+        $i = $i + 1
+      }
+      joindre($tokens, "STR:" + $str)
+    }
+    # Nombres (entiers et flottants)
+    sinon si (est_chiffre($c)) {
+      $num = ""
+      $point = faux
+      $fin_num = faux
+      tant_que ($i < $n et non $fin_num) {
+        $car = $source[$i]
+        si (est_chiffre($car)) {
+          $num = $num + $car
+        } sinon si ($car == "." et non $point) {
+          $num = $num + "."
+          $point = vrai
+        } sinon {
+          $fin_num = vrai
+        }
+        $i = $i + 1
+      }
+      joindre($tokens, "NUM:" + $num)
+    }
+    # Identifiants et mots-clés
+    sinon si (est_lettre($c)) {
+      $ident = ""
+      $fin_ident = faux
+      tant_que ($i < $n et non $fin_ident) {
+        $car = $source[$i]
+        si (est_alphanum($car)) {
+          $ident = $ident + $car
+        } sinon {
+          $fin_ident = vrai
+        }
+        $i = $i + 1
+      }
+      
+      si (est_mot_cle($ident)) {
+        joindre($tokens, "KW:" + $ident)
+      } sinon {
+        joindre($tokens, "ID:" + $ident)
+      }
+    }
+    # Opérateurs
+    sinon {
+      $op = $c
+      $i = $i + 1
+      
+      # Opérateurs composés
+      si ($i < $n) {
+        $next = $source[$i]
+        
+        # ==, !=, <=, >=
+        si (($op == "=" et $next == "=") ou 
+            ($op == "!" et $next == "=") ou 
+            ($op == "<" et $next == "=") ou 
+            ($op == ">" et $next == "=")) {
+          $op = $op + $next
+          $i = $i + 1
+        }
+        # &&, ||
+        sinon si (($op == "&" et $next == "&") ou ($op == "|" et $next == "|")) {
+          $op = $op + $next
+          $i = $i + 1
+        }
+      }
+      
+      joindre($tokens, "OP:" + $op)
+    }
+  }
+  
+  joindre($tokens, "EOF")
+  retour $tokens
+}
+
+# ══════════════════ TESTS ══════════════════
+
+fn test_lexer() {
+  afficher("=== Test du lexer amélioré ===")
+  
+  $source = "fn test(x) { si (x > 0) { retour x } }"
+  afficher("Source : " + $source)
+  
+  $tokens = lexer_ameliore($source)
+  afficher("Tokens : " + chaine(longueur($tokens)))
+  
+  $i = 0
+  $n = longueur($tokens)
+  tant_que ($i < $n) {
+    afficher("  [" + chaine($i) + "] " + $tokens[$i])
+    $i = $i + 1
+  }
+}
+
+# Exécuter les tests si pas d'arguments
+si (nb_arguments() == 0) {
+  test_lexer()
+}
+# pollen_parser_v4.rose — Parser avec AST hiérarchique pour Pollen v4
+#
+# Construit un AST hiérarchique (pas une liste plate)
+# Gère : fonctions, si/sinon, tant_que, afficher, retour, expressions
+
+# ══════════════════ STRUCTURES DE DONNÉES ══════════════════
+
+# L'AST est encodé en chaînes avec un format structuré :
+# - "FN:nom:type_retour:param1:param2:N:nb_corps:corps1:corps2:..."
+# - "SI:condition:NS:nb_si:instr1:instr2:NN:nb_sinon:instr3:instr4"
+# - "RET:expression"
+# - "AFF:expression"
+# - "LIT:valeur"
+# - "VAR:nom"
+# - "BIN:op:gauche:droite"
+# - "CALL:fonction:arg1:arg2"
+
+# ══════════════════ ÉTAT DU PARSER ══════════════════
+
+$position = 0
+$tokens = [""]
+
+# ══════════════════ UTILITAIRES ══════════════════
+
+fn parser_init($tokens_source: liste<chaine>) {
+  $tokens = tokens_source
+  $position = 0
+}
+
+fn token_courant() -> chaine {
+  si ($position >= longueur($tokens)) {
+    retour "EOF"
+  }
+  retour $tokens[$position]
+}
+
+fn token_suivant() {
+  $position = $position + 1
+}
+
+fn est_token($type: chaine) -> booleen {
+  $t = token_courant()
+  $prefixe = $type + ":"
+  $longueur_prefixe = longueur($prefixe)
+  $longueur_token = longueur($t)
+  
+  si ($longueur_token < $longueur_prefixe) {
+    retour faux
+  }
+  
+  # Comparer les premiers caractères
+  $i = 0
+  $match = vrai
+  tant_que ($i < $longueur_prefixe et $match) {
+    si ($t[$i] != $prefixe[$i]) {
+      $match = faux
+    }
+    $i = $i + 1
+  }
+  
+  retour $match
+}
+
+fn consommer_token($type: chaine) -> chaine {
+  $t = token_courant()
+  si (est_token($type)) {
+    token_suivant()
+    retour t
+  }
+  retour ""
+}
+
+# ══════════════════ PARSER D'EXPRESSIONS ══════════════════
+
+fn parser_expression() -> chaine {
+  $t = token_courant()
+  
+  si (est_token("NUM")) {
+    $valeur = decouper($t, ":")[1]
+    token_suivant()
+    retour "LIT:" + $valeur
+  }
+  
+  si (est_token("ID")) {
+    $nom = decouper($t, ":")[1]
+    token_suivant()
+    
+    # Vérifier si c'est un appel de fonction
+    si (est_token("OP:(")) {
+      token_suivant()  # Consommer (
+      $args = [""]
+      $nb_args = 0
+      
+      # Parser les arguments
+      $fin_args = faux
+      tant_que (non $fin_args) {
+        si (est_token("OP:)")) {
+          $fin_args = vrai
+          token_suivant()
+        } sinon {
+          $arg = parser_expression()
+          joindre($args, arg)
+          $nb_args = $nb_args + 1
+          
+          # Vérifier la virgule
+          si (est_token("OP:,")) {
+            token_suivant()
+          } sinon {
+            $fin_args = vrai
+          }
+        }
+      }
+      
+      retour "CALL:" + $nom + ":" + chaine($nb_args) + ":" + joindre_chaine($args, ":")
+    }
+    
+    retour "VAR:" + $nom
+  }
+  
+  si (est_token("STR")) {
+    $valeur = decouper($t, ":")[1]
+    token_suivant()
+    retour "LIT:" + $valeur
+  }
+  
+  # Par défaut, retourner le token tel quel
+  token_suivant()
+  retour "LIT:" + $t
+}
+
+fn parser_expression_binaire() -> chaine {
+  $gauche = parser_expression()
+  
+  # Vérifier les opérateurs binaires
+  $t = token_courant()
+  $operateurs = ["+", "-", "*", "/", "==", "!=", "<", ">", "<=", ">="]
+  $trouve = faux
+  $op = ""
+  
+  $i = 0
+  $n = longueur($operateurs)
+  tant_que ($i < $n et non $trouve) {
+    si ($t == "OP:" + $operateurs[$i]) {
+      $trouve = vrai
+      $op = $operateurs[$i]
+    }
+    $i = $i + 1
+  }
+  
+  si ($trouve) {
+    token_suivant()
+    $droite = parser_expression_binaire()
+    retour "BIN:" + $op + ":" + $gauche + ":" + $droite
+  }
+  
+  retour $gauche
+}
+
+# ══════════════════ PARSER D'INSTRUCTIONS ══════════════════
+
+fn parser_instruction() -> chaine {
+  $t = token_courant()
+  
+  # Fonction
+  si (est_token("KW:fn")) {
+    token_suivant()
+    $nom = consommer_token("ID")
+    $nom = decouper($nom, ":")[1]
+    
+    # Paramètres
+    $params = [""]
+    $nb_params = 0
+    
+    si (est_token("OP:(")) {
+      token_suivant()
+      $fin_params = faux
+      tant_que (non $fin_params) {
+        si (est_token("OP:)")) {
+          $fin_params = vrai
+          token_suivant()
+        } sinon si (est_token("ID")) {
+          $param = consommer_token("ID")
+          $param = decouper($param, ":")[1]
+          joindre($params, $param)
+          $nb_params = $nb_params + 1
+          
+          si (est_token("OP:,")) {
+            token_suivant()
+          }
+        } sinon {
+          $fin_params = vrai
+        }
+      }
+    }
+    
+    # Type de retour
+    $type_retour = "vide"
+    si (est_token("OP:->")) {
+      token_suivant()
+      $type_retour = consommer_token("ID")
+      $type_retour = decouper($type_retour, ":")[1]
+    }
+    
+    # Corps
+    $corps = [""]
+    $nb_corps = 0
+    
+    si (est_token("OP:{")) {
+      token_suivant()
+      $fin_corps = faux
+      tant_que (non $fin_corps) {
+        si (est_token("OP:}")) {
+          $fin_corps = vrai
+          token_suivant()
+        } sinon {
+          $instr = parser_instruction()
+          joindre($corps, $instr)
+          $nb_corps = $nb_corps + 1
+        }
+      }
+    }
+    
+    retour "FN:" + $nom + ":" + $type_retour + ":" + chaine($nb_params) + ":" + joindre_chaine($params, ":") + ":" + chaine($nb_corps) + ":" + joindre_chaine($corps, ":")
+  }
+  
+  # Si/Sinon
+  si (est_token("KW:si")) {
+    token_suivant()
+    
+    # Condition
+    si (est_token("OP:(")) {
+      token_suivant()
+    }
+    $condition = parser_expression_binaire()
+    si (est_token("OP:)")) {
+      token_suivant()
+    }
+    
+    # Bloc si
+    $bloc_si = [""]
+    $nb_si = 0
+    
+    si (est_token("OP:{")) {
+      token_suivant()
+      $fin_si = faux
+      tant_que (non $fin_si) {
+        si (est_token("OP:}")) {
+          $fin_si = vrai
+          token_suivant()
+        } sinon {
+          $instr = parser_instruction()
+          joindre($bloc_si, $instr)
+          $nb_si = $nb_si + 1
+        }
+      }
+    }
+    
+    # Bloc sinon (optionnel)
+    $bloc_sinon = [""]
+    $nb_sinon = 0
+    
+    si (est_token("KW:sinon")) {
+      token_suivant()
+      
+      si (est_token("OP:{")) {
+        token_suivant()
+        $fin_sinon = faux
+        tant_que (non $fin_sinon) {
+          si (est_token("OP:}")) {
+            $fin_sinon = vrai
+            token_suivant()
+          } sinon {
+            $instr = parser_instruction()
+            joindre($bloc_sinon, $instr)
+            $nb_sinon = $nb_sinon + 1
+          }
+        }
+      }
+    }
+    
+    retour "SI:" + $condition + ":NS:" + chaine($nb_si) + ":" + joindre_chaine($bloc_si, ":") + ":NN:" + chaine($nb_sinon) + ":" + joindre_chaine($bloc_sinon, ":")
+  }
+  
+  # Tant que
+  si (est_token("KW:tant_que")) {
+    token_suivant()
+    
+    # Condition
+    si (est_token("OP:(")) {
+      token_suivant()
+    }
+    $condition = parser_expression_binaire()
+    si (est_token("OP:)")) {
+      token_suivant()
+    }
+    
+    # Corps
+    $corps = [""]
+    $nb_corps = 0
+    
+    si (est_token("OP:{")) {
+      token_suivant()
+      $fin_corps = faux
+      tant_que (non $fin_corps) {
+        si (est_token("OP:}")) {
+          $fin_corps = vrai
+          token_suivant()
+        } sinon {
+          $instr = parser_instruction()
+          joindre($corps, $instr)
+          $nb_corps = $nb_corps + 1
+        }
+      }
+    }
+    
+    retour "TQ:" + $condition + ":" + chaine($nb_corps) + ":" + joindre_chaine($corps, ":")
+  }
+  
+  # Retour
+  si (est_token("KW:retour")) {
+    token_suivant()
+    $expr = parser_expression_binaire()
+    retour "RET:" + $expr
+  }
+  
+  # Afficher
+  si (est_token("KW:afficher")) {
+    token_suivant()
+    
+    si (est_token("OP:(")) {
+      token_suivant()
+    }
+    $expr = parser_expression_binaire()
+    si (est_token("OP:)")) {
+      token_suivant()
+    }
+    
+    retour "AFF:" + $expr
+  }
+  
+  # Assignation
+  si (est_token("ID")) {
+    $nom = consommer_token("ID")
+    $nom = decouper($nom, ":")[1]
+    
+    si (est_token("OP:=")) {
+      token_suivant()
+      $expr = parser_expression_binaire()
+      retour "ASS:" + $nom + ":" + $expr
+    }
+    
+    retour "VAR:" + $nom
+  }
+  
+  # Par défaut, consommer et retourner comme littéral
+  $t = token_courant()
+  token_suivant()
+  retour "LIT:" + $t
+}
+
+# ══════════════════ PARSER PRINCIPAL ══════════════════
+
+fn parser_programme() -> liste<chaine> {
+  $ast = [""]
+  $nb_noeuds = 0
+  
+  $fin = faux
+  tant_que (non $fin) {
+    $t = token_courant()
+    
+    si ($t == "EOF") {
+      $fin = vrai
+    } sinon {
+      $noeud = parser_instruction()
+      joindre($ast, $noeud)
+      $nb_noeuds = $nb_noeuds + 1
+    }
+  }
+  
+  retour $ast
+}
+
+# ══════════════════ UTILITAIRES ══════════════════
+
+fn decouper($s: chaine, $sep: chaine) -> liste<chaine> {
+  $resultat = [""]
+  $actuel = ""
+  $nb = 0
+  
+  $i = 0
+  $n = longueur($s)
+  $longueur_sep = longueur($sep)
+  
+  tant_que ($i < $n) {
+    $match = vrai
+    $j = 0
+    tant_que ($j < $longueur_sep et $match) {
+      si (($i + $j) >= $n ou $s[$i + $j] != $sep[$j]) {
+        $match = faux
+      }
+      $j = $j + 1
+    }
+    
+    si ($match) {
+      joindre($resultat, $actuel)
+      $actuel = ""
+      $i = $i + $longueur_sep
+    } sinon {
+      $actuel = $actuel + $s[$i]
+      $i = $i + 1
+    }
+  }
+  
+  joindre($resultat, $actuel)
+  retour $resultat
+}
+
+fn joindre_chaine($liste: liste<chaine>, $sep: chaine) -> chaine {
+  $resultat = ""
+  $n = longueur($liste)
+  
+  $i = 0
+  tant_que ($i < $n) {
+    si ($i > 0) {
+      $resultat = $resultat + $sep
+    }
+    $resultat = $resultat + $liste[$i]
+    $i = $i + 1
+  }
+  
+  retour $resultat
+}
+
+# ══════════════════ TESTS ══════════════════
+
+fn test_parser() {
+  afficher("=== Test du parser v4 ===")
+  
+  $source = "fn carre(x) { retour x * x }"
+  afficher("Source : " + $source)
+  
+  # Utiliser le lexer amélioré
+  $tokens = lexer_ameliore($source)
+  afficher("Tokens : " + chaine(longueur($tokens)))
+  
+  # Parser
+  parser_init($tokens)
+  $ast = parser_programme()
+  
+  afficher("AST : " + chaine(longueur($ast)) + " nœuds")
+  
+  $i = 0
+  $n = longueur($ast)
+  tant_que ($i < $n) {
+    afficher("  [" + chaine($i) + "] " + $ast[$i])
+    $i = $i + 1
+  }
+}
+
+# Importer le lexer amélioré
+# (En pratique, on copierait le code du lexer ici)
+
+# Exécuter les tests
+si (nb_arguments() == 0) {
+  test_parser()
+}
