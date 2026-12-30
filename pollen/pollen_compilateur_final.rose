@@ -87,13 +87,14 @@ fn lexer($source: chaine) -> liste<chaine> {
         $car = $source[$i]
         si (est_chiffre($car)) {
           $num = $num + $car
+          $i = $i + 1
         } sinon si ($car == "." et non $point) {
           $num = $num + "."
           $point = vrai
+          $i = $i + 1
         } sinon {
           $fin = vrai
         }
-        $i = $i + 1
       }
       joindre($tokens, "NUM:" + $num)
     } sinon si (est_lettre($c)) {
@@ -116,6 +117,7 @@ fn lexer($source: chaine) -> liste<chaine> {
       }
     } sinon {
       $op = $c
+      afficher("DEBUG lexer: op=[" + $op + "] at i=" + chaine($i))
       $i = $i + 1
       
       si ($i < $n) {
@@ -129,6 +131,7 @@ fn lexer($source: chaine) -> liste<chaine> {
         }
       }
       
+      afficher("DEBUG lexer: joindre OP:" + $op)
       joindre($tokens, "OP:" + $op)
     }
   }
