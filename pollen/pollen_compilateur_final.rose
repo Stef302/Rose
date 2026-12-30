@@ -434,7 +434,14 @@ fn parser_instruction($tokens: liste<chaine>, $pos: entier) -> chaine {
       $i = $i + 1
     }
     
-    retour "FN:" + $nom + ":" + $type_retour + ":" + chaine($nb_params) + ":" + $params_str + ":" + chaine($nb_instrs) + ":" + $corps_str + "||" + chaine($pos)
+    # Construire la chaîne de retour
+    $result = "FN:" + $nom + ":" + $type_retour + ":" + chaine($nb_params)
+    si ($params_str != "") {
+      $result = $result + ":" + $params_str
+    }
+    $result = $result + ":" + chaine($nb_instrs) + ":" + $corps_str
+    
+    retour $result + "||" + chaine($pos)
   }
   
   # Retour
