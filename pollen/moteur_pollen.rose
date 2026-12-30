@@ -8962,19 +8962,19 @@ fn rev_fichiers_du_snap($s: chaine) -> liste<chaine> {
 
 fn rev_canonique_listes($m: liste<chaine>, $fs: liste<chaine>,
                         $noms: liste<chaine>) -> chaine {
-  $r = "REV-ETAT-1\n"
+  $parts = ["REV-ETAT-1\n"]
   $i = 1
   tant_que ($i < longueur($m)) {
-    $r = $r + chaine($i) + ":" + $m[$i] + "\n"
+    joindre($parts, chaine($i) + ":" + $m[$i] + "\n")
     $i = $i + 1
   }
-  $r = $r + "FICHIERS\n"
+  joindre($parts, "FICHIERS\n")
   $i = 1
   tant_que ($i < longueur($fs) et $i < longueur($noms)) {
-    $r = $r + $noms[$i] + ":" + chaine(longueur($fs[$i])) + ":" + $fs[$i] + "\n"
+    joindre($parts, $noms[$i] + ":" + chaine(longueur($fs[$i])) + ":" + $fs[$i] + "\n")
     $i = $i + 1
   }
-  retour $r
+  retour lsrc_rnat_join($parts, 1, longueur($parts))
 }
 
 fn rev_snapshot_canonique($s: chaine, $noms: liste<chaine>) -> chaine {
@@ -9257,13 +9257,13 @@ fn inv_liste_items($l: chaine) -> liste<chaine> {
 }
 
 fn inv_liste_depuis($items: liste<chaine>) -> chaine {
-  $r = "l:" + chaine(longueur($items) - 1) + "|"
+  $parts = ["l:" + chaine(longueur($items) - 1) + "|"]
   $k = 1
   tant_que ($k < longueur($items)) {
-    $r = $r + chaine(longueur($items[$k])) + ":" + $items[$k] + "|"
+    joindre($parts, chaine(longueur($items[$k])) + ":" + $items[$k] + "|")
     $k = $k + 1
   }
-  retour $r
+  retour lsrc_rnat_join($parts, 1, longueur($parts))
 }
 
 fn inv_liste_ajouter($l: chaine, $v: chaine) -> chaine {
@@ -9506,19 +9506,19 @@ fn inv_executer($m: liste<chaine>, $t: liste<chaine>) -> liste<chaine> {
 # ── Sérialisation canonique (entrée de l'empreinte md5, hors moteur) ──────
 
 fn inv_canonique($m: liste<chaine>, $fs: liste<chaine>, $noms: liste<chaine>) -> chaine {
-  $r = "REV-ETAT-1\n"
+  $parts = ["REV-ETAT-1\n"]
   $i = 1
   tant_que ($i < longueur($m)) {
-    $r = $r + chaine($i) + ":" + $m[$i] + "\n"
+    joindre($parts, chaine($i) + ":" + $m[$i] + "\n")
     $i = $i + 1
   }
-  $r = $r + "FICHIERS\n"
+  joindre($parts, "FICHIERS\n")
   $i = 1
   tant_que ($i < longueur($fs) et $i < longueur($noms)) {
-    $r = $r + $noms[$i] + ":" + chaine(longueur($fs[$i])) + ":" + $fs[$i] + "\n"
+    joindre($parts, $noms[$i] + ":" + chaine(longueur($fs[$i])) + ":" + $fs[$i] + "\n")
     $i = $i + 1
   }
-  retour $r
+  retour lsrc_rnat_join($parts, 1, longueur($parts))
 }
 
 # ── Refus explicite (cause exacte, rc=3) — même protocole que rev_refuser ─
