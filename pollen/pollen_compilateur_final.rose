@@ -1016,24 +1016,16 @@ fn test_compilateur() {
   afficher("╚════════════════════════════════════════╝")
   afficher("")
   
-  # Test 1: Fonction simple
-  $source1 = "fn carre(x) { retour x * x }"
-  afficher("Test 1 : " + $source1)
-  $code1 = compiler($source1)
+  # Test avec programme complexe
+  $source = "fn addition(a, b) { retour a + b } fn multiplication(a, b) { retour a * b } fn resultat() { retour addition(multiplication(2, 3), 4) } afficher(resultat())"
+  afficher("Test : " + $source)
+  $code = compiler($source)
   afficher("Code généré :")
-  afficher($code1)
-  afficher("")
-  
-  # Test 2: Programme complet
-  $source2 = "fn carre(x) { retour x * x } afficher(carre(5))"
-  afficher("Test 2 : " + $source2)
-  $code2 = compiler($source2)
-  afficher("Code généré :")
-  afficher($code2)
+  afficher($code)
   
   # Exporter le code
-  ecrire_texte("/tmp/opencode/pollen_test_generated.rose", $code2)
-  afficher("Code exporté : /tmp/opencode/pollen_test_generated.rose")
+  ecrire_texte("/tmp/opencode/pollen_test_complex_generated.rose", $code)
+  afficher("Code exporté : /tmp/opencode/pollen_test_complex_generated.rose")
 }
 
 # Exécuter le test
