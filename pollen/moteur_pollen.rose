@@ -27165,6 +27165,36 @@ si ($mc_cmd == "verif" ou $mc_cmd == "rir" ou $mc_cmd == "tokens" ou $mc_cmd == 
   quitter(0)
 }
 
+# ── elf : émettre l'ELF aarch64 sur stdout (contrat C0) ──────────────────
+# `rose elf SOURCE.rose` produit l'ELF natif sur stdout, exactement comme
+# `C0_h.elf SOURCE.rose > ELF`. C'est la voie pour le build sans cargo :
+# `"$C0" "$SOURCE" > "$ELF.tmp"`.
+si ($mc_cmd == "elf") {
+  si ($mc_n < 2) { cli_err("rose elf : quel programme ?"); quitter(1) }
+  $mc_src = argument(1)
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  si (mc_aot_soutenable($mc_rir) == 0) {
+    cli_err("rose elf : programme hors sous-ensemble natif (RIR non émettable)")
+    quitter(1)
+  }
+  $mc_elf = ea_rir_vers_elf($mc_rir)
+  si (longueur($mc_elf) < 4 ou sous_chaine($mc_elf, 0, 3) != "OK|") {
+    $mc_detail = ""
+    si (longueur($mc_elf) > 4) { $mc_detail = sous_chaine($mc_elf, 4, longueur($mc_elf)) }
+    cli_err("rose elf : programme hors sous-ensemble natif" + $mc_detail)
+    quitter(1)
+  }
+  $mc_bin = sous_chaine($mc_elf, 3, longueur($mc_elf))
+  ecrire_bytes("/dev/stdout", $mc_bin)
+  quitter(0)
+}
+
 # ═══════════ WASM_SELF:DÉBUT — `rose wasm` (commande officielle) ═══════════
 # Le binaire Rust 0.1.73 expose `rose wasm lib.wasm` (inspection d'un module)
 # et `rose transpile … --cible wasm` (émission). `rose help wasm` n'a pas
