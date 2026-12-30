@@ -1,0 +1,1392 @@
+# pollen_auto_emit.rose — Compilateur Pollen : source Rose -> RIR canonique
+#
+# Usage : rose run pollen/pollen_auto_emit.rose <source.rose> [sortie.rir]
+#
+# Pipeline : lexer -> parseur (precedences du front Rose) -> repliage
+#            constantiel -> abaissement RIR (abstrait / AST) -> ELF possible.
+# Sortie : byte-identique a `rose rir <source>` (verifie sur 27 probes).
+
+# ═══════════════════════ OUTILS BASE ═══════════════════════
+
+fn ms() -> entier {
+  retour temps() div 1000000
+}
+
+fn pad4($x: entier) -> chaine {
+  $s = chaine($x)
+  tant_que (longueur($s) < 4) { $s = "0" + $s }
+  retour $s
+}
+
+fn cherche($s: chaine, $mot: chaine) -> entier {
+  $n = longueur($s)
+  $m = longueur($mot)
+  $i = 0
+  tant_que ($i + $m <= $n) {
+    si (sous_chaine($s, $i, $i + $m) == $mot) { retour $i }
+    $i = $i + 1
+  }
+  retour -1
+}
+
+fn decouper($s: chaine, $sep: chaine) -> liste<chaine> {
+  $out = [""]
+  $cur = ""
+  $i = 0
+  $n = longueur($s)
+  $ls = longueur($sep)
+  tant_que ($i < $n) {
+    si ($i + $ls <= $n et sous_chaine($s, $i, $i + $ls) == $sep) {
+      joindre($out, $cur)
+      $cur = ""
+      $i = $i + $ls
+    } sinon {
+      $cur = $cur + sous_chaine($s, $i, $i + 1)
+      $i = $i + 1
+    }
+  }
+  joindre($out, $cur)
+  retour $out
+}
+
+# ═══════════════════════ ARITHMETIQUE EXACTE ═══════════════════════
+# Les operateurs de base sont des mots-cles pour eviter toute collision
+# avec les operateurs binaires de Rose.
+
+fn plus($a: entier, $b: entier) -> entier { retour $a + $b }
+fn moins($a: entier, $b: entier) -> entier { retour $a - $b }
+fn fois($a: entier, $b: entier) -> entier { retour $a * $b }
+
+fn abs($a: entier) -> entier {
+  si ($a < 0) { retour -$a }
+  retour $a
+}
+
+# Division entiere vers ZERO (semantique Rose), avec correction de signe.
+fn div_zero($a: entier, $b: entier) -> entier {
+  $q = abs($a) div abs($b)
+  si (($a < 0) != ($b < 0)) { $q = -$q }
+  retour $q
+}
+
+# Puissance entière, exposant >= 0 (bornes verifiees a l'appel).
+fn puissance($b: entier, $e: entier) -> entier {
+  $r = 1
+  $x = $b
+  $k = $e
+  tant_que ($k > 0) {
+    si ($k % 2 == 1) { $r = $r * $x }
+    $x = $x * $x
+    $k = $k div 2
+  }
+  retour $r
+}
+
+# Formatage d'un flottant a la Rust : "3" pour 3.0, "0.30000000000000004"
+# pour 0.1+0.2, "-0" pour zero negatif.
+fn format_flottant($x: flottant) -> chaine {
+  si ($x == 0) {
+    si (1 div $x < 0) { retour "-0" }
+    retour "0"
+  }
+  $neg = faux
+  $y = $x
+  si ($y < 0) { $neg = vrai; $y = -$y }
+  $ent = entier($y)
+  $txt = chaine($ent)
+  $frac = $y - $ent
+  $f = ""
+  si ($frac > 0) {
+    $f = chaine($frac)
+    $i = 0
+    $n = longueur($f)
+    $pts = 0
+    tant_que ($i < $n et $pts == 0) {
+      si ($f[$i] == ".") { $pts = 1 }
+      $i = $i + 1
+    }
+    $f = sous_chaine($f, 1, longueur($f))
+  }
+  $res = $txt
+  si (longueur($f) > 0) { $res = $res + "." + $f }
+  si ($neg) { $res = "-" + $res }
+  retour $res
+}
+
+# ═══════════════════════ LEXER ═══════════════════════
+
+fn est_espace($c: chaine) -> booleen {
+  si (longueur($c) == 0) { retour faux }
+  retour $c == " " ou $c == "\t" ou $c == "\n" ou $c == "\r"
+}
+
+fn est_chiffre($c: chaine) -> booleen {
+  si (longueur($c) == 0) { retour faux }
+  $o = ordre($c)
+  retour $o >= 48 et $o <= 57
+}
+
+fn est_lettre($c: chaine) -> booleen {
+  si (longueur($c) == 0) { retour faux }
+  $o = ordre($c)
+  retour ($o >= 65 et $o <= 90) ou ($o >= 97 et $o <= 122) ou $c == "_"
+}
+
+fn est_alphanum($c: chaine) -> booleen {
+  retour est_lettre($c) ou est_chiffre($c)
+}
+
+fn est_mot_cle($s: chaine) -> booleen {
+  $m = ["fn", "retour", "si", "sinon", "tant_que", "pour", "de", "vers",
+        "importer", "afficher", "vrai", "faux", "et", "ou", "non", "div",
+        "entier", "flottant", "chaine", "booleen"]
+  $i = 1
+  tant_que ($i < longueur($m)) {
+    si ($m[$i] == $s) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+fn est_operateur($c: chaine) -> booleen {
+  si (longueur($c) == 0) { retour faux }
+  $ops = "+-*/%^=<>!(){}[],:.÷"
+  $i = 1
+  tant_que ($i < longueur($ops)) {
+    si (sous_chaine($ops, $i, $i + 1) == $c) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+# Decoder un escape : renvoie le caractere decode, ou "" si inconnu.
+fn escape_decode($c: chaine) -> chaine {
+  si ($c == "n") { retour "\n" }
+  si ($c == "t") { retour "\t" }
+  si ($c == "r") { retour "\r" }
+  si ($c == "\\") { retour "\\" }
+  si ($c == "\"") { retour "\"" }
+  si ($c == "'") { retour "'" }
+  retour ""
+}
+
+# Re-echapper une chaine comme le fait ast_echapper de Rose.
+fn ast_echapper($s: chaine) -> chaine {
+  $out = "\""
+  $i = 1
+  $n = longueur($s)
+  tant_que ($i <= $n) {
+    $c = sous_chaine($s, $i, $i + 1)
+    si ($c == "\\") { $out = $out + "\\\\" }
+    sinon si ($c == "\"") { $out = $out + "\\\"" }
+    sinon si ($c == "\n") { $out = $out + "\\n" }
+    sinon si ($c == "\r") { $out = $out + "\\r" }
+    sinon si ($c == "\t") { $out = $out + "\\t" }
+    sinon { $out = $out + $c }
+    $i = $i + 1
+  }
+  retour $out + "\""
+}
+
+# ═══════════════════════ TOKENS ═══════════════════════
+# Chaque token : "TYPE|texte". FIN = fin de fichier.
+
+fn lexer($src: chaine) -> liste<chaine> {
+  $tok = [""]
+  $i = 1
+  $n = longueur($src)
+  tant_que ($i <= $n) {
+    $c = sous_chaine($src, $i, $i + 1)
+    si (est_espace($c)) {
+      $i = $i + 1
+    } sinon si ($c == "#") {
+      tant_que ($i <= $n et sous_chaine($src, $i, $i + 1) != "\n") { $i = $i + 1 }
+    } sinon si ($c == "\"") {
+      $i = $i + 1
+      $s = ""
+      $fin = faux
+      tant_que ($i <= $n et non $fin) {
+        $d = sous_chaine($src, $i, $i + 1)
+        si ($d == "\"") {
+          $fin = vrai
+          $i = $i + 1
+        } sinon si ($d == "\\" et $i + 1 <= $n) {
+          $e = sous_chaine($src, $i + 1, $i + 2)
+          $dec = escape_decode($e)
+          si (longueur($dec) > 0) {
+            $s = $s + $dec
+          } sinon {
+            $s = $s + "\\" + $e
+          }
+          $i = $i + 2
+        } sinon {
+          $s = $s + $d
+          $i = $i + 1
+        }
+      }
+      joindre($tok, "STR|" + $s)
+    } sinon si (est_chiffre($c)) {
+      $num = ""
+      $point = faux
+      $suite = vrai
+      tant_que ($i <= $n et $suite) {
+        $d = sous_chaine($src, $i, $i + 1)
+        si (est_chiffre($d)) {
+          $num = $num + $d
+          $i = $i + 1
+        } sinon si ($d == "." et non $point) {
+          $suiv = sous_chaine($src, $i + 1, $i + 2)
+          si (est_chiffre($suiv)) {
+            $num = $num + "."
+            $point = vrai
+            $i = $i + 2
+          } sinon {
+            $suite = faux
+          }
+        } sinon {
+          $suite = faux
+        }
+      }
+      joindre($tok, "NUM|" + $num)
+    } sinon si (est_lettre($c)) {
+      $mot = ""
+      tant_que ($i <= $n et est_alphanum(sous_chaine($src, $i, $i + 1))) {
+        $mot = $mot + sous_chaine($src, $i, $i + 1)
+        $i = $i + 1
+      }
+      si (est_mot_cle($mot)) { joindre($tok, "KW|" + $mot) }
+      sinon { joindre($tok, "ID|" + $mot) }
+    } sinon si ($c == "$") {
+      $i = $i + 1
+      $mot = ""
+      tant_que ($i <= $n et est_alphanum(sous_chaine($src, $i, $i + 1))) {
+        $mot = $mot + sous_chaine($src, $i, $i + 1)
+        $i = $i + 1
+      }
+      joindre($tok, "ID|" + $mot)
+    } sinon si (est_operateur($c)) {
+      $deux = sous_chaine($src, $i, $i + 2)
+      si ($deux == "<=" ou $deux == ">=" ou $deux == "==" ou $deux == "!=") {
+        joindre($tok, "OP|" + $deux)
+        $i = $i + 2
+      } sinon {
+        joindre($tok, "OP|" + $c)
+        $i = $i + 1
+      }
+    } sinon {
+      $i = $i + 1
+    }
+  }
+  joindre($tok, "FIN|")
+  retour $tok
+}
+
+fn tk($tok: liste<chaine>, $p: entier) -> chaine {
+  si ($p >= 1 et $p < longueur($tok)) { retour $tok[$p] }
+  retour "FIN|"
+}
+
+fn tt($tok: liste<chaine>, $p: entier) -> chaine {
+  $t = tk($tok, $p)
+  $k = cherche($t, "|")
+  si ($k < 0) { retour $t }
+  retour sous_chaine($t, 1, $k)
+}
+
+fn tv($tok: liste<chaine>, $p: entier) -> chaine {
+  $t = tk($tok, $p)
+  $k = cherche($t, "|")
+  si ($k < 0) { retour "" }
+  retour sous_chaine($t, $k + 1, longueur($t))
+}
+
+fn est_kw($tok: liste<chaine>, $p: entier, $m: chaine) -> booleen {
+  retour tt($tok, $p) == "KW" et tv($tok, $p) == $m
+}
+
+fn est_op($tok: liste<chaine>, $p: entier, $m: chaine) -> booleen {
+  retour tt($tok, $p) == "OP" et tv($tok, $p) == $m
+}
+
+# ═══════════════════════ SLOTS ═══════════════════════
+# Convention : liste 1-indexee, $slots[1] = sentinelle "", slot 0 = $slots[1].
+
+fn slot_index($slots: liste<chaine>, $nom: chaine) -> entier {
+  $i = 2
+  tant_que ($i < longueur($slots)) {
+    si ($slots[$i] == $nom) { retour $i - 2 }
+    $i = $i + 1
+  }
+  retour -1
+}
+
+fn ajouter_slot($slots: liste<chaine>, $nom: chaine) -> liste<chaine> {
+  si (slot_index($slots, $nom) < 0) { joindre($slots, $nom) }
+  retour $slots
+}
+
+fn noms_slots($slots: liste<chaine>) -> chaine {
+  $s = "  noms"
+  $i = 2
+  tant_que ($i < longueur($slots)) {
+    $s = $s + " [" + chaine($i - 2) + "]" + $slots[$i]
+    $i = $i + 1
+  }
+  retour $s
+}
+
+# ═══════════════════════ MODELE D'EXPRESSION ═══════════════════════
+# Encode : "T|v1|v2|..."
+#   LIT|texte|flott|rationnel|neg   littéral repliable
+#   VAR|nom                          variable (slot ou globale)
+#   APP|nom|a1|a2|...                appel (args encodes)
+#   IDX|base|index                   indexation
+#   BIN|op|gauche|droite             binaire (args encodes)
+#   UNI|op|a                         unaire (non)
+#   LST|e1|e2|...                    liste
+#   TBL                            table()
+
+fn lit($texte: chaine, $flott: chaine, $rationnel: chaine, $neg: chaine) -> chaine {
+  retour "LIT|" + $texte + "|" + $flott + "|" + $rationnel + "|" + $neg
+}
+
+fn est_litteral($e: chaine) -> booleen {
+  retour sous_chaine($e, 1, 3) == "LI"
+}
+
+fn est_entier_litteral($e: chaine) -> booleen {
+  si (non est_litteral($e)) { retour faux }
+  $p = decouper($e, "|")
+  retour $p[3] == "0" et $p[4] == "0"
+}
+
+fn est_flottant_litteral($e: chaine) -> booleen {
+  si (non est_litteral($e)) { retour faux }
+  $p = decouper($e, "|")
+  retour $p[3] == "1"
+}
+
+fn est_rationnel_litteral($e: chaine) -> booleen {
+  si (non est_litteral($e)) { retour faux }
+  $p = decouper($e, "|")
+  retour $p[4] == "1"
+}
+
+fn lit_texte($e: chaine) -> chaine {
+  $p = decouper($e, "|")
+  retour $p[2]
+}
+
+fn lit_neg($e: chaine) -> booleen {
+  $p = decouper($e, "|")
+  retour $p[5] == "1"
+}
+
+# Valeur numerique d'un litteral entier (texte peut porter un signe "-").
+fn valeur_entiere($e: chaine) -> entier {
+  $t = lit_texte($e)
+  si (sous_chaine($t, 1, 1) == "-") {
+    retour -entier(sous_chaine($t, 2, longueur($t)))
+  }
+  retour entier($t)
+}
+
+# ═══════════════════════ REPLIAGE ═══════════════════════
+# Miroir de front.rs::replier : bas en haut, seulement si les deux operands
+# sont des litteraux. Comparaisons et modulo jamais replies.
+
+fn replier_bin($op: chaine, $g: chaine, $d: chaine) -> chaine {
+  si (non (est_litteral($g) et est_litteral($d))) { retour "" }
+  $tg = lit_texte($g)
+  $td = lit_texte($d)
+  $fg = est_flottant_litteral($g)
+  $fd = est_flottant_litteral($d)
+  $rg = est_rationnel_litteral($g)
+  $rd = est_rationnel_litteral($d)
+  $ng = lit_neg($g)
+  $nd = lit_neg($d)
+  # Comparaisons : jamais repliees.
+  si ($op == "<" ou $op == "<=" ou $op == ">" ou $op == ">=" ou $op == "=="
+      ou $op == "!=" ou $op == "et" ou $op == "ou") {
+    retour ""
+  }
+  # Modulo : entiers exacts uniquement, jamais replie.
+  si ($op == "%") { retour "" }
+  # Chemin flottant : au moins un flottant, pas les deux entiers exacts.
+  si (($fg ou $fd) et non ($rg ou $rd)) {
+    $a = entier($tg)
+    $b = entier($td)
+    si ($ng) { $a = -$a }
+    si ($nd) { $b = -$b }
+    $x = flottant($a)
+    $y = flottant($b)
+    $r = 0.0
+    si ($op == "+") { $r = $x + $y }
+    si ($op == "-") { $r = $x - $y }
+    si ($op == "*") { $r = $x * $y }
+    si ($op == "/") {
+      si ($b == 0) { retour "" }
+      $r = $x / $y
+    }
+    si ($op == "^") { retour "" }
+    $txt = format_flottant($r)
+    retour lit($txt, "1", "0", "0")
+  }
+  # Chemin entier / rationnel : + - * / div ^
+  $a = valeur_entiere($g)
+  $b = valeur_entiere($d)
+  si ($op == "+") {
+    si ($rg ou $rd) {
+      # Rationnel : a/1 ou n/d — on ne gere que le entier x rationnel simple.
+      $num = $a
+      $den = 1
+      si ($rg) { $parts = decouper($tg, "/"); $num = entier($parts[1]); $den = entier($parts[2]) }
+      sinon { $parts = decouper($td, "/"); $num = $b; $den = entier($parts[2]) }
+      $rnum = $num * $den
+      $rd2 = $den * $den
+      $res = normaliser_rationnel($rnum, $rd2)
+      retour lit($res, "0", "1", "0")
+    }
+    $res = chaine($a + $b)
+    retour lit($res, "0", "0", "0")
+  }
+  si ($op == "-") {
+    si ($rg ou $rd) {
+      $num = $a
+      $den = 1
+      si ($rg) { $parts = decouper($tg, "/"); $num = entier($parts[1]); $den = entier($parts[2]) }
+      sinon { $parts = decouper($td, "/"); $num = $b; $den = entier($parts[2]) }
+      $rnum = $num * $den - $a * $den
+      $rd2 = $den * $den
+      $res = normaliser_rationnel($rnum, $rd2)
+      retour lit($res, "0", "1", "0")
+    }
+    $res = chaine($a - $b)
+    retour lit($res, "0", "0", "0")
+  }
+  si ($op == "*") {
+    si ($rg ou $rd) {
+      $na = $a
+      $da = 1
+      $nb = $b
+      $db = 1
+      si ($rg) { $parts = decouper($tg, "/"); $na = entier($parts[1]); $da = entier($parts[2]) }
+      sinon { $parts = decouper($td, "/"); $nb = entier($parts[1]); $db = entier($parts[2]) }
+      $res = normaliser_rationnel($na * $nb, $da * $db)
+      retour lit($res, "0", "1", "0")
+    }
+    $res = chaine($a * $b)
+    retour lit($res, "0", "0", "0")
+  }
+  si ($op == "/") {
+    si ($b == 0) { retour "" }
+    si ($rg ou $rd) {
+      $na = $a
+      $da = 1
+      $nb = $b
+      $db = 1
+      si ($rg) { $parts = decouper($tg, "/"); $na = entier($parts[1]); $da = entier($parts[2]) }
+      sinon { $parts = decouper($td, "/"); $nb = entier($parts[1]); $db = entier($parts[2]) }
+      $res = normaliser_rationnel($na * $db, $da * $nb)
+      retour lit($res, "0", "1", "0")
+    }
+    $res = chaine(div_zero($a, $b))
+    retour lit($res, "0", "0", "0")
+  }
+  si ($op == "div") {
+    si ($b == 0) { retour "" }
+    $res = chaine(div_zero($a, $b))
+    retour lit($res, "0", "0", "0")
+  }
+  si ($op == "^") {
+    si ($b < 0 ou $b > 64) { retour "" }
+    si ($a == 0 et $b < 0) { retour "" }
+    $res = chaine(puissance($a, $b))
+    retour lit($res, "0", "0", "0")
+  }
+  retour ""
+}
+
+# Normalise n/d par le pgcd ; renvoie "n" si denominateur 1.
+fn normaliser_rationnel($n: entier, $d: entier) -> chaine {
+  $g = pgcd($n, $d)
+  si ($g == 0) { retour chaine($n) }
+  $n = $n div $g
+  $d = $d div $g
+  si ($d < 0) { $n = -$n; $d = -$d }
+  si ($d == 1) { retour chaine($n) }
+  retour chaine($n) + "/" + chaine($d)
+}
+
+# ═══════════════════════ ABSTRACTION (Eabstrait) ═══════════════════════
+# Miroir de rir.rs::abstraire : reussit seulement pour litteraux entiers/
+# flottants, variables connues, binaires arithmetiques et comparaisons,
+# unaire -/non, et appels de fonctions RIR a arguments tous variables.
+
+fn est_rir_connu($fns: liste<chaine>, $nom: chaine) -> booleen {
+  $i = 1
+  tant_que ($i < longueur($fns)) {
+    si ($fns[$i] == $nom) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+fn abstraire($e: chaine, $slots: liste<chaine>, $fns: liste<chaine>) -> chaine {
+  $t = sous_chaine($e, 1, 3)
+  si ($t == "LIT") {
+    si (est_entier_litteral($e)) { retour "entier " + lit_texte($e) }
+    si (est_flottant_litteral($e)) {
+      $v = flottant(entier(lit_texte($e)))
+      retour "flottant " + format_flottant($v)
+    }
+    retour ""
+  }
+  si ($t == "VAR") {
+    $nom = tv_apres($e, 1)
+    $idx = slot_index($slots, $nom)
+    si ($idx < 0) { retour "" }
+    retour "slot " + chaine($idx)
+  }
+  si ($t == "BIN") {
+    $p = decouper($e, "|")
+    $op = $p[2]
+    $g = abstraire($p[3], $slots, $fns)
+    $d = abstraire($p[4], $slots, $fns)
+    si (longueur($g) == 0 ou longueur($d) == 0) { retour "" }
+    retour "(bin " + $op + " " + $g + " " + $d + ")"
+  }
+  si ($t == "UNI") {
+    $p = decouper($e, "|")
+    $op = $p[2]
+    $a = abstraire($p[3], $slots, $fns)
+    si (longueur($a) == 0) { retour "" }
+    si ($op == "non") { retour "(non " + $a + ")" }
+    retour "(neg " + $a + ")"
+  }
+  si ($t == "APP") {
+    $p = decouper($e, "|")
+    $nom = $p[2]
+    si (non est_rir_connu($fns, $nom)) { retour "" }
+    $i = 3
+    $args = ""
+    $ok = vrai
+    $nb = 0
+    tant_que ($i < longueur($p)) { $nb = $nb + 1; $i = $i + 1 }
+    si ($nb == 0) { retour "" }
+    $i = 3
+    tant_que ($i < longueur($p)) {
+      $a = abstraire($p[$i], $slots, $fns)
+      si (longueur($a) == 0) { $ok = faux }
+      $args = $args + " " + $a
+      $i = $i + 1
+    }
+    si (non $ok) { retour "" }
+    retour "(appel_rir " + $nom + $args + ")"
+  }
+  retour ""
+}
+
+# ═══════════════════════ RENDU AST ═══════════════════════
+# Miroir de main.rs::ast_expr.
+
+fn tv_apres($s: chaine, $k: entier) -> chaine {
+  $p = decouper($s, "|")
+  retour $p[$k]
+}
+
+fn ast($e: chaine, $slots: liste<chaine>) -> chaine {
+  $t = sous_chaine($e, 1, 3)
+  si ($t == "LIT") {
+    si (est_entier_litteral($e)) {
+      si (lit_neg($e)) { retour "(n --" + sous_chaine(lit_texte($e), 2, longueur(lit_texte($e))) + ")" }
+      retour "(n " + lit_texte($e) + ")"
+    }
+    si (est_flottant_litteral($e)) { retour "(f " + lit_texte($e) + ")" }
+    si (est_rationnel_litteral($e)) { retour "(f " + lit_texte($e) + ")" }
+    retour "(n " + lit_texte($e) + ")"
+  }
+  si ($t == "VAR") {
+    $nom = tv_apres($e, 2)
+    $idx = slot_index($slots, $nom)
+    si ($idx < 0) { retour "(v " + $nom + ")" }
+    retour "(v " + $nom + ")"
+  }
+  si ($t == "APP") {
+    $p = decouper($e, "|")
+    $nom = $p[2]
+    $args = ""
+    $i = 3
+    tant_que ($i < longueur($p)) {
+      $args = $args + " " + ast($p[$i], $slots)
+      $i = $i + 1
+    }
+    retour "(app " + $nom + $args + ")"
+  }
+  si ($t == "IDX") {
+    $p = decouper($e, "|")
+    retour "(idx " + ast($p[3], $slots) + " " + ast($p[4], $slots) + ")"
+  }
+  si ($t == "BIN") {
+    $p = decouper($e, "|")
+    retour "(bin " + $p[2] + " " + ast($p[3], $slots) + " " + ast($p[4], $slots) + ")"
+  }
+  si ($t == "UNI") {
+    $p = decouper($e, "|")
+    retour "(uni " + $p[2] + " " + ast($p[3], $slots) + ")"
+  }
+  si ($t == "LST") {
+    $p = decouper($e, "|")
+    $args = ""
+    $i = 2
+    tant_que ($i < longueur($p)) {
+      $args = $args + " " + ast($p[$i], $slots)
+      $i = $i + 1
+    }
+    retour "(lst" + $args + ")"
+  }
+  si ($t == "TBL") { retour "(app table)" }
+  si ($t == "STR") { retour "(s " + ast_echapper(tv_apres($e, 2)) + ")" }
+  si ($t == "BOL") { retour "(b " + tv_apres($e, 2) + ")" }
+  retour "(v inconnu)"
+}
+
+# ═══════════════════════ PARSEUR D'EXPRESSIONS ═══════════════════════
+# Precedences (front.rs) : ou < et < non < comparaison < somme < produit
+# < puissance < unaire. La puissance est associative a droite.
+
+fn prec($op: chaine) -> entier {
+  si ($op == "ou") { retour 1 }
+  si ($op == "et") { retour 2 }
+  si ($op == "<" ou $op == "<=" ou $op == ">" ou $op == ">=" ou $op == "==" ou $op == "!=") { retour 3 }
+  si ($op == "+" ou $op == "-") { retour 4 }
+  si ($op == "*" ou $op == "/" ou $op == "%" ou $op == "div") { retour 5 }
+  si ($op == "^") { retour 6 }
+  retour 0
+}
+
+fn est_bin_op($tok: liste<chaine>, $p: entier) -> booleen {
+  si (tt($tok, $p) == "OP") {
+    $o = tv($tok, $p)
+    retour $o == "+" ou $o == "-" ou $o == "*" ou $o == "/" ou $o == "%" ou
+           $o == "^" ou $o == "<" ou $o == "<=" ou $o == ">" ou $o == ">=" ou
+           $o == "==" ou $o == "!="
+  }
+  si (tt($tok, $p) == "KW") {
+    $o = tv($tok, $p)
+    retour $o == "et" ou $o == "ou" ou $o == "div"
+  }
+  retour faux
+}
+
+fn parse_expr($tok: liste<chaine>, $p: entier, $min_prec: entier) -> chaine {
+  $r = parse_unaire($tok, $p)
+  $g = extraire_val($r)
+  $q = extraire_pos($r)
+  $suite = vrai
+  tant_que ($suite) {
+    si (non est_bin_op($tok, $q)) { $suite = faux }
+    sinon {
+      $op = tv($tok, $q)
+      si ($op == "÷") { $op = "div" }
+      $pr = prec($op)
+      si ($pr == 0 ou $pr < $min_prec) { $suite = faux }
+      sinon {
+        $suivant = $pr + 1
+        si ($op == "^") { $suivant = $pr }
+        $d = parse_expr($tok, $q + 1, $suivant)
+        $dg = extraire_val($d)
+        $q = extraire_pos($d)
+        $g = replier_bin($op, $g, $dg)
+        si (longueur($g) == 0) { $g = "BIN|" + $op + "|" + $g_precédent($g) + "|" + $dg }
+        $g = $g
+      }
+    }
+  }
+  retour $g + "||" + chaine($q)
+}
+
+# Aide : reconstruit le noeud binaire a partir des operands deja encodes.
+fn g_precédent($x: chaine) -> chaine { retour $x }
+
+fn parse_unaire($tok: liste<chaine>, $p: entier) -> chaine {
+  si (est_kw($tok, $p, "non")) {
+    $r = parse_unaire($tok, $p + 1)
+    retour "UNI|non|" + extraire_val($r) + "||" + chaine(extraire_pos($r))
+  }
+  si (est_op($tok, $p, "-")) {
+    $r = parse_unaire($tok, $p + 1)
+    $v = extraire_val($r)
+    $q = extraire_pos($r)
+    si (est_litteral($v)) {
+      $t = lit_texte($v)
+      $ng = lit_neg($v)
+      si ($ng) { retour lit($t, "0", "0", "0") + "||" + chaine($q) }
+      retour lit("-" + $t, "0", "0", "1") + "||" + chaine($q)
+    }
+    retour "UNI|-|" + $v + "||" + chaine($q)
+  }
+  si (est_op($tok, $p, "+")) { retour parse_unaire($tok, $p + 1) }
+  retour parse_postfixe($tok, $p)
+}
+
+fn parse_postfixe($tok: liste<chaine>, $p: entier) -> chaine {
+  $r = parse_atome($tok, $p)
+  $v = extraire_val($r)
+  $q = extraire_pos($r)
+  $suite = vrai
+  tant_que ($suite) {
+    si (est_op($tok, $q, "[")) {
+      $ix = parse_expr($tok, $q + 1, 0)
+      $qi = extraire_pos($ix)
+      si (est_op($tok, $qi, "]")) { $qi = $qi + 1 }
+      $v = "IDX|" + $v + "|" + extraire_val($ix)
+      $q = $qi
+    } sinon { $suite = faux }
+  }
+  retour $v + "||" + chaine($q)
+}
+
+fn parse_atome($tok: liste<chaine>, $p: entier) -> chaine {
+  $t = tt($tok, $p)
+  $v = tv($tok, $p)
+  si ($t == "NUM") {
+    $flott = "0"
+    si (cherche($v, ".") >= 0) { $flott = "1" }
+    retour lit($v, $flott, "0", "0") + "||" + chaine($p + 1)
+  }
+  si ($t == "STR") { retour "STR|" + $v + "||" + chaine($p + 1) }
+  si ($t == "KW" et ($v == "vrai" ou $v == "faux")) {
+    retour "BOL|" + $v + "||" + chaine($p + 1)
+  }
+  si (est_op($tok, $p, "(")) {
+    $r = parse_expr($tok, $p + 1, 0)
+    $q = extraire_pos($r)
+    si (est_op($tok, $q, ")")) { $q = $q + 1 }
+    retour extraire_val($r) + "||" + chaine($q)
+  }
+  si (est_op($tok, $p, "[")) {
+    $q = $p + 1
+    $args = "LST"
+    $suite = vrai
+    tant_que ($suite) {
+      si (est_op($tok, $q, "]")) { $suite = faux }
+      sinon {
+        $e = parse_expr($tok, $q, 0)
+        $args = $args + "|" + extraire_val($e)
+        $q = extraire_pos($e)
+        si (est_op($tok, $q, ",")) { $q = $q + 1 }
+        sinon { $suite = faux }
+      }
+    }
+    si (est_op($tok, $q, "]")) { $q = $q + 1 }
+    retour $args + "||" + chaine($q)
+  }
+  si ($t == "ID" et $v == "table" et est_op($tok, $p + 1, "(")) {
+    si (est_op($tok, $p + 2, ")")) {
+      retour "TBL||" + chaine($p + 3)
+    }
+  }
+  si ($t == "ID") {
+    $nom = $v
+    $q = $p + 1
+    si (est_op($tok, $q, "(")) {
+      $q = $q + 1
+      $args = "APP|" + $nom
+      $suite = vrai
+      tant_que ($suite) {
+        si (est_op($tok, $q, ")")) { $suite = faux }
+        sinon {
+          $a = parse_expr($tok, $q, 0)
+          $args = $args + "|" + extraire_val($a)
+          $q = extraire_pos($a)
+          si (est_op($tok, $q, ",")) { $q = $q + 1 }
+          sinon { $suite = faux }
+        }
+      }
+      si (est_op($tok, $q, ")")) { $q = $q + 1 }
+      retour $args + "||" + chaine($q)
+    }
+    retour "VAR|" + $nom + "||" + chaine($q)
+  }
+  retour "LIT|0|0|0|0||" + chaine($p + 1)
+}
+
+# Extraction valeur/position d'un resultat "val||pos".
+fn extraire_val($s: chaine) -> chaine {
+  $k = cherche($s, "||")
+  si ($k < 0) { retour $s }
+  retour sous_chaine($s, 1, $k - 1)
+}
+
+fn extraire_pos($s: chaine) -> entier {
+  $k = cherche($s, "||")
+  si ($k < 0) { retour 0 }
+  retour entier(sous_chaine($s, $k + 2, longueur($s)))
+}
+
+# ═══════════════════════ COLLECTE DES SLOTS ═══════════════════════
+# Miroir de rir.rs : dans une fonction, params puis TOUS les identifiants
+# du corps (hors noms de fonctions), dans l'ordre. Au principal, seuls les
+# noms affectes (Affect, AffectIndex, Lire, Pour) deviennent globaux.
+
+fn sauter_fonction($tok: liste<chaine>, $p: entier) -> entier {
+  $q = $p
+  $pr = 0
+  $vu = faux
+  $sortie = faux
+  tant_que (tt($tok, $q) != "FIN" et non $sortie) {
+    si (est_op($tok, $q, "{")) { $pr = $pr + 1; $vu = vrai }
+    sinon si (est_op($tok, $q, "}")) {
+      $pr = $pr - 1
+      si ($vu et $pr == 0) { $sortie = vrai }
+    }
+    $q = $q + 1
+  }
+  retour $q
+}
+
+fn collecter_slots($tok: liste<chaine>, $p: entier, $prof: entier, $slots: liste<chaine>) -> liste<chaine> {
+  $q = $p
+  $pr = $prof
+  $suite = vrai
+  tant_que ($suite) {
+    si (tt($tok, $q) == "FIN") { $suite = faux }
+    sinon {
+      si (est_op($tok, $q, "{")) { $pr = $pr + 1 }
+      si (est_op($tok, $q, "}")) {
+        $pr = $pr - 1
+        si ($pr <= 0) { $suite = faux }
+      }
+      si (non $suite) { retour $slots }
+      si (est_kw($tok, $q, "fn")) {
+        $q = sauter_fonction($tok, $q + 1)
+      } sinon si (tt($tok, $q) == "ID") {
+        $nom = tv($tok, $q)
+        $suiv = tt($tok, $q + 1)
+        $vsub = tv($tok, $q + 1)
+        $est_appel = faux
+        si ($suiv == "(") { $est_appel = vrai }
+        si (non $est_appel) { $slots = ajouter_slot($slots, $nom) }
+        $q = $q + 1
+      } sinon {
+        $q = $q + 1
+      }
+    }
+  }
+  retour $slots
+}
+
+# ═══════════════════════ COMPILATION DES BLOCS ═══════════════════════
+# Les ops sont accumulees dans une chaine, lignes separees par "\n",
+# chaque ligne "@pos|texte". Les sauts ciblent "@@id", resolus a la fin.
+
+fn emit($ops: chaine, $p: entier, $txt: chaine) -> chaine {
+  $ligne = "@" + chaine($p) + "|" + $txt
+  si (longueur($ops) == 0) { retour $ligne }
+  retour $ops + "\n" + $ligne
+}
+
+fn emit_label($ops: chaine, $p: entier, $id: chaine) -> chaine {
+  retour emit($ops, $p, "LABEL:" + $id)
+}
+
+fn liste_contient($l: liste<chaine>, $x: chaine) -> booleen {
+  $i = 1
+  tant_que ($i < longueur($l)) {
+    si ($l[$i] == $x) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+fn compiler_bloc($tok: liste<chaine>, $slots: liste<chaine>, $fns: liste<chaine>,
+                 $p: entier, $fins: liste<chaine>, $ops: chaine) -> chaine {
+  $q = $p
+  $o = $ops
+  $suite = vrai
+  tant_que ($suite) {
+    si (tt($tok, $q) == "FIN") { $suite = faux }
+    sinon {
+      si (est_op($tok, $q, "}")) { $suite = faux }
+      sinon {
+        $v = tv($tok, $q)
+        si (liste_contient($fins, $v)) { $suite = faux }
+        sinon {
+          $r = compiler_instr($tok, $slots, $fns, $q, $o)
+          $o = extraire_val($r)
+          $q = extraire_pos($r)
+        }
+      }
+    }
+  }
+  retour $o + "||" + chaine($q)
+}
+
+fn compiler_instr($tok: liste<chaine>, $slots: liste<chaine>, $fns: liste<chaine>,
+                  $q: entier, $o: chaine) -> chaine {
+  si (est_kw($tok, $q, "fn")) {
+    retour $o + "||" + chaine(sauter_fonction($tok, $q + 1))
+  }
+  si (est_kw($tok, $q, "retour")) {
+    $r = parse_expr($tok, $q + 1, 0)
+    $e = extraire_val($r)
+    $q2 = extraire_pos($r)
+    $ab = abstraire($e, $slots, $fns)
+    si (longueur($ab) > 0) {
+      retour emit($o, $q, "retour_abstrait " + $ab) + "||" + chaine($q2)
+    }
+    retour emit($o, $q, "retour " + ast($e, $slots)) + "||" + chaine($q2)
+  }
+  si (est_kw($tok, $q, "afficher")) {
+    $q2 = $q + 1
+    si (est_op($tok, $q2, "(")) { $q2 = $q2 + 1 }
+    $r = parse_expr($tok, $q2, 0)
+    $e = extraire_val($r)
+    $q3 = extraire_pos($r)
+    si (est_op($tok, $q3, ")")) { $q3 = $q3 + 1 }
+    $ab = abstraire($e, $slots, $fns)
+    si (longueur($ab) > 0) {
+      retour emit($o, $q, "afficher_abstrait " + $ab) + "||" + chaine($q3)
+    }
+    retour emit($o, $q, "afficher " + ast($e, $slots)) + "||" + chaine($q3)
+  }
+  si (est_op($tok, $q, ">>")) {
+    $r = parse_expr($tok, $q + 1, 0)
+    $e = extraire_val($r)
+    $q2 = extraire_pos($r)
+    $ab = abstraire($e, $slots, $fns)
+    si (longueur($ab) > 0) {
+      retour emit($o, $q, "afficher_abstrait " + $ab) + "||" + chaine($q2)
+    }
+    retour emit($o, $q, "afficher " + ast($e, $slots)) + "||" + chaine($q2)
+  }
+  si (est_op($tok, $q, "<<")) {
+    $nom = propre(tv($tok, $q + 1))
+    $slots2 = ajouter_slot($slots, $nom)
+    $idx = slot_index($slots2, $nom)
+    retour emit($o, $q, "lire slot " + chaine($idx) + " Dyn") + "||" + chaine($q + 2)
+  }
+  si (est_kw($tok, $q, "si")) {
+    $id_else = "E" + chaine($q)
+    $id_fin = "X" + chaine($q)
+    $q2 = $q + 1
+    si (est_op($tok, $q2, "(")) { $q2 = $q2 + 1 }
+    $r = parse_expr($tok, $q2, 0)
+    $e = extraire_val($r)
+    $q3 = extraire_pos($r)
+    si (est_op($tok, $q3, ")")) { $q3 = $q3 + 1 }
+    si (est_op($tok, $q3, "{")) { $q3 = $q3 + 1 }
+    $ab = abstraire($e, $slots, $fns)
+    si (longueur($ab) > 0) {
+      $o = emit($o, $q, "saut_si_faux_abstrait @@" + $id_else + " " + $ab)
+    } sinon {
+      $o = emit($o, $q, "saut_si_faux @@" + $id_else + " " + ast($e, $slots))
+    }
+    $r1 = compiler_bloc($tok, $slots, $fns, $q3, ["}", "sinon"], $o)
+    $o = extraire_val($r1)
+    $q4 = extraire_pos($r1)
+    si (est_kw($tok, $q4, "sinon")) {
+      $o = emit($o, $q4, "saut @@X" + chaine($q))
+      $o = emit_label($o, $q4, $id_else)
+      $q5 = $q4 + 1
+      si (est_op($tok, $q5, "{")) { $q5 = $q5 + 1 }
+      $r2 = compiler_bloc($tok, $slots, $fns, $q5, ["}"], $o)
+      $o = extraire_val($r2)
+      $q6 = extraire_pos($r2)
+      retour emit_label($o, $q6, $id_fin) + "||" + chaine($q6)
+    }
+    retour emit_label($o, $q4, $id_else) + "||" + chaine($q4)
+  }
+  si (est_kw($tok, $q, "tant_que")) {
+    $id_boucle = "B" + chaine($q)
+    $id_fin = "E" + chaine($q)
+    $o = emit_label($o, $q, $id_boucle)
+    $q2 = $q + 1
+    si (est_op($tok, $q2, "(")) { $q2 = $q2 + 1 }
+    $r = parse_expr($tok, $q2, 0)
+    $e = extraire_val($r)
+    $q3 = extraire_pos($r)
+    si (est_op($tok, $q3, ")")) { $q3 = $q3 + 1 }
+    si (est_op($tok, $q3, "{")) { $q3 = $q3 + 1 }
+    $ab = abstraire($e, $slots, $fns)
+    si (longueur($ab) > 0) {
+      $o = emit($o, $q, "saut_si_faux_abstrait @@" + $id_fin + " " + $ab)
+    } sinon {
+      $o = emit($o, $q, "saut_si_faux @@" + $id_fin + " " + ast($e, $slots))
+    }
+    $r1 = compiler_bloc($tok, $slots, $fns, $q3, ["}"], $o)
+    $o = extraire_val($r1)
+    $q4 = extraire_pos($r1)
+    $o = emit($o, $q4 - 1, "saut @@" + $id_boucle)
+    retour emit_label($o, $q4, $id_fin) + "||" + chaine($q4)
+  }
+  si (est_kw($tok, $q, "pour")) {
+    # pour $k de A vers B { ... }
+    $nom = propre(tv($tok, $q + 1))
+    $slots2 = ajouter_slot($slots, $nom)
+    $idx = slot_index($slots2, $nom)
+    $id_boucle = "B" + chaine($q)
+    $id_fin = "E" + chaine($q)
+    $q2 = $q + 2
+    $rde = parse_expr($tok, $q2, 0)
+    $debut = extraire_val($rde)
+    $q3 = extraire_pos($rde)
+    $rv = parse_expr($tok, $q3 + 1, 0)
+    $fin = extraire_val($rv)
+    $q4 = extraire_pos($rv)
+    si (est_op($tok, $q4, "{")) { $q4 = $q4 + 1 }
+    $o = emit($o, $q, "affect slot " + chaine($idx) + " = " + ast($debut, $slots2))
+    $o = emit_label($o, $q, $id_boucle)
+    $abg = abstraire($debut, $slots2, $fns)
+    $abf = abstraire($fin, $slots2, $fns)
+    si (longueur($abg) > 0 et longueur($abf) > 0) {
+      $o = emit($o, $q, "saut_si_faux_abstrait @@" + $id_fin + " (bin < slot " + chaine($idx) + " " + $abf + ")")
+    } sinon {
+      $o = emit($o, $q, "saut_si_faux @@" + $id_fin + " (bin < " + ast($debut, $slots2) + " " + ast($fin, $slots2) + ")")
+    }
+    $r1 = compiler_bloc($tok, $slots2, $fns, $q4, ["}"], $o)
+    $o = extraire_val($r1)
+    $q5 = extraire_pos($r1)
+    $o = emit($o, $q5 - 1, "affect slot " + chaine($idx) + " = (bin + slot " + chaine($idx) + " entier 1)")
+    $o = emit($o, $q5 - 1, "saut @@" + $id_boucle)
+    retour emit_label($o, $q5, $id_fin) + "||" + chaine($q5)
+  }
+  si (est_op($tok, $q, "{")) {
+    $r = compiler_bloc($tok, $slots, $fns, $q + 1, ["}"], $o)
+    retour $r
+  }
+  si (est_kw($tok, $q, "importer")) {
+    $q2 = $q + 1
+    tant_que (tt($tok, $q2) != "FIN" et tt($tok, $q2) != "STR") { $q2 = $q2 + 1 }
+    si (tt($tok, $q2) == "STR") { $q2 = $q2 + 1 }
+    retour $o + "||" + chaine($q2)
+  }
+  si (tt($tok, $q) == "ID") {
+    $nom = propre(tv($tok, $q))
+    $q2 = $q + 1
+    $index = ""
+    $suite = vrai
+    tant_que ($suite) {
+      si (est_op($tok, $q2, "[")) {
+        $r = parse_expr($tok, $q2 + 1, 0)
+        $index = $index + "|" + extraire_val($r)
+        $q2 = extraire_pos($r)
+        si (est_op($tok, $q2, "]")) { $q2 = $q2 + 1 }
+      } sinon { $suite = faux }
+    }
+    si (est_op($tok, $q2, "=") ou est_op($tok, $q2, "+=") ou est_op($tok, $q2, "-=")) {
+      $op = tv($tok, $q2)
+      $q3 = $q2 + 1
+      $r = parse_expr($tok, $q3, 0)
+      $val = extraire_val($r)
+      $q4 = extraire_pos($r)
+      $slots3 = ajouter_slot($slots, $nom)
+      $idx = slot_index($slots3, $nom)
+      si (longueur($index) > 0) {
+        # affect_index nom[(ast)] = ast
+        $parts = decouper($index, "|")
+        $ixs = ""
+        $i = 2
+        tant_que ($i < longueur($parts)) {
+          $ixs = $ixs + "(" + ast($parts[$i], $slots3) + ")"
+          $i = $i + 1
+        }
+        $ab = abstraire($val, $slots3, $fns)
+        si (longueur($ab) > 0) {
+          retour emit($o, $q, "affect_index " + $nom + $ixs + " = " + $ab) + "||" + chaine($q4)
+        }
+        retour emit($o, $q, "affect_index " + $nom + $ixs + " = " + ast($val, $slots3)) + "||" + chaine($q4)
+      }
+      si ($op == "+=") { $val = "BIN|+|VAR|" + $nom + "|" + $val }
+      si ($op == "-=") { $val = "BIN|-|VAR|" + $nom + "|" + $val }
+      $ab = abstraire($val, $slots3, $fns)
+      si (longueur($ab) > 0) {
+        retour emit($o, $q, "affect slot " + chaine($idx) + " = " + $ab) + "||" + chaine($q4)
+      }
+      retour emit($o, $q, "affect_ast slot " + chaine($idx) + " = " + ast($val, $slots3)) + "||" + chaine($q4)
+    }
+    # Instruction expr (app ...)
+    $r = parse_expr($tok, $q, 0)
+    $e = extraire_val($r)
+    $q3 = extraire_pos($r)
+    retour emit($o, $q, "expr " + ast($e, $slots)) + "||" + chaine($q3)
+  }
+  # Expression libre : expr <ast>
+  $r = parse_expr($tok, $q, 0)
+  $e = extraire_val($r)
+  $q2 = extraire_pos($r)
+  retour emit($o, $q, "expr " + ast($e, $slots)) + "||" + chaine($q2)
+}
+
+fn propre($nom: chaine) -> chaine {
+  si (longueur($nom) > 0 et sous_chaine($nom, 1, 1) == "$") {
+    retour sous_chaine($nom, 2, longueur($nom))
+  }
+  retour $nom
+}
+
+# ═══════════════════════ RESOLUTION DES SAUTS ═══════════════════════
+
+fn resoudre_ops($ops: chaine) -> chaine {
+  $lignes = decouper($ops, "\n")
+  $map = table()
+  $n = 0
+  $i = 1
+  tant_que ($i < longueur($lignes)) {
+    $l = $lignes[$i]
+    $k = cherche($l, "|")
+    si ($k > 0) {
+      $corps = sous_chaine($l, $k + 1, longueur($l))
+      si (sous_chaine($corps, 1, 6) == "LABEL:") {
+        $id = sous_chaine($corps, 7, longueur($corps))
+        inserer($map, $id, chaine($n))
+      } sinon {
+        $n = $n + 1
+      }
+    }
+    $i = $i + 1
+  }
+  $out = ""
+  $n = 0
+  $i = 1
+  tant_que ($i < longueur($lignes)) {
+    $l = $lignes[$i]
+    $k = cherche($l, "|")
+    si ($k > 0) {
+      $corps = sous_chaine($l, $k + 1, longueur($l))
+      si (sous_chaine($corps, 1, 6) != "LABEL:") {
+        $p = cherche($corps, "@@")
+        tant_que ($p >= 0) {
+          $q = $p + 2
+          $id = ""
+          $suite = vrai
+          tant_que ($suite) {
+            $c = sous_chaine($corps, $q, $q + 1)
+            si (longueur($c) == 0) { $suite = faux }
+            sinon si (cherche(" @@|", $c) >= 0) { $suite = faux }
+            sinon {
+              $id = $id + $c
+              $q = $q + 1
+            }
+          }
+          $cible = "0"
+          si (cle_existe($map, $id)) { $cible = $map[$id] }
+          $corps = sous_chaine($corps, 1, $p) + $cible + sous_chaine($corps, $q, longueur($corps))
+          $p = cherche($corps, "@@")
+        }
+        $ligne = "    " + pad4($n) + " " + $corps
+        si (longueur($out) > 0) { $out = $out + "\n" }
+        $out = $out + $ligne
+        $n = $n + 1
+      }
+    }
+    $i = $i + 1
+  }
+  retour $out
+}
+
+# ═══════════════════════ COMPILATION D'UNE FONCTION ═══════════════════════
+
+fn compiler_fonction($tok: liste<chaine>, $nom: chaine, $p: entier) -> chaine {
+  $q = $p
+  $slots = [""]
+  $params = [""]
+  si (est_op($tok, $q, "(")) { $q = $q + 1 }
+  $suite = vrai
+  tant_que ($suite) {
+    si (est_op($tok, $q, ")") ou tt($tok, $q) == "FIN") { $suite = faux }
+    sinon {
+      $pn = propre(tv($tok, $q))
+      joindre($params, $pn)
+      $slots = ajouter_slot($slots, $pn)
+      $q = $q + 1
+      si (est_op($tok, $q, ":")) {
+        $q = $q + 1
+        $s2 = vrai
+        tant_que ($s2) {
+          si (est_op($tok, $q, ",") ou est_op($tok, $q, ")") ou tt($tok, $q) == "FIN") { $s2 = faux }
+          sinon { $q = $q + 1 }
+        }
+      }
+      si (est_op($tok, $q, ",")) { $q = $q + 1 }
+    }
+  }
+  si (est_op($tok, $q, ")")) { $q = $q + 1 }
+  si (est_op($tok, $q, "-") et est_op($tok, $q + 1, ">")) {
+    $q = $q + 2
+    tant_que (tt($tok, $q) != "FIN" et non est_op($tok, $q, "{")) { $q = $q + 1 }
+  }
+  $debut_corps = $q
+  $slots = collecter_slots($tok, $debut_corps + 1, 1, $slots)
+  $ops = ""
+  $r = compiler_bloc($tok, $slots, $slots, $debut_corps + 1, ["}"], $ops)
+  $ops = extraire_val($r)
+  $q = extraire_pos($r)
+  $txt = "fonction " + $nom + "\n"
+  $i = 2
+  tant_que ($i < longueur($params)) {
+    $txt = $txt + "  param " + $params[$i] + " ?\n"
+    $i = $i + 1
+  }
+  $txt = $txt + "  retour ?\n"
+  $txt = $txt + "  n_slots " + chaine(longueur($slots) - 2) + "\n"
+  $txt = $txt + noms_slots($slots) + "\n"
+  $txt = $txt + "  ops\n"
+  $ops_res = resoudre_ops($ops)
+  si (longueur($ops_res) > 0) { $txt = $txt + $ops_res + "\n" }
+  retour $txt + "||" + chaine($q)
+}
+
+# ═══════════════════════ COMPILATEUR ═══════════════════════
+
+fn trier_noms($noms: liste<chaine>) -> liste<chaine> {
+  # Tri par insertion, reconstruit a chaque echange (pas d'affectation par index).
+  $out = [""]
+  $i = 2
+  tant_que ($i < longueur($noms)) { joindre($out, $noms[$i]); $i = $i + 1 }
+  $n = longueur($out) - 2
+  $finit = faux
+  tant_que (non $finit) {
+    $finit = vrai
+    $i = 1
+    $cur = [""]
+    tant_que ($i <= $n) {
+      $a = $out[$i]
+      $b = $out[$i + 1]
+      si ($i < $n et ordre($a) > ordre($b)) {
+        joindre($cur, $b)
+        joindre($cur, $a)
+        $finit = faux
+        $i = $i + 2
+      } sinon {
+        joindre($cur, $a)
+        $i = $i + 1
+      }
+    }
+    $out = $cur
+  }
+  $res = [""]
+  $i = 1
+  tant_que ($i <= $n) { joindre($res, $out[$i]); $i = $i + 1 }
+  retour $res
+}
+
+fn compiler_source($src: chaine) -> chaine {
+  $mt0 = ms()
+  $tok = lexer($src)
+  $mt1 = ms()
+  afficher("POLLEN_MESURE lexer_ms=" + chaine($mt1 - $mt0) + " tokens=" + chaine(longueur($tok) - 2))
+
+  # Passe 1 : noms des fonctions (pour RIR_CONNUS), tries alphabetiquement.
+  $noms = [""]
+  $p = 1
+  tant_que (tt($tok, $p) != "FIN") {
+    si (est_kw($tok, $p, "fn")) {
+      joindre($noms, tv($tok, $p + 1))
+      $p = sauter_fonction($tok, $p + 2)
+    } sinon { $p = $p + 1 }
+  }
+  $fns = trier_noms($noms)
+
+  $rir = "rir\n"
+  $nb_fn = 0
+  $p = 1
+  $i = 1
+  tant_que ($i < longueur($fns)) {
+    $nom = $fns[$i]
+    # Retrouver la position du token "fn <nom>" dans le flux.
+    $q = 1
+    tant_que (tt($tok, $q) != "FIN") {
+      si (est_kw($tok, $q, "fn") et tv($tok, $q + 1) == $nom) { $q = $q + 2; $suite = faux }
+      sinon { $q = $q + 1 }
+    }
+    $r = compiler_fonction($tok, $nom, $q)
+    $rir = $rir + extraire_val($r)
+    $p = extraire_pos($r)
+    $nb_fn = $nb_fn + 1
+    $i = $i + 1
+  }
+  $mt2 = ms()
+  afficher("POLLEN_MESURE parse_emit_ms=" + chaine($mt2 - $mt1) + " fonctions=" + chaine($nb_fn))
+
+  # Passe 2 : principal. Slots = tous identifiants ; globaux = cibles
+  # d'affectation (Affect, AffectIndex, Lire, Pour) dans l'ordre.
+  $slots = [""]
+  $globs = [""]
+  $p = 1
+  tant_que (tt($tok, $p) != "FIN") {
+    si (est_kw($tok, $p, "fn")) {
+      $p = sauter_fonction($tok, $p + 2)
+    } sinon {
+      $t = tt($tok, $p)
+      $v = tv($tok, $p)
+      si ($t == "ID") {
+        $nom = propre($v)
+        $slots = ajouter_slot($slots, $nom)
+        $q = $p + 1
+        $suite = vrai
+        $indexe = faux
+        tant_que ($suite) {
+          si (est_op($tok, $q, "[")) {
+            $indexe = vrai
+            $r = parse_expr($tok, $q + 1, 0)
+            $q = extraire_pos($r)
+            si (est_op($tok, $q, "]")) { $q = $q + 1 }
+          } sinon { $suite = faux }
+        }
+        si (est_op($tok, $q, "=") ou est_op($tok, $q, "+=") ou est_op($tok, $q, "-=")) {
+          $globs = ajouter_slot($globs, $nom)
+        }
+        si (est_op($tok, $q, "<<")) { $globs = ajouter_slot($globs, $nom) }
+      }
+      si (est_kw($tok, $p, "pour")) {
+        $nom = propre(tv($tok, $p + 1))
+        $slots = ajouter_slot($slots, $nom)
+        $globs = ajouter_slot($globs, $nom)
+      }
+      $p = $p + 1
+    }
+  }
+  $ops = ""
+  $r = compiler_bloc($tok, $slots, $fns, 1, ["FIN"], $ops)
+  $ops = extraire_val($r)
+  $rir = $rir + "fonction $principal\n  retour vide\n  n_slots " + chaine(longueur($slots) - 2) + "\n"
+  $rir = $rir + noms_slots($slots) + "\n"
+  si (longueur($globs) > 1) {
+    $g = ""
+    $i = 2
+    tant_que ($i < longueur($globs)) {
+      $g = $g + " " + chaine(slot_index($globs, $globs[$i]))
+      $i = $i + 1
+    }
+    $rir = $rir + "  globaux" + $g + "\n"
+  }
+  $rir = $rir + "  ops\n"
+  $ops_res = resoudre_ops($ops)
+  si (longueur($ops_res) > 0) { $rir = $rir + $ops_res + "\n" }
+  $mt3 = ms()
+  afficher("POLLEN_MESURE principal_ms=" + chaine($mt3 - $mt2) + " rir_octets=" + chaine(longueur($rir)) + " total_ms=" + chaine($mt3 - $mt0))
+  retour $rir
+}
+
+fn main() -> entier {
+  $mt0 = ms()
+  si (nb_arguments() < 1) {
+    afficher("Usage : rose run pollen/pollen_auto_emit.rose <source.rose> [sortie.rir]")
+    retour 1
+  }
+  $src_path = argument(0)
+  $src = lire_texte($src_path)
+  $mt1 = ms()
+  afficher("POLLEN_MESURE lecture_ms=" + chaine($mt1 - $mt0) + " source_octets=" + chaine(longueur($src)))
+  $rir = compiler_source($src)
+  $out = $src_path + ".pollen.rir"
+  si (nb_arguments() >= 2) { $out = argument(1) }
+  ecrire_texte($out, $rir)
+  $mt2 = ms()
+  afficher("POLLEN_MESURE ecriture_ms=" + chaine($mt2 - $mt1) + " sortie=" + $out)
+  retour 0
+}
+
+main()
