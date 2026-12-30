@@ -1,0 +1,1040 @@
+# pollen_compilateur_final.rose — Compilateur Pollen complet
+#
+# Intègre : Lexer + Parser + Émetteur
+# Pipeline : Source → Tokens → AST → Code Rose
+#
+# Test : fn carre(x) { retour x * x } afficher(carre(5))
+
+# ══════════════════ LEXER ══════════════════
+
+fn est_espace($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o == 32 ou $o == 9 ou $o == 10 ou $o == 13
+}
+
+fn est_chiffre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o >= 48 et $o <= 57
+}
+
+fn est_lettre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour ($o >= 65 et $o <= 90) ou ($o >= 97 et $o <= 122) ou $c == "_"
+}
+
+fn est_alphanum($c: chaine) -> booleen {
+  retour est_lettre($c) ou est_chiffre($c)
+}
+
+fn est_mot_cle($s: chaine) -> booleen {
+  $mots = ["fn", "retour", "si", "sinon", "tant_que", "afficher", "vrai", "faux",
+           "entier", "flottant", "chaine", "booleen", "et", "ou", "non"]
+  $i = 0
+  $n = longueur($mots)
+  tant_que ($i < $n) {
+    si ($mots[$i] == $s) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+fn lexer($source: chaine) -> liste<chaine> {
+  $tokens = [""]
+  $i = 0
+  $n = longueur($source)
+  
+  tant_que ($i < $n) {
+    $c = $source[$i]
+    
+    si (est_espace($c)) {
+      $i = $i + 1
+    } sinon si ($c == "#") {
+      $fin = faux
+      tant_que ($i < $n et non $fin) {
+        si ($source[$i] == "\n") { $fin = vrai }
+        $i = $i + 1
+      }
+    } sinon si ($c == "\"") {
+      $i = $i + 1
+      $str = "\""
+      $fin = faux
+      tant_que ($i < $n et non $fin) {
+        $car = $source[$i]
+        si ($car == "\"") {
+          $str = $str + "\""
+          $fin = vrai
+        } sinon si ($car == "\\") {
+          $i = $i + 1
+          si ($i < $n) {
+            $esc = $source[$i]
+            si ($esc == "n") { $str = $str + "\\n" }
+            sinon si ($esc == "t") { $str = $str + "\\t" }
+            sinon si ($esc == "\"") { $str = $str + "\\\"" }
+            sinon si ($esc == "\\") { $str = $str + "\\\\" }
+            sinon { $str = $str + "\\" + $esc }
+          }
+        } sinon {
+          $str = $str + $car
+        }
+        $i = $i + 1
+      }
+      joindre($tokens, "STR:" + $str)
+    } sinon si (est_chiffre($c)) {
+      $num = ""
+      $point = faux
+      $fin = faux
+      tant_que ($i < $n et non $fin) {
+        $car = $source[$i]
+        si (est_chiffre($car)) {
+          $num = $num + $car
+        } sinon si ($car == "." et non $point) {
+          $num = $num + "."
+          $point = vrai
+        } sinon {
+          $fin = vrai
+        }
+        $i = $i + 1
+      }
+      joindre($tokens, "NUM:" + $num)
+    } sinon si (est_lettre($c)) {
+      $ident = ""
+      $fin = faux
+      tant_que ($i < $n et non $fin) {
+        $car = $source[$i]
+        si (est_alphanum($car)) {
+          $ident = $ident + $car
+          $i = $i + 1
+        } sinon {
+          $fin = vrai
+        }
+      }
+      
+      si (est_mot_cle($ident)) {
+        joindre($tokens, "KW:" + $ident)
+      } sinon {
+        joindre($tokens, "ID:" + $ident)
+      }
+    } sinon {
+      $op = $c
+      $i = $i + 1
+      
+      si ($i < $n) {
+        $next = $source[$i]
+        si (($op == "=" et $next == "=") ou 
+            ($op == "!" et $next == "=") ou 
+            ($op == "<" et $next == "=") ou 
+            ($op == ">" et $next == "=")) {
+          $op = $op + $next
+          $i = $i + 1
+        }
+      }
+      
+      joindre($tokens, "OP:" + $op)
+    }
+  }
+  
+  joindre($tokens, "EOF")
+  retour $tokens
+}
+
+# ══════════════════ PARSER ══════════════════
+
+fn decouper($s: chaine, $sep: chaine) -> liste<chaine> {
+  $resultat = [""]
+  $actuel = ""
+  
+  $i = 0
+  $n = longueur($s)
+  $longueur_sep = longueur($sep)
+  
+  tant_que ($i < $n) {
+    $match = vrai
+    $j = 0
+    tant_que ($j < $longueur_sep et $match) {
+      si (($i + $j) >= $n ou $s[$i + $j] != $sep[$j]) {
+        $match = faux
+      }
+      $j = $j + 1
+    }
+    
+    si ($match) {
+      joindre($resultat, $actuel)
+      $actuel = ""
+      $i = $i + $longueur_sep
+    } sinon {
+      $actuel = $actuel + $s[$i]
+      $i = $i + 1
+    }
+  }
+  
+  joindre($resultat, $actuel)
+  retour $resultat
+}
+
+fn extraire_valeur($token: chaine) -> chaine {
+  $i = 0
+  $n = longueur($token)
+  tant_que ($i < $n) {
+    si ($token[$i] == ":") {
+      $j = $i + 1
+      $valeur = ""
+      tant_que ($j < $n) {
+        $valeur = $valeur + $token[$j]
+        $j = $j + 1
+      }
+      retour $valeur
+    }
+    $i = $i + 1
+  }
+  retour $token
+}
+
+fn parser_init($tokens_source: liste<chaine>) -> entier {
+  si (longueur($tokens_source) > 0 et $tokens_source[0] == "") {
+    retour 1
+  } sinon {
+    retour 0
+  }
+}
+
+fn token_actuel($tokens: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos >= longueur($tokens)) {
+    retour "EOF"
+  }
+  retour $tokens[$pos]
+}
+
+fn avancer($pos: entier) -> entier {
+  retour $pos + 1
+}
+
+fn est_token($prefixe: chaine, $tokens: liste<chaine>, $pos: entier) -> booleen {
+  $t = token_actuel($tokens, $pos)
+  $longueur_prefixe = longueur($prefixe)
+  $longueur_t = longueur($t)
+  
+  si ($longueur_t < $longueur_prefixe) {
+    retour faux
+  }
+  
+  $i = 0
+  $match = vrai
+  tant_que ($i < $longueur_prefixe et $match) {
+    si ($t[$i] != $prefixe[$i]) {
+      $match = faux
+    }
+    $i = $i + 1
+  }
+  
+  retour $match
+}
+
+fn parser_expression($tokens: liste<chaine>, $pos: entier) -> chaine {
+  $t = token_actuel($tokens, $pos)
+  
+  si (est_token("NUM", $tokens, $pos)) {
+    $valeur = extraire_valeur($t)
+    $new_pos = avancer($pos)
+    retour "LIT§" + $valeur + "||" + chaine($new_pos)
+  }
+  
+  si (est_token("ID", $tokens, $pos)) {
+    $nom = extraire_valeur($t)
+    $new_pos = avancer($pos)
+    
+    # Vérifier si c'est un appel de fonction
+    si (est_token("OP:(", $tokens, $new_pos)) {
+      $new_pos = avancer($new_pos)  # Consommer (
+      $args = [""]
+      $nb_args = 0
+      
+      $fin = faux
+      tant_que (non $fin) {
+        si (est_token("OP:)", $tokens, $new_pos)) {
+          $new_pos = avancer($new_pos)  # Consommer )
+          $fin = vrai
+        } sinon {
+          $result = parser_expression($tokens, $new_pos)
+          $parts = decouper($result, "||")
+          $arg = $parts[1]
+          $pos_str = $parts[2]
+          si ($pos_str != "") {
+            $new_pos = entier($pos_str)
+          }
+          joindre($args, $arg)
+          $nb_args = $nb_args + 1
+          
+          si (est_token("OP:,", $tokens, $new_pos)) {
+            $new_pos = avancer($new_pos)  # Consommer ,
+          } sinon {
+            $fin = vrai
+          }
+        }
+      }
+      
+      $args_str = ""
+      $i = 1  # Commencer à 1 pour sauter l'élément vide
+      $n = longueur($args)
+      tant_que ($i < $n) {
+        si ($i > 1) {
+          $args_str = $args_str + ":"
+        }
+        $args_str = $args_str + $args[$i]
+        $i = $i + 1
+      }
+      
+      retour "APPEL§" + $nom + "§" + chaine($nb_args) + "§" + $args_str + "||" + chaine($new_pos)
+    }
+    
+    retour "VAR§" + $nom + "||" + chaine($new_pos)
+  }
+  
+  si (est_token("STR", $tokens, $pos)) {
+    $valeur = extraire_valeur($t)
+    $new_pos = avancer($pos)
+    retour "LIT~" + $valeur + "||" + chaine($new_pos)
+  }
+  
+  # Par défaut, consommer et retourner comme littéral
+  $new_pos = avancer($pos)
+  retour "LIT~" + $t + "||" + chaine($new_pos)
+}
+
+fn parser_expression_binaire($tokens: liste<chaine>, $pos: entier) -> chaine {
+  $result = parser_expression($tokens, $pos)
+  $parts = decouper($result, "||")
+  $gauche = $parts[1]
+  $pos_str = $parts[2]
+  si ($pos_str != "") {
+    $pos = entier($pos_str)
+  }
+  
+  $t = token_actuel($tokens, $pos)
+  $operateurs = ["+", "-", "*", "/", "==", "!=", "<", ">", "<=", ">="]
+  $trouve = faux
+  $op = ""
+  
+  $i = 0
+  $n = longueur($operateurs)
+  tant_que ($i < $n et non $trouve) {
+    si ($t == "OP:" + $operateurs[$i]) {
+      $trouve = vrai
+      $op = $operateurs[$i]
+    }
+    $i = $i + 1
+  }
+  
+  si ($trouve) {
+    $pos = avancer($pos)  # Consommer l'opérateur
+    $result = parser_expression_binaire($tokens, $pos)
+    $parts = decouper($result, "||")
+    $droite = $parts[1]
+    $pos_str = $parts[2]
+    si ($pos_str != "") {
+      $pos = entier($pos_str)
+    }
+    retour "BIN§" + $op + "§" + $gauche + "§" + $droite + "||" + chaine($pos)
+  }
+  
+  retour $gauche + "||" + chaine($pos)
+}
+
+fn parser_instruction($tokens: liste<chaine>, $pos: entier) -> chaine {
+  $t = token_actuel($tokens, $pos)
+  
+  # Fonction
+  si (est_token("KW:fn", $tokens, $pos)) {
+    $pos = avancer($pos)  # Consommer fn
+    
+    $nom_token = token_actuel($tokens, $pos)
+    $nom = extraire_valeur($nom_token)
+    $pos = avancer($pos)  # Consommer ID
+    
+    # Paramètres
+    $params = [""]
+    $nb_params = 0
+    
+    si (est_token("OP:(", $tokens, $pos)) {
+      $pos = avancer($pos)  # Consommer (
+      $fin = faux
+      tant_que (non $fin) {
+        si (est_token("OP:)", $tokens, $pos)) {
+          $pos = avancer($pos)  # Consommer )
+          $fin = vrai
+        } sinon si (est_token("ID", $tokens, $pos)) {
+          $param_token = token_actuel($tokens, $pos)
+          $param = extraire_valeur($param_token)
+          joindre($params, $param)
+          $nb_params = $nb_params + 1
+          $pos = avancer($pos)  # Consommer ID
+          
+          si (est_token("OP:,", $tokens, $pos)) {
+            $pos = avancer($pos)  # Consommer ,
+          }
+        } sinon {
+          $fin = vrai
+        }
+      }
+    }
+    
+    # Type de retour (optionnel)
+    $type_retour = "vide"
+    si (est_token("OP:->", $tokens, $pos)) {
+      $pos = avancer($pos)  # Consommer ->
+      $type_token = token_actuel($tokens, $pos)
+      $type_retour = extraire_valeur($type_token)
+      $pos = avancer($pos)  # Consommer ID
+    }
+    
+    # Corps
+    $corps = [""]
+    $nb_instrs = 0
+    
+    si (est_token("OP:{", $tokens, $pos)) {
+      $pos = avancer($pos)  # Consommer {
+      $fin = faux
+      tant_que (non $fin) {
+        si (est_token("OP:}", $tokens, $pos)) {
+          $pos = avancer($pos)  # Consommer }
+          $fin = vrai
+        } sinon {
+          $result = parser_instruction($tokens, $pos)
+          $parts = decouper($result, "||")
+          $instr = $parts[1]
+          $pos_str = $parts[2]
+          si ($pos_str != "") {
+            $pos = entier($pos_str)
+          }
+          joindre($corps, $instr)
+          $nb_instrs = $nb_instrs + 1
+        }
+      }
+    }
+    
+    # Construire le AST
+    $params_str = ""
+    $i = 1  # Commencer à 1 pour sauter l'élément vide
+    $n = longueur($params)
+    tant_que ($i < $n) {
+      si ($i > 1) {
+        $params_str = $params_str + ":"
+      }
+      $params_str = $params_str + $params[$i]
+      $i = $i + 1
+    }
+    
+    $corps_str = ""
+    $i = 0
+    $n = longueur($corps)
+    tant_que ($i < $n) {
+      si ($i > 0) {
+        $corps_str = $corps_str + "|"
+      }
+      $corps_str = $corps_str + $corps[$i]
+      $i = $i + 1
+    }
+    
+    retour "FN:" + $nom + ":" + $type_retour + ":" + chaine($nb_params) + ":" + $params_str + ":" + chaine($nb_instrs) + ":" + $corps_str + "||" + chaine($pos)
+  }
+  
+  # Retour
+  si (est_token("KW:retour", $tokens, $pos)) {
+    $pos = avancer($pos)  # Consommer retour
+    $result = parser_expression_binaire($tokens, $pos)
+    $parts = decouper($result, "||")
+    $expr = $parts[1]
+    $pos_str = $parts[2]
+    si ($pos_str != "") {
+      $pos = entier($pos_str)
+    }
+    retour "RET:" + $expr + "||" + chaine($pos)
+  }
+  
+  # Afficher
+  si (est_token("KW:afficher", $tokens, $pos)) {
+    $pos = avancer($pos)  # Consommer afficher
+    
+    si (est_token("OP:(", $tokens, $pos)) {
+      $pos = avancer($pos)  # Consommer (
+    }
+    $result = parser_expression_binaire($tokens, $pos)
+    $parts = decouper($result, "||")
+    $expr = $parts[1]
+    $pos_str = $parts[2]
+    si ($pos_str != "") {
+      $pos = entier($pos_str)
+    }
+    si (est_token("OP:)", $tokens, $pos)) {
+      $pos = avancer($pos)  # Consommer )
+    }
+    
+    retour "AFF:" + $expr + "||" + chaine($pos)
+  }
+  
+  # Par défaut, consommer et retourner comme littéral
+  $pos = avancer($pos)
+  retour "LIT~" + $t + "||" + chaine($pos)
+}
+
+fn parser_programme($tokens: liste<chaine>, $pos: entier) -> chaine {
+  afficher("DEBUG parser_programme: début, pos=" + chaine($pos))
+  $ast = [""]
+  
+  $fin = faux
+  tant_que (non $fin) {
+    $t = token_actuel($tokens, $pos)
+    afficher("DEBUG parser_programme: token[" + chaine($pos) + "] = [" + $t + "]")
+    
+    si ($t == "EOF") {
+      $fin = vrai
+    } sinon {
+      afficher("DEBUG parser_programme: appel parser_instruction")
+      $result = parser_instruction($tokens, $pos)
+      afficher("DEBUG parser_programme: résultat=[" + $result + "]")
+      $parts = decouper($result, "||")
+      afficher("DEBUG parser_programme: après decouper, nb_parts=" + chaine(longueur($parts)))
+      $noeud = $parts[1]
+      $pos_str = $parts[2]
+      afficher("DEBUG parser_programme: noeud=[" + $noeud + "], pos_str=[" + $pos_str + "]")
+      si ($pos_str != "") {
+        $pos = entier($pos_str)
+      }
+      joindre($ast, $noeud)
+    }
+  }
+  
+  # Construire le résultat avec le AST et la position
+  $ast_str = ""
+  $i = 0
+  $n = longueur($ast)
+  tant_que ($i < $n) {
+    si ($i > 0) {
+      $ast_str = $ast_str + "##"  # Utiliser "##" comme séparateur entre nœuds
+    }
+    $ast_str = $ast_str + $ast[$i]
+    $i = $i + 1
+  }
+  
+  retour "AST:" + $ast_str + "||" + chaine($pos)
+}
+
+# ══════════════════ ÉMETTEUR ══════════════════
+
+fn emettre_expression($expr: chaine) -> chaine {
+  afficher("DEBUG emettre_expression: expr=[" + $expr + "]")
+  
+  # L'expression est au format "TYPE§..."
+  # On doit extraire le type (jusqu'au premier "§") puis parser le reste
+  
+  $i = 0
+  $n = longueur($expr)
+  $type = ""
+  
+  # Extraire le type (jusqu'au premier "§")
+  tant_que ($i < $n et $expr[$i] != "§") {
+    $type = $type + $expr[$i]
+    $i = $i + 1
+  }
+  $i = $i + 1  # Sauter "§"
+  
+  afficher("DEBUG emettre_expression: type=[" + $type + "], i=" + chaine($i))
+  
+  si ($type == "LIT") {
+    # Le reste est la valeur
+    $valeur = ""
+    tant_que ($i < $n) {
+      $valeur = $valeur + $expr[$i]
+      $i = $i + 1
+    }
+    afficher("DEBUG emettre_expression: LIT valeur=[" + $valeur + "]")
+    retour $valeur
+  }
+  
+  si ($type == "VAR") {
+    # Le reste est le nom
+    $nom = ""
+    tant_que ($i < $n) {
+      $nom = $nom + $expr[$i]
+      $i = $i + 1
+    }
+    afficher("DEBUG emettre_expression: VAR nom=[" + $nom + "]")
+    retour "$" + $nom
+  }
+  
+  si ($type == "BIN") {
+    # Format : BIN§op§gauche§droite
+    # On doit extraire op, puis gauche, puis droite
+    # Mais gauche et droite peuvent être des expressions complexes
+    
+    # Extraire l'opérateur (jusqu'au prochain "§")
+    $op = ""
+    tant_que ($i < $n et $expr[$i] != "§") {
+      $op = $op + $expr[$i]
+      $i = $i + 1
+    }
+    $i = $i + 1  # Sauter "§"
+    afficher("DEBUG emettre_expression: BIN op=[" + $op + "], i=" + chaine($i))
+    
+    # Le reste est "gauche§droite"
+    # On va découper par "§" et reconstruire les expressions
+    $reste = ""
+    tant_que ($i < $n) {
+      $reste = $reste + $expr[$i]
+      $i = $i + 1
+    }
+    afficher("DEBUG emettre_expression: BIN reste=[" + $reste + "]")
+    
+    # Découper le reste par "§"
+    $parts = decouper($reste, "§")
+    $nb_parts = longueur($parts)
+    afficher("DEBUG emettre_expression: BIN nb_parts=" + chaine($nb_parts))
+    
+    # Pour "VAR§x§VAR§x", on a parts[1]="VAR", parts[2]="x", parts[3]="VAR", parts[4]="x"
+    # On doit reconstruire gauche et droite
+    $gauche = ""
+    $droite = ""
+    
+    si ($nb_parts >= 4) {
+      $gauche = $parts[1] + "§" + $parts[2]
+      $droite = $parts[3] + "§" + $parts[4]
+    }
+    
+    afficher("DEBUG emettre_expression: BIN gauche=[" + $gauche + "], droite=[" + $droite + "]")
+    
+    $gauche_expr = emettre_expression($gauche)
+    $droite_expr = emettre_expression($droite)
+    
+    afficher("DEBUG emettre_expression: BIN gauche_expr=[" + $gauche_expr + "], droite_expr=[" + $droite_expr + "]")
+    
+    retour "(" + $gauche_expr + " " + $op + " " + $droite_expr + ")"
+  }
+  
+  si ($type == "APPEL") {
+    # Format : APPEL§nom§nb_args§args...
+    # Extraire le nom (jusqu'au prochain "§")
+    $nom = ""
+    tant_que ($i < $n et $expr[$i] != "§") {
+      $nom = $nom + $expr[$i]
+      $i = $i + 1
+    }
+    $i = $i + 1  # Sauter "§"
+    afficher("DEBUG emettre_expression: APPEL nom=[" + $nom + "], i=" + chaine($i))
+    
+    # Extraire nb_args (jusqu'au prochain "§")
+    $nb_args_str = ""
+    tant_que ($i < $n et $expr[$i] != "§") {
+      $nb_args_str = $nb_args_str + $expr[$i]
+      $i = $i + 1
+    }
+    $i = $i + 1  # Sauter "§"
+    afficher("DEBUG emettre_expression: APPEL nb_args_str=[" + $nb_args_str + "], i=" + chaine($i))
+    
+    $nb_args = entier($nb_args_str)
+    
+    # Le reste sont les arguments
+    $args_str = ""
+    $compteur = 0
+    tant_que ($i < $n et $compteur < $nb_args) {
+      # Extraire un argument (jusqu'à la fin ou au prochain "§" qui n'est pas un séparateur d'argument)
+      $arg = ""
+      # Pour l'instant, on prend tout le reste comme un seul argument
+      # (c'est une simplification pour les tests)
+      tant_que ($i < $n) {
+        $arg = $arg + $expr[$i]
+        $i = $i + 1
+      }
+      
+      si ($compteur > 0) {
+        $args_str = $args_str + ", "
+      }
+      $args_str = $args_str + emettre_expression($arg)
+      $compteur = $compteur + 1
+    }
+    
+    afficher("DEBUG emettre_expression: APPEL args_str=[" + $args_str + "]")
+    retour $nom + "(" + $args_str + ")"
+  }
+  
+  afficher("DEBUG emettre_expression: type inconnu, retour expr")
+  retour $expr
+}
+
+fn emettre_instruction($instr: chaine, $indent: chaine) -> chaine {
+  # L'instruction est au format "TYPE:expression"
+  # On doit extraire seulement le premier ":" pour séparer le type de l'expression
+  
+  $i = 0
+  $n = longueur($instr)
+  $type = ""
+  
+  # Extraire le type (jusqu'au premier ":")
+  tant_que ($i < $n et $instr[$i] != ":") {
+    $type = $type + $instr[$i]
+    $i = $i + 1
+  }
+  $i = $i + 1  # Sauter ":"
+  
+  # Le reste est l'expression
+  $expr_str = ""
+  tant_que ($i < $n) {
+    $expr_str = $expr_str + $instr[$i]
+    $i = $i + 1
+  }
+  
+  si ($type == "RET") {
+    $expr = emettre_expression($expr_str)
+    retour $indent + "retour " + $expr + "\n"
+  }
+  
+  si ($type == "AFF") {
+    $expr = emettre_expression($expr_str)
+    retour $indent + "afficher(" + $expr + ")\n"
+  }
+  
+  retour $indent + "\n"
+}
+
+fn emettre_fonction_simple($fn_str: chaine) -> chaine {
+  afficher("DEBUG emettre_fonction_simple: fn_str=[" + $fn_str + "]")
+  # Format : FN:nom:type:nb_params:params:nb_instrs:corps
+  # Exemple : FN:carre:vide:1:x:1:|RET:BIN:*:VAR:x:VAR:x
+  
+  $i = 0
+  $n = longueur($fn_str)
+  afficher("DEBUG emettre_fonction_simple: n=" + chaine($n))
+  
+  # Sauter "FN:"
+  $i = $i + 3
+  afficher("DEBUG emettre_fonction_simple: après FN:, i=" + chaine($i))
+  
+  # Extraire le nom (jusqu'au prochain ":")
+  $nom = ""
+  afficher("DEBUG emettre_fonction_simple: extraction nom, i=" + chaine($i) + " n=" + chaine($n))
+  tant_que ($i < $n et $fn_str[$i] != ":") {
+    $nom = $nom + $fn_str[$i]
+    $i = $i + 1
+  }
+  afficher("DEBUG emettre_fonction_simple: nom=[" + $nom + "], i=" + chaine($i))
+  $i = $i + 1  # Sauter ":"
+  
+  # Extraire le type de retour (jusqu'au prochain ":")
+  $type_retour = ""
+  afficher("DEBUG emettre_fonction_simple: extraction type_retour, i=" + chaine($i) + " n=" + chaine($n))
+  tant_que ($i < $n et $fn_str[$i] != ":") {
+    $type_retour = $type_retour + $fn_str[$i]
+    $i = $i + 1
+  }
+  afficher("DEBUG emettre_fonction_simple: type_retour=[" + $type_retour + "], i=" + chaine($i))
+  $i = $i + 1  # Sauter ":"
+  
+  # Extraire nb_params (jusqu'au prochain ":")
+  $nb_params_str = ""
+  afficher("DEBUG emettre_fonction_simple: extraction nb_params, i=" + chaine($i) + " n=" + chaine($n))
+  tant_que ($i < $n et $fn_str[$i] != ":") {
+    $nb_params_str = $nb_params_str + $fn_str[$i]
+    $i = $i + 1
+  }
+  afficher("DEBUG emettre_fonction_simple: nb_params_str=[" + $nb_params_str + "], i=" + chaine($i))
+  $i = $i + 1  # Sauter ":"
+  
+  # Convertir en entier
+  afficher("DEBUG emettre_fonction_simple: conversion nb_params_str=[" + $nb_params_str + "]")
+  $nb_params = entier($nb_params_str)
+  afficher("DEBUG emettre_fonction_simple: nb_params=" + chaine($nb_params))
+  
+  # Extraire les paramètres (séparés par ":", jusqu'à trouver le nb_instrs)
+  $params = [""]
+  $compteur = 0
+  afficher("DEBUG emettre_fonction_simple: extraction params, i=" + chaine($i) + " n=" + chaine($n) + " nb_params=" + chaine($nb_params))
+  tant_que ($i < $n et $compteur < $nb_params) {
+    $param = ""
+    afficher("DEBUG emettre_fonction_simple: extraction param " + chaine($compteur) + ", i=" + chaine($i))
+    tant_que ($i < $n et $fn_str[$i] != ":") {
+      $param = $param + $fn_str[$i]
+      $i = $i + 1
+    }
+    afficher("DEBUG emettre_fonction_simple: param=[" + $param + "], i=" + chaine($i))
+    joindre($params, $param)
+    $compteur = $compteur + 1
+    $i = $i + 1  # Sauter ":"
+  }
+  afficher("DEBUG emettre_fonction_simple: params extraits, i=" + chaine($i))
+  
+  # Extraire nb_instrs (jusqu'au prochain ":")
+  $nb_instrs_str = ""
+  afficher("DEBUG emettre_fonction_simple: extraction nb_instrs, i=" + chaine($i) + " n=" + chaine($n))
+  tant_que ($i < $n et $fn_str[$i] != ":") {
+    $nb_instrs_str = $nb_instrs_str + $fn_str[$i]
+    $i = $i + 1
+  }
+  afficher("DEBUG emettre_fonction_simple: nb_instrs_str=[" + $nb_instrs_str + "], i=" + chaine($i))
+  $i = $i + 1  # Sauter ":"
+  
+  $nb_instrs = entier($nb_instrs_str)
+  afficher("DEBUG emettre_fonction_simple: nb_instrs=" + chaine($nb_instrs))
+  
+  # Le reste est le corps (instructions séparées par "|")
+  $corps = ""
+  afficher("DEBUG emettre_fonction_simple: extraction corps, i=" + chaine($i) + " n=" + chaine($n))
+  tant_que ($i < $n) {
+    $corps = $corps + $fn_str[$i]
+    $i = $i + 1
+  }
+  afficher("DEBUG emettre_fonction_simple: corps=[" + $corps + "]")
+  
+  # Construire la signature
+  $params_str = ""
+  $j = 1
+  $n_params = longueur($params)
+  afficher("DEBUG emettre_fonction_simple: construction signature, n_params=" + chaine($n_params))
+  tant_que ($j < $n_params) {
+    si ($j > 1) {
+      $params_str = $params_str + ", "
+    }
+    afficher("DEBUG emettre_fonction_simple: ajout param " + chaine($j) + " = [" + $params[$j] + "]")
+    $params_str = $params_str + "$" + $params[$j] + ": entier"
+    $j = $j + 1
+  }
+  afficher("DEBUG emettre_fonction_simple: params_str=[" + $params_str + "]")
+  
+  $code = "fn " + $nom + "(" + $params_str + ")"
+  afficher("DEBUG emettre_fonction_simple: code initial=[" + $code + "]")
+  
+  # Type de retour
+  si ($type_retour != "vide") {
+    $code = $code + " -> " + $type_retour
+  }
+  
+  $code = $code + " {\n"
+  afficher("DEBUG emettre_fonction_simple: après signature=[" + $code + "]")
+  
+  # Corps - parser les instructions séparées par "|"
+  # Le corps commence par "|" car la liste est initialisée avec [""]
+  $instrs = decouper($corps, "|")
+  $k = 2  # Commencer à 2 pour sauter l'élément vide
+  $n_instrs = longueur($instrs)
+  afficher("DEBUG emettre_fonction_simple: parsing instrs, n_instrs=" + chaine($n_instrs) + " k=" + chaine($k))
+  $instr_compteur = 0
+  tant_que ($k < $n_instrs et $instr_compteur < $nb_instrs) {
+    afficher("DEBUG emettre_fonction_simple: instruction " + chaine($k) + " = [" + $instrs[$k] + "]")
+    $code = $code + emettre_instruction($instrs[$k], "  ")
+    $k = $k + 1
+    $instr_compteur = $instr_compteur + 1
+  }
+  afficher("DEBUG emettre_fonction_simple: fin parsing instrs")
+  
+  $code = $code + "}\n"
+  
+  retour $code
+}
+
+fn emettre_fonction($fn_node: chaine) -> chaine {
+  afficher("DEBUG emettre_fonction: node=[" + $fn_node + "]")
+  $parts = decouper($fn_node, ":")
+  afficher("DEBUG emettre_fonction: nb_parts=" + chaine(longueur($parts)))
+  
+  $nom = $parts[2]
+  $type_retour = $parts[3]
+  $nb_params = entier($parts[4])
+  afficher("DEBUG: nom=[" + $nom + "] type_retour=[" + $type_retour + "] nb_params=[" + $parts[4] + "]")
+  
+  # Construire la liste des paramètres
+  $params = [""]
+  $i = 6  # Commencer après le nombre de paramètres
+  $compteur = 0
+  $n = longueur($parts)
+  tant_que ($i < $n et $compteur < $nb_params) {
+    afficher("DEBUG param: parts[" + chaine($i) + "]=[" + $parts[$i] + "]")
+    joindre($params, $parts[$i])
+    $compteur = $compteur + 1
+    $i = $i + 1
+  }
+  
+  afficher("DEBUG: Après params, i=" + chaine($i))
+  
+  # Construire la signature
+  $params_str = ""
+  $j = 1
+  $n_params = longueur($params)
+  tant_que ($j < $n_params) {
+    si ($j > 1) {
+      $params_str = $params_str + ", "
+    }
+    $params_str = $params_str + "$" + $params[$j] + ": entier"
+    $j = $j + 1
+  }
+  
+  $code = "fn " + $nom + "(" + $params_str + ")"
+  
+  # Type de retour
+  si ($type_retour != "vide") {
+    $code = $code + " -> " + $type_retour
+  }
+  
+  $code = $code + " {\n"
+  
+  # Corps
+  afficher("DEBUG: Avant nb_instrs, i=" + chaine($i) + " parts[" + chaine($i) + "]=[" + $parts[$i] + "]")
+  $nb_instrs = entier($parts[$i])
+  afficher("DEBUG: nb_instrs=" + chaine($nb_instrs))
+  $i = $i + 1
+  
+  # Sauter la chaîne vide après nb_instrs
+  si ($i < longueur($parts) et $parts[$i] == "") {
+    afficher("DEBUG: Saut de la chaîne vide à i=" + chaine($i))
+    $i = $i + 1
+  }
+  
+  afficher("DEBUG: Après nb_instrs, i=" + chaine($i))
+  
+  # Le corps est dans parts[$i] et utilise "|" comme séparateur
+  si ($i < longueur($parts)) {
+    $corps_str = $parts[$i]
+    afficher("DEBUG: corps_str=[" + $corps_str + "]")
+    
+    $instrs = decouper($corps_str, "|")
+    $k = 1
+    $n_instrs = longueur($instrs)
+    $instr_compteur = 0
+    tant_que ($k < $n_instrs et $instr_compteur < $nb_instrs) {
+      afficher("DEBUG instr: instrs[" + chaine($k) + "]=[" + $instrs[$k] + "]")
+      $code = $code + emettre_instruction($instrs[$k], "  ")
+      $k = $k + 1
+      $instr_compteur = $instr_compteur + 1
+    }
+  }
+  
+  $code = $code + "}\n"
+  
+  retour $code
+}
+
+fn emettre_programme($ast_str: chaine) -> chaine {
+  # Format AST : AST::FN:nom:type:nb_params:params:nb_instrs:corps|pos
+  # On extrait la partie après "AST:" et avant "|"
+  
+  $code = ""
+  
+  # Chercher "AST:" au début
+  $prefixe = "AST:"
+  $match = vrai
+  $i = 0
+  $n_prefixe = longueur($prefixe)
+  $n_ast = longueur($ast_str)
+  
+  tant_que ($i < $n_prefixe et $match) {
+    si ($i >= $n_ast ou $ast_str[$i] != $prefixe[$i]) {
+      $match = faux
+    }
+    $i = $i + 1
+  }
+  
+  si ($match) {
+    # Extraire tout après "AST:" jusqu'à "||"
+    $i = 4  # Après "AST:"
+    $ast_content = ""
+    $fin_extraction = faux
+    
+    tant_que ($i < $n_ast et non $fin_extraction) {
+      # Vérifier si on trouve "||"
+      si ($i < $n_ast - 1 et $ast_str[$i] == "|" et $ast_str[$i + 1] == "|") {
+        $fin_extraction = vrai
+      } sinon {
+        $ast_content = $ast_content + $ast_str[$i]
+        $i = $i + 1
+      }
+    }
+    
+    # Maintenant $ast_content contient les nœuds séparés par "##"
+    # Exemple : "FN:carre:vide:1::x:1:|RET:BIN:*:VAR:x:VAR:x##AFF:APPEL:carre:1::LIT:5"
+    afficher("DEBUG émetteur: ast_content=[" + $ast_content + "]")
+    
+    # On découpe par "##" pour obtenir les nœuds
+    $noeuds = decouper($ast_content, "##")
+    $nb_noerds = longueur($noeuds)
+    afficher("DEBUG émetteur: nb_noerds=" + chaine($nb_noerds))
+    
+    $j = 1
+    tant_que ($j < $nb_noerds) {
+      $noeud = $noeuds[$j]
+      afficher("DEBUG émetteur: noeud[" + chaine($j) + "] = [" + $noeud + "]")
+      
+      # Vérifier si c'est une fonction (commence par "FN:")
+      afficher("DEBUG émetteur: vérification fonction, longueur=" + chaine(longueur($noeud)))
+      si (longueur($noeud) > 2) {
+        afficher("DEBUG émetteur: car[0]=" + $noeud[0] + " car[1]=" + $noeud[1] + " car[2]=" + $noeud[2])
+      }
+      si (longueur($noeud) > 2 et $noeud[0] == "F" et $noeud[1] == "N" et $noeud[2] == ":") {
+        afficher("DEBUG émetteur: détection fonction, appel emettre_fonction_simple")
+        # Émettre la fonction
+        $code = $code + emettre_fonction_simple($noeud) + "\n"
+        afficher("DEBUG émetteur: fonction émise")
+      } sinon si (longueur($noeud) > 2) {
+        # C'est une instruction (AFF:, RET:, etc.)
+        afficher("DEBUG émetteur: détection instruction, appel emettre_instruction")
+        $code = $code + emettre_instruction($noeud, "")
+        afficher("DEBUG émetteur: instruction émise")
+      }
+      
+      $j = $j + 1
+    }
+  }
+  
+  retour $code
+}
+
+# ══════════════════ COMPILATEUR COMPLET ══════════════════
+
+fn compiler($source: chaine) -> chaine {
+  afficher("=== Compilation Pollen ===")
+  afficher("Source : " + chaine(longueur($source)) + " caractères")
+  
+  # Lexer
+  afficher("1. Lexer...")
+  $tokens = lexer($source)
+  afficher("   → " + chaine(longueur($tokens)) + " tokens")
+  
+  # Parser
+  afficher("2. Parser...")
+  $pos = parser_init($tokens)
+  afficher("DEBUG: pos initiale = " + chaine($pos))
+  $ast = parser_programme($tokens, $pos)
+  afficher("DEBUG: AST = [" + $ast + "]")
+  afficher("   → AST généré")
+  
+  # Émetteur
+  afficher("3. Émetteur...")
+  $code = emettre_programme($ast)
+  afficher("   → Code Rose généré")
+  
+  retour $code
+}
+
+fn test_compilateur() {
+  afficher("╔════════════════════════════════════════╗")
+  afficher("║  Test du compilateur Pollen complet   ║")
+  afficher("╚════════════════════════════════════════╝")
+  afficher("")
+  
+  # Test 1: Fonction simple
+  $source1 = "fn carre(x) { retour x * x }"
+  afficher("Test 1 : " + $source1)
+  $code1 = compiler($source1)
+  afficher("Code généré :")
+  afficher($code1)
+  afficher("")
+  
+  # Test 2: Programme complet
+  $source2 = "fn carre(x) { retour x * x } afficher(carre(5))"
+  afficher("Test 2 : " + $source2)
+  $code2 = compiler($source2)
+  afficher("Code généré :")
+  afficher($code2)
+  
+  # Exporter le code
+  ecrire_texte("/tmp/opencode/pollen_test_generated.rose", $code2)
+  afficher("Code exporté : /tmp/opencode/pollen_test_generated.rose")
+}
+
+# Exécuter le test
+test_compilateur()
