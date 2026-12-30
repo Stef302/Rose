@@ -29931,8 +29931,8 @@ fn mc_aot_soutenable($rir: chaine) -> entier {
     si (sous_chaine($rir, $i, $i + 8) == "flottant") { retour 0 }
     $i = $i + 1
   }
-  si (g4_pos($rir, "hasard") >= 0) { retour 0 }
-  si (g4_pos($rir, "lire_texte") >= 0) { retour 0 }
+  # `hasard` et `lire_texte` sont supportés par l'émetteur (g5_emit_hasard,
+  # g5_emit_lire). Ne plus les refuser.
   # `bin ^ entier A entier B` : B >= 60 depasse l'ABI G5 (n<<3 sur 64 bits).
   $p = g4_pos($rir, "bin ^")
   tant_que ($p >= 0 et $p < $n) {
