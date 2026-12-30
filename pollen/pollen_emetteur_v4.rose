@@ -1,0 +1,326 @@
+# pollen_emetteur_v4.rose — Émetteur de code Rose valide pour Pollen v4
+#
+# Transforme l'AST (encodé en chaînes) en code Rose syntaxiquement valide
+# Format AST attendu (depuis pollen_lexer_parser.rose) :
+#   FN:nom:type_retour:nb_params:param1:...:nb_instrs:instr1:...
+#   SI:cond:nb_si:instr...:nb_sinon:instr...
+#   TQ:cond:nb_instrs:instr...
+#   AFF:expr            (afficher)
+#   RET:expr            (retour)
+#   ASG:nom:expr        (affectation $nom = expr)
+#   BIN:op:gauche:droite
+#   UN:op:operand
+#   APPEL:nom:nb_args:arg1:...
+#   VAR:nom
+#   LIT:nombre | LIT:"chaine" | LIT:vrai | LIT:faux
+#   LST:nb_elem:elem1:...
+
+# ══════════════════ UTILITAIRES ══════════════════
+
+fn emettre_indentation($niveau: entier) -> chaine {
+  $indent = ""
+  $i = 0
+  tant_que ($i < $niveau) {
+    $indent = $indent + "  "
+    $i = $i + 1
+  }
+  retour $indent
+}
+
+fn emettre_expression($noeud: chaine) -> chaine {
+  # Extraire le type (avant le premier :)
+  $type = ""
+  $reste = ""
+  $trouve = faux
+  $i = 0
+  $n = longueur($noeud)
+  
+  tant_que ($i < $n et non $trouve) {
+    $c = $noeud[$i]
+    si ($c == ":") {
+      $type = $noeud[0:$i]
+      $reste = $noeud[$i + 1:$n]
+      $trouve = vrai
+    }
+    $i = $i + 1
+  }
+  
+  si (non $trouve) {
+    $type = $noeud
+    $reste = ""
+  }
+  
+  # Émettre selon le type
+  si ($type == "LIT") {
+    retour $reste
+  }
+  
+  si ($type == "VAR") {
+    retour "$" + $reste
+  }
+  
+  si ($type == "BIN") {
+    # Format : BIN:op:gauche:droite
+    # Découper en op, gauche, droite
+    $parts = decouper_simple($reste, ":")
+    si (longueur($parts) >= 3) {
+      $op = $parts[0]
+      $gauche = $parts[1]
+      $droite = $parts[2]
+      retour "(" + emettre_expression($gauche) + " " + $op + " " + emettre_expression($droite) + ")"
+    }
+    retour $reste
+  }
+  
+  si ($type == "UN") {
+    # Format : UN:op:operand
+    $parts = decouper_simple($reste, ":")
+    si (longueur($parts) >= 2) {
+      $op = $parts[0]
+      $operand = $parts[1]
+      retour $op + emettre_expression($operand)
+    }
+    retour $reste
+  }
+  
+  si ($type == "APPEL") {
+    # Format : APPEL:nom:nb_args:arg1:arg2:...
+    $parts = decouper_simple($reste, ":")
+    si (longueur($parts) >= 3) {
+      $nom = $parts[0]
+      $nb_args = $parts[1]
+      $args = ""
+      $i = 2
+      $n = longueur($parts)
+      tant_que ($i < $n) {
+        si ($i > 2) {
+          $args = $args + ", "
+        }
+        $args = $args + emettre_expression($parts[$i])
+        $i = $i + 1
+      }
+      retour $nom + "(" + $args + ")"
+    }
+    retour $reste
+  }
+  
+  # Par défaut, retourner le reste
+  retour $reste
+}
+
+fn decouper_simple($s: chaine, $sep: chaine) -> liste<chaine> {
+  $resultat = [""]
+  $actuel = ""
+  
+  $i = 0
+  $n = longueur($s)
+  $longueur_sep = longueur($sep)
+  
+  tant_que ($i < $n) {
+    $match = vrai
+    $j = 0
+    tant_que ($j < $longueur_sep et $match) {
+      si (($i + $j) >= $n ou $s[$i + $j] != $sep[$j]) {
+        $match = faux
+      }
+      $j = $j + 1
+    }
+    
+    si ($match) {
+      joindre($resultat, $actuel)
+      $actuel = ""
+      $i = $i + $longueur_sep
+    } sinon {
+      $actuel = $actuel + $s[$i]
+      $i = $i + 1
+    }
+  }
+  
+  joindre($resultat, $actuel)
+  retour $resultat
+}
+
+fn emettre_instruction($noeud: chaine, $niveau: entier) -> chaine {
+  $indent = emettre_indentation($niveau)
+  
+  # Extraire le type
+  $type = ""
+  $reste = ""
+  $trouve = faux
+  $i = 0
+  $n = longueur($noeud)
+  
+  tant_que ($i < $n et non $trouve) {
+    $c = $noeud[$i]
+    si ($c == ":") {
+      $type = $noeud[0:$i]
+      $reste = $noeud[$i + 1:$n]
+      $trouve = vrai
+    }
+    $i = $i + 1
+  }
+  
+  si (non $trouve) {
+    $type = $noeud
+    $reste = ""
+  }
+  
+  # Émettre selon le type
+  si ($type == "FN") {
+    # Format : FN:nom:type_retour:nb_params:param1:...:nb_instrs:instr1:...
+    $parts = decouper_simple($reste, ":")
+    si (longueur($parts) >= 6) {
+      $nom = $parts[0]
+      $type_retour = $parts[1]
+      $nb_params = $parts[2]
+      
+      # Paramètres
+      $params = ""
+      $i = 3
+      $n_params = entier($nb_params)
+      $j = 0
+      tant_que ($j < $n_params et $i < longueur($parts)) {
+        si ($j > 0) {
+          $params = $params + ", "
+        }
+        $params = $params + "$" + $parts[$i] + ": chaine"
+        $i = $i + 1
+        $j = $j + 1
+      }
+      
+      # Type de retour
+      $retour_type = ""
+      si ($type_retour != "vide") {
+        $retour_type = " -> " + $type_retour
+      }
+      
+      # Corps
+      $nb_instrs_str = $parts[$i]
+      $i = $i + 1
+      $corps = ""
+      $n_instrs = entier($nb_instrs_str)
+      $k = 0
+      tant_que ($k < $n_instrs) {
+        $corps = $corps + "\n" + emettre_instruction($parts[$i], $niveau + 1)
+        $i = $i + 1
+        $k = $k + 1
+      }
+      
+      retour $indent + "fn " + $nom + "(" + $params + ")" + $retour_type + " {" + $corps + "\n" + $indent + "}"
+    }
+    retour $indent + "# FN malformé : " + $noeud
+  }
+  
+  si ($type == "SI") {
+    # Format : SI:cond:nb_si:instr...:nb_sinon:instr...
+    $parts = decouper_simple($reste, ":")
+    si (longueur($parts) >= 4) {
+      $cond = $parts[0]
+      $nb_si = entier($parts[1])
+      
+      $bloc_si = ""
+      $i = 2
+      $j = 0
+      tant_que ($j < $nb_si) {
+        $bloc_si = $bloc_si + "\n" + emettre_instruction($parts[$i], $niveau + 1)
+        $i = $i + 1
+        $j = $j + 1
+      }
+      
+      $bloc_sinon = ""
+      si ($i < longueur($parts)) {
+        $nb_sinon = entier($parts[$i])
+        $i = $i + 1
+        $j = 0
+        tant_que ($j < $nb_sinon) {
+          $bloc_sinon = $bloc_sinon + "\n" + emettre_instruction($parts[$i], $niveau + 1)
+          $i = $i + 1
+          $j = $j + 1
+        }
+      }
+      
+      $resultat = $indent + "si (" + emettre_expression($cond) + ") {" + $bloc_si + "\n" + $indent + "}"
+      si ($bloc_sinon != "") {
+        $resultat = $resultat + " sinon {" + $bloc_sinon + "\n" + $indent + "}"
+      }
+      retour $resultat
+    }
+    retour $indent + "# SI malformé : " + $noeud
+  }
+  
+  si ($type == "TQ") {
+    # Format : TQ:cond:nb_instrs:instr...
+    $parts = decouper_simple($reste, ":")
+    si (longueur($parts) >= 3) {
+      $cond = $parts[0]
+      $nb_instrs = entier($parts[1])
+      
+      $corps = ""
+      $i = 2
+      $j = 0
+      tant_que ($j < $nb_instrs) {
+        $corps = $corps + "\n" + emettre_instruction($parts[$i], $niveau + 1)
+        $i = $i + 1
+        $j = $j + 1
+      }
+      
+      retour $indent + "tant_que (" + emettre_expression($cond) + ") {" + $corps + "\n" + $indent + "}"
+    }
+    retour $indent + "# TQ malformé : " + $noeud
+  }
+  
+  si ($type == "AFF") {
+    retour $indent + "afficher(" + emettre_expression($reste) + ")"
+  }
+  
+  si ($type == "RET") {
+    retour $indent + "retour " + emettre_expression($reste)
+  }
+  
+  si ($type == "ASG") {
+    # Format : ASG:nom:expr
+    $parts = decouper_simple($reste, ":")
+    si (longueur($parts) >= 2) {
+      $nom = $parts[0]
+      $expr = $parts[1]
+      retour $indent + "$" + $nom + " = " + emettre_expression($expr)
+    }
+    retour $indent + "# ASG malformé : " + $noeud
+  }
+  
+  # Par défaut, émettre comme expression
+  retour $indent + emettre_expression($noeud)
+}
+
+fn emettre_programme($ast: liste<chaine>) -> chaine {
+  $code = ""
+  $n = longueur($ast)
+  
+  $i = 0
+  tant_que ($i < $n) {
+    $code = $code + emettre_instruction($ast[$i], 0) + "\n"
+    $i = $i + 1
+  }
+  
+  retour $code
+}
+
+# ══════════════════ TESTS ══════════════════
+
+fn test_emetteur() {
+  afficher("=== Test de l'émetteur v4 ===")
+  
+  # AST simple : fn carre(x) { retour x * x }
+  $ast = ["FN:carre:entier:1:x:1:RET:BIN:*:VAR:x:VAR:x"]
+  
+  afficher("AST : " + $ast[0])
+  
+  $code = emettre_programme($ast)
+  afficher("Code généré :")
+  afficher($code)
+}
+
+# Exécuter les tests
+si (nb_arguments() == 0) {
+  test_emetteur()
+}

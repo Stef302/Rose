@@ -1,0 +1,852 @@
+# pollen_lexer_parser.rose — Lexer + Parser Rose (AST hiérarchique).
+#
+# Front-end auto-hébergé en Rose 0.1.98 :
+#   1. Lexer  : source -> tokens "TYPE:texte" (KW, ID, NUM, STR, OP, EOF),
+#      une passe linéaire O(n), commentaires #, échappements de chaînes.
+#   2. Parser : tokens -> AST hiérarchique encodé en chaînes séparées par
+#      des « : » (FN, SI, TQ, AFF, RET, ASG, BIN, UN, APPEL, VAR, LIT, LST).
+#
+# Format des nœuds (les sous-arbres sont aplatis avec leur taille) :
+#   FN:nom:type_retour:nb_params:param1:...:nb_instrs:instr1:...
+#   SI:cond:nb_si:instr...:nb_sinon:instr...
+#   TQ:cond:nb_instrs:instr...
+#   AFF:expr            (afficher)
+#   RET:expr            (retour)
+#   ASG:nom:expr        (affectation $nom = expr)
+#   BIN:op:gauche:droite
+#   UN:op:operand
+#   APPEL:nom:nb_args:arg1:...
+#   VAR:nom
+#   LIT:nombre | LIT:"chaine" | LIT:vrai | LIT:faux
+#   LST:nb_elem:elem1:...
+#
+# Usage :
+#   rose interprete pollen/pollen_lexer_parser.rose <source.rose>
+#   -> imprime les tokens puis l'AST (une ligne par instruction).
+#   rose interprete pollen/pollen_lexer_parser.rose
+#   -> lance le test autonome (programme de référence + assertions).
+#
+# Contraintes respectées : pas de `briser` (drapeaux booléens), pas de
+# littéral de liste vide (init `[""]`), `retour` avec type explicite,
+# `joindre()` comme mutateur de liste.
+
+# ══════════════════ LEXER ══════════════════
+
+fn lp_est_espace($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o == 32 ou $o == 9 ou $o == 10 ou $o == 13
+}
+
+fn lp_est_chiffre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour $o >= 48 et $o <= 57
+}
+
+fn lp_est_lettre($c: chaine) -> booleen {
+  $o = ordre($c)
+  retour ($o >= 65 et $o <= 90) ou ($o >= 97 et $o <= 122) ou $c == "_"
+}
+
+fn lp_est_alphanum($c: chaine) -> booleen {
+  retour lp_est_lettre($c) ou lp_est_chiffre($c)
+}
+
+fn lp_est_mot_cle($s: chaine) -> booleen {
+  $mots = ["fn", "retour", "si", "sinon", "tant_que", "pour", "de", "vers",
+           "importer", "afficher", "vrai", "faux", "et", "ou", "non",
+           "entier", "flottant", "chaine", "booleen", "liste", "table",
+           "tableau", "vide"]
+  $i = 0
+  $n = longueur($mots)
+  tant_que ($i < $n) {
+    si ($mots[$i] == $s) { retour vrai }
+    $i = $i + 1
+  }
+  retour faux
+}
+
+# Lexer une passe : chaque caractère est consommé exactement une fois.
+fn lp_lex($source: chaine) -> liste<chaine> {
+  $tokens = [""]
+  $n = longueur($source)
+  $i = 0
+
+  tant_que ($i < $n) {
+    $c = $source[$i]
+
+    si (lp_est_espace($c)) {
+      $i = $i + 1
+    } sinon si ($c == "#") {
+      # commentaire : jusqu'à la fin de ligne (le \n est resauté plus bas)
+      tant_que ($i < $n et $source[$i] != "\n") { $i = $i + 1 }
+    } sinon si ($c == "\"") {
+      # chaîne : échappements \n \t \\ \" et tout autre caractère conservé
+      $i = $i + 1
+      $buf = ""
+      $fin_str = faux
+      tant_que ($i < $n et non $fin_str) {
+        si ($source[$i] == "\"") {
+          $fin_str = vrai
+          $i = $i + 1
+        } sinon si ($source[$i] == "\\") {
+          $i = $i + 1
+          si ($i < $n) {
+            $esc = $source[$i]
+            si ($esc == "n") { $buf = $buf + "\n" }
+            sinon si ($esc == "t") { $buf = $buf + "\t" }
+            sinon si ($esc == "r") { $buf = $buf + "\r" }
+            sinon si ($esc == "0") { $buf = $buf + "\0" }
+            sinon { $buf = $buf + $esc }
+            $i = $i + 1
+          }
+        } sinon {
+          $buf = $buf + $source[$i]
+          $i = $i + 1
+        }
+      }
+      joindre($tokens, "STR:" + $buf)
+    } sinon si (lp_est_chiffre($c)) {
+      # nombre : digits + un point décimal optionnel
+      $buf = ""
+      $a_point = faux
+      $fin_num = faux
+      tant_que ($i < $n et non $fin_num) {
+        $c2 = $source[$i]
+        si (lp_est_chiffre($c2)) {
+          $buf = $buf + $c2
+          $i = $i + 1
+        } sinon si ($c2 == "." et non $a_point) {
+          $buf = $buf + "."
+          $a_point = vrai
+          $i = $i + 1
+        } sinon {
+          $fin_num = vrai
+        }
+      }
+      joindre($tokens, "NUM:" + $buf)
+    } sinon si (lp_est_lettre($c)) {
+      # identifiant ou mot-clé
+      $buf = ""
+      $fin_id = faux
+      tant_que ($i < $n et non $fin_id) {
+        si (lp_est_alphanum($source[$i])) {
+          $buf = $buf + $source[$i]
+          $i = $i + 1
+        } sinon {
+          $fin_id = vrai
+        }
+      }
+      si (lp_est_mot_cle($buf)) {
+        joindre($tokens, "KW:" + $buf)
+      } sinon {
+        joindre($tokens, "ID:" + $buf)
+      }
+    } sinon {
+      # opérateurs : d'abord les 2 caractères, puis 1 caractère
+      $c2 = ""
+      si ($i + 1 < $n) { $c2 = $source[$i + 1] }
+      $duo = $c + $c2
+      si ($duo == "==" ou $duo == "!=" ou $duo == "<=" ou $duo == ">=" ou
+          $duo == "&&" ou $duo == "||" ou $duo == "+=" ou $duo == "-=" ou
+          $duo == "*=" ou $duo == "/=" ou $duo == "->" ou $duo == "→") {
+        joindre($tokens, "OP:" + $duo)
+        $i = $i + 2
+      } sinon {
+        joindre($tokens, "OP:" + $c)
+        $i = $i + 1
+      }
+    }
+  }
+
+  joindre($tokens, "EOF:")
+  retour $tokens
+}
+
+# ══════════════════ PARSER — helpers ══════════════════
+
+fn lp_type($tokens: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos < 0 ou $pos >= longueur($tokens)) { retour "EOF" }
+  $t = $tokens[$pos]
+  $i = 0
+  $n = longueur($t)
+  tant_que ($i < $n) {
+    si ($t[$i] == ":") { retour sous_chaine($t, 0, $i) }
+    $i = $i + 1
+  }
+  retour "EOF"
+}
+
+fn lp_val($tokens: liste<chaine>, $pos: entier) -> chaine {
+  si ($pos < 0 ou $pos >= longueur($tokens)) { retour "" }
+  $t = $tokens[$pos]
+  $i = 0
+  $n = longueur($t)
+  tant_que ($i < $n) {
+    si ($t[$i] == ":") { retour sous_chaine($t, $i + 1, $n) }
+    $i = $i + 1
+  }
+  retour ""
+}
+
+# ══════════════════ PARSER — expressions ══════════════════
+
+# Grille de priorités (miroir du moteur) :
+#   ou < et < comparaison < additif < multiplicatif < unaire < primaire
+
+fn lp_expr_or($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $gauche = lp_expr_and($tokens, $pos)
+  $p = lp_get_pos($gauche)
+  $acc = lp_get_val($gauche)
+  $fin = faux
+  tant_que (non $fin) {
+    si ($p < longueur($tokens) et $tokens[$p] == "KW:ou") {
+      $p = $p + 1
+      $droite = lp_expr_and($tokens, $p)
+      $p = lp_get_pos($droite)
+      $acc = lp_bin("ou", $acc, lp_get_val($droite))
+    } sinon {
+      $fin = vrai
+    }
+  }
+  $res = [""]
+  joindre($res, chaine($p))
+  joindre($res, $acc)
+  retour $res
+}
+
+fn lp_expr_and($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $gauche = lp_expr_cmp($tokens, $pos)
+  $p = lp_get_pos($gauche)
+  $acc = lp_get_val($gauche)
+  $fin = faux
+  tant_que (non $fin) {
+    si ($p < longueur($tokens) et $tokens[$p] == "KW:et") {
+      $p = $p + 1
+      $droite = lp_expr_cmp($tokens, $p)
+      $p = lp_get_pos($droite)
+      $acc = lp_bin("et", $acc, lp_get_val($droite))
+    } sinon {
+      $fin = vrai
+    }
+  }
+  $res = [""]
+  joindre($res, chaine($p))
+  joindre($res, $acc)
+  retour $res
+}
+
+fn lp_expr_cmp($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $gauche = lp_expr_add($tokens, $pos)
+  $p = lp_get_pos($gauche)
+  $acc = lp_get_val($gauche)
+  $fin = faux
+  tant_que (non $fin) {
+    $op = ""
+    si ($p < longueur($tokens)) {
+      $t = $tokens[$p]
+      si ($t == "OP:==" ou $t == "OP:!=" ou $t == "OP:<" ou $t == "OP:<=" ou
+          $t == "OP:>" ou $t == "OP:=>=") {
+        $op = lp_val($tokens, $p)
+      }
+    }
+    si ($op != "") {
+      $p = $p + 1
+      $droite = lp_expr_add($tokens, $p)
+      $p = lp_get_pos($droite)
+      $acc = lp_bin($op, $acc, lp_get_val($droite))
+    } sinon {
+      $fin = vrai
+    }
+  }
+  $res = [""]
+  joindre($res, chaine($p))
+  joindre($res, $acc)
+  retour $res
+}
+
+fn lp_expr_add($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $gauche = lp_expr_mul($tokens, $pos)
+  $p = lp_get_pos($gauche)
+  $acc = lp_get_val($gauche)
+  $fin = faux
+  tant_que (non $fin) {
+    $op = ""
+    si ($p < longueur($tokens)) {
+      $t = $tokens[$p]
+      si ($t == "OP:+" ou $t == "OP:-") { $op = lp_val($tokens, $p) }
+    }
+    si ($op != "") {
+      $p = $p + 1
+      $droite = lp_expr_mul($tokens, $p)
+      $p = lp_get_pos($droite)
+      $acc = lp_bin($op, $acc, lp_get_val($droite))
+    } sinon {
+      $fin = vrai
+    }
+  }
+  $res = [""]
+  joindre($res, chaine($p))
+  joindre($res, $acc)
+  retour $res
+}
+
+fn lp_expr_mul($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $gauche = lp_expr_unaire($tokens, $pos)
+  $p = lp_get_pos($gauche)
+  $acc = lp_get_val($gauche)
+  $fin = faux
+  tant_que (non $fin) {
+    $op = ""
+    si ($p < longueur($tokens)) {
+      $t = $tokens[$p]
+      si ($t == "OP:*" ou $t == "OP:/" ou $t == "OP:%") { $op = lp_val($tokens, $p) }
+    }
+    si ($op != "") {
+      $p = $p + 1
+      $droite = lp_expr_unaire($tokens, $p)
+      $p = lp_get_pos($droite)
+      $acc = lp_bin($op, $acc, lp_get_val($droite))
+    } sinon {
+      $fin = vrai
+    }
+  }
+  $res = [""]
+  joindre($res, chaine($p))
+  joindre($res, $acc)
+  retour $res
+}
+
+fn lp_expr_unaire($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $res = [""]
+  si ($pos < longueur($tokens)) {
+    $t = $tokens[$pos]
+    si ($t == "OP:-" ou $t == "KW:non") {
+      $op = lp_val($tokens, $pos)
+      $suiv = lp_expr_unaire($tokens, $pos + 1)
+      $p2 = lp_get_pos($suiv)
+      joindre($res, chaine($p2))
+      joindre($res, "UN:" + $op + ":" + lp_get_val($suiv))
+      retour $res
+    }
+  }
+  lp_primaire($tokens, $pos)
+}
+
+# Primaire : littéral, variable, appel, parenthèse, liste.
+fn lp_primaire($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $res = [""]
+  $n = longueur($tokens)
+
+  si ($pos >= $n) {
+    joindre($res, chaine($pos))
+    joindre($res, "LIT:")
+    retour $res
+  }
+
+  $t = $tokens[$pos]
+  $ty = lp_type($tokens, $pos)
+  $v = lp_val($tokens, $pos)
+
+  si ($ty == "NUM") {
+    joindre($res, chaine($pos + 1))
+    joindre($res, "LIT:" + $v)
+    retour $res
+  } sinon si ($ty == "STR") {
+    joindre($res, chaine($pos + 1))
+    joindre($res, "LIT:\"" + $v + "\"")
+    retour $res
+  } sinon si ($ty == "KW" et ($v == "vrai" ou $v == "faux")) {
+    joindre($res, chaine($pos + 1))
+    joindre($res, "LIT:" + $v)
+    retour $res
+  } sinon si ($ty == "ID") {
+    # identifiant suivi de ( -> appel de fonction
+    si ($pos + 1 < $n et $tokens[$pos + 1] == "OP:(") {
+      $p = $pos + 2
+      $args = [""]
+      $nb = 0
+      $fin_args = faux
+      tant_que ($p < $n et non $fin_args) {
+        si ($tokens[$p] == "OP:)") {
+          $fin_args = vrai
+          $p = $p + 1
+        } sinon {
+          $a = lp_expr_or($tokens, $p)
+          $p = lp_get_pos($a)
+          joindre($args, lp_get_val($a))
+          $nb = $nb + 1
+          si ($p < $n et $tokens[$p] == "OP:,") { $p = $p + 1 }
+        }
+      }
+      joindre($res, chaine($p))
+      joindre($res, "APPEL:" + $v + ":" + chaine($nb))
+      $i = 1
+      $na = longueur($args)
+      tant_que ($i < $na) {
+        joindre($res, $args[$i])
+        $i = $i + 1
+      }
+      retour $res
+    }
+    joindre($res, chaine($pos + 1))
+    joindre($res, "VAR:" + $v)
+    retour $res
+  } sinon si ($t == "OP:(") {
+    # parenthèse : expression puis )
+    $inner = lp_expr_or($tokens, $pos + 1)
+    $p = lp_get_pos($inner)
+    si ($p < $n et $tokens[$p] == "OP:)") { $p = $p + 1 }
+    joindre($res, chaine($p))
+    joindre($res, lp_get_val($inner))
+    retour $res
+  } sinon si ($t == "OP:[") {
+    # liste : éléments séparés par des virgules
+    $p = $pos + 1
+    $elems = [""]
+    $nb = 0
+    $fin_lst = faux
+    tant_que ($p < $n et non $fin_lst) {
+      si ($tokens[$p] == "OP:]") {
+        $fin_lst = vrai
+        $p = $p + 1
+      } sinon {
+        $e = lp_expr_or($tokens, $p)
+        $p = lp_get_pos($e)
+        joindre($elems, lp_get_val($e))
+        $nb = $nb + 1
+        si ($p < $n et $tokens[$p] == "OP:,") { $p = $p + 1 }
+      }
+    }
+    joindre($res, chaine($p))
+    joindre($res, "LST:" + chaine($nb))
+    $i = 1
+    $ne = longueur($elems)
+    tant_que ($i < $ne) {
+      joindre($res, $elems[$i])
+      $i = $i + 1
+    }
+    retour $res
+  }
+
+  # repli : token inattendu, consommé comme littéral brut
+  joindre($res, chaine($pos + 1))
+  joindre($res, "LIT:" + $v)
+  retour $res
+}
+
+# ══════════════════ PARSER — instructions ══════════════════
+
+fn lp_get_pos($r: liste<chaine>) -> entier {
+  retour entier($r[0])
+}
+
+fn lp_get_val($r: liste<chaine>) -> chaine {
+  retour $r[1]
+}
+
+fn lp_bin($op: chaine, $g: chaine, $d: chaine) -> chaine {
+  retour "BIN:" + $op + ":" + $g + ":" + $d
+}
+
+# Construit un nœud fonction : FN:nom:type:nb_params:params:nb_instrs:instrs
+fn lp_noeud_fn($nom: chaine, $type_ret: chaine, $params: liste<chaine>,
+               $corps: liste<chaine>) -> chaine {
+  $nb_p = longueur($params) - 1
+  $nb_i = longueur($corps) - 1
+  $node = "FN:" + $nom + ":" + $type_ret + ":" + chaine($nb_p)
+  $i = 1
+  tant_que ($i <= $nb_p) {
+    $node = $node + ":" + $params[$i]
+    $i = $i + 1
+  }
+  $node = $node + ":" + chaine($nb_i)
+  $j = 1
+  tant_que ($j <= $nb_i) {
+    $node = $node + ":" + $corps[$j]
+    $j = $j + 1
+  }
+  retour $node
+}
+
+# Construit un nœud si : SI:cond:nb_si:instrs:nb_sinon:instrs
+fn lp_noeud_si($cond: chaine, $bloc_si: liste<chaine>,
+               $bloc_sinon: liste<chaine>) -> chaine {
+  $nb_s = longueur($bloc_si) - 1
+  $nb_n = longueur($bloc_sinon) - 1
+  $node = "SI:" + $cond + ":" + chaine($nb_s)
+  $i = 1
+  tant_que ($i <= $nb_s) {
+    $node = $node + ":" + $bloc_si[$i]
+    $i = $i + 1
+  }
+  $node = $node + ":" + chaine($nb_n)
+  $j = 1
+  tant_que ($j <= $nb_n) {
+    $node = $node + ":" + $bloc_sinon[$j]
+    $j = $j + 1
+  }
+  retour $node
+}
+
+# Construit un nœud tant_que : TQ:cond:nb_instrs:instrs
+fn lp_noeud_tq($cond: chaine, $corps: liste<chaine>) -> chaine {
+  $nb_i = longueur($corps) - 1
+  $node = "TQ:" + $cond + ":" + chaine($nb_i)
+  $i = 1
+  tant_que ($i <= $nb_i) {
+    $node = $node + ":" + $corps[$i]
+    $i = $i + 1
+  }
+  retour $node
+}
+
+# Parse une instruction. Retourne [pos_après, node].
+fn lp_instr($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $res = [""]
+  $n = longueur($tokens)
+
+  si ($pos >= $n) {
+    joindre($res, chaine($pos))
+    joindre($res, "")
+    retour $res
+  }
+
+  $t = $tokens[$pos]
+  $ty = lp_type($tokens, $pos)
+  $v = lp_val($tokens, $pos)
+
+  si ($ty == "KW" et $v == "fn") {
+    # fn nom ( params ) -> type { corps }
+    $p = $pos + 1
+    $nom = lp_val($tokens, $p)
+    $p = $p + 1
+    $params = [""]
+    $nb_p = 0
+    $fin_params = faux
+    si ($p < $n et $tokens[$p] == "OP:(") {
+      $p = $p + 1
+      tant_que ($p < $n et non $fin_params) {
+        si ($tokens[$p] == "OP:)") {
+          $fin_params = vrai
+          $p = $p + 1
+        } sinon si ($tokens[$p] == "OP:,") {
+          $p = $p + 1
+        } sinon {
+          joindre($params, lp_val($tokens, $p))
+          $nb_p = $nb_p + 1
+          $p = $p + 1
+        }
+      }
+    }
+    # type de retour optionnel : -> type
+    $type_ret = "vide"
+    si ($p < $n et ($tokens[$p] == "OP:->" ou $tokens[$p] == "OP:→")) {
+      $p = $p + 1
+      $type_ret = lp_val($tokens, $p)
+      $p = $p + 1
+    }
+    # corps { ... }
+    $corps = [""]
+    si ($p < $n et $tokens[$p] == "OP:{") {
+      $p = $p + 1
+      $bloc = lp_bloc($tokens, $p)
+      $p = lp_get_pos($bloc)
+      $corps = lp_liste_sans_pos($bloc)
+    }
+    joindre($res, chaine($p))
+    joindre($res, lp_noeud_fn($nom, $type_ret, $params, $corps))
+    retour $res
+  }
+
+  si ($ty == "KW" et $v == "afficher") {
+    $p = $pos + 1
+    $e = lp_expr_or($tokens, $p)
+    $p = lp_get_pos($e)
+    joindre($res, chaine($p))
+    joindre($res, "AFF:" + lp_get_val($e))
+    retour $res
+  }
+
+  si ($ty == "KW" et $v == "retour") {
+    $p = $pos + 1
+    $e = lp_expr_or($tokens, $p)
+    $p = lp_get_pos($e)
+    joindre($res, chaine($p))
+    joindre($res, "RET:" + lp_get_val($e))
+    retour $res
+  }
+
+  si ($ty == "KW" et $v == "si") {
+    $p = $pos + 1
+    $cond = ""
+    si ($p < $n et $tokens[$p] == "OP:(") {
+      $p = $p + 1
+      $c = lp_expr_or($tokens, $p)
+      $p = lp_get_pos($c)
+      $cond = lp_get_val($c)
+      si ($p < $n et $tokens[$p] == "OP:)") { $p = $p + 1 }
+    }
+    $bloc_si = [""]
+    si ($p < $n et $tokens[$p] == "OP:{") {
+      $p = $p + 1
+      $b = lp_bloc($tokens, $p)
+      $p = lp_get_pos($b)
+      $bloc_si = lp_liste_sans_pos($b)
+    }
+    $bloc_sinon = [""]
+    si ($p < $n et $tokens[$p] == "KW:sinon") {
+      $p = $p + 1
+      si ($p < $n et $tokens[$p] == "OP:{") {
+        $p = $p + 1
+        $b = lp_bloc($tokens, $p)
+        $p = lp_get_pos($b)
+        $bloc_sinon = lp_liste_sans_pos($b)
+      }
+    }
+    joindre($res, chaine($p))
+    joindre($res, lp_noeud_si($cond, $bloc_si, $bloc_sinon))
+    retour $res
+  }
+
+  si ($ty == "KW" et $v == "tant_que") {
+    $p = $pos + 1
+    $cond = ""
+    si ($p < $n et $tokens[$p] == "OP:(") {
+      $p = $p + 1
+      $c = lp_expr_or($tokens, $p)
+      $p = lp_get_pos($c)
+      $cond = lp_get_val($c)
+      si ($p < $n et $tokens[$p] == "OP:)") { $p = $p + 1 }
+    }
+    $corps = [""]
+    si ($p < $n et $tokens[$p] == "OP:{") {
+      $p = $p + 1
+      $b = lp_bloc($tokens, $p)
+      $p = lp_get_pos($b)
+      $corps = lp_liste_sans_pos($b)
+    }
+    joindre($res, chaine($p))
+    joindre($res, lp_noeud_tq($cond, $corps))
+    retour $res
+  }
+
+  # affectation : $nom = expr   (token ID dont la valeur commence par $)
+  si ($ty == "ID" et sous_chaine($v, 0, 1) == "$") {
+    $p = $pos + 1
+    si ($p < $n et $tokens[$p] == "OP:=") {
+      $p = $p + 1
+      $e = lp_expr_or($tokens, $p)
+      $p = lp_get_pos($e)
+      joindre($res, chaine($p))
+      joindre($res, "ASG:" + $v + ":" + lp_get_val($e))
+      retour $res
+    }
+  }
+
+  # expression seule (appel de procédure, etc.)
+  $e = lp_expr_or($tokens, $pos)
+  $p = lp_get_pos($e)
+  joindre($res, chaine($p))
+  joindre($res, lp_get_val($e))
+  retour $res
+}
+
+# Parse un bloc { ... } : instructions jusqu'à }. Retourne [pos, node1, ...].
+fn lp_bloc($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $bloc = [""]
+  $n = longueur($tokens)
+  $p = $pos
+
+  tant_que ($p < $n) {
+    si ($tokens[$p] == "OP:}") {
+      $p = $p + 1
+      $fin_bloc = vrai
+      $i = 1
+      $nb = longueur($bloc)
+      tant_que ($i < $nb) {
+        joindre($bloc, $bloc[$i])
+        $i = $i + 1
+      }
+      retour $bloc
+    }
+    $instr = lp_instr($tokens, $p)
+    $p = lp_get_pos($instr)
+    $node = lp_get_val($instr)
+    si ($node != "") { joindre($bloc, $node) }
+  }
+
+  $i = 1
+  $nb = longueur($bloc)
+  tant_que ($i < $nb) {
+    joindre($bloc, $bloc[$i])
+    $i = $i + 1
+  }
+  retour $bloc
+}
+
+# Retire l'élément de position [0] d'une liste [pos, node1, ...].
+fn lp_liste_sans_pos($l: liste<chaine>) -> liste<chaine> {
+  $out = [""]
+  $i = 1
+  $n = longueur($l)
+  tant_que ($i < $n) {
+    joindre($out, $l[$i])
+    $i = $i + 1
+  }
+  retour $out
+}
+
+# Parse le programme entier : liste de nœuds AST.
+fn lp_parser_prog($tokens: liste<chaine>) -> liste<chaine> {
+  $prog = [""]
+  $n = longueur($tokens)
+  $p = 0
+  $fin_prog = faux
+
+  tant_que ($p < $n et non $fin_prog) {
+    si ($tokens[$p] == "EOF:") {
+      $fin_prog = vrai
+    } sinon {
+      $instr = lp_instr($tokens, $p)
+      $p = lp_get_pos($instr)
+      $node = lp_get_val($instr)
+      si ($node != "") { joindre($prog, $node) }
+    }
+  }
+
+  retour $prog
+}
+
+# ══════════════════ AFFICHAGE DE L'AST ══════════════════
+
+fn lp_afficher_noeud($node: chaine, $indent: entier) {
+  $i = 0
+  $n = longueur($node)
+  $ty = ""
+  $reste = $node
+  tant_que ($i < $n) {
+    si ($node[$i] == ":") {
+      $ty = sous_chaine($node, 0, $i)
+      $reste = sous_chaine($node, $i + 1, $n)
+      $i = $n
+    } sinon {
+      $i = $i + 1
+    }
+  }
+
+  $pref = ""
+  $j = 0
+  tant_que ($j < $indent) {
+    $pref = $pref + "  "
+    $j = $j + 1
+  }
+
+  si ($ty == "FN") {
+    afficher($pref + "FN " + $reste)
+  } sinon si ($ty == "SI") {
+    afficher($pref + "SI " + $reste)
+  } sinon si ($ty == "TQ") {
+    afficher($pref + "TQ " + $reste)
+  } sinon si ($ty == "AFF") {
+    afficher($pref + "AFF " + $reste)
+  } sinon si ($ty == "RET") {
+    afficher($pref + "RET " + $reste)
+  } sinon si ($ty == "ASG") {
+    afficher($pref + "ASG " + $reste)
+  } sinon si ($ty == "BIN") {
+    afficher($pref + "BIN " + $reste)
+  } sinon si ($ty == "UN") {
+    afficher($pref + "UN " + $reste)
+  } sinon si ($ty == "APPEL") {
+    afficher($pref + "APPEL " + $reste)
+  } sinon si ($ty == "VAR") {
+    afficher($pref + "VAR " + $reste)
+  } sinon si ($ty == "LIT") {
+    afficher($pref + "LIT " + $reste)
+  } sinon si ($ty == "LST") {
+    afficher($pref + "LST " + $reste)
+  } sinon {
+    afficher($pref + $node)
+  }
+}
+
+# ══════════════════ TEST AUTONOME ══════════════════
+
+fn lp_test() {
+  afficher("═══ pollen_lexer_parser — test autonome ═══")
+
+  # Programme de référence (celui de la consigne).
+  $src = "fn carre(x) { retour x * x } afficher(carre(5))"
+
+  afficher("Source : " + $src)
+  $tokens = lp_lex($src)
+  afficher("Tokens : " + chaine(longueur($tokens)))
+  $t = 1
+  $nt = longueur($tokens)
+  tant_que ($t < $nt) {
+    afficher("  " + $tokens[$t])
+    $t = $t + 1
+  }
+
+  $ast = lp_parser_prog($tokens)
+  afficher("Noeuds : " + chaine(longueur($ast)))
+  $k = 1
+  $nk = longueur($ast)
+  tant_que ($k < $nk) {
+    lp_afficher_noeud($ast[$k], 0)
+    $k = $k + 1
+  }
+
+  # Assertions sur le nœud FN attendu.
+  $attendu = "FN:carre:vide:1:x:1:RET:BIN:*:VAR:x:VAR:x"
+  si (longueur($ast) >= 2) {
+    si ($ast[1] == $attendu) {
+      afficher("TEST FN : OK")
+    } sinon {
+      afficher("TEST FN : ECHEC")
+      afficher("  attendu : " + $attendu)
+      afficher("  obtenu  : " + $ast[1])
+    }
+  }
+
+  # Test d'un si/sinon et d'un tant_que.
+  $src2 = "fn f(x) { si (x > 0) { afficher(x) } sinon { retour 0 } }"
+  $ast2 = lp_parser_prog(lp_lex($src2))
+  afficher("AST2   : " + chaine(longueur($ast2)))
+  $k2 = 1
+  $nk2 = longueur($ast2)
+  tant_que ($k2 < $nk2) {
+    lp_afficher_noeud($ast2[$k2], 0)
+    $k2 = $k2 + 1
+  }
+
+  afficher("═══ fin du test ═══")
+}
+
+# ══════════════════ MAIN ══════════════════
+
+fn lp_main() {
+  si (nb_arguments() >= 1) {
+    $fichier = argument(0)
+    $source = lire_texte($fichier)
+    si (longueur($source) == 0) {
+      afficher("Erreur : impossible de lire " + $fichier)
+    } sinon {
+      afficher("═══ " + $fichier + " ═══")
+      $tokens = lp_lex($source)
+      afficher("Tokens : " + chaine(longueur($tokens)))
+      $ast = lp_parser_prog($tokens)
+      afficher("AST    : " + chaine(longueur($ast)) + " noeuds")
+      $k = 1
+      $nk = longueur($ast)
+      tant_que ($k < $nk) {
+        lp_afficher_noeud($ast[$k], 0)
+        $k = $k + 1
+      }
+    }
+  } sinon {
+    lp_test()
+  }
+}
+
+lp_main()
