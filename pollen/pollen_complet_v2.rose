@@ -426,6 +426,9 @@ fn lancer_tests_complets() {
 # ══════════════════ POINT D'ENTRÉE ══════════════════
 
 fn main() {
+  # NOTE: Les arguments CLI ne fonctionnent pas avec l'exécutable natif Rose.
+  # Utilise l'interpréteur à la place : rose interprete pollen_complet_v2.rose <fichier>
+  
   afficher("DEBUG: nb_arguments = " + chaine(nb_arguments()))
   si (nb_arguments() >= 1) {
     afficher("DEBUG: dans la branche avec argument")
@@ -477,5 +480,9 @@ fn main() {
     retour 0
   }
 }
+
+# NOTE: Pour compiler un fichier avec Pollen, utiliser :
+#   rose interprete pollen/pollen_complet_v2.rose <fichier.rose>
+# Pas d'exécutable natif car les arguments CLI ne sont pas transmis.
 
 main()

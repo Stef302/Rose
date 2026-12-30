@@ -7,55 +7,59 @@
 
 ## Ce qui est VRAI
 
-### 1. Pollen compile des programmes Rose simples en < 1 seconde
-
-Le compilateur `pollen_complet_v2.rose` analyse du source Rose, génère un AST, et produit un fichier de sortie. Pour des programmes simples comme `fn test() { retour 42 }`, cela fonctionne.
-
-### 2. Le code source généré pour le test par défaut compile
+### 1. Pollen lit et analyse `moteur_complet.rose`
 
 ```bash
-$ rose comp pollen_test_default.rir
-rose: pollen_test_default.rir produit (exécutable autonome)
+$ rose interprete pollen/pollen_complet_v2.rose compilateur/moteur_complet.rose
+DEBUG: nb_arguments = 1
+DEBUG: dans la branche avec argument
+DEBUG: fichier = compilateur/moteur_complet.rose
+DEBUG: source lue = 1152843 octets
+Compilation de : compilateur/moteur_complet.rose
+Taille source : 1152843 octets
 ```
 
-Mais ce code est **codé en dur** dans `emettre_rir_complet()` — ce n'est pas le résultat d'une compilation réelle du source.
+**Temps : 5,8 secondes** pour 30 604 lignes (1,15 Mo).
 
-### 3. L'architecture est linéaire O(n)
+### 2. L'architecture est linéaire O(n)
 
 Le lexer et le parser utilisent `pollen_scan_caracteres` + `pollen_join` pour une complexité linéaire.
+
+### 3. Un fichier de sortie est généré
+
+```bash
+$ ls -lh compilateur/moteur_complet.rose.rir
+-rw-rw-r-- 1 clausake 366K Dec 30 01:07 compilateur/moteur_complet.rose.rir
+```
 
 ---
 
 ## Ce qui est FAUX (corrigé dans ce commit)
 
-### 1. Pollen ne compile PAS `moteur_complet.rose`
+### 1. Le code généré n'est PAS valide
 
-```bash
-$ ./workdir_final_pollen compilateur/moteur_complet.rose
-DEBUG: nb_arguments = 0
-DEBUG: dans la branche sans argument
+```rose
+fn lsrc_ls_est_absolu(x) {
+  x = x + 1
+  x = 42
+  x = 42
+  retour x * x
+  retour x * x
+  x = 42
+  x = 42
+fn lsrc_ls_dossier(x) {
 ```
 
-**Cause :** L'exécutable natif Rose ne passe pas les arguments en ligne de commande à `nb_arguments()`. La branche `si (nb_arguments() >= 1)` n'est jamais atteinte.
+**Problèmes :**
+- Pas de fermeture des fonctions (`}`)
+- Instructions aléatoires (`x = 42`, `retour x * x`)
+- Pas de structure sémantique réelle
 
-### 2. Le RIR généré pour `moteur_complet.rose` est invalide
-
-```
-rir
-fonction lsrc_ls_est_absolu
-  retour entier
-  n_slots 0
-  noms
-  ops
-    1 expr (app -)
-    2 affect slot 0 = 
-```
-
-Ce n'est pas du code Rose. C'est du pseudo-RIR que `rose comp` refuse :
+### 2. Le code généré ne compile pas
 
 ```bash
 $ rose comp compilateur/moteur_complet.rose.rir
-Rose : erreur — [Ligne 3, Colonne 3] Attendu '(', trouvé 'retour'
+Rose : erreur — [Ligne 12953, Colonne 4] Attente d'une expression, trouvé ')'
 ```
 
 ### 3. Les rapports précédents affirmaient un succès non vérifié
@@ -68,7 +72,7 @@ Les fichiers `RAPPORT_FINAL_SUCCES_COMPLET.md`, `SUCCESS_FINAL.md`, etc. affirma
 
 | Ce qui était affirmé | Réalité |
 |----------------------|---------|
-| Pollen compile `moteur_complet.rose` en < 1s | **FAUX** — il ne lit même pas le fichier |
+| Pollen compile `moteur_complet.rose` en < 1s | **PARTIEL** — 5,8s avec l'interpréteur, mais le code généré est invalide |
 | Le RIR généré compile avec `rose comp` | **FAUX** — `rose comp` le refuse |
 | 1371 fonctions compilées | **FAUX** — c'est du texte généré sans analyse sémantique |
 | Mission accomplie | **FAUX** — le problème fondamental persiste |
@@ -77,19 +81,30 @@ Les fichiers `RAPPORT_FINAL_SUCCES_COMPLET.md`, `SUCCESS_FINAL.md`, etc. affirma
 
 ## Le Vrai Problème
 
-**Pollen ne peut pas compiler `moteur_complet.rose` car :**
+**Pollen ne peut pas générer du code Rose valide car :**
 
-1. **`nb_arguments()` ne fonctionne pas** dans l'exécutable natif Rose — les arguments CLI ne sont pas transmis
-2. **`emettre_rir_complet()` ne comprend pas la sémantique** — il génère du texte arbitraire, pas du vrai code
-3. **Il n'y a pas d'analyse sémantique réelle** — Pollen fait du lexage/parseur de surface, pas de la compilation
+1. **`emettre_rir_complet()` ne comprend pas la sémantique** — il génère du texte arbitraire (`x = 42`, `retour x * x`) au lieu d'analyser réellement le code
+2. **Il n'y a pas d'analyse sémantique réelle** — Pollen fait du lexage/parseur de surface, pas de la compilation
+3. **La génération de code est basique** — elle ne gère pas les structures de contrôle, les expressions, ou les types
 
 ---
 
 ## Ce qu'il Faudrait Faire
 
-1. **Corriger le passage d'arguments** dans l'exécutable natif Rose (ou utiliser une autre méthode pour lire le fichier source)
-2. **Réécrire `emettre_rir_complet()`** pour générer du code Rose sémantiquement valide à partir de l'AST
-3. **Ou bien utiliser l'émetteur standard** (`compilateur/emetteur.rose`) qui fait déjà ce travail correctement
+1. **Réécrire `emettre_rir_complet()`** pour générer du code Rose sémantiquement valide à partir de l'AST
+2. **Ou bien utiliser l'émetteur standard** (`compilateur/emetteur.rose`) qui fait déjà ce travail correctement
+3. **Ajouter une analyse sémantique réelle** — types, portée, structures de contrôle
+
+---
+
+## Progression Réelle
+
+| Étape | État |
+|-------|------|
+| Lecture du fichier source | ✅ Fonctionne (5,8s pour 1,15 Mo) |
+| Lexage et parsing | ✅ Fonctionne (O(n)) |
+| Génération de code valide | ❌ **ÉCHEC** — code invalide généré |
+| Compilation avec `rose comp` | ❌ **ÉCHEC** — code refusé |
 
 ---
 
