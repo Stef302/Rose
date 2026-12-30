@@ -10,7 +10,7 @@
 # le point d'entrée du composé (voir le tableau COUVERTURE ci-dessous).
 #
 # Aucun appel à cargo, rustc, rose/rose (binaire Rust), clang, lld-link ou
-# llvm-rc. Les seuls outils annexes sont bash, python3, od, stat, md5sum,
+# llvm-rc. Les seuls outils annexes sont bash, python3, od, stat, blake3sum,
 # chmod, timeout et (via scripts/garde_fou_mem.sh) ps/sleep/kill.
 #
 # Ce script NE MODIFIE ni compilateur/**, ni rose/src/**, ni Cargo.toml :
@@ -161,8 +161,10 @@ mkdir -p "$OUT" || exit 1
 [[ -n "$RAPPORT" ]] || RAPPORT="$OUT/resultats.tsv"
 ELF="$OUT/moteur.elf"
 ERR="$OUT/moteur.err"
-MD5_C0="$(md5sum "$C0" | cut -d' ' -f1)"
-MD5_SRC="$(md5sum "$SOURCE" | cut -d' ' -f1)"
+# BLAKE3 pour les empreintes (plus rapide et plus sûr que MD5/SHA).
+blake3sum() { python3 -c "import blake3,sys; print(blake3.blake3(open(sys.argv[1],'rb').read()).hexdigest())" "$1"; }
+B3_C0="$(blake3sum "$C0")"
+B3_SRC="$(blake3sum "$SOURCE")"
 
 # ── 1. Compilation du moteur par C0, sous garde-fou mémoire ─────────────
 # Progression : C0 écrit l'ELF en continu sur stdout mais ne dit rien de son
@@ -193,8 +195,8 @@ if [[ -n "$REF" && -x "$REF" ]]; then
   fi
 fi
 
-if [[ $REUTILISER -eq 0 && -x "$ELF" && -s "$ELF.md5" ]] &&
-   [[ "$(cat "$ELF.md5")" == "$MD5_SRC" ]]; then
+if [[ $REUTILISER -eq 0 && -x "$ELF" && -s "$ELF.b3" ]] &&
+   [[ "$(cat "$ELF.b3")" == "$B3_SRC" ]]; then
   REUTILISER=1
 fi
 if [[ $REUTILISER -eq 1 ]]; then
@@ -202,7 +204,7 @@ if [[ $REUTILISER -eq 1 ]]; then
   est_elf_aarch64 "$ELF" || { echo "ERREUR : $ELF n'est pas un ELF64 aarch64" >&2; exit 1; }
   echo "RÉUTILISATION : $ELF"
 else
-  echo "COMPILATION C0 : $C0 ($MD5_C0) <- $(basename "$SOURCE") ($MD5_SRC)"
+  echo "COMPILATION C0 : $C0 ($B3_C0) <- $(basename "$SOURCE") ($B3_SRC)"
   : > "$ELF.tmp"; : > "$ERR"
   ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
       timeout "$TLIMIT" "$C0" "${COMPILE_PREFIX[@]}" "$SOURCE" > "$ELF.tmp" 2> "$ERR" ) &
@@ -234,11 +236,11 @@ else
     exit 1
   fi
   mv "$ELF.tmp" "$ELF"
-  printf '%s\n' "$MD5_SRC" > "$ELF.md5"
+  printf '%s\n' "$B3_SRC" > "$ELF.b3"
   echo "  ELF : $(stat -c%s "$ELF") octets, stderr $(stat -c%s "$ERR") octets"
 fi
 chmod 755 "$ELF"
-MD5_ELF="$(md5sum "$ELF" | cut -d' ' -f1)"
+B3_ELF="$(blake3sum "$ELF" | cut -d' ' -f1)"
 
 # ── 2. Lanceur : seules les commandes réellement implémentées ───────────
 LANCEUR="$OUT/rose"
@@ -263,7 +265,7 @@ TESTS=(t01_entiers t02_bool t03_chaine_ascii t04_chaine_unicode t05_chaine_sous
        t06_rationnel_lit t09_flottant t20_add g5b604_depassement_limites
        g5b608_arithmetique_base g5b609_logique_condition g5b610_chaines_ascii)
 : > "$RAPPORT"
-printf 'nom\trc\tverdict\toctets_sortie\tmd5_sortie\treference\n' >> "$RAPPORT"
+printf 'nom\trc\tverdict\toctets_sortie\tb3_sortie\treference\n' >> "$RAPPORT"
  total=0; reussis=0; conformes=0; divergents=0
 if [[ $NO_TESTS -eq 1 ]]; then
   echo "TESTS : désactivés (--sans-tests)"
@@ -288,7 +290,7 @@ for nom in "${TESTS[@]}"; do
   printf '%-30s rc=%s %-11s %s octets\n' "$nom" "$rc" "$verdict" "$(stat -c%s "$out" 2>/dev/null || echo 0)"
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$nom" "$rc" "$verdict" \
     "$(stat -c%s "$out" 2>/dev/null || echo 0)" \
-    "$(md5sum "$out" 2>/dev/null | cut -d' ' -f1)" "$ref" >> "$RAPPORT"
+    "$(blake3sum "$out" 2>/dev/null | cut -d' ' -f1)" "$ref" >> "$RAPPORT"
 done
 fi
 
@@ -296,9 +298,9 @@ fi
 MANIFESTE="$OUT/MANIFESTE.txt"
 {
   echo "RELEASE ROSE SANS CARGO — constat $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-  echo "compilateur C0 : $C0  md5=$MD5_C0"
-  echo "source composé : $SOURCE  md5=$MD5_SRC"
-  echo "moteur         : $ELF  $(stat -c%s "$ELF") octets  md5=$MD5_ELF"
+  echo "compilateur C0 : $C0  b3=$B3_C0"
+  echo "source composé : $SOURCE  b3=$B3_SRC"
+  echo "moteur         : $ELF  $(stat -c%s "$ELF") octets  b3=$B3_ELF"
   echo "lanceur        : $LANCEUR"
   echo "tests          : $reussis/$total exécutés avec rc=0"
   if [[ -n "$REF" ]]; then
@@ -352,8 +354,8 @@ if [[ $WINDOWS -eq 1 ]]; then
       rm -f "$dst.tmp"; return 1
     fi
     mv "$dst.tmp" "$dst"; chmod 755 "$dst"
-    printf '%s\t%s octets\tmd5=%s\n' "$nom" "$(stat -c%s "$dst")" \
-      "$(md5sum "$dst" | cut -d' ' -f1)" >> "$log"
+    printf '%s\t%s octets\tb3=%s\n' "$nom" "$(stat -c%s "$dst")" \
+      "$(blake3sum "$dst" | cut -d' ' -f1)" >> "$log"
   }
   # Les 4 compilations sont indépendantes : sources distinctes, ELF distincts.
   # Par défaut elles tournent en parallèle (4 cœurs sur 20). A/B : forcer
@@ -390,12 +392,12 @@ if [[ $WINDOWS -eq 1 ]]; then
   rc_rir=0
   # ROSE_REUTILISER_RIR=1 permet de reprendre une émission PE interrompue
   # par un timeout sans refaire la génération du RIR (coûteuse sous charge).
-  RIR_MD5="$WIN/moteur_complet.rir.md5"
+  RIR_B3="$WIN/moteur_complet.rir.b3"
   # Même raisonnement que pour l'ELF : un RIR produit depuis la source exacte
   # (md5 identique) est réutilisé. Cette étape est le vrai goulot (~50 min).
   rir_valide=0
-  if [[ -s "$WIN/moteur_complet.rir" && -s "$RIR_MD5" ]] &&
-     [[ "$(cat "$RIR_MD5")" == "$MD5_SRC" ]]; then
+  if [[ -s "$WIN/moteur_complet.rir" && -s "$RIR_B3" ]] &&
+     [[ "$(cat "$RIR_B3")" == "$B3_SRC" ]]; then
     rir_valide=1
   fi
   if [[ "${ROSE_REUTILISER_RIR:-0}" == "1" && -s "$WIN/moteur_complet.rir" ]]; then
@@ -407,7 +409,7 @@ if [[ $WINDOWS -eq 1 ]]; then
     timeout "$RIR_TIMEOUT" "$ELF" rir "$SOURCE" > "$WIN/moteur_complet.rir" \
         2> "$WIN/moteur_complet.rir.err" || rc_rir=$?
     if [[ $rc_rir -eq 0 && -s "$WIN/moteur_complet.rir" ]]; then
-      printf '%s\n' "$MD5_SRC" > "$RIR_MD5"
+      printf '%s\n' "$B3_SRC" > "$RIR_B3"
     fi
   fi
   if [[ $rc_rir -ne 0 || ! -s "$WIN/moteur_complet.rir" ]]; then
@@ -557,11 +559,11 @@ PY
     || { echo "BLOQUÉ génération rose-setup.exe (Rose)" >&2; exit 1; }
   cp "$WIN/rose-setup.exe" "$WIN/Rose-win-Setup.exe" || exit 1
 
-  # 4) Vérification binaire : magic, machine, sections, imports, taille, md5.
+  # 4) Vérification binaire : magic, machine, sections, imports, taille, b3.
   ARTEFACTS=(rose-setup.exe rose.exe rose-shell.exe rose-tray.exe payload/rose.exe)
   echo "=== VÉRIFICATION DES 5 ARTEFACTS WINDOWS ==="
   if ! python3 - "$WIN" <<'PY' | tee "$WIN/WINDOWS_ARTIFACTS.tsv"
-import hashlib, pathlib, struct, sys
+import blake3, pathlib, struct, sys
 d = pathlib.Path(sys.argv[1])
 arts = ["rose-setup.exe", "rose.exe", "rose-shell.exe", "rose-tray.exe", "payload/rose.exe"]
 rows, mauvais = [], []
@@ -570,6 +572,7 @@ for rel in arts:
     if not p.exists():
         mauvais.append(rel + " : absent"); continue
     b = p.read_bytes()
+    b3 = blake3.blake3(b).hexdigest()
     errs = []
     if b[:2] != b"MZ": errs.append("magic MZ absent")
     pe = struct.unpack("<I", b[0x3C:0x40])[0] if len(b) >= 0x40 else 0
@@ -597,15 +600,15 @@ for rel in arts:
         ss = struct.unpack("<H", b[opt+68:opt+70])[0]
         if ss != 3 or len(b) < 1_000_000:
             errs.append("moteur payload invalide (%d, %d o)" % (ss, len(b)))
-        if hashlib.md5(b).hexdigest() != hashlib.md5((d / "rose.exe").read_bytes()).hexdigest():
+        if b3 != blake3.blake3((d / "rose.exe").read_bytes()).hexdigest():
             errs.append("payload != rose.exe C0")
         secs_txt = "moteur-console-reel"
     verdict = "OK" if not errs else "ECHEC:" + ";".join(errs)
     if errs: mauvais.append(rel + " : " + ";".join(errs))
-    rows.append((rel, str(len(b)), hashlib.md5(b).hexdigest(),
+    rows.append((rel, str(len(b)), b3,
                  "0x%04X" % machine, "0x%03X" % magic, str(nsec),
                  secs_txt, verdict))
-print("artefact\ttaille\tmd5\tmachine\tmagic\tsections\tnoms_sections\tverdict")
+print("artefact\ttaille\tb3\tmachine\tmagic\tsections\tnoms_sections\tverdict")
 for r in rows: print("\t".join(r))
 if mauvais:
     print("ECHEC : " + " | ".join(mauvais), file=sys.stderr)
@@ -648,7 +651,7 @@ PY
   #     sont OCTET POUR OCTET le même moteur C0. Aucun binaire du nupkg.
   echo "=== ORIGINE DU PAYLOAD (RCDATA 3 == payload == rose.exe C0) ==="
   if ! python3 - "$ROOT" "$WIN" <<'PY' | tee "$WIN/PAYLOAD_ORIGINE.txt"
-import hashlib, importlib.util, pathlib, struct, sys
+import blake3, importlib.util, pathlib, struct, sys
 root, win = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 spec = importlib.util.spec_from_file_location(
     "verif_res", root / "installateur/velopack/verifier-res.py")
@@ -674,13 +677,13 @@ for type_, pointeur in racine:
             decalage = v.rva_vers_offset(decalage, sections)
             trouve = setup[decalage:decalage + taille]
 assert trouve is not None, "RCDATA 3 absent du setup"
-md5 = lambda b: hashlib.md5(b).hexdigest()
+b3 = lambda b: blake3.blake3(b).hexdigest()
 moteur = (win / "rose.exe").read_bytes()
 payload = (win / "payload/rose.exe").read_bytes()
-print("rose.exe (C0)      : %8d o  md5=%s" % (len(moteur), md5(moteur)))
-print("payload/rose.exe   : %8d o  md5=%s" % (len(payload), md5(payload)))
-print("RCDATA 3 du setup  : %8d o  md5=%s" % (len(trouve), md5(trouve)))
-assert md5(trouve) == md5(moteur) == md5(payload), "RCDATA 3 / payload / rose.exe divergents"
+print("rose.exe (C0)      : %8d o  b3=%s" % (len(moteur), b3(moteur)))
+print("payload/rose.exe   : %8d o  b3=%s" % (len(payload), b3(payload)))
+print("RCDATA 3 du setup  : %8d o  b3=%s" % (len(trouve), b3(trouve)))
+assert b3(trouve) == b3(moteur) == b3(payload), "RCDATA 3 / payload / rose.exe divergents"
 print("PREUVE : payload/rose.exe = RCDATA 3 = rose.exe = moteur complet C0 (RIR -> PE)")
 PY
   then
@@ -709,7 +712,7 @@ PY
   echo "WINDOWS : 5 artefacts PE32+ x86-64 (3 lanceurs Rose), verifier-res.py OK"
 fi
 
-echo "ARTEFACTS : $ELF ($(stat -c%s "$ELF") o, md5 $MD5_ELF)"
+echo "ARTEFACTS : $ELF ($(stat -c%s "$ELF") o, b3 $B3_ELF)"
 echo "            $LANCEUR"
 echo "            $MANIFESTE"
 echo "TESTS : $reussis/$total rc=0$( [[ -n "$REF" ]] && echo ", $conformes conformes / $divergents divergents" )"
