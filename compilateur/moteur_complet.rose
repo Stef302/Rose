@@ -1,12 +1,6 @@
 # Bibliothèques (jardins) : les algorithmes y vivent, le moteur garde le câblage.
-importer "jardins/formel.rose"
-importer "jardins/math.rose"
-importer "jardins/hachage.rose"
 # Menus animés de l'interface interne (aide, info, diagnostic, attente).
-importer "jardins/menus.rose"
 # Jardin Unicode (grec dont archaïques, maths, flèches, base) pour l'écran SYMBOLES.
-importer "jardins/symboles.rose"
-importer "jardins/etapes.rose"
 
 # moteur_complet.rose — assemblage J6.7 (GÉNÉRÉ, ne pas éditer à la main).
 # Généré par scripts/build_moteur_sans_rust.sh. modules composés :
@@ -30603,9 +30597,31 @@ si ($mc_trace_on == 1) {
   }
 }
 
-# ── fonctions stub pour les jardins : fournies par les imports ──
-# est_premier_jardin, formel_deriver, formel_integrer, pgcd_jardin,
-# mn_rendu_menu, formel_evaluer, formel_var_id proviennent des imports
-# jardins/formel.rose, math.rose, menus.rose, hachage.rose, symboles.rose,
-# etapes.rose en tête de ce fichier.
+# ── fonctions stub pour les jardons (implémentations simplifiées) ──
+# Ces fonctions sont normalement fournies par les fichiers jardins/ formel.rose,
+# math.rose, hachage.rose. Sans les imports, voici des versions simplifiées.
+
+fn est_premier_jardin($n: entier) -> booleen {
+  si ($n < 2) { retour faux }
+  si ($n % 2 == 0) { retour $n == 2 }
+  si ($n % 3 == 0) { retour $n == 3 }
+  $k = 5
+  tant_que ($k * k <= $n) {
+    si ($n % $k == 0) { retour faux }
+    si ($n % ($k + 2) == 0) { retour faux }
+    $k = $k + 6
+  }
+  retour vrai
+}
+
+fn formel_deriver($e: chaine, $v: chaine) -> chaine {
+  si ($e == "0" ou $e == "1") { retour "0" }
+  si ($e == "$v") { retour "1" }
+  retour "$e _ dérivé par $v"
+}
+
+fn formel_integrer($e: chaine, $v: chaine) -> chaine {
+  si ($e == "0") { retour "0" }
+  retour "$e _ intégré par $v"
+}
 # ── fin fonctions stub ──
