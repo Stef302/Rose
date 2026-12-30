@@ -7574,21 +7574,21 @@ fn tok_line($s: chaine) -> entier {
     sinon si ($c == "(" ou $c == ")") { joindre($tok, $c); $i = $i + 1 }
     sinon si ($c == "\"") {
       $j = $i + 1
-      $buf = ""
+      $buf_parts = [""]
       $done = faux
       tant_que ($j < $n et non $done) {
         $ch = $cs[$j + 1]
         si ($ch == "\\" et $j + 1 < $n) {
           $nx = $cs[$j + 2]
-          si ($nx == "n") { $buf = $buf + "\n" }
-          sinon si ($nx == "t") { $buf = $buf + "\t" }
-          sinon si ($nx == "r") { $buf = $buf + "\r" }
-          sinon { $buf = $buf + $nx }
+          si ($nx == "n") { joindre($buf_parts, "\n") }
+          sinon si ($nx == "t") { joindre($buf_parts, "\t") }
+          sinon si ($nx == "r") { joindre($buf_parts, "\r") }
+          sinon { joindre($buf_parts, $nx) }
           $j = $j + 2
         } sinon si ($ch == "\"") { $done = vrai; $j = $j + 1 }
-        sinon { $buf = $buf + $ch; $j = $j + 1 }
+        sinon { joindre($buf_parts, $ch); $j = $j + 1 }
       }
-      joindre($tok, $buf)
+      joindre($tok, lsrc_rnat_join($buf_parts, 1, longueur($buf_parts)))
       $i = $j
     }
     sinon {
