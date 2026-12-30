@@ -1,0 +1,8 @@
+# Test direct du générateur RIR
+$source = "fn carre(x) { retour x * x }"
+$tokens = lexer($source)
+$ast = parseur_complet($tokens)
+$rir = emettre_rir_complet($ast)
+afficher("=== RIR généré pour: " + $source + " ===")
+afficher($rir)
+afficher("=== Fin ===")

@@ -1,0 +1,3 @@
+$resultat = 42
+afficher("Programme généré par Pollen")
+afficher($resultat)

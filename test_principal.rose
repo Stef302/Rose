@@ -1,0 +1,3 @@
+fn principal() {
+  afficher("Test avec fonction principal")
+}

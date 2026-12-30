@@ -1,0 +1,6 @@
+afficher("Arguments reçus :")
+$i = 0
+tant_que ($i < nb_arguments()) {
+  afficher("  [" + chaine($i) + "] " + argument($i))
+  $i = $i + 1
+}

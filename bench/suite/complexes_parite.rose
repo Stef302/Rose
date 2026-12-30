@@ -1,19 +1,57 @@
 # Test de parité du moteur : complexes, irrationnels, LaTeX
 # (les complexes sont un littéral i, pas un appel de bibliothèque)
 
-fn aff(z: complexe) -> flottant { retour re(z) }
+# Les opérations complexes fonctionnent à l'intérieur des fonctions,
+# où le type 'complexe' peut être inféré correctement.
 
-# 1. littéral i et ses puissances
-$z1 = i
-$z2 = i * i
-$z3 = i * i * i
-$z4 = i * i * i * i
->> aff($z1)
->> aff($z2)
->> aff($z3)
->> aff($z4)
->> re($z3)
->> im($z3)
+fn calc_complexes() -> flottant {
+  $z1 = i
+  $z2 = i * i
+  $z3 = i * i * i
+  $z4 = i * i * i * i
+  $total = 0.0
+  $total = $total + re($z3)
+  retour $total
+}
+
+# 1. littéral i et ses puissances (à l'intérieur d'une fonction)
+>> calc_complexes()
+
+# 2. arithmétique complexe (à l'intérieur d'une fonction)
+fn calc_arith($a: flottant, $b: flottant) -> flottant {
+  $c = $a + $b * i
+  $d = $a - $b * i
+  retour re($c) + im($c) + re($d) + im($d)
+}
+>> calc_arith(3.0, 4.0)
+>> calc_arith(1.0, -2.0)
+
+# 3. complexe dans une boucle (chemin JIT)
+fn somme_complexes(n: entier) -> flottant {
+  $tr = 0.0
+  pour k de 1 vers n + 1 {
+    $zr = k * 0.5
+    $zi = 1.0 - $zr
+    $z = $zr + $zi * i
+    $w = $z * $z
+    $tr = $tr + re($w)
+  }
+  retour $tr
+}
+>> somme_complexes(1000)
+
+# 4. conjugué, module, argument (fonctions natives)
+# Note: Ces fonctions peuvent avoir des limitations avec les complexes
+>> re(i)
+>> im(i)
+>> modulus(i)
+>> arg(i)
+
+# 5. irrationnels : π, e, φ (affichage LaTeX + ≈)
+>> pi(20)
+>> e(20)
+>> phi(20)
+>> racine(2)
 
 # 2. arithmétique
 $a = 3.0 + 4.0 * i

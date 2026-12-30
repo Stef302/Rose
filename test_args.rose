@@ -1,0 +1,4 @@
+afficher("Nombre d'arguments : " + chaine(nb_arguments()))
+si (nb_arguments() >= 1) {
+  afficher("Argument 0 : " + argument(0))
+}

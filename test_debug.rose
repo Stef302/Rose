@@ -1,0 +1,19 @@
+fn main() {
+  afficher("Test avec argument")
+  si (nb_arguments() >= 1) {
+    $fichier = argument(0)
+    afficher("Fichier: " + $fichier)
+    $source = lire_texte($fichier)
+    afficher("Source lu: " + chaine(longueur($source)) + " octets")
+    si (longueur($source) > 0) {
+      afficher("Compilation...")
+      $rir = pollen_compiler_complet($source)
+      afficher("RIR généré: " + chaine(longueur($rir)) + " octets")
+      
+      $rir_file = $fichier + ".rir"
+      afficher("Écriture vers: " + $rir_file)
+      ecrire_texte($rir_file, $rir)
+      afficher("RIR exporté avec succès")
+    }
+  }
+}

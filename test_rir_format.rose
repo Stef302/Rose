@@ -1,0 +1,6 @@
+# Test du format RIR généré
+$source = "fn carre(x) { retour x * x }"
+$rir = pollen_compiler_complet($source)
+afficher("=== RIR généré ===")
+afficher($rir)
+afficher("=== Fin du RIR ===")

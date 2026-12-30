@@ -1,0 +1,13 @@
+Compilation de : workdir_test2.rose
+Taille source : 6 octets
+
+Source: 2 + 2
+
+  Tokens: 5 | AST: 4 | RIR: 22 octets
+
+═════════════════ RIR GÉNÉRÉ ═════════════════
+  push 2
+  +
+  push 2
+
+═══════════════════════════════════════════════

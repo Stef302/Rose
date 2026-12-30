@@ -1,0 +1,420 @@
+# Bibliothèques (jardins) : les algorithmes y vivent, le moteur garde le câblage.
+importer "jardins/formel.rose"
+importer "jardins/math.rose"
+importer "jardins/hachage.rose"
+# Menus animés de l'interface interne (aide, info, diagnostic, attente).
+importer "jardins/menus.rose"
+# Jardin Unicode (grec dont archaïques, maths, flèches, base) pour l'écran SYMBOLES.
+importer "jardins/symboles.rose"
+importer "jardins/etapes.rose"
+
+# moteur_complet.rose — assemblage J6.7 (GÉNÉRÉ, ne pas éditer à la main).
+# Généré par scripts/build_moteur_sans_rust.sh. modules composés :
+#   lecteur_source.rose  (/home/clausake/Stefan/ROSE/compilateur/lecteur_source.rose)
+#   interpreteur_rir.rose  (/home/clausake/Stefan/ROSE/compilateur/interpreteur_rir.rose)
+#   moteur_valeurs.rose  (/home/clausake/Stefan/ROSE/compilateur/moteur_valeurs.rose)
+#   moteur_ops.rose  (/home/clausake/Stefan/ROSE/compilateur/moteur_ops.rose)
+#   bigint_rose.rose  (/home/clausake/Stefan/ROSE/compilateur/bigint_rose.rose)
+#   gc_rose.rose  (/home/clausake/Stefan/ROSE/compilateur/gc_rose.rose)
+#   tables_rose.rose  (/home/clausake/Stefan/ROSE/compilateur/tables_rose.rose)
+#   chaine_rose.rose  (/home/clausake/Stefan/ROSE/compilateur/chaine_rose.rose)
+#   unicode_rose.rose  (/home/clausake/Stefan/ROSE/compilateur/unicode_rose.rose)
+#   ffi_rose.rose  (/home/clausake/Stefan/ROSE/compilateur/ffi_rose.rose)
+#   ffi_syscalls.rose  (/home/clausake/Stefan/ROSE/compilateur/ffi_syscalls.rose)
+#   repl_rose.rose  (/home/clausake/Stefan/ROSE/compilateur/repl_rose.rose)
+#   cli_rose.rose  (/home/clausake/Stefan/ROSE/compilateur/cli_rose.rose)
+#
+# Un seul point d'entrée : lecture, vérification, compilation RIR,
+# exécution du RIR, affichage. Aucun appel à un binaire moteur externe.
+# ── module : lecteur_source.rose ──
+# lecteur_source.rose — jalon J6.5 : LECTEUR DE SOURCE auto-hébergé.
+#
+# API publique :
+#   lsrc_lire_programme(chemin)                     -> chaine
+#   lsrc_lire_programme_reg(chemin, noms, sources)  -> chaine
+#
+# Réponse : "OK|" + dump RIR octet pour octet de `rose rir`, ou
+#           "ERR|" + diagnostic exact (une seule ligne, la première erreur).
+#
+# Ce fichier réutilise INTÉGRALEMENT le front-end de compilateur/emetteur.rose
+# (lexage, descente, repli, vérification, émission RIR). Il n'ajoute que ce
+# qu'un lecteur runtime doit faire et que le composite ne faisait pas :
+#   1. imports RÉCURSIFS, résolus d'abord À CÔTÉ du fichier importateur puis
+#      tels quels (règle des jardins, rose/src/front.rs:2938-3012 ; ordre
+#      mesuré sur l'oracle 0.1.93 le 06/12/2026) ;
+#   2. déduplication par chemin normalisé (cycles coupés) et garde de profondeur ;
+#   3. diagnostics d'import exacts quand un registre de sources est fourni ;
+#   4. registre de sources injectable (pas de système de fichiers requis :
+#      WASM / navigateur) ; `lsrc_lire_programme()` lit le disque via lire_texte.
+#   5. encodage : les chaînes Rose sont indexées en POINTS DE CODE dans le
+#      moteur Rust ET dans le binaire G5 (mesuré, voir rose/docs/HORDE_SOURCE.md).
+#
+# Généré depuis compilateur/emetteur.rose — NE PAS ÉDITER LE FRONT-END CI-DESSOUS.
+
+# ────────────────── utilitaires de chemin (préfixe ls_) ──────────────────
+
+fn lsrc_ls_est_absolu($p: chaine) -> booleen {
+  si (longueur($p) == 0) { retour faux }
+  retour ordre($p[0]) == 47
+}
+
+fn lsrc_ls_dossier($p: chaine) -> chaine {
+  $n = longueur($p)
+  $j = $n - 1
+  tant_que ($j >= 0 et ordre($p[$j]) != 47) { $j = $j - 1 }
+  si ($j < 0) { retour "" }
+  si ($j == 0) { retour "/" }
+  retour sous_chaine($p, 0, $j)
+}
+
+fn lsrc_ls_jointure($d: chaine, $r: chaine) -> chaine {
+  si (lsrc_ls_est_absolu($r)) { retour $r }
+  si ($d == "") { retour $r }
+  si ($d == "/") { retour "/" + $r }
+  retour $d + "/" + $r
+}
+
+# Chemin canonique léger : écrase "x/./y" et "x/../y", garde le '/' initial.
+fn lsrc_ls_norm($p: chaine) -> chaine {
+  $n = longueur($p)
+  $abs = 0
+  si ($n > 0) { si (ordre($p[0]) == 47) { $abs = 1 } }
+  $r = ""
+  si ($abs == 1) { $r = "/" }
+  $cur = ""
+  $i = 0
+  tant_que ($i < $n) {
+    $c = ordre($p[$i])
+    si ($c == 47) {
+      si ($cur == ".") {
+        $cur = ""
+      } sinon si ($cur == "..") {
+        $cur = ""
+        $k = longueur($r) - 1
+        tant_que ($k > 0 et ordre($r[$k]) != 47) { $k = $k - 1 }
+        $r = ""
+        si ($abs == 1) { $r = "/" }
+        si ($k > 0) {
+          $r = sous_chaine($r, 0, $k)
+          si ($abs == 1) { $r = "/" + sous_chaine($r, 1, longueur($r)) }
+        }
+      } sinon {
+        si ($cur != "") {
+          si ($r == "") { $r = $cur }
+          sinon si ($r == "/") { $r = "/" + $cur }
+          sinon { $r = $r + "/" + $cur }
+        }
+        $cur = ""
+      }
+    } sinon { $cur = $cur + $p[$i] }
+    $i = $i + 1
+  }
+  si ($cur == "..") {
+    $k = longueur($r) - 1
+    tant_que ($k > 0 et ordre($r[$k]) != 47) { $k = $k - 1 }
+    $r = ""
+    si ($abs == 1) { $r = "/" }
+    si ($k > 0) {
+      $r = sous_chaine($r, 0, $k)
+      si ($abs == 1) { $r = "/" + sous_chaine($r, 1, longueur($r)) }
+    }
+  } sinon si ($cur != "" et $cur != ".") {
+    si ($r == "") { $r = $cur }
+    sinon si ($r == "/") { $r = "/" + $cur }
+    sinon { $r = $r + "/" + $cur }
+  }
+  si ($r == "") { $r = "." }
+  retour $r
+}
+
+fn lsrc_ls_cherche($p: chaine, $noms: liste<chaine>) -> entier {
+  $i = 1
+  $nn = longueur($noms)
+  tant_que ($i < $nn) {
+    si ($noms[$i] == $p) { retour $i }
+    $i = $i + 1
+  }
+  retour -1
+}
+
+fn lsrc_ls_lire($chemin: chaine, $noms: liste<chaine>, $srcs: liste<chaine>) -> chaine {
+  $i = lsrc_ls_cherche(lsrc_ls_norm($chemin), $noms)
+  si ($i > 0) { retour $srcs[$i] }
+  $i = lsrc_ls_cherche($chemin, $noms)
+  si ($i > 0) { retour $srcs[$i] }
+  retour lire_texte($chemin)
+}
+
+# Renvoie "pos|fin|nom" du PROCHAIN importer (hors commentaires et chaînes),
+# ou "-1|-1|" s'il n'y en a plus. $fin = index de la closing quote.
+fn lsrc_ls_import_suivant($src: chaine, $debut: entier) -> chaine {
+  $n = longueur($src)
+  $j = $debut
+  $egc = faux
+  $ecl = faux
+  tant_que ($j < $n) {
+    $c = ordre($src[$j])
+    si ($ecl) {
+      si ($c == 10) { $ecl = faux }
+    } sinon si ($egc) {
+      si ($c == 92) { $j = $j + 1 }
+      sinon si ($c == 34) { $egc = faux }
+    } sinon {
+      si ($c == 35) { $ecl = vrai }
+      sinon si ($c == 34) { $egc = vrai }
+      # FIX constante : le test 8 octets « importer » ne se fait que si le
+      # caractère courant est 'i' (105) — avant, sous_chaine+comparaison
+      # tournaient À CHAQUE position (2 natifs + 1 allocation par caractère).
+      sinon si ($c == 105 et sous_chaine($src, $j, $j + 8) == "importer") {
+        $av = " "
+        si ($j > 0) { $av = $src[$j - 1] }
+        $ap = " "
+        si ($j + 8 < $n) { $ap = $src[$j + 8] }
+        si ((non lsrc_est_suite(ordre($av))) et (non lsrc_est_suite(ordre($ap)))) {
+          $q = $j + 8
+          tant_que ($q < $n et (ordre($src[$q]) == 32 ou ordre($src[$q]) == 9 ou ordre($src[$q]) == 10 ou ordre($src[$q]) == 13)) { $q = $q + 1 }
+          si ($q < $n et ordre($src[$q]) == 34) {
+            $fin = $q + 1
+            tant_que ($fin < $n et ordre($src[$fin]) != 34) { $fin = $fin + 1 }
+            si ($fin < $n) {
+              retour chaine($j) + "|" + chaine($fin) + "|" + sous_chaine($src, $q + 1, $fin)
+            }
+          }
+        }
+      }
+    }
+    $j = $j + 1
+  }
+  retour "-1|-1|"
+}
+
+fn lsrc_ls_champ($r: chaine, $k: entier) -> chaine {
+  $n = longueur($r)
+  $p = 0
+  $part = 0
+  $debut = 0
+  tant_que ($p < $n et $part < $k) {
+    si (ordre($r[$p]) == 124) {
+      $part = $part + 1
+      $debut = $p + 1
+    }
+    $p = $p + 1
+  }
+  $fin = $debut
+  tant_que ($fin < $n et ordre($r[$fin]) != 124) { $fin = $fin + 1 }
+  retour sous_chaine($r, $debut, $fin)
+}
+
+# Charge un fichier et fusionne ses imports. $visites = chemins déjà chargés.
+fn lsrc_ls_charger($chemin: chaine, $inclu: chaine, $noms: liste<chaine>,
+              $srcs: liste<chaine>, $visites: liste<chaine>, $prof: entier,
+              $err: liste<chaine>) -> chaine {
+  si (longueur($err) > 1) { retour "" }
+  si ($prof > 32) {
+    joindre($err, "Rose : erreur — importer : profondeur maximale dépassée")
+    retour ""
+  }
+  $cn = lsrc_ls_norm($chemin)
+  si (lsrc_ls_cherche($cn, $visites) > 0) { retour "" }
+  joindre($visites, $cn)
+  # Avec registre, la racine doit y être : diagnostic exact si absente.
+  si ($prof == 0 et longueur($noms) > 1 et lsrc_ls_cherche($cn, $noms) < 0) {
+    joindre($err, "Rose : erreur — importer : impossible de lire '" + $chemin + "' (No such file or directory (os error 2))")
+    retour ""
+  }
+  $src = lsrc_ls_lire($chemin, $noms, $srcs)
+  $ii = 0
+  tant_que ($ii < 32 et longueur($err) == 1) {
+    $r = lsrc_ls_import_suivant($src, 0)
+    $pos = entier(lsrc_ls_champ($r, 0))
+    si ($pos < 0) { $ii = 32 }
+    sinon {
+      $fin = entier(lsrc_ls_champ($r, 1))
+      $nom = lsrc_ls_champ($r, 2)
+      $cand = $nom
+      $registre = longueur($noms)
+      si (lsrc_ls_cherche(lsrc_ls_norm($nom), $noms) > 0) {
+        $cand = $nom
+      } sinon si (lsrc_ls_cherche(lsrc_ls_norm(lsrc_ls_jointure(lsrc_ls_dossier($chemin), $nom)), $noms) > 0) {
+        $cand = lsrc_ls_jointure(lsrc_ls_dossier($chemin), $nom)
+      }
+      # DÉFAUT 1 (résolution), sémantique de l'ORACLE 0.1.93 MESURÉE le
+      # 06/12/2026 : pour un import relatif hors registre, on essaie D'ABORD
+      # À CÔTÉ du fichier importateur (la règle des jardins), PUIS tel quel
+      # (relatif au cwd). Le premier candidat INTROUVABLE n'est PAS fatal :
+      # on bascule sur le second ; seul l'échec des deux donne le diagnostic.
+      # Mesures : `rose run timp/main.rose` (import "sub/a.rose") = 25 depuis
+      # n'importe quel cwd ; un fichier présent des deux côtés = celui À CÔTÉ
+      # de l'importateur gagne (222 vs 333).
+      si ($registre > 1) {
+        # Le candidat préféré est celui du registre : nom tel quel, sinon à
+        # côté de l'importateur (les deux branches ci-dessus l'ont posé).
+        si (lsrc_ls_cherche(lsrc_ls_norm($cand), $noms) < 0) {
+          joindre($err, "Rose : erreur — importer : fichier introuvable '" + $nom + "' (depuis '" + $chemin + "')")
+          $j = $k + 1
+        }
+      } sinon {
+        # Hors registre : disque. Deux candidats au plus, dans cet ordre.
+        $trouve = ""
+        si (longueur(lsrc_ls_lire($cand, $noms, $srcs)) > 0) { $trouve = $cand }
+        si ($trouve == "" et non lsrc_ls_est_absolu($nom)) {
+          $cote = lsrc_ls_jointure(lsrc_ls_dossier($chemin), $nom)
+          si (longueur(lsrc_ls_lire($cote, $noms, $srcs)) > 0) { $trouve = $cote }
+        }
+        si ($trouve == "") {
+          joindre($err, "Rose : erreur — importer : fichier introuvable '" + $nom + "' (depuis '" + $chemin + "')")
+          retour ""
+        }
+        $cand = $trouve
+      }
+      $enfant = lsrc_ls_charger($cand, $chemin, $noms, $srcs, $visites, $prof + 1, $err)
+      si (longueur($err) > 1) { $j = $k + 1 }
+      $blanc = ""
+      $z = $pos
+      tant_que ($z <= $fin + 1) { $blanc = $blanc + " "; $z = $z + 1 }
+      $src = sous_chaine($src, 0, $pos) + $blanc + sous_chaine($src, $fin + 1, longueur($src))
+      $src = $src + "\n" + $enfant + "\n"
+      $ii = $ii + 1
+    }
+  }
+  retour $src
+}
+
+fn lsrc_rnat_flat($s: chaine) -> chaine {
+  retour sous_chaine($s, 0, longueur($s))
+}
+
+# Joint équilibré : chaque niveau recopie au plus la longueur totale, donc
+# O(n*log n) octets alloués au lieu de O(n^2) pour `s = s + morceau`.
+# (Le `+` du runtime G5 COPIE les deux chaînes — pas de rope, contrairement
+# au moteur Rust — et les ancres ne sont pas libérées : chaque concaténation
+# en bouche est un leak.)
+fn lsrc_rnat_join($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
+  si ($f - $d <= 1) {
+    si ($f - $d == 1) { retour $p[$d] }
+    retour ""
+  }
+  $m = $d + (($f - $d) - (($f - $d) % 2)) div 2
+  retour lsrc_rnat_join($p, $d, $m) + lsrc_rnat_join($p, $m, $f)
+}
+
+# Jointure équilibrée AVEC séparateur : $outl contient des morceaux sans
+# "\n" initial (voir em_fonction_rir), la boucle d'assemblage ajoutait le
+# séparateur. Cette version garde exactement n-1 séparateurs en O(n log n).
+fn lsrc_rnat_join_nl($p: liste<chaine>, $d: entier, $f: entier) -> chaine {
+  si ($f - $d <= 1) {
+    si ($f - $d == 1) { retour $p[$d] }
+    retour ""
+  }
+  $m = $d + (($f - $d) - (($f - $d) % 2)) div 2
+  retour lsrc_rnat_join_nl($p, $d, $m) + "\n" + lsrc_rnat_join_nl($p, $m, $f)
+}
+
+# emetteur.rose — jalon M4.3 : l'émetteur RIR auto-hébergé ROSE.
+#
+# Lit le programme passé en argument et rejoue TOUTE la chaîne du moteur :
+# lexage, analyse descendante (AST en pools de nœuds plats), repli de
+# constantes (les flottants repliés portent le texte exact que le moteur
+# écrit dans le RIR), vérification de types — enrichie de deux notes :
+# le type vérifié de chaque nœud et le type de lecture de chaque « lire » —
+# puis ÉMISSION : le dump RIR octet pour octet de l'oracle `rose rir`.
+# Rejet : le message exact, comme verifieur.rose. Validation :
+# rose-cpp/tests/emetteur.py — les 103 fichiers de verifieur.py plus
+# l'émetteur lui-même, par les trois voies.
+#
+# DISCIPLINES (M4.0/M4.1) : pas de courts-circuits (tout index dangereux est
+# abrité) ; aucune globale visible des fonctions (tout voyage en paramètre) ;
+# listes rembourrées à l'index 0 (le vérificateur refuse []) ; on ne peut que
+# joindre — les pools sont construits en post-ordre, un indice de nœud n'est
+# jamais réécrit. Erreurs : liste partagée $err — la première gagne, les
+# appels suivants passent à vide (garde d'entrée partout).
+#
+# Pools de nœuds : listes parallèles, le nœud i est à la position i+1.
+# Champs : genre (lit/ch/bol/v/lst/idx/uni/fac/app/bin), texte brut, drapeau
+# flottant, indices gauche/droite, arguments (pool $al, départ $as, nombre
+# $ac), ligne. Instructions : aff/lire/affi/si/tq/pour/retour/expr/bloc, nom,
+# deux expressions, deux corps (indices séparés par des virgules), ligne.
+# Types encodés « base|élément ».
+
+# ══════════════════ lexage — utilitaires miroir ══════════════════
+
+fn lsrc_est_chiffre(c: entier) -> booleen {
+  retour c >= 48 et c <= 57
+}
+
+fn lsrc_est_lettre(c: entier) -> booleen {
+  si (c < 128) {
+    retour (c >= 65 et c <= 90) ou (c >= 97 et c <= 122) ou c == 95
+  }
+  retour (c >= 192 et c <= 214) ou (c >= 216 et c <= 246) ou (c >= 248 et c <= 767) ou (c >= 880 et c <= 1279) ou (c >= 7680 et c <= 8191)
+}
+
+fn lsrc_est_suite(c: entier) -> booleen {
+  si (c < 128) {
+    retour lsrc_est_lettre(c) ou lsrc_est_chiffre(c)
+  }
+  retour lsrc_est_lettre(c)
+}
+
+fn lsrc_paire(a: entier, b: entier) -> chaine {
+  si (a == 60 et b == 61) { retour "<=" }
+  si (a == 62 et b == 61) { retour ">=" }
+  si (a == 61 et b == 61) { retour "==" }
+  si (a == 33 et b == 61) { retour "!=" }
+  si (a == 47 et b == 61) { retour "!=" }
+  si (a == 63 et b == 61) { retour "≈" }
+  si (a == 61 et b == 126) { retour "≈" }
+  si (a == 126 et b == 61) { retour "≈" }
+  retour ""
+}
+
+fn lsrc_uni(c: entier) -> chaine {
+  si (c == 8776) { retour "≈" }
+  si (c == 8804) { retour "<=" }
+  si (c == 8805) { retour ">=" }
+  si (c == 8800) { retour "!=" }
+  si (c == 215) { retour "*" }
+  si (c == 8901) { retour "*" }
+  si (c == 183) { retour "*" }
+  si (c == 247) { retour "div" }
+  si (c == 8592) { retour "=" }
+  si (c == 8594) { retour "->" }
+  si (c == 8730) { retour "racine" }
+  retour ""
+}
+
+fn lsrc_car(c: entier) -> chaine {
+  si (c == 43) { retour "+" }
+  si (c == 45) { retour "-" }
+  si (c == 42) { retour "*" }
+  si (c == 47) { retour "/" }
+  si (c == 58) { retour ":" }
+  si (c == 37) { retour "%" }
+  si (c == 94) { retour "^" }
+  si (c == 33) { retour "!" }
+  si (c == 46) { retour "." }
+  si (c == 44) { retour "," }
+  si (c == 63) { retour "?" }
+  si (c == 40) { retour "(" }
+  si (c == 41) { retour ")" }
+  si (c == 123) { retour "{" }
+  si (c == 125) { retour "}" }
+  si (c == 91) { retour "[" }
+  si (c == 93) { retour "]" }
+  si (c == 59) { retour ";" }
+  si (c == 60) { retour "<" }
+  si (c == 62) { retour ">" }
+  si (c == 126) { retour "~" }
+  si (c == 64) { retour "@" }
+  retour ""
+}
+
+# ——— lectureurs de la table de jetons (claqués sur l'eof) ———
+
+fn lsrc_T0($g: liste<chaine>, $p: entier) -> chaine {
+  $n = longueur($g)
+  $q = $p
+  si ($q < 0) { $q = 0 }
+  si ($q >= $n) { $q = $n - 1 }
+  retour $g[$q]
+}

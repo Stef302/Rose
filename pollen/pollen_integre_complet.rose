@@ -360,7 +360,7 @@ fn parser_instruction() -> chaine {
   # Retour
   si (est_token("KW:retour")) {
     avancer()  # Consommer retour
-    $expr = parser_expression()
+    $expr = parser_expression_binaire()
     retour "RET:" + $expr
   }
   
@@ -371,7 +371,7 @@ fn parser_instruction() -> chaine {
     si (est_token("OP:(")) {
       avancer()  # Consommer (
     }
-    $expr = parser_expression()
+    $expr = parser_expression_binaire()
     si (est_token("OP:)")) {
       avancer()  # Consommer )
     }
@@ -444,16 +444,36 @@ fn parser_expression() -> chaine {
     retour "LIT:" + $valeur
   }
   
-  # Opérateurs binaires (simplifié : on ne gère pas la précédence)
-  si (est_token("OP:+") ou est_token("OP:-") ou est_token("OP:*") ou est_token("OP:/")) {
-    $op = extraire_valeur($t)
-    avancer()
-    $droite = parser_expression()
-    retour "BIN:" + $op + ":LIT::" + $droite  # Simplifié : gauche = vide
-  }
-  
+  # Par défaut, consommer et retourner comme littéral
   avancer()
   retour "LIT:" + $t
+}
+
+fn parser_expression_binaire() -> chaine {
+  $gauche = parser_expression()
+  
+  $t = token_actuel()
+  $operateurs = ["+", "-", "*", "/", "==", "!=", "<", ">", "<=", ">="]
+  $trouve = faux
+  $op = ""
+  
+  $i = 0
+  $n = longueur($operateurs)
+  tant_que ($i < $n et non $trouve) {
+    si ($t == "OP:" + $operateurs[$i]) {
+      $trouve = vrai
+      $op = $operateurs[$i]
+    }
+    $i = $i + 1
+  }
+  
+  si ($trouve) {
+    avancer()  # Consommer l'opérateur
+    $droite = parser_expression_binaire()
+    retour "BIN:" + $op + ":" + $gauche + ":" + $droite
+  }
+  
+  retour $gauche
 }
 
 fn parser_programme() -> liste<chaine> {

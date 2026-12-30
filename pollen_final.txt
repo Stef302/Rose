@@ -1,0 +1,11 @@
+Compilation de : test_final.rose
+Taille source : 2 octets
+
+Source: 5
+
+  Tokens: 3 | AST: 2 | RIR: 9 octets
+
+═════════════════ RIR GÉNÉRÉ ═════════════════
+  push 5
+
+═══════════════════════════════════════════════

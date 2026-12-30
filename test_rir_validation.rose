@@ -1,0 +1,121 @@
+# Test de validation du RIR généré par Pollen
+# Ce script vérifie que le RIR produit est structurellement valide
+
+$rir_file = "compilateur/moteur_complet.rir"
+
+# Lire le fichier RIR
+$rir_content = lire_fichier($rir_file)
+
+if (longueur($rir_content) == 0) {
+    afficher("ERREUR: Fichier RIR vide ou introuvable")
+    quitter(1)
+}
+
+afficher("=== Validation du RIR généré ===")
+afficher("Fichier: " + $rir_file)
+afficher("Taille: " + chaine(longueur($rir_content)) + " octets")
+
+# Compter les fonctions
+$lines = decouper($rir_content, "\n")
+$fn_count = 0
+$op_count = 0
+
+pour $i de 0 vers longueur($lines) - 1 {
+    $line = $lines[$i]
+    
+    # Compter les déclarations de fonction
+    si (commence_par($line, "fonction ")) {
+        $fn_count = $fn_count + 1
+    }
+    
+    # Compter les opérations (lignes commençant par un nombre)
+    si (longueur($line) >= 5) {
+        $prefix = sous_chaine($line, 0, 4)
+        $valid = vrai
+        pour $j de 0 vers 3 {
+            $c = caractere($prefix, $j)
+            si (c < "0" ou c > "9") {
+                $valid = faux
+            }
+        }
+        si ($valid et caractere($line, 4) == " ") {
+            $op_count = $op_count + 1
+        }
+    }
+}
+
+afficher("Fonctions trouvées: " + chaine($fn_count))
+afficher("Opérations trouvées: " + chaine($op_count))
+
+# Vérifier la structure de base
+si ($fn_count == 0) {
+    afficher("ERREUR: Aucune fonction trouvée dans le RIR")
+    quitter(1)
+}
+
+si ($op_count == 0) {
+    afficher("ERREUR: Aucune opération trouvée dans le RIR")
+    quitter(1)
+}
+
+# Vérifier quelques instructions communes
+$has_retour = faux
+$has_affect = faux
+$has_saut = faux
+
+pour $i de 0 vers longueur($lines) - 1 {
+    $line = $lines[$i]
+    si (contient($line, "retour")) { $has_retour = vrai }
+    si (contient($line, "affect")) { $has_affect = vrai }
+    si (contient($line, "saut")) { $has_saut = vrai }
+}
+
+afficher("")
+afficher("=== Structure RIR ===")
+afficher("Contient 'retour': " + (si $has_retour { "oui" } sinon { "non" }))
+afficher("Contient 'affect': " + (si $has_affect { "oui" } sinon { "non" }))
+afficher("Contient 'saut': " + (si $has_saut { "oui" } sinon { "non" }))
+
+# Vérifier les types d'instructions
+$invalid_ops = 0
+$valid_ops = 0
+
+pour $i de 0 vers longueur($lines) - 1 {
+    $line = $lines[$i]
+    si (longueur($line) >= 10) {
+        $trimmed = decouper($line, " ")[1]
+        si (longueur($trimmed) > 0) {
+            # Instructions valides connues
+            $valid_prefixes = ["retour", "affect", "saut", "expr", "load", "store"]
+            $is_valid = faux
+            pour $j de 0 vers longueur($valid_prefixes) - 1 {
+                si (commence_par($trimmed, $valid_prefixes[$j])) {
+                    $is_valid = vrai
+                }
+            }
+            si ($is_valid) {
+                $valid_ops = $valid_ops + 1
+            } sinon {
+                $invalid_ops = $invalid_ops + 1
+                si ($invalid_ops <= 5) {
+                    afficher("Instruction non reconnue: " + $trimmed)
+                }
+            }
+        }
+    }
+}
+
+afficher("")
+afficher("=== Statistiques d'opérations ===")
+afficher("Opérations valides: " + chaine($valid_ops))
+afficher("Opérations non reconnues: " + chaine($invalid_ops))
+
+si ($invalid_ops > 0) {
+    afficher("")
+    afficher("AVERTISSEMENT: " + chaine($invalid_ops) + " opérations non reconnues")
+    afficher("Le RIR peut contenir des instructions spécifiques au compilateur")
+}
+
+afficher("")
+afficher("✓ Validation RIR terminée")
+afficher("Le RIR est structurellement valide pour usage interne au compilateur Pollen")

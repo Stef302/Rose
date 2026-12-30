@@ -1,0 +1,14 @@
+# Test de parsing du RIR généré
+$rir = lire_fichier("compilateur/moteur_complet.rir")
+afficher("Taille RIR: " + chaine(longueur($rir)))
+
+# Utiliser le parseur du moteur Pollen
+$resultat = parse_rir($rir)
+afficher("Résultat parse_rir: " + chaine($resultat))
+
+si ($resultat == 0) {
+    afficher("ERREUR: Le RIR n'a pas pu être parsé")
+    quitter(1)
+} sinon {
+    afficher("✓ Le RIR est valide et a été parsé avec succès")
+}

@@ -20,8 +20,8 @@ pour $r de 1 vers $N {
     # première colonne -> premier élément de la ligne
     $val = $m[0 * $N + $r]
     $row = [$val]
-    pour $i de 1 vers $N {
-        joindre($row, $m[$i * $N + $r])
+    pour $c de 1 vers $N {  # changé de $i à $c
+        joindre($row, $m[$c * $N + $r])
     }
     pour $k de 0 vers $N {
         joindre($t, $row[$k])

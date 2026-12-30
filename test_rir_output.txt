@@ -1,0 +1,37 @@
+╔════════════════════════════════════════════════════════╗
+║   Pollen 2.0 — Compilateur complet avec contrôle      ║
+║   Complexité linéaire O(n) — Sans dépendance Rust     ║
+╚════════════════════════════════════════════════════════╝
+
+Test 1: Fonction simple
+Source: fn carre(x) { retour x * x }
+  Tokens: 13 | AST: 7 | RIR: 102 octets
+
+Test 2: Fonction récursive
+Source: fn fib(n) { si (n < 2) { retour n } retour fib(n - 1) + fib(n - 2) }
+  Tokens: 33 | AST: 19 | RIR: 161 octets
+
+Test 3: Structure si/sinon
+Source: fn test(x) { si (x > 0) { afficher positif } sinon { afficher negatif } }
+  Tokens: 24 | AST: 12 | RIR: 109 octets
+
+Test 4: Boucle tant_que
+Source: fn test() { tant_que (x < 10) { x = x + 1 } }
+  Tokens: 21 | AST: 11 | RIR: 101 octets
+
+Test 5: Assignation
+Source: fn test() { x = 42 }
+  Tokens: 11 | AST: 5 | RIR: 82 octets
+
+Test 6: Expressions binaires
+Source: fn test(a, b) { retour a + b * 2 }
+  Tokens: 17 | AST: 10 | RIR: 120 octets
+
+Test 7: Affichage
+Source: afficher bonjour
+  Tokens: 4 | AST: 3 | RIR: 29 octets
+
+╔════════════════════════════════════════════════════════╗
+║   Tous les tests complets terminés avec succès        ║
+║   Pollen 2.0 gère: si, sinon, tant_que, assignations  ║
+╚════════════════════════════════════════════════════════╝

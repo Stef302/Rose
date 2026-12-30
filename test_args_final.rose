@@ -1,0 +1,6 @@
+afficher("nb_arguments = " + chaine(nb_arguments()))
+si (nb_arguments() >= 1) {
+  afficher("argument(0) = " + argument(0))
+} sinon {
+  afficher("Pas d'arguments")
+}

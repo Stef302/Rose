@@ -1,0 +1,13 @@
+fn test_list($x: liste<chaine>, $p: entier) -> chaine {
+  $n = longueur($x)
+  $q = $p
+  si ($q < 0) { $q = 0 }
+  si ($q >= $n) { $q = $n - 1 }
+  retour $x[$q]
+}
+
+fn main() {
+  $x = ["a", "b", "c"]
+  $resultat = test_list($x, 1)
+  ecrire("Test: " + $resultat)
+}

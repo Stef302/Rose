@@ -1,0 +1,6 @@
+fn carre(x) {
+  retour x * x
+}
+
+$y = carre(5)
+afficher($y)

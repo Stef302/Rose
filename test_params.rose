@@ -1,0 +1,1 @@
+fn test($x: entier, $y: chaine) { retour $x }

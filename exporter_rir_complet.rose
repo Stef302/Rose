@@ -1,0 +1,47 @@
+# Exporte le RIR complet pour moteur_complet.rose
+# Utilise le compilateur Pollen 2.0 pour générer le RIR au format structuré
+
+$source_file = "compilateur/moteur_complet.rose"
+$rir_file = "compilateur/moteur_complet.rir"
+
+# Lire la source
+$source = lire_texte($source_file)
+afficher("Source: " + $source_file + " (" + chaine(longueur($source)) + " octets)")
+
+# Compiler avec Pollen 2.0
+$tokens = pollen_lexer_complet($source)
+$ast = pollen_parseur_complet($tokens)
+$rir = emettre_rir_complet($ast)
+
+# Écrire le RIR
+ecrire_texte($rir_file, $rir)
+afficher("RIR exporté: " + $rir_file + " (" + chaine(longueur($rir)) + " octets)")
+
+# Statistiques
+$lines = decouper($rir, "\n")
+$fn_count = 0
+$op_count = 0
+
+pour $i de 0 vers longueur($lines) - 1 {
+    $line = $lines[$i]
+    si (commence_par($line, "fonction ")) {
+        $fn_count = $fn_count + 1
+    }
+    si (longueur($line) >= 5) {
+        $prefix = sous_chaine($line, 0, 4)
+        $valid = vrai
+        pour $j de 0 vers 3 {
+            $c = caractere($prefix, $j)
+            si (c < "0" ou c > "9") {
+                $valid = faux
+            }
+        }
+        si ($valid et caractere($line, 4) == " ") {
+            $op_count = $op_count + 1
+        }
+    }
+}
+
+afficher("Fonctions: " + chaine($fn_count))
+afficher("Opérations: " + chaine($op_count))
+afficher("✓ Export RIR terminé")

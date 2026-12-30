@@ -141,6 +141,20 @@ fn lp_lex($source: chaine) -> liste<chaine> {
       } sinon {
         joindre($tokens, "ID:" + $buf)
       }
+    } sinon si ($c == "$") {
+      # variable : $ suivi du nom (un seul token ID:$nom)
+      $i = $i + 1
+      $buf = "$"
+      $fin_var = faux
+      tant_que ($i < $n et non $fin_var) {
+        si (lp_est_alphanum($source[$i])) {
+          $buf = $buf + $source[$i]
+          $i = $i + 1
+        } sinon {
+          $fin_var = vrai
+        }
+      }
+      joindre($tokens, "ID:" + $buf)
     } sinon {
       # opérateurs : d'abord les 2 caractères, puis 1 caractère
       $c2 = ""
@@ -245,7 +259,7 @@ fn lp_expr_cmp($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
     si ($p < longueur($tokens)) {
       $t = $tokens[$p]
       si ($t == "OP:==" ou $t == "OP:!=" ou $t == "OP:<" ou $t == "OP:<=" ou
-          $t == "OP:>" ou $t == "OP:=>=") {
+          $t == "OP:>" ou $t == "OP:>=") {
         $op = lp_val($tokens, $p)
       }
     }
@@ -329,7 +343,13 @@ fn lp_expr_unaire($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
       retour $res
     }
   }
-  lp_primaire($tokens, $pos)
+  $prim = lp_primaire($tokens, $pos)
+  $p3 = lp_get_pos($prim)
+  $v3 = lp_get_val($prim)
+  $out = [""]
+  joindre($out, chaine($p3))
+  joindre($out, $v3)
+  retour $out
 }
 
 # Primaire : littéral, variable, appel, parenthèse, liste.
@@ -656,32 +676,29 @@ fn lp_bloc($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
   $bloc = [""]
   $n = longueur($tokens)
   $p = $pos
+  $fin_bloc = faux
 
-  tant_que ($p < $n) {
+  tant_que ($p < $n et non $fin_bloc) {
     si ($tokens[$p] == "OP:}") {
-      $p = $p + 1
       $fin_bloc = vrai
-      $i = 1
-      $nb = longueur($bloc)
-      tant_que ($i < $nb) {
-        joindre($bloc, $bloc[$i])
-        $i = $i + 1
-      }
-      retour $bloc
+      $p = $p + 1
+    } sinon {
+      $instr = lp_instr($tokens, $p)
+      $p = lp_get_pos($instr)
+      $node = lp_get_val($instr)
+      si ($node != "") { joindre($bloc, $node) }
     }
-    $instr = lp_instr($tokens, $p)
-    $p = lp_get_pos($instr)
-    $node = lp_get_val($instr)
-    si ($node != "") { joindre($bloc, $node) }
   }
 
+  $res = [""]
+  joindre($res, chaine($p))
   $i = 1
   $nb = longueur($bloc)
   tant_que ($i < $nb) {
-    joindre($bloc, $bloc[$i])
+    joindre($res, $bloc[$i])
     $i = $i + 1
   }
-  retour $bloc
+  retour $res
 }
 
 # Retire l'élément de position [0] d'une liste [pos, node1, ...].
@@ -700,7 +717,7 @@ fn lp_liste_sans_pos($l: liste<chaine>) -> liste<chaine> {
 fn lp_parser_prog($tokens: liste<chaine>) -> liste<chaine> {
   $prog = [""]
   $n = longueur($tokens)
-  $p = 0
+  $p = 1
   $fin_prog = faux
 
   tant_que ($p < $n et non $fin_prog) {

@@ -1,0 +1,7 @@
+# Exporte le RIR généré pour moteur_complet.rose
+$source = lire_texte("compilateur/moteur_complet.rose")
+$tokens = pollen_lexer($source)
+$ast = pollen_parseur($tokens)
+$rir = emettre_rir_complet($ast)
+ecrire_texte("moteur_complet_nouveau.rir", $rir)
+afficher("RIR exporté: " + chaine(longueur($rir)) + " octets")
