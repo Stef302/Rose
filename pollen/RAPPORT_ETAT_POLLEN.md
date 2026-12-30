@@ -9,6 +9,7 @@
    - Reconnaît les mots-clés (fn, retour, afficher)
    - Reconnaît les identifiants, nombres, opérateurs
    - Gère les parenthèses, virgules, points-virgules
+   - **NOUVEAU** : Gère correctement les virgules après les nombres (fix critique)
 
 2. **Parser** : Analyse syntaxique de base
    - Parse les définitions de fonctions : `fn nom(params) { corps }`
@@ -17,6 +18,7 @@
    - Parse les appels de fonctions : `nom(args)`
    - Parse les littéraux : nombres, chaînes
    - Parse les variables : `x`, `y`
+   - **NOUVEAU** : Parse correctement `multiplication(2, 3)` avec 2 arguments
 
 3. **Émetteur** : Génération de code Rose
    - Émet des fonctions avec paramètres typés : `fn nom($p1: entier, $p2: entier)`
@@ -29,16 +31,18 @@
 
 ### ⚠️ Problèmes identifiés
 
-1. **Appels de fonctions avec arguments multiples**
-   - Problème : `addition(multiplication(2, 3), 4)` est mal parsé
-   - Symptôme : Les arguments sont splités incorrectement par le parser
-   - Cause : Le parser ne gère pas correctement les virgules dans les arguments imbriqués
-   - Impact : Les fonctions avec plusieurs arguments ne fonctionnent pas
+1. **Appels de fonctions avec arguments multiples** ✅ CORRIGÉ (partiellement)
+   - **Problème initial** : `addition(multiplication(2, 3), 4)` était mal parsé
+   - **Cause identifiée** : Le lexer sautait la virgule après un nombre
+   - **Fix appliqué** : Correction de l'incrémentation de `$i` dans la boucle de parsing des nombres
+   - **Résultat** : `multiplication(2, 3)` est maintenant correctement parsé avec 2 arguments ✅
+   - **Problème restant** : L'émetteur ne gère pas encore correctement la séparation des arguments par `:` dans le format AST
 
 2. **Expressions complexes**
-   - Problème : Les expressions avec plusieurs niveaux d'imbrication sont mal parsées
-   - Symptôme : `addition(multiplication(2, 3), 4)` devient `addition(multiplication(2))` + instructions parasites
-   - Cause : Le parser traite les virgules comme séparateurs d'arguments au lieu de les gérer dans le contexte de l'imbrication
+   - **Problème** : Les expressions avec plusieurs niveaux d'imbrication sont mal parsées
+   - **Symptôme** : `addition(multiplication(2, 3), 4)` crée plusieurs instructions au lieu d'une
+   - **Cause** : Le parser ne gère pas correctement le retour de position après un appel de fonction imbriqué
+   - **Impact** : Les fonctions avec plusieurs arguments imbriqués ne fonctionnent pas encore
 
 ### 📊 Statistiques
 
