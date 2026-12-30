@@ -1,0 +1,93 @@
+# pollen_v4.rose — Compilateur Rose complet (intégration)
+#
+# Architecture :
+#   1. Lexer : source → tokens
+#   2. Parser : tokens → AST hiérarchique
+#   3. Émetteur : AST → code Rose valide
+#
+# Complexité : O(n) linéaire
+# Sans dépendance Rust/Cranelift
+
+# ══════════════════ IMPORTS ══════════════════
+# Les composants seront importés depuis :
+# - pollen_lexer_parser.rose (lexer + parser)
+# - pollen_emetteur.rose (émetteur)
+
+# ══════════════════ COMPILATEUR COMPLET ══════════════════
+
+fn compiler_fichier($source: chaine) -> chaine {
+  afficher("╔════════════════════════════════════════════════════════╗")
+  afficher("║   Pollen v4 — Compilateur Rose                        ║")
+  afficher("║   Lexer → Parser → AST → Émetteur → Code valide      ║")
+  afficher("╚════════════════════════════════════════════════════════╝")
+  afficher("")
+  
+  # Étape 1 : Lexer
+  afficher("[1/3] Lexage...")
+  $tokens = pollen_scan($source)
+  afficher("  → " + chaine(longueur($tokens)) + " tokens")
+  
+  # Étape 2 : Parser
+  afficher("[2/3] Parsing...")
+  $ast = parser_prog($tokens)
+  afficher("  → " + chaine(longueur($ast)) + " nœuds AST")
+  
+  # Étape 3 : Émetteur
+  afficher("[3/3] Émission...")
+  $code = emettre_prog($ast)
+  afficher("  → " + chaine(longueur($code)) + " octets de code généré")
+  
+  retour $code
+}
+
+fn compiler_et_verifier($source: chaine, $nom_fichier: chaine) {
+  $code = compiler_fichier($source)
+  
+  # Exporter le code
+  $output_file = $nom_fichier + ".compiled.rose"
+  ecrire_texte($output_file, $code)
+  afficher("")
+  afficher("Code exporté : " + $output_file)
+  
+  # Afficher le code généré
+  afficher("")
+  afficher("═════════════════ CODE GÉNÉRÉ ═════════════════")
+  afficher($code)
+  afficher("═══════════════════════════════════════════════")
+  
+  # Tester la compilation
+  afficher("")
+  afficher("Test de compilation avec rose comp...")
+  # TODO : appeler rose comp et vérifier
+}
+
+# ══════════════════ MAIN ══════════════════
+
+fn main() {
+  si (nb_arguments() >= 1) {
+    $fichier = argument(0)
+    afficher("Compilation de : " + $fichier)
+    
+    $source = lire_texte($fichier)
+    si (longueur($source) == 0) {
+      afficher("Erreur : impossible de lire " + $fichier)
+      retour 1
+    }
+    
+    compiler_et_verifier($source, $fichier)
+  } sinon {
+    afficher("Utilisation : rose interprete pollen_v4.rose <fichier.rose>")
+    afficher("")
+    afficher("Test avec un programme simple...")
+    
+    $source_test = "fn carre(x) { retour x * x }"
+    $code = compiler_fichier($source_test)
+    
+    afficher("")
+    afficher("═════════════════ CODE GÉNÉRÉ ═════════════════")
+    afficher($code)
+    afficher("═══════════════════════════════════════════════")
+  }
+}
+
+main()

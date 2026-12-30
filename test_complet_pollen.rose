@@ -1,0 +1,97 @@
+# test_complet_pollen.rose — Programme de test complet pour Pollen v4
+#
+# Ce programme teste toutes les fonctionnalités du compilateur :
+# - Fonctions avec paramètres
+# - Expressions binaires
+# - Structures conditionnelles
+# - Boucles
+# - Appels de fonctions
+
+# ══════════════════ FONCTIONS DE TEST ══════════════════
+
+fn carre(x) {
+  retour x * x
+}
+
+fn double(x) {
+  retour x + x
+}
+
+fn abs(x) {
+  si (x < 0) {
+    retour -x
+  }
+  retour x
+}
+
+fn max(a, b) {
+  si (a > b) {
+    retour a
+  }
+  retour b
+}
+
+fn somme(n) {
+  $i = 0
+  $s = 0
+  tant_que ($i < n) {
+    $s = $s + $i
+    $i = $i + 1
+  }
+  retour $s
+}
+
+fn factorielle(n) {
+  si (n <= 1) {
+    retour 1
+  }
+  retour n * factorielle(n - 1)
+}
+
+fn fib(n) {
+  si (n <= 1) {
+    retour n
+  }
+  retour fib(n - 1) + fib(n - 2)
+}
+
+# ══════════════════ TESTS ══════════════════
+
+afficher("=== Test 1 : Fonction simple ===")
+afficher(carre(5))
+afficher("Attendu : 25")
+afficher("")
+
+afficher("=== Test 2 : Double ===")
+afficher(double(7))
+afficher("Attendu : 14")
+afficher("")
+
+afficher("=== Test 3 : Valeur absolue ===")
+afficher(abs(-5))
+afficher(abs(5))
+afficher("Attendu : 5 et 5")
+afficher("")
+
+afficher("=== Test 4 : Maximum ===")
+afficher(max(3, 7))
+afficher(max(10, 2))
+afficher("Attendu : 7 et 10")
+afficher("")
+
+afficher("=== Test 5 : Somme ===")
+afficher(somme(10))
+afficher("Attendu : 45")
+afficher("")
+
+afficher("=== Test 6 : Factorielle ===")
+afficher(factorielle(5))
+afficher("Attendu : 120")
+afficher("")
+
+afficher("=== Test 7 : Fibonacci ===")
+afficher(fib(10))
+afficher("Attendu : 55")
+afficher("")
+
+afficher("=== Tous les tests terminés ===")
