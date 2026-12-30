@@ -1,0 +1,70 @@
+# test_programme_complet.rose — Programme Rose complet pour tester le compilateur
+#
+# Ce programme teste toutes les fonctionnalités :
+# - Fonctions avec paramètres
+# - Expressions binaires
+# - Structures conditionnelles
+# - Boucles
+# - Appels de fonctions
+# - Affichage
+
+fn carre(x) {
+  retour x * x
+}
+
+fn double(x) {
+  retour x + x
+}
+
+fn abs(x) {
+  si (x < 0) {
+    retour -x
+  }
+  retour x
+}
+
+fn max(a, b) {
+  si (a > b) {
+    retour a
+  }
+  retour b
+}
+
+fn somme(n) {
+  $i = 0
+  $s = 0
+  tant_que ($i < n) {
+    $s = $s + $i
+    $i = $i + 1
+  }
+  retour $s
+}
+
+fn factorielle(n) {
+  si (n <= 1) {
+    retour 1
+  }
+  retour n * factorielle(n - 1)
+}
+
+fn fib(n) {
+  si (n <= 1) {
+    retour n
+  }
+  retour fib(n - 1) + fib(n - 2)
+}
+
+# Tests
+afficher("=== Tests du compilateur ===")
+afficher("")
+
+afficher("carre(5) = " + chaine(carre(5)))
+afficher("double(7) = " + chaine(double(7)))
+afficher("abs(-5) = " + chaine(abs(-5)))
+afficher("max(3, 7) = " + chaine(max(3, 7)))
+afficher("somme(10) = " + chaine(somme(10)))
+afficher("factorielle(5) = " + chaine(factorielle(5)))
+afficher("fib(10) = " + chaine(fib(10)))
+
+afficher("")
+afficher("=== Tous les tests terminés ===")
