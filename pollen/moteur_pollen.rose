@@ -23352,6 +23352,15 @@ fn js_emit_fn($fi: entier) -> entier {
           $q = js_expr($t, $q, $fi)
           js_emit_rel("BL", "PRINT")
         }
+      } sinon si ($head == "affect" ou $head == "affect_ast") {
+        # Format RIR : "affect slot N = <expr>" ou "affect_ast slot N = <expr>"
+        # Tokens : [index, "affect", "slot", N, "=", ...expr...]
+        $slot = entier($t[3])
+        $q = js_expr($t, 5, $fi)
+        js_emit(stroff(0, 31, js_slotoff($slot)))
+      } sinon si ($head == "expr") {
+        # Expression statement : évaluer et ignorer le résultat
+        $q = js_expr($t, 3, $fi)
       } sinon { js_erreur("op non couverte : " + $head); retour 0 }
     }
     $j = $j + 1
@@ -23426,19 +23435,15 @@ fn js_eligible($rir: chaine) -> entier {
       $ok = 0
       si ($head == "saut_si_faux_abstrait" ou $head == "saut_si_faux" ou $head == "saut"
           ou $head == "retour" ou $head == "retour_abstrait"
-          ou $head == "afficher" ou $head == "afficher_abstrait") { $ok = 1 }
+          ou $head == "afficher" ou $head == "afficher_abstrait"
+          ou $head == "affect" ou $head == "affect_ast" ou $head == "expr") { $ok = 1 }
       si ($ok == 0) { retour js_erreur("op refusée : " + $head) }
-      si (($head == "afficher" ou $head == "afficher_abstrait") et $t[4] == "bin"
-          et ($t[5] == "<" ou $t[5] == "<=" ou $t[5] == ">" ou $t[5] == ">="
-              ou $t[5] == "==" ou $t[5] == "!=")) {
-        retour js_erreur("comparaison affichée (vrai/faux non couvert)")
-      }
       $k = 1
       tant_que ($k < longueur($t)) {
         $w = $t[$k]
         si ($w == "(" ou $w == ")") { }
         sinon si ($w == "f" ou $w == "s" ou $w == "b" ou $w == "c"
-                  ou $w == "/" ou g4_pos($w, "/") >= 0
+                  ou g4_pos($w, "/") >= 0
                   ou or_dummy2($w) == 1) {
           retour js_erreur("jeton refusé : " + $w)
         }
