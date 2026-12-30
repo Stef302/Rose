@@ -1,0 +1,565 @@
+# pollen_v3_simple.rose — Compilateur Rose simplifié mais fonctionnel
+#
+# Architecture :
+#   1. Lexer : source → tokens
+#   2. Parser : tokens → AST hiérarchique
+#   3. Émetteur : AST → code Rose valide
+
+# ══════════════════ UTILITAIRES ══════════════════
+
+fn avant_deux_points($str: chaine) -> chaine {
+  $i = 0
+  $n = longueur($str)
+  tant_que ($i < $n) {
+    si ($str[$i] == ":") {
+      retour sous_chaine($str, 0, $i)
+    }
+    $i = $i + 1
+  }
+  retour $str
+}
+
+fn apres_deux_points($str: chaine) -> chaine {
+  $i = 0
+  $n = longueur($str)
+  tant_que ($i < $n) {
+    si ($str[$i] == ":") {
+      retour sous_chaine($str, $i + 1, $n)
+    }
+    $i = $i + 1
+  }
+  retour ""
+}
+
+fn get_pos($resultat: liste<chaine>) -> entier {
+  retour entier($resultat[0])
+}
+
+fn get_val($resultat: liste<chaine>) -> chaine {
+  retour $resultat[1]
+}
+
+fn get_list($resultat: liste<chaine>) -> liste<chaine> {
+  $liste = [""]
+  $i = 1
+  $n = longueur($resultat)
+  tant_que ($i < $n) {
+    joindre($liste, $resultat[$i])
+    $i = $i + 1
+  }
+  retour $liste
+}
+
+# ══════════════════ LEXER ══════════════════
+
+fn pollen_scan($source: chaine) -> liste<chaine> {
+  $tokens = [""]
+  $i = 0
+  $n = longueur($source)
+  
+  tant_que ($i < $n) {
+    $c = $source[$i]
+    $code = ordre($c)
+    
+    # Espaces
+    si (code == 32 ou code == 9 ou code == 10 ou code == 13) {
+      $i = $i + 1
+    }
+    # Commentaires
+    sinon si (code == 35) {
+      tant_que ($i < $n et ordre($source[$i]) != 10) {
+        $i = $i + 1
+      }
+    }
+    # Chaînes
+    sinon si (code == 34) {
+      $i = $i + 1
+      $str = "\""
+      tant_que ($i < $n et $source[$i] != "\"") {
+        $str = $str + $source[$i]
+        $i = $i + 1
+      }
+      si ($i < $n) {
+        $str = $str + "\""
+        $i = $i + 1
+      }
+      joindre($tokens, "STR:" + $str)
+    }
+    # Nombres
+    sinon si (code >= 48 et code <= 57) {
+      $num = ""
+      tant_que ($i < $n et ordre($source[$i]) >= 48 et ordre($source[$i]) <= 57) {
+        $num = $num + $source[$i]
+        $i = $i + 1
+      }
+      joindre($tokens, "NUM:" + $num)
+    }
+    # Identifiants
+    sinon si ((code >= 65 et code <= 90) ou (code >= 97 et code <= 122) ou $c == "_") {
+      $ident = ""
+      $fin_ident = faux
+      tant_que ($i < $n et non $fin_ident) {
+        $oc = ordre($source[$i])
+        si ((oc >= 65 et oc <= 90) ou (oc >= 97 et oc <= 122) ou (oc >= 48 et oc <= 57) ou $source[$i] == "_") {
+          $ident = $ident + $source[$i]
+          $i = $i + 1
+        } sinon {
+          $fin_ident = vrai
+        }
+      }
+      
+      si ($ident == "fn") {
+        joindre($tokens, "KW:fn")
+      } sinon si ($ident == "retour") {
+        joindre($tokens, "KW:retour")
+      } sinon si ($ident == "si") {
+        joindre($tokens, "KW:si")
+      } sinon si ($ident == "sinon") {
+        joindre($tokens, "KW:sinon")
+      } sinon si ($ident == "tant_que") {
+        joindre($tokens, "KW:tant_que")
+      } sinon si ($ident == "afficher") {
+        joindre($tokens, "KW:afficher")
+      } sinon {
+        joindre($tokens, "ID:" + $ident)
+      }
+    }
+    # Opérateurs
+    sinon {
+      $op = $c
+      $i = $i + 1
+      joindre($tokens, "OP:" + $op)
+    }
+  }
+  
+  joindre($tokens, "EOF")
+  retour $tokens
+}
+
+# ══════════════════ PARSER ══════════════════
+
+fn parser_prog($tokens: liste<chaine>) -> liste<chaine> {
+  $prog = [""]
+  $pos = 0
+  $n = longueur($tokens)
+  $fin_prog = faux
+  
+  tant_que ($pos < $n et non $fin_prog) {
+    $token = $tokens[$pos]
+    $type = avant_deux_points($token)
+    $val = apres_deux_points($token)
+    
+    si ($type == "EOF") {
+      $fin_prog = vrai
+    } sinon si ($type == "KW" et $val == "fn") {
+      $pos = $pos + 1
+      $resultat = parser_fn($tokens, $pos)
+      $pos = get_pos($resultat)
+      joindre($prog, get_val($resultat))
+    } sinon si ($type == "KW" et $val == "afficher") {
+      $pos = $pos + 1
+      $resultat = parser_expr($tokens, $pos)
+      $pos = get_pos($resultat)
+      joindre($prog, "AFF:" + get_val($resultat))
+    } sinon {
+      joindre($prog, "UNK:" + $token)
+      $pos = $pos + 1
+    }
+  }
+  
+  retour $prog
+}
+
+fn parser_fn($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $n = longueur($tokens)
+  
+  # Nom
+  $nom_token = $tokens[$pos]
+  $nom = apres_deux_points($nom_token)
+  $pos = $pos + 1
+  
+  # Paramètres (simples : on saute jusqu'à { ou ->)
+  $params = [""]
+  tant_que ($pos < $n et $tokens[$pos] != "OP:{") {
+    $p_token = $tokens[$pos]
+    $p_type = avant_deux_points($p_token)
+    $p_val = apres_deux_points($p_token)
+    
+    si ($p_type == "ID") {
+      joindre($params, $p_val)
+    }
+    $pos = $pos + 1
+  }
+  
+  # Type de retour
+  $type_ret = "vide"
+  si ($pos < $n et $tokens[$pos] == "OP:->") {
+    $pos = $pos + 1
+    $ret_token = $tokens[$pos]
+    $type_ret = apres_deux_points($ret_token)
+    $pos = $pos + 1
+  }
+  
+  # Corps
+  $corps = [""]
+  si ($pos < $n et $tokens[$pos] == "OP:{") {
+    $pos = $pos + 1
+    $resultat = parser_bloc($tokens, $pos)
+    $pos = get_pos($resultat)
+    $corps = get_list($resultat)
+  }
+  
+  # Construire le nœud fonction
+  $fn_node = "FN:" + $nom + ":" + $type_ret
+  $i = 0
+  tant_que ($i < longueur($params)) {
+    $fn_node = $fn_node + ":" + $params[$i]
+    $i = $i + 1
+  }
+  $fn_node = $fn_node + ":N:" + chaine(longueur($corps))
+  $i = 0
+  tant_que ($i < longueur($corps)) {
+    $fn_node = $fn_node + ":" + $corps[$i]
+    $i = $i + 1
+  }
+  
+  $resultat = [""]
+  joindre($resultat, chaine($pos))
+  joindre($resultat, $fn_node)
+  retour $resultat
+}
+
+fn parser_bloc($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $bloc = [""]
+  $n = longueur($tokens)
+  
+  tant_que ($pos < $n et $tokens[$pos] != "OP:}") {
+    $token = $tokens[$pos]
+    $type = avant_deux_points($token)
+    $val = apres_deux_points($token)
+    
+    si ($type == "KW" et $val == "retour") {
+      $pos = $pos + 1
+      $resultat = parser_expr($tokens, $pos)
+      $pos = get_pos($resultat)
+      joindre($bloc, "RET:" + get_val($resultat))
+    } sinon si ($type == "KW" et $val == "afficher") {
+      $pos = $pos + 1
+      $resultat = parser_expr($tokens, $pos)
+      $pos = get_pos($resultat)
+      joindre($bloc, "AFF:" + get_val($resultat))
+    } sinon si ($type == "KW" et $val == "si") {
+      $resultat = parser_si($tokens, $pos)
+      $pos = get_pos($resultat)
+      joindre($bloc, get_val($resultat))
+    } sinon {
+      $resultat = parser_expr($tokens, $pos)
+      $pos = get_pos($resultat)
+      joindre($bloc, "EXP:" + get_val($resultat))
+    }
+  }
+  
+  si ($pos < $n) {
+    $pos = $pos + 1
+  }
+  
+  $resultat = [""]
+  joindre($resultat, chaine($pos))
+  $i = 0
+  $n = longueur($bloc)
+  tant_que ($i < $n) {
+    joindre($resultat, $bloc[$i])
+    $i = $i + 1
+  }
+  retour $resultat
+}
+
+fn parser_si($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $n = longueur($tokens)
+  $pos = $pos + 1
+  
+  # Condition
+  $cond = ""
+  si ($pos < $n et $tokens[$pos] == "OP:(") {
+    $pos = $pos + 1
+    $resultat = parser_expr($tokens, $pos)
+    $pos = get_pos($resultat)
+    $cond = get_val($resultat)
+    
+    si ($pos < $n et $tokens[$pos] == "OP:)") {
+      $pos = $pos + 1
+    }
+  }
+  
+  # Bloc si
+  $bloc_si = [""]
+  si ($pos < $n et $tokens[$pos] == "OP:{") {
+    $pos = $pos + 1
+    $resultat = parser_bloc($tokens, $pos)
+    $pos = get_pos($resultat)
+    $bloc_si = get_list($resultat)
+  }
+  
+  # Sinon
+  $bloc_sinon = [""]
+  si ($pos < $n et $tokens[$pos] == "KW:sinon") {
+    $pos = $pos + 1
+    si ($pos < $n et $tokens[$pos] == "OP:{") {
+      $pos = $pos + 1
+      $resultat = parser_bloc($tokens, $pos)
+      $pos = get_pos($resultat)
+      $bloc_sinon = get_list($resultat)
+    }
+  }
+  
+  $si_node = "SI:" + $cond + ":NS:" + chaine(longueur($bloc_si))
+  $i = 0
+  tant_que ($i < longueur($bloc_si)) {
+    $si_node = $si_node + ":" + $bloc_si[$i]
+    $i = $i + 1
+  }
+  $si_node = $si_node + ":NN:" + chaine(longueur($bloc_sinon))
+  $i = 0
+  tant_que ($i < longueur($bloc_sinon)) {
+    $si_node = $si_node + ":" + $bloc_sinon[$i]
+    $i = $i + 1
+  }
+  
+  $resultat = [""]
+  joindre($resultat, chaine($pos))
+  joindre($resultat, $si_node)
+  retour $resultat
+}
+
+fn parser_expr($tokens: liste<chaine>, $pos: entier) -> liste<chaine> {
+  $n = longueur($tokens)
+  $token = $tokens[$pos]
+  $type = avant_deux_points($token)
+  $val = apres_deux_points($token)
+  
+  $resultat = [""]
+  joindre($resultat, chaine($pos + 1))
+  
+  si ($type == "NUM") {
+    joindre($resultat, "LIT:" + $val)
+    retour $resultat
+  } sinon si ($type == "STR") {
+    joindre($resultat, "LIT:" + $val)
+    retour $resultat
+  } sinon si ($type == "ID") {
+    joindre($resultat, "VAR:" + $val)
+    retour $resultat
+  }
+  
+  joindre($resultat, "EXPR:" + $token)
+  retour $resultat
+}
+
+# ══════════════════ ÉMETTEUR ══════════════════
+
+fn emettre_prog($prog: liste<chaine>) -> chaine {
+  $code = ""
+  $i = 0
+  $n = longueur($prog)
+  
+  tant_que ($i < $n) {
+    $node = $prog[$i]
+    $type = avant_deux_points($node)
+    $val = apres_deux_points($node)
+    
+    si ($type == "FN") {
+      $code = $code + emettre_fn($node)
+    } sinon si ($type == "AFF") {
+      $code = $code + "afficher(" + $val + ")\n"
+    } sinon si ($type == "UNK") {
+      $code = $code + "-- " + $val + " (non reconnu)\n"
+    }
+    
+    $i = $i + 1
+  }
+  
+  retour $code
+}
+
+fn emettre_fn($node: chaine) -> chaine {
+  $parts = separer($node)
+  $nom = $parts[1]
+  $type_ret = $parts[2]
+  
+  $code = "fn " + $nom + "("
+  
+  # Paramètres
+  $i = 3
+  $nb_params = 0
+  tant_que ($i < longueur($parts) et $parts[$i] != "N") {
+    $nb_params = $nb_params + 1
+    $i = $i + 1
+  }
+  
+  $j = 0
+  tant_que ($j < $nb_params) {
+    si ($j > 0) {
+      $code = $code + ", "
+    }
+    $code = $code + "$" + $parts[3 + $j]
+    $j = $j + 1
+  }
+  
+  $code = $code + ")"
+  
+  si ($type_ret != "vide") {
+    $code = $code + " -> " + $type_ret
+  }
+  
+  $code = $code + " {\n"
+  
+  # Corps
+  $i = 3 + $nb_params + 1  # Skip "N"
+  $nb_corps = entier($parts[$i])
+  $i = $i + 1
+  
+  $k = 0
+  tant_que ($k < $nb_corps) {
+    $corps_node = $parts[$i + $k]
+    $code = $code + "  " + emettre_instr($corps_node) + "\n"
+    $k = $k + 1
+  }
+  
+  $code = $code + "}\n\n"
+  retour $code
+}
+
+fn emettre_instr($node: chaine) -> chaine {
+  $type = avant_deux_points($node)
+  $val = apres_deux_points($node)
+  
+  si ($type == "RET") {
+    retour "retour " + $val
+  } sinon si ($type == "AFF") {
+    retour "afficher(" + $val + ")"
+  } sinon si ($type == "EXP") {
+    retour $val
+  } sinon si ($type == "SI") {
+    retour emettre_si($node)
+  }
+  
+  retour $val
+}
+
+fn emettre_si($node: chaine) -> chaine {
+  $parts = separer($node)
+  $cond = $parts[1]
+  $nb_si = entier($parts[3])
+  
+  $code = "si (" + $cond + ") {\n"
+  
+  $i = 4
+  $j = 0
+  tant_que ($j < $nb_si) {
+    $si_node = $parts[$i + $j]
+    $code = $code + "  " + emettre_instr($si_node) + "\n"
+    $j = $j + 1
+  }
+  
+  $code = $code + "}"
+  
+  $i = $i + $nb_si
+  si ($i < longueur($parts)) {
+    $nb_sinon = entier($parts[$i + 1])
+    $i = $i + 2
+    
+    $code = $code + " sinon {\n"
+    $k = 0
+    tant_que ($k < $nb_sinon) {
+      $sinon_node = $parts[$i + $k]
+      $code = $code + "  " + emettre_instr($sinon_node) + "\n"
+      $k = $k + 1
+    }
+    $code = $code + "}"
+  }
+  
+  retour $code
+}
+
+fn separer($node: chaine) -> liste<chaine> {
+  $parts = [""]
+  $current = ""
+  $i = 0
+  $n = longueur($node)
+  
+  tant_que ($i < $n) {
+    si ($node[$i] == ":") {
+      joindre($parts, $current)
+      $current = ""
+    } sinon {
+      $current = $current + $node[$i]
+    }
+    $i = $i + 1
+  }
+  
+  si (longueur($current) > 0) {
+    joindre($parts, $current)
+  }
+  
+  retour $parts
+}
+
+# ══════════════════ COMPILATEUR ══════════════════
+
+fn compiler($source: chaine) -> chaine {
+  afficher("Compilation de " + chaine(longueur($source)) + " octets...")
+  
+  $tokens = pollen_scan($source)
+  afficher("  Tokens: " + chaine(longueur($tokens)))
+  
+  $ast = parser_prog($tokens)
+  afficher("  AST: " + chaine(longueur($ast)) + " nœuds")
+  
+  $code = emettre_prog($ast)
+  afficher("  Code généré: " + chaine(longueur($code)) + " octets")
+  
+  retour $code
+}
+
+# ══════════════════ MAIN ══════════════════
+
+fn main() {
+  afficher("╔════════════════════════════════════════════════════════╗")
+  afficher("║   Pollen v3 — Compilateur Rose avec AST hiérarchique  ║")
+  afficher("╚════════════════════════════════════════════════════════╝")
+  afficher("")
+  
+  si (nb_arguments() >= 1) {
+    $fichier = argument(0)
+    afficher("Compilation de : " + $fichier)
+    
+    $source = lire_texte($fichier)
+    si (longueur($source) == 0) {
+      afficher("Erreur : impossible de lire " + $fichier)
+      retour 1
+    }
+    
+    $code = compiler($source)
+    
+    $output_file = $fichier + ".compiled.rose"
+    ecrire_texte($output_file, $code)
+    afficher("Code exporté : " + $output_file)
+    
+    afficher("")
+    afficher("═════════════════ CODE GÉNÉRÉ ═════════════════")
+    afficher($code)
+    afficher("═══════════════════════════════════════════════")
+  } sinon {
+    afficher("Test avec un programme simple...")
+    
+    $source_test = "fn carre(x) { retour x * x }"
+    $code = compiler($source_test)
+    
+    afficher("")
+    afficher("═════════════════ CODE GÉNÉRÉ ═════════════════")
+    afficher($code)
+    afficher("═══════════════════════════════════════════════")
+  }
+}
+
+main()
