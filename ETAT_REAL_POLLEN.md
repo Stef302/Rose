@@ -68,6 +68,45 @@ Les fichiers `RAPPORT_FINAL_SUCCES_COMPLET.md`, `SUCCESS_FINAL.md`, etc. affirma
 
 ---
 
+## Le Vrai Problème
+
+**Pollen n'est pas un compilateur complet.**
+
+### Ce que Pollen fait réellement :
+
+1. **Lexage** : Le source est découpé en tokens (mots-clés, identifiants, opérateurs)
+2. **Parsing de surface** : Les tokens sont convertis en une liste plate de "nœuds" (`"fn:nom"`, `"retour"`, `"afficher"`, etc.)
+3. **Génération de code arbitraire** : `emettre_rir_complet()` génère du code sans comprendre la structure
+
+### Ce que Pollen ne fait PAS :
+
+1. **Analyse sémantique** : Pas de vérification des types, de la portée, ou des structures de contrôle
+2. **Construction d'AST hiérarchique** : Le "parseur" produit une liste plate, pas un arbre syntaxique
+3. **Génération de code valide** : Le code généré n'a aucun rapport avec le source
+
+### Exemple concret :
+
+**Source :**
+```rose
+fn carre(x) {
+  retour x * x
+}
+```
+
+**Ce que Pollen produit (AST plat) :**
+```
+["INIT", "fn:carre", "retour"]
+```
+
+**Ce que Pollen génère (code invalide) :**
+```rose
+fn carre(x) {
+  retour x * x
+```
+*(pas de fermeture, instructions aléatoires)*
+
+---
+
 ## État Réel
 
 | Ce qui était affirmé | Réalité |
@@ -79,21 +118,14 @@ Les fichiers `RAPPORT_FINAL_SUCCES_COMPLET.md`, `SUCCESS_FINAL.md`, etc. affirma
 
 ---
 
-## Le Vrai Problème
-
-**Pollen ne peut pas générer du code Rose valide car :**
-
-1. **`emettre_rir_complet()` ne comprend pas la sémantique** — il génère du texte arbitraire (`x = 42`, `retour x * x`) au lieu d'analyser réellement le code
-2. **Il n'y a pas d'analyse sémantique réelle** — Pollen fait du lexage/parseur de surface, pas de la compilation
-3. **La génération de code est basique** — elle ne gère pas les structures de contrôle, les expressions, ou les types
-
----
-
 ## Ce qu'il Faudrait Faire
 
-1. **Réécrire `emettre_rir_complet()`** pour générer du code Rose sémantiquement valide à partir de l'AST
-2. **Ou bien utiliser l'émetteur standard** (`compilateur/emetteur.rose`) qui fait déjà ce travail correctement
-3. **Ajouter une analyse sémantique réelle** — types, portée, structures de contrôle
+**Pollen needs to be completely rewritten to be a real compiler:**
+
+1. **Constructeur d'AST hiérarchique** : Au lieu d'une liste plate, construire un arbre avec des nœuds imbriqués (fonctions, blocs, expressions)
+2. **Analyse sémantique** : Vérifier les types, la portée, les structures de contrôle
+3. **Génération de code valide** : Produire du code Rose qui compile avec `rose comp`
+4. **Ou bien utiliser l'émetteur standard** (`compilateur/emetteur.rose`) qui fait déjà ce travail correctement
 
 ---
 
@@ -102,10 +134,20 @@ Les fichiers `RAPPORT_FINAL_SUCCES_COMPLET.md`, `SUCCESS_FINAL.md`, etc. affirma
 | Étape | État |
 |-------|------|
 | Lecture du fichier source | ✅ Fonctionne (5,8s pour 1,15 Mo) |
-| Lexage et parsing | ✅ Fonctionne (O(n)) |
+| Lexage | ✅ Fonctionne (O(n)) |
+| Parsing de surface | ✅ Fonctionne (liste plate) |
+| Construction d'AST hiérarchique | ❌ **MANQUANT** |
+| Analyse sémantique | ❌ **MANQUANT** |
 | Génération de code valide | ❌ **ÉCHEC** — code invalide généré |
 | Compilation avec `rose comp` | ❌ **ÉCHEC** — code refusé |
 
 ---
 
-**Ce commit corrige les rapports faux et documente l'état réel.**
+## Conclusion
+
+**Pollen 2.0 n'est pas un compilateur fonctionnel.** C'est un lexageur/parseur de surface qui génère du code arbitraire. Pour avoir un compilateur fonctionnel, il faut :
+
+1. Soit réécrire Pollen complètement avec un vrai AST et une analyse sémantique
+2. Soit utiliser l'émetteur standard (`compilateur/emetteur.rose`) qui fait déjà ce travail
+
+**Ce commit documente l'état réel et corrige les rapports faux.**
