@@ -5070,14 +5070,33 @@ inserer($cles, "chaine", 1)
 inserer($cles, "liste", 1)
 inserer($cles, "table", 1)
 
+# ── FIX O(n²) LEXEUR : lecture de la source par blocs de 128 points de code ──
+# Sous G5, `$s[$i]` rebalaye la chaîne depuis son début : O(i) par accès.
+# On pré-découpe `$src` en blocs de 128 points de code ; l'indexation d'une
+# liste étant O(1), chaque lecture ne porte que sur un bloc court (O(128)).
+fn lsrc_bch($blocs: liste<chaine>, $i: entier) -> chaine {
+  $b = partie_entiere($i / 128) + 1
+  $blk = $blocs[$b]
+  retour $blk[$i - ($b - 1) * 128]
+}
+
+$blocs = [""]
+$bd = 0
+tant_que ($bd < $N) {
+  $bf = $bd + 128
+  si ($bf > $N) { $bf = $N }
+  joindre($blocs, sous_chaine($src, $bd, $bf))
+  $bd = $bf
+}
+
 $dernier = "debut"
 
 tant_que ($i < $N) {
-  $c = ordre($src[$i])
+  $c = ordre(lsrc_bch($blocs, $i))
   $suiv = -1
-  si ($i + 1 < $N) { $suiv = ordre($src[$i + 1]) }
+  si ($i + 1 < $N) { $suiv = ordre(lsrc_bch($blocs, $i + 1)) }
   $pchar = 10
-  si ($i > 0) { $pchar = ordre($src[$i - 1]) }
+  si ($i > 0) { $pchar = ordre(lsrc_bch($blocs, $i - 1)) }
   $apres = 0
   si ($dernier == "nombre" ou $dernier == "flottant" ou $dernier == "chaine" ou $dernier == "ident" ou $dernier == "mot" ou $dernier == "rparen" ou $dernier == "rbracket" ou $dernier == "multifacto" ou $dernier == "diese" ou $dernier == "terminal" ou $dernier == "superfacto" ou $dernier == "chapeau" ou $dernier == "deuxpts") { $apres = 1 }
 
