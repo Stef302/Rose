@@ -27,6 +27,9 @@
 #   --c0 ELF          compilateur natif auto-hébergé. Défaut : $ROSE_C0, puis
 #                     /tmp/opencode/C0_h.elf, C0_f.elf, C0_b.elf (le premier
 #                     ELF aarch64 exécutable trouvé).
+#   --pollen          utilise le mode Pollen : invoque "$C0" elf "$SOURCE"
+#                     au lieu de "$C0" "$SOURCE". Nécessite un binaire Pollen
+#                     qui supporte la commande `elf` (ÉMIT l'ELF sur stdout).
 #   --source FICHIER  source composé (défaut compilateur/moteur_complet.rose).
 #   --sortie DOSSIER  artefacts (défaut /tmp/opencode/release-sans-cargo).
 #   --reference BIN   OPTIONNEL, HORS chemin autosuffisant : compare la sortie
@@ -96,6 +99,7 @@ PE_TIMEOUT="${ROSE_PE_TIMEOUT:-4800}"
 REUTILISER=0
 NO_TESTS=0
 WINDOWS=0
+POLLEN_MODE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --c0) C0="${2:-}"; shift 2 ;;
@@ -107,6 +111,7 @@ while [[ $# -gt 0 ]]; do
     --reutiliser) REUTILISER=1; shift ;;
     --sans-tests) NO_TESTS=1; shift ;;
     --windows) WINDOWS=1; shift ;;
+    --pollen) POLLEN_MODE=1; shift ;;
     -h|--help) sed -n '2,62p' "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) echo "OPTION INCONNUE : $1" >&2; exit 1 ;;
     *) break ;;
@@ -129,6 +134,12 @@ if [[ -z "$C0" || ! -x "$C0" ]]; then
   exit 1
 fi
 C0="$(realpath "$C0")"
+# Mode Pollen : la commande `elf` émet l'ELF sur stdout (contrat C0).
+# Mode C0 : arg0 = SOURCE, stdout = ELF (comportement natif de C0).
+COMPILE_PREFIX=()
+if [[ "$POLLEN_MODE" == "1" ]]; then
+  COMPILE_PREFIX=(elf)
+fi
 est_elf_aarch64() {
   local f="$1"
   [[ "$(od -An -tx1 -N4 "$f" 2>/dev/null | tr -d ' \n')" == "7f454c46" ]] &&
@@ -194,7 +205,7 @@ else
   echo "COMPILATION C0 : $C0 ($MD5_C0) <- $(basename "$SOURCE") ($MD5_SRC)"
   : > "$ELF.tmp"; : > "$ERR"
   ( cd "$OUT" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
-      timeout "$TLIMIT" "$C0" "$SOURCE" > "$ELF.tmp" 2> "$ERR" ) &
+      timeout "$TLIMIT" "$C0" "${COMPILE_PREFIX[@]}" "$SOURCE" > "$ELF.tmp" 2> "$ERR" ) &
   four_c0=$!
   defile_horloge "$ELF.tmp" "$four_c0"
   wait "$four_c0"; crc=$?
@@ -335,7 +346,7 @@ if [[ $WINDOWS -eq 1 ]]; then
     echo "COMPILATION C0 $nom : $(basename "$src") -> $(basename "$dst")" >> "$log"
     : > "$dst.tmp"; : > "$dst.err"
     ( cd "$WIN" && bash "$ROOT/scripts/garde_fou_mem.sh" 12000000 \
-        timeout "$TLIMIT" "$C0" "$src" > "$dst.tmp" 2> "$dst.err" ) || rc=$?
+        timeout "$TLIMIT" "$C0" "${COMPILE_PREFIX[@]}" "$src" > "$dst.tmp" 2> "$dst.err" ) || rc=$?
     if [[ $rc -ne 0 || ! -s "$dst.tmp" ]] || ! est_elf_aarch64 "$dst.tmp"; then
       echo "ECHEC compilation $nom (rc=$rc)" >&2; head -n 5 "$dst.err" >&2
       rm -f "$dst.tmp"; return 1
