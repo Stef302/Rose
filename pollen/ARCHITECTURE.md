@@ -70,7 +70,7 @@ Pollen 2.0 est un compilateur écrit entièrement en Rose, avec une architecture
 
 ### 2. Parseur
 
-**Fichier**: `pollen/parseur.rose`  
+**Fichier**: `pollen/parse.rose` (principal, 1889 lignes) ou `pollen/parseur.rose` (simplifié, 71 lignes)
 **Complexité**: O(n) où n = nombre de tokens
 
 **Responsabilités**:
@@ -202,7 +202,7 @@ Chaque composant a une complexité linéaire garantie :
 
 - **Dépôt**: https://github.com/Stef302/Rose
 - **Branche**: `fork/rose-0199-release`
-- **Documentation**: `pollen/RAPPORT_FINAL_VALIDATION.md`
+- **Documentation**: `pollen/README.md`
 
 ---
 
