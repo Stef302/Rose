@@ -136,3 +136,4 @@ nu_exec/*.elf
 docs/telechargements/*.elf
 docs/telechargements/*.deb
 compilateur/*.elf
+bench/competition/src/blood/*/.blood/
