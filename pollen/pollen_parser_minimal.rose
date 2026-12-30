@@ -1,0 +1,309 @@
+# pollen_parser_minimal.rose — Parser minimal qui fonctionne
+#
+# Parse juste assez pour le cas de base : fn nom(params) { instructions }
+# Puis on étendra progressivement
+
+# ══════════════════ ÉTAT GLOBAL ══════════════════
+
+$tokens = [""]
+$pos = 0
+
+fn parser_minimal_init($tokens_source: liste<chaine>) {
+  $tokens = tokens_source
+  $pos = 0
+}
+
+fn token_actuel() -> chaine {
+  si ($pos >= longueur($tokens)) {
+    retour "EOF"
+  }
+  retour $tokens[$pos]
+}
+
+fn avancer() {
+  $pos = $pos + 1
+}
+
+fn est_token($prefixe: chaine) -> booleen {
+  $t = token_actuel()
+  $longueur_prefixe = longueur($prefixe)
+  $longueur_t = longueur($t)
+  
+  si ($longueur_t < $longueur_prefixe) {
+    retour faux
+  }
+  
+  $i = 0
+  $match = vrai
+  tant_que ($i < $longueur_prefixe et $match) {
+    si ($t[$i] != $prefixe[$i]) {
+      $match = faux
+    }
+    $i = $i + 1
+  }
+  
+  retour $match
+}
+
+fn extraire_valeur($token: chaine) -> chaine {
+  # Extraire la valeur après le premier :
+  $i = 0
+  $n = longueur($token)
+  tant_que ($i < $n) {
+    si ($token[$i] == ":") {
+      retour $token[$i + 1:$n]
+    }
+    $i = $i + 1
+  }
+  retour $token
+}
+
+# ══════════════════ PARSER MINIMAL ══════════════════
+
+fn parser_fn() -> chaine {
+  # On est sur KW:fn
+  avancer()  # Consommer fn
+  
+  $nom_token = token_actuel()
+  $nom = extraire_valeur($nom_token)
+  avancer()  # Consommer ID
+  
+  # Paramètres
+  $params = [""]
+  $nb_params = 0
+  
+  si (est_token("OP:(")) {
+    avancer()  # Consommer (
+    $fin = faux
+    tant_que (non $fin) {
+      si (est_token("OP:)")) {
+        avancer()  # Consommer )
+        $fin = vrai
+      } sinon si (est_token("ID")) {
+        $param_token = token_actuel()
+        $param = extraire_valeur($param_token)
+        joindre($params, $param)
+        $nb_params = $nb_params + 1
+        avancer()  # Consommer ID
+        
+        si (est_token("OP:,")) {
+          avancer()  # Consommer ,
+        } sinon {
+          $fin = vrai
+        }
+      } sinon {
+        $fin = vrai
+      }
+    }
+  }
+  
+  # Type de retour (optionnel)
+  $type_retour = "vide"
+  si (est_token("OP:->")) {
+    avancer()  # Consommer ->
+    $type_token = token_actuel()
+    $type_retour = extraire_valeur($type_retour_token)
+    avancer()  # Consommer ID
+  }
+  
+  # Corps
+  $corps = [""]
+  $nb_instrs = 0
+  
+  si (est_token("OP:{")) {
+    avancer()  # Consommer {
+    $fin = faux
+    tant_que (non $fin) {
+      si (est_token("OP:}")) {
+        avancer()  # Consommer }
+        $fin = vrai
+      } sinon {
+        $instr = parser_instruction()
+        joindre($corps, $instr)
+        $nb_instrs = $nb_instrs + 1
+      }
+    }
+  }
+  
+  # Construire le AST
+  $params_str = ""
+  $i = 0
+  $n = longueur($params)
+  tant_que ($i < $n) {
+    si ($i > 0) {
+      $params_str = $params_str + ":"
+    }
+    $params_str = $params_str + $params[$i]
+    $i = $i + 1
+  }
+  
+  $corps_str = ""
+  $i = 0
+  $n = longueur($corps)
+  tant_que ($i < $n) {
+    si ($i > 0) {
+      $corps_str = $corps_str + ":"
+    }
+    $corps_str = $corps_str + $corps[$i]
+    $i = $i + 1
+  }
+  
+  retour "FN:" + $nom + ":" + $type_retour + ":" + chaine($nb_params) + ":" + $params_str + ":" + chaine($nb_instrs) + ":" + $corps_str
+}
+
+fn parser_instruction() -> chaine {
+  $t = token_actuel()
+  
+  # Fonction
+  si (est_token("KW:fn")) {
+    retour parser_fn()
+  }
+  
+  # Retour
+  si (est_token("KW:retour")) {
+    avancer()  # Consommer retour
+    $expr = parser_expression()
+    retour "RET:" + $expr
+  }
+  
+  # Afficher
+  si (est_token("KW:afficher")) {
+    avancer()  # Consommer afficher
+    
+    si (est_token("OP:(")) {
+      avancer()  # Consommer (
+    }
+    $expr = parser_expression()
+    si (est_token("OP:)")) {
+      avancer()  # Consommer )
+    }
+    
+    retour "AFF:" + $expr
+  }
+  
+  # Par défaut, consommer et retourner comme littéral
+  avancer()
+  retour "LIT:" + $t
+}
+
+fn parser_expression() -> chaine {
+  $t = token_actuel()
+  
+  si (est_token("NUM")) {
+    $valeur = extraire_valeur($t)
+    avancer()
+    retour "LIT:" + $valeur
+  }
+  
+  si (est_token("ID")) {
+    $nom = extraire_valeur($t)
+    avancer()
+    
+    # Vérifier si c'est un appel de fonction
+    si (est_token("OP:(")) {
+      avancer()  # Consommer (
+      $args = [""]
+      $nb_args = 0
+      
+      $fin = faux
+      tant_que (non $fin) {
+        si (est_token("OP:)")) {
+          avancer()  # Consommer )
+          $fin = vrai
+        } sinon {
+          $arg = parser_expression()
+          joindre($args, $arg)
+          $nb_args = $nb_args + 1
+          
+          si (est_token("OP:,")) {
+            avancer()  # Consommer ,
+          } sinon {
+            $fin = vrai
+          }
+        }
+      }
+      
+      $args_str = ""
+      $i = 0
+      $n = longueur($args)
+      tant_que ($i < $n) {
+        si ($i > 0) {
+          $args_str = $args_str + ":"
+        }
+        $args_str = $args_str + $args[$i]
+        $i = $i + 1
+      }
+      
+      retour "APPEL:" + $nom + ":" + chaine($nb_args) + ":" + $args_str
+    }
+    
+    retour "VAR:" + $nom
+  }
+  
+  si (est_token("STR")) {
+    $valeur = extraire_valeur($t)
+    avancer()
+    retour "LIT:" + $valeur
+  }
+  
+  # Opérateurs binaires (simplifié : on ne gère pas la précédence)
+  si (est_token("OP:+") ou est_token("OP:-") ou est_token("OP:*") ou est_token("OP:/")) {
+    $op = extraire_valeur($t)
+    avancer()
+    $droite = parser_expression()
+    retour "BIN:" + $op + ":LIT::" + $droite  # Simplifié : gauche = vide
+  }
+  
+  avancer()
+  retour "LIT:" + $t
+}
+
+fn parser_programme() -> liste<chaine> {
+  $ast = [""]
+  
+  $fin = faux
+  tant_que (non $fin) {
+    $t = token_actuel()
+    
+    si ($t == "EOF") {
+      $fin = vrai
+    } sinon {
+      $noeud = parser_instruction()
+      joindre($ast, $noeud)
+    }
+  }
+  
+  retour $ast
+}
+
+# ══════════════════ TEST ══════════════════
+
+fn test_parser_minimal() {
+  afficher("=== Test parser minimal ===")
+  
+  $source = "fn carre(x) { retour x * x }"
+  afficher("Source : " + $source)
+  
+  # Utiliser le lexer
+  $tokens_source = lexer($source)
+  afficher("Tokens : " + chaine(longueur($tokens_source)))
+  
+  # Parser
+  parser_minimal_init($tokens_source)
+  $ast = parser_programme()
+  
+  afficher("AST : " + chaine(longueur($ast)) + " nœuds")
+  
+  $i = 0
+  $n = longueur($ast)
+  tant_que ($i < $n) {
+    afficher("  [" + chaine($i) + "] " + $ast[$i])
+    $i = $i + 1
+  }
+}
+
+# Importer le lexer (copier-coller)
+# ... (le code du lexer serait ici)
+
+# Test
+# test_parser_minimal()
