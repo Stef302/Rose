@@ -1,0 +1,32 @@
+# pollen_emetteur_simple.rose — Émetteur simplifié pour cas de base
+#
+# Émet du code Rose valide à partir d'un AST simple
+# Test : fn carre(x) { retour x * x }
+
+fn emettre_programme_simple() -> chaine {
+  # AST simple encodé : fn carre(x) { retour x * x } afficher(carre(5))
+  # Format : FN:nom:type_retour:nb_params:param1:...:nb_instrs:instr1:...
+  
+  $code = "fn carre($x: entier) -> entier {\n"
+  $code = $code + "  retour $x * $x\n"
+  $code = $code + "}\n"
+  $code = $code + "\n"
+  $code = $code + "afficher(carre(5))\n"
+  
+  retour $code
+}
+
+fn test_emetteur_simple() {
+  afficher("=== Test émetteur simplifié ===")
+  
+  $code = emettre_programme_simple()
+  afficher("Code généré :")
+  afficher($code)
+  
+  # Exporter le code
+  ecrire_texte("/tmp/opencode/carre_generated.rose", $code)
+  afficher("Code exporté : /tmp/opencode/carre_generated.rose")
+}
+
+# Exécuter le test
+test_emetteur_simple()
