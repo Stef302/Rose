@@ -641,19 +641,30 @@ fn emettre_expression($expr: chaine) -> chaine {
     
     $nb_args = entier($nb_args_str)
     
-    # Le reste sont les arguments
+    # Le reste sont les arguments séparés par ":"
     $args_str = ""
     $compteur = 0
+    $arg = ""
     tant_que ($i < $n et $compteur < $nb_args) {
-      # Extraire un argument (jusqu'à la fin ou au prochain "§" qui n'est pas un séparateur d'argument)
-      $arg = ""
-      # Pour l'instant, on prend tout le reste comme un seul argument
-      # (c'est une simplification pour les tests)
-      tant_que ($i < $n) {
-        $arg = $arg + $expr[$i]
-        $i = $i + 1
+      $car = $expr[$i]
+      si ($car == ":") {
+        # Fin d'un argument, commencer le suivant
+        si ($arg != "") {
+          si ($compteur > 0) {
+            $args_str = $args_str + ", "
+          }
+          $args_str = $args_str + emettre_expression($arg)
+          $compteur = $compteur + 1
+          $arg = ""
+        }
+      } sinon {
+        $arg = $arg + $car
       }
-      
+      $i = $i + 1
+    }
+    
+    # Dernier argument s'il reste quelque chose
+    si ($arg != "" et $compteur < $nb_args) {
       si ($compteur > 0) {
         $args_str = $args_str + ", "
       }
