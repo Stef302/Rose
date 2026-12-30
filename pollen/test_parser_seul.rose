@@ -98,10 +98,10 @@ fn lexer($source: chaine) -> liste<chaine> {
         $car = $source[$i]
         si (est_alphanum($car)) {
           $ident = $ident + $car
+          $i = $i + 1
         } sinon {
           $fin = vrai
         }
-        $i = $i + 1
       }
       
       si (est_mot_cle($ident)) {
@@ -133,8 +133,6 @@ fn lexer($source: chaine) -> liste<chaine> {
 }
 
 # ══════════════════ PARSER ══════════════════
-
-$tokens = [""]
 
 fn decouper($s: chaine, $sep: chaine) -> liste<chaine> {
   $resultat = [""]
@@ -169,19 +167,15 @@ fn decouper($s: chaine, $sep: chaine) -> liste<chaine> {
 }
 
 fn parser_init($tokens_source: liste<chaine>) -> entier {
-  $tokens = tokens_source
-  afficher("DEBUG parser_init: longueur=" + chaine(longueur($tokens)))
   # Ignorer le premier token s'il est vide (initialisation de la liste)
-  si (longueur($tokens) > 0 et $tokens[0] == "") {
-    afficher("DEBUG parser_init: premier token vide, retour pos=1")
+  si (longueur($tokens_source) > 0 et $tokens_source[0] == "") {
     retour 1
   } sinon {
-    afficher("DEBUG parser_init: premier token non vide, retour pos=0")
     retour 0
   }
 }
 
-fn token_actuel($pos: entier) -> chaine {
+fn token_actuel($tokens: liste<chaine>, $pos: entier) -> chaine {
   si ($pos >= longueur($tokens)) {
     retour "EOF"
   }
@@ -192,8 +186,8 @@ fn avancer($pos: entier) -> entier {
   retour $pos + 1
 }
 
-fn est_token($prefixe: chaine, $pos: entier) -> booleen {
-  $t = token_actuel($pos)
+fn est_token($prefixe: chaine, $tokens: liste<chaine>, $pos: entier) -> booleen {
+  $t = token_actuel($tokens, $pos)
   $longueur_prefixe = longueur($prefixe)
   $longueur_t = longueur($t)
   
@@ -226,39 +220,39 @@ fn extraire_valeur($token: chaine) -> chaine {
   retour $token
 }
 
-fn parser_expression($pos: entier) -> chaine {
-  $t = token_actuel($pos)
+fn parser_expression($tokens: liste<chaine>, $pos: entier) -> chaine {
+  $t = token_actuel($tokens, $pos)
   
-  si (est_token("NUM", $pos)) {
+  si (est_token("NUM", $tokens, $pos)) {
     $valeur = extraire_valeur($t)
     $new_pos = avancer($pos)
     retour "LIT:" + $valeur + "|" + chaine($new_pos)
   }
   
-  si (est_token("ID", $pos)) {
+  si (est_token("ID", $tokens, $pos)) {
     $nom = extraire_valeur($t)
     $new_pos = avancer($pos)
     
     # Vérifier si c'est un appel de fonction
-    si (est_token("OP:(", $new_pos)) {
+    si (est_token("OP:(", $tokens, $new_pos)) {
       $new_pos = avancer($new_pos)  # Consommer (
       $args = [""]
       $nb_args = 0
       
       $fin = faux
       tant_que (non $fin) {
-        si (est_token("OP:)", $new_pos)) {
+        si (est_token("OP:)", $tokens, $new_pos)) {
           $new_pos = avancer($new_pos)  # Consommer )
           $fin = vrai
         } sinon {
-          $result = parser_expression($new_pos)
+          $result = parser_expression($tokens, $new_pos)
           $parts = decouper($result, "|")
-          $arg = $parts[0]
-          $new_pos = entier($parts[1])
+          $arg = $parts[1]
+          $new_pos = entier($parts[2])
           joindre($args, $arg)
           $nb_args = $nb_args + 1
           
-          si (est_token("OP:,", $new_pos)) {
+          si (est_token("OP:,", $tokens, $new_pos)) {
             $new_pos = avancer($new_pos)  # Consommer ,
           } sinon {
             $fin = vrai
@@ -283,7 +277,7 @@ fn parser_expression($pos: entier) -> chaine {
     retour "VAR:" + $nom + "|" + chaine($new_pos)
   }
   
-  si (est_token("STR", $pos)) {
+  si (est_token("STR", $tokens, $pos)) {
     $valeur = extraire_valeur($t)
     $new_pos = avancer($pos)
     retour "LIT:" + $valeur + "|" + chaine($new_pos)
@@ -294,13 +288,13 @@ fn parser_expression($pos: entier) -> chaine {
   retour "LIT:" + $t + "|" + chaine($new_pos)
 }
 
-fn parser_expression_binaire($pos: entier) -> chaine {
-  $result = parser_expression($pos)
+fn parser_expression_binaire($tokens: liste<chaine>, $pos: entier) -> chaine {
+  $result = parser_expression($tokens, $pos)
   $parts = decouper($result, "|")
-  $gauche = $parts[0]
-  $pos = entier($parts[1])
+  $gauche = $parts[1]
+  $pos = entier($parts[2])
   
-  $t = token_actuel($pos)
+  $t = token_actuel($tokens, $pos)
   $operateurs = ["+", "-", "*", "/", "==", "!=", "<", ">", "<=", ">="]
   $trouve = faux
   $op = ""
@@ -317,53 +311,47 @@ fn parser_expression_binaire($pos: entier) -> chaine {
   
   si ($trouve) {
     $pos = avancer($pos)  # Consommer l'opérateur
-    $result = parser_expression_binaire($pos)
+    $result = parser_expression_binaire($tokens, $pos)
     $parts = decouper($result, "|")
-    $droite = $parts[0]
-    $pos = entier($parts[1])
+    $droite = $parts[1]
+    $pos = entier($parts[2])
     retour "BIN:" + $op + ":" + $gauche + ":" + $droite + "|" + chaine($pos)
   }
   
   retour $gauche + "|" + chaine($pos)
 }
 
-fn parser_instruction($pos: entier) -> chaine {
-  $t = token_actuel($pos)
-  afficher("DEBUG parser_instruction: token=[" + $t + "] pos=" + chaine($pos))
+fn parser_instruction($tokens: liste<chaine>, $pos: entier) -> chaine {
+  $t = token_actuel($tokens, $pos)
   
   # Fonction
-  si (est_token("KW:fn", $pos)) {
-    afficher("DEBUG: Parsing fonction")
+  si (est_token("KW:fn", $tokens, $pos)) {
     $pos = avancer($pos)  # Consommer fn
     
-    $nom_token = token_actuel($pos)
-    afficher("DEBUG: nom_token=[" + $nom_token + "]")
+    $nom_token = token_actuel($tokens, $pos)
     $nom = extraire_valeur($nom_token)
-    afficher("DEBUG: nom=[" + $nom + "]")
     $pos = avancer($pos)  # Consommer ID
     
     # Paramètres
     $params = [""]
     $nb_params = 0
     
-    si (est_token("OP:(", $pos)) {
+    si (est_token("OP:(", $tokens, $pos)) {
       $pos = avancer($pos)  # Consommer (
       $fin = faux
       tant_que (non $fin) {
-        si (est_token("OP:)", $pos)) {
+        si (est_token("OP:)", $tokens, $pos)) {
           $pos = avancer($pos)  # Consommer )
           $fin = vrai
-        } sinon si (est_token("ID", $pos)) {
-          $param_token = token_actuel($pos)
+        } sinon si (est_token("ID", $tokens, $pos)) {
+          $param_token = token_actuel($tokens, $pos)
           $param = extraire_valeur($param_token)
           joindre($params, $param)
           $nb_params = $nb_params + 1
           $pos = avancer($pos)  # Consommer ID
           
-          si (est_token("OP:,", $pos)) {
+          si (est_token("OP:,", $tokens, $pos)) {
             $pos = avancer($pos)  # Consommer ,
-          } sinon {
-            $fin = vrai
           }
         } sinon {
           $fin = vrai
@@ -373,9 +361,9 @@ fn parser_instruction($pos: entier) -> chaine {
     
     # Type de retour (optionnel)
     $type_retour = "vide"
-    si (est_token("OP:->", $pos)) {
+    si (est_token("OP:->", $tokens, $pos)) {
       $pos = avancer($pos)  # Consommer ->
-      $type_token = token_actuel($pos)
+      $type_token = token_actuel($tokens, $pos)
       $type_retour = extraire_valeur($type_token)
       $pos = avancer($pos)  # Consommer ID
     }
@@ -384,18 +372,18 @@ fn parser_instruction($pos: entier) -> chaine {
     $corps = [""]
     $nb_instrs = 0
     
-    si (est_token("OP:{", $pos)) {
+    si (est_token("OP:{", $tokens, $pos)) {
       $pos = avancer($pos)  # Consommer {
       $fin = faux
       tant_que (non $fin) {
-        si (est_token("OP:}", $pos)) {
+        si (est_token("OP:}", $tokens, $pos)) {
           $pos = avancer($pos)  # Consommer }
           $fin = vrai
         } sinon {
-          $result = parser_instruction($pos)
+          $result = parser_instruction($tokens, $pos)
           $parts = decouper($result, "|")
-          $instr = $parts[0]
-          $pos = entier($parts[1])
+          $instr = $parts[1]
+          $pos = entier($parts[2])
           joindre($corps, $instr)
           $nb_instrs = $nb_instrs + 1
         }
@@ -429,27 +417,27 @@ fn parser_instruction($pos: entier) -> chaine {
   }
   
   # Retour
-  si (est_token("KW:retour", $pos)) {
+  si (est_token("KW:retour", $tokens, $pos)) {
     $pos = avancer($pos)  # Consommer retour
-    $result = parser_expression_binaire($pos)
+    $result = parser_expression_binaire($tokens, $pos)
     $parts = decouper($result, "|")
-    $expr = $parts[0]
-    $pos = entier($parts[1])
+    $expr = $parts[1]
+    $pos = entier($parts[2])
     retour "RET:" + $expr + "|" + chaine($pos)
   }
   
   # Afficher
-  si (est_token("KW:afficher", $pos)) {
+  si (est_token("KW:afficher", $tokens, $pos)) {
     $pos = avancer($pos)  # Consommer afficher
     
-    si (est_token("OP:(", $pos)) {
+    si (est_token("OP:(", $tokens, $pos)) {
       $pos = avancer($pos)  # Consommer (
     }
-    $result = parser_expression_binaire($pos)
+    $result = parser_expression_binaire($tokens, $pos)
     $parts = decouper($result, "|")
-    $expr = $parts[0]
-    $pos = entier($parts[1])
-    si (est_token("OP:)", $pos)) {
+    $expr = $parts[1]
+    $pos = entier($parts[2])
+    si (est_token("OP:)", $tokens, $pos)) {
       $pos = avancer($pos)  # Consommer )
     }
     
@@ -461,54 +449,70 @@ fn parser_instruction($pos: entier) -> chaine {
   retour "LIT:" + $t + "|" + chaine($pos)
 }
 
-fn parser_programme($pos: entier) -> chaine {
+fn parser_programme($tokens: liste<chaine>, $pos: entier) -> chaine {
   $ast = [""]
   
   $fin = faux
   tant_que (non $fin) {
-    $t = token_actuel($pos)
+    $t = token_actuel($tokens, $pos)
     
     si ($t == "EOF") {
       $fin = vrai
     } sinon {
-      $result = parser_instruction($pos)
+      $result = parser_instruction($tokens, $pos)
       $parts = decouper($result, "|")
-      $noeud = $parts[0]
-      $pos = entier($parts[1])
+      $noeud = $parts[1]
+      $pos = entier($parts[2])
       joindre($ast, $noeud)
     }
   }
   
-  retour chaine($pos)
+  # Construire le résultat avec le AST et la position
+  $ast_str = ""
+  $i = 0
+  $n = longueur($ast)
+  tant_que ($i < $n) {
+    si ($i > 0) {
+      $ast_str = $ast_str + ":"
+    }
+    $ast_str = $ast_str + $ast[$i]
+    $i = $i + 1
+  }
+  
+  retour "AST:" + $ast_str + "|" + chaine($pos)
 }
 
 # ══════════════════ TEST ══════════════════
 
 fn test_parser() {
-  afficher("=== Test parser seul ===")
+  afficher("=== Test parser complet ===")
   
-  $source = "fn carre(x) { retour x * x }"
-  afficher("Source : " + $source)
+  # Test 1: Fonction simple
+  $source1 = "fn carre(x) { retour x * x }"
+  afficher("Test 1 : " + $source1)
+  $tokens1 = lexer($source1)
+  $pos1 = parser_init($tokens1)
+  $result1 = parser_programme($tokens1, $pos1)
+  afficher("  AST : " + $result1)
   
-  # Lexer
-  $tokens_source = lexer($source)
-  afficher("Tokens : " + chaine(longueur($tokens_source)))
+  # Test 2: Fonction avec paramètres typés
+  $source2 = "fn additionner(a, b) { retour a + b }"
+  afficher("Test 2 : " + $source2)
+  $tokens2 = lexer($source2)
+  $pos2 = parser_init($tokens2)
+  $result2 = parser_programme($tokens2, $pos2)
+  afficher("  AST : " + $result2)
   
-  $i = 0
-  $n = longueur($tokens_source)
-  tant_que ($i < $n) {
-    afficher("  [" + chaine($i) + "] " + $tokens_source[$i])
-    $i = $i + 1
-  }
-  
-  # Parser
-  $pos = parser_init($tokens_source)
-  afficher("Position initiale : " + chaine($pos))
-  $result = parser_programme($pos)
-  afficher("Résultat parser_programme : " + $result)
+  # Test 3: Programme avec afficher
+  $source3 = "fn main() { afficher(42) }"
+  afficher("Test 3 : " + $source3)
+  $tokens3 = lexer($source3)
+  $pos3 = parser_init($tokens3)
+  $result3 = parser_programme($tokens3, $pos3)
+  afficher("  AST : " + $result3)
   
   afficher("")
-  afficher("Test terminé")
+  afficher("Tous les tests terminés")
 }
 
 test_parser()
