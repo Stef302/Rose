@@ -1,7 +1,0 @@
-WINE REGISTRY Version 2
-;; All keys relative to REGISTRY\\User\\.Default
-
-#arch=win64
-
-[] 1798064312
-#time=1dd932b8b5e952e

@@ -121,3 +121,18 @@ rose-s
 # étaient suivis pour rien.
 bench/perf/out/*.bin
 builds/
+
+# --- Artefacts de test temporaires (nettoyés le 30/12/2026) ------------------
+# .preuve_exec_win/ : préfixe Wine + .deb (2 Go) — artefacts de test Windows,
+# jamais des livrables. Retiré du tracking git le 30/12/2026.
+.preuve_exec_win/
+# Fichiers de backup et artefacts de compilation
+*.orig
+*.bak
+*.tmp
+*.elf
+*.deb
+nu_exec/*.elf
+docs/telechargements/*.elf
+docs/telechargements/*.deb
+compilateur/*.elf
