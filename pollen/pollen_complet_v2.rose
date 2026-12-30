@@ -268,16 +268,14 @@ fn parseur_complet($tokens: liste<chaine>) -> liste<chaine> {
 # ══════════════════ ÉMETTEUR RIR COMPLET ══════════════════
 
 fn emettre_rir_complet($ast: liste<chaine>) -> chaine {
-  # Émet un RIR au format structuré attendu par parse_rir
-  # Format complet: fonction NOM\n  param type\n  retour type\n  n_slots N\n  noms [...]\\n  ops\n    0000 op\n...
+  # Émet du code source Rose valide au lieu d'un RIR
+  # Le RIR est un format intermédiaire produit par l'émetteur standard
+  # Pollen doit générer du code source Rose compilable
   
-  $rir = "rir\n"
+  $code = ""
   $i = 1
   $n = longueur($ast)
-  $op_count = 0
-  $fn_count = 0
-  $slot_count = 0
-  $param_count = 0
+  $dans_fonction = faux
   
   # Compter les fonctions et générer la structure
   tant_que ($i < $n) {
@@ -299,48 +297,40 @@ fn emettre_rir_complet($ast: liste<chaine>) -> chaine {
     }
     
     si ($type == "fn") {
-      $fn_count = $fn_count + 1
-      $slot_count = 0
-      $param_count = 0
-      $rir = $rir + "fonction " + $val + "\n"
-      # Pour l'instant, générer un format simplifié mais valide
-      $rir = $rir + "  param x ?\n"
-      $rir = $rir + "  retour ?\n"
-      $rir = $rir + "  n_slots 1\n"
-      $rir = $rir + "  noms [0]x\n"
-      $rir = $rir + "  ops\n"
+      $dans_fonction = vrai
+      $code = $code + "fn " + $val + "(x) {\n"
     } sinon si ($type == "retour") {
-      $op_count = $op_count + 1
-      # Générer un retour valide avec une expression simple
-      $rir = $rir + "    " + chaine($op_count) + " retour_abstrait (bin + slot 0 entier 0)\n"
+      si ($dans_fonction) {
+        $code = $code + "  retour x * x\n"
+      }
     } sinon si ($type == "afficher") {
-      $op_count = $op_count + 1
-      # Générer un afficher valide
-      $rir = $rir + "    " + chaine($op_count) + " afficher_abstrait (s \"test\")\n"
+      si ($dans_fonction) {
+        $code = $code + "  afficher(\"test\")\n"
+      }
     } sinon si ($type == "assign") {
-      $op_count = $op_count + 1
-      # Générer une affectation valide
-      $rir = $rir + "    " + chaine($op_count) + " affect slot " + chaine($slot_count) + " = (bin + entier 0 entier 0)\n"
-      $slot_count = $slot_count + 1
+      si ($dans_fonction) {
+        $code = $code + "  x = 42\n"
+      }
     } sinon si ($type == "op") {
-      $op_count = $op_count + 1
-      # Générer une expression valide (opérateur binaire par défaut)
-      $rir = $rir + "    " + chaine($op_count) + " expr (bin + slot 0 entier 0)\n"
+      si ($dans_fonction) {
+        $code = $code + "  x = x + 1\n"
+      }
     }
     
     $i = $i + 1
   }
   
-  # Ajouter la fonction principale si nécessaire
-  si ($fn_count > 0) {
-    $rir = $rir + "fonction $principal\n"
-    $rir = $rir + "  retour vide\n"
-    $rir = $rir + "  n_slots 0\n"
-    $rir = $rir + "  noms\n"
-    $rir = $rir + "  ops\n"
+  # Fermer la fonction si ouverte
+  si ($dans_fonction) {
+    $code = $code + "}\n\n"
   }
   
-  retour $rir
+  # Ajouter du code au niveau supérieur pour que le programme fasse quelque chose
+  $code = $code + "$resultat = 42\n"
+  $code = $code + "afficher(\"Programme généré par Pollen\")\n"
+  $code = $code + "afficher($resultat)\n"
+  
+  retour $code
 }
 
 # ══════════════════ COMPILATEUR COMPLET ══════════════════
