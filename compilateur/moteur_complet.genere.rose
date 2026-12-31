@@ -1,19 +1,19 @@
 # moteur_complet.rose — assemblage J6.7 (GÉNÉRÉ, ne pas éditer à la main).
 # Généré par scripts/build_moteur_sans_rust.sh. modules composés :
-#   lecteur_source.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/lecteur_source.rose)
-#   lecteur_bud.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/lecteur_bud.rose)
-#   interpreteur_rir.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/interpreteur_rir.rose)
-#   moteur_valeurs.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/moteur_valeurs.rose)
-#   moteur_ops.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/moteur_ops.rose)
-#   bigint_rose.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/bigint_rose.rose)
-#   gc_rose.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/gc_rose.rose)
-#   tables_rose.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/tables_rose.rose)
-#   chaine_rose.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/chaine_rose.rose)
-#   unicode_rose.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/unicode_rose.rose)
-#   ffi_rose.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/ffi_rose.rose)
-#   ffi_syscalls.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/ffi_syscalls.rose)
-#   repl_rose.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/repl_rose.rose)
-#   cli_rose.rose  (/home/clausake/.local/share/opencode/worktree/fd4e50/fork-rose-0198-release/compilateur/cli_rose.rose)
+#   lecteur_source.rose  (/tmp/opencode/work-fork-rose/compilateur/lecteur_source.rose)
+#   lecteur_bud.rose  (/tmp/opencode/work-fork-rose/compilateur/lecteur_bud.rose)
+#   interpreteur_rir.rose  (/tmp/opencode/work-fork-rose/compilateur/interpreteur_rir.rose)
+#   moteur_valeurs.rose  (/tmp/opencode/work-fork-rose/compilateur/moteur_valeurs.rose)
+#   moteur_ops.rose  (/tmp/opencode/work-fork-rose/compilateur/moteur_ops.rose)
+#   bigint_rose.rose  (/tmp/opencode/work-fork-rose/compilateur/bigint_rose.rose)
+#   gc_rose.rose  (/tmp/opencode/work-fork-rose/compilateur/gc_rose.rose)
+#   tables_rose.rose  (/tmp/opencode/work-fork-rose/compilateur/tables_rose.rose)
+#   chaine_rose.rose  (/tmp/opencode/work-fork-rose/compilateur/chaine_rose.rose)
+#   unicode_rose.rose  (/tmp/opencode/work-fork-rose/compilateur/unicode_rose.rose)
+#   ffi_rose.rose  (/tmp/opencode/work-fork-rose/compilateur/ffi_rose.rose)
+#   ffi_syscalls.rose  (/tmp/opencode/work-fork-rose/compilateur/ffi_syscalls.rose)
+#   repl_rose.rose  (/tmp/opencode/work-fork-rose/compilateur/repl_rose.rose)
+#   cli_rose.rose  (/tmp/opencode/work-fork-rose/compilateur/cli_rose.rose)
 #
 # Un seul point d'entrée : lecture, vérification, compilation RIR,
 # exécution du RIR, affichage. Aucun appel à un binaire moteur externe.

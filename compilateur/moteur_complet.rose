@@ -5057,6 +5057,17 @@ fn lsrc_em_fonction($nom: chaine, $ps: chaine, $ra: chaine, $corps: chaine,
 
 # ══════════════════ API du lecteur ══════════════════
 
+# Jointure O(n) d'une liste de chaînes en une seule chaîne (évite les copies O(n²)).
+fn lsrc_joindre_liste($parts: liste<chaine>) -> chaine {
+  $res = ""
+  $i = 1
+  tant_que ($i <= longueur($parts)) {
+    $res = $res + $parts[$i]
+    $i = $i + 1
+  }
+  retour $res
+}
+
 # Avec registre de sources (noms[i] -> sources[i]) : aucun accès disque pour
 # les imports, diagnostics d'import exacts, cycle-safe.
 fn lsrc_lire_programme_reg($chemin: chaine, $noms: liste<chaine>,
@@ -5173,15 +5184,16 @@ tant_que ($i < $N) {
     } sinon si ($suiv == 61) {
       joindre($gen, "!="); joindre($x, "!="); joindre($gl, $lnr); $i = $i + 2; $dernier = "autre"
     } sinon {
-      $txt = ""
+      $txt_parts = [""]
       $ok = 1
       tant_que ($ok == 1) {
         si ($i >= $N) { $ok = 0 }
         sinon si (ordre($src[$i]) == 33 et non ($i + 1 < $N et ordre($src[$i + 1]) == 61)) {
-          $txt = $txt + "!"
+          joindre($txt_parts, "!")
           $i = $i + 1
         } sinon { $ok = 0 }
       }
+      $txt = lsrc_joindre_liste($txt_parts)
       joindre($gen, "multifacto"); joindre($x, $txt); joindre($gl, $lnr); $dernier = "multifacto"
     }
   }
@@ -5218,7 +5230,7 @@ tant_que ($i < $N) {
     $q = $c
     $dl = $lnr
     $i = $i + 1
-    $buf = ""
+    $buf_parts = [""]
     $ok = 1
     tant_que ($ok == 1) {
       si ($i >= $N) { $ok = 0 }
@@ -5228,10 +5240,10 @@ tant_que ($i < $N) {
           si ($i + 1 >= $N) { $ok = 0 }
           sinon {
             $nx = ordre($src[$i + 1])
-            si ($nx == 110) { $buf = $buf + "\n" }
-            sinon si ($nx == 116) { $buf = $buf + "\t" }
-            sinon si ($nx == 92 ou $nx == 34 ou $nx == 39) { $buf = $buf + sous_chaine($src, $i + 1, $i + 2) }
-            sinon { $buf = $buf + "\\" + sous_chaine($src, $i + 1, $i + 2) }
+            si ($nx == 110) { joindre($buf_parts, "\n") }
+            sinon si ($nx == 116) { joindre($buf_parts, "\t") }
+            sinon si ($nx == 92 ou $nx == 34 ou $nx == 39) { joindre($buf_parts, sous_chaine($src, $i + 1, $i + 2)) }
+            sinon { joindre($buf_parts, "\\" + sous_chaine($src, $i + 1, $i + 2)) }
             $i = $i + 2
           }
         }
@@ -5241,25 +5253,27 @@ tant_que ($i < $N) {
         }
         sinon {
           si ($cc == 10) { $lnr = $lnr + 1 }
-          $buf = $buf + $src[$i]
+          joindre($buf_parts, $src[$i])
           $i = $i + 1
         }
       }
     }
+    $buf = lsrc_joindre_liste($buf_parts)
     joindre($gen, "chaine"); joindre($x, $buf); joindre($gl, $dl); $dernier = "chaine"
   }
   sinon si (lsrc_est_chiffre($c)) {
-    $txt = ""
+    $txt_parts = [""]
     $flott = 0
     $ok = 1
     tant_que ($ok == 1) {
       si ($i >= $N) { $ok = 0 }
       sinon si (lsrc_est_chiffre(ordre($src[$i]))) {
-        $txt = $txt + $src[$i]
+        joindre($txt_parts, $src[$i])
         $i = $i + 1
       }
       sinon { $ok = 0 }
     }
+    $txt = lsrc_joindre_liste($txt_parts)
     $point_ok = 0
     si ($i < $N) {
       si ($i + 1 < $N) {
@@ -5268,17 +5282,18 @@ tant_que ($i < $N) {
     }
     si ($point_ok == 1) {
       $flott = 1
-      $txt = $txt + "."
+      joindre($txt_parts, ".")
       $i = $i + 1
       $ok = 1
       tant_que ($ok == 1) {
         si ($i >= $N) { $ok = 0 }
         sinon si (lsrc_est_chiffre(ordre($src[$i]))) {
-          $txt = $txt + $src[$i]
+          joindre($txt_parts, $src[$i])
           $i = $i + 1
         }
         sinon { $ok = 0 }
       }
+      $txt = lsrc_joindre_liste($txt_parts)
     }
     si ($flott == 1) { joindre($gen, "flottant"); $dernier = "flottant" }
     sinon { joindre($gen, "nombre"); $dernier = "nombre" }

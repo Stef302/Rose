@@ -18054,7 +18054,7 @@ fn g5_cps($s: chaine) -> liste<entier> {
   retour $r
 }
 
-fn g5_elf($g5_code_patche: liste<entier> -> chaine {
+fn g5_elf($g5_code_patche: liste<entier>) -> chaine {
   $base = 4194304
   $heap = 1610612736
   $code_off = 176
