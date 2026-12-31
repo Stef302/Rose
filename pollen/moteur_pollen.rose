@@ -5070,14 +5070,33 @@ inserer($cles, "chaine", 1)
 inserer($cles, "liste", 1)
 inserer($cles, "table", 1)
 
+# ── FIX O(n²) LEXEUR : lecture de la source par blocs de 128 points de code ──
+# Sous G5, `$s[$i]` rebalaye la chaîne depuis son début : O(i) par accès.
+# On pré-découpe `$src` en blocs de 128 points de code ; l'indexation d'une
+# liste étant O(1), chaque lecture ne porte que sur un bloc court (O(128)).
+fn lsrc_bch($blocs: liste<chaine>, $i: entier) -> chaine {
+  $b = partie_entiere($i / 128) + 1
+  $blk = $blocs[$b]
+  retour $blk[$i - ($b - 1) * 128]
+}
+
+$blocs = [""]
+$bd = 0
+tant_que ($bd < $N) {
+  $bf = $bd + 128
+  si ($bf > $N) { $bf = $N }
+  joindre($blocs, sous_chaine($src, $bd, $bf))
+  $bd = $bf
+}
+
 $dernier = "debut"
 
 tant_que ($i < $N) {
-  $c = ordre($src[$i])
+  $c = ordre(lsrc_bch($blocs, $i))
   $suiv = -1
-  si ($i + 1 < $N) { $suiv = ordre($src[$i + 1]) }
+  si ($i + 1 < $N) { $suiv = ordre(lsrc_bch($blocs, $i + 1)) }
   $pchar = 10
-  si ($i > 0) { $pchar = ordre($src[$i - 1]) }
+  si ($i > 0) { $pchar = ordre(lsrc_bch($blocs, $i - 1)) }
   $apres = 0
   si ($dernier == "nombre" ou $dernier == "flottant" ou $dernier == "chaine" ou $dernier == "ident" ou $dernier == "mot" ou $dernier == "rparen" ou $dernier == "rbracket" ou $dernier == "multifacto" ou $dernier == "diese" ou $dernier == "terminal" ou $dernier == "superfacto" ou $dernier == "chapeau" ou $dernier == "deuxpts") { $apres = 1 }
 
@@ -7574,21 +7593,21 @@ fn tok_line($s: chaine) -> entier {
     sinon si ($c == "(" ou $c == ")") { joindre($tok, $c); $i = $i + 1 }
     sinon si ($c == "\"") {
       $j = $i + 1
-      $buf = ""
+      $buf_parts = [""]
       $done = faux
       tant_que ($j < $n et non $done) {
         $ch = $cs[$j + 1]
         si ($ch == "\\" et $j + 1 < $n) {
           $nx = $cs[$j + 2]
-          si ($nx == "n") { $buf = $buf + "\n" }
-          sinon si ($nx == "t") { $buf = $buf + "\t" }
-          sinon si ($nx == "r") { $buf = $buf + "\r" }
-          sinon { $buf = $buf + $nx }
+          si ($nx == "n") { joindre($buf_parts, "\n") }
+          sinon si ($nx == "t") { joindre($buf_parts, "\t") }
+          sinon si ($nx == "r") { joindre($buf_parts, "\r") }
+          sinon { joindre($buf_parts, $nx) }
           $j = $j + 2
         } sinon si ($ch == "\"") { $done = vrai; $j = $j + 1 }
-        sinon { $buf = $buf + $ch; $j = $j + 1 }
+        sinon { joindre($buf_parts, $ch); $j = $j + 1 }
       }
-      joindre($tok, $buf)
+      joindre($tok, lsrc_rnat_join($buf_parts, 1, longueur($buf_parts)))
       $i = $j
     }
     sinon {
@@ -8962,19 +8981,19 @@ fn rev_fichiers_du_snap($s: chaine) -> liste<chaine> {
 
 fn rev_canonique_listes($m: liste<chaine>, $fs: liste<chaine>,
                         $noms: liste<chaine>) -> chaine {
-  $r = "REV-ETAT-1\n"
+  $parts = ["REV-ETAT-1\n"]
   $i = 1
   tant_que ($i < longueur($m)) {
-    $r = $r + chaine($i) + ":" + $m[$i] + "\n"
+    joindre($parts, chaine($i) + ":" + $m[$i] + "\n")
     $i = $i + 1
   }
-  $r = $r + "FICHIERS\n"
+  joindre($parts, "FICHIERS\n")
   $i = 1
   tant_que ($i < longueur($fs) et $i < longueur($noms)) {
-    $r = $r + $noms[$i] + ":" + chaine(longueur($fs[$i])) + ":" + $fs[$i] + "\n"
+    joindre($parts, $noms[$i] + ":" + chaine(longueur($fs[$i])) + ":" + $fs[$i] + "\n")
     $i = $i + 1
   }
-  retour $r
+  retour lsrc_rnat_join($parts, 1, longueur($parts))
 }
 
 fn rev_snapshot_canonique($s: chaine, $noms: liste<chaine>) -> chaine {
@@ -9257,13 +9276,13 @@ fn inv_liste_items($l: chaine) -> liste<chaine> {
 }
 
 fn inv_liste_depuis($items: liste<chaine>) -> chaine {
-  $r = "l:" + chaine(longueur($items) - 1) + "|"
+  $parts = ["l:" + chaine(longueur($items) - 1) + "|"]
   $k = 1
   tant_que ($k < longueur($items)) {
-    $r = $r + chaine(longueur($items[$k])) + ":" + $items[$k] + "|"
+    joindre($parts, chaine(longueur($items[$k])) + ":" + $items[$k] + "|")
     $k = $k + 1
   }
-  retour $r
+  retour lsrc_rnat_join($parts, 1, longueur($parts))
 }
 
 fn inv_liste_ajouter($l: chaine, $v: chaine) -> chaine {
@@ -9506,19 +9525,19 @@ fn inv_executer($m: liste<chaine>, $t: liste<chaine>) -> liste<chaine> {
 # ── Sérialisation canonique (entrée de l'empreinte md5, hors moteur) ──────
 
 fn inv_canonique($m: liste<chaine>, $fs: liste<chaine>, $noms: liste<chaine>) -> chaine {
-  $r = "REV-ETAT-1\n"
+  $parts = ["REV-ETAT-1\n"]
   $i = 1
   tant_que ($i < longueur($m)) {
-    $r = $r + chaine($i) + ":" + $m[$i] + "\n"
+    joindre($parts, chaine($i) + ":" + $m[$i] + "\n")
     $i = $i + 1
   }
-  $r = $r + "FICHIERS\n"
+  joindre($parts, "FICHIERS\n")
   $i = 1
   tant_que ($i < longueur($fs) et $i < longueur($noms)) {
-    $r = $r + $noms[$i] + ":" + chaine(longueur($fs[$i])) + ":" + $fs[$i] + "\n"
+    joindre($parts, $noms[$i] + ":" + chaine(longueur($fs[$i])) + ":" + $fs[$i] + "\n")
     $i = $i + 1
   }
-  retour $r
+  retour lsrc_rnat_join($parts, 1, longueur($parts))
 }
 
 # ── Refus explicite (cause exacte, rc=3) — même protocole que rev_refuser ─
@@ -23352,6 +23371,15 @@ fn js_emit_fn($fi: entier) -> entier {
           $q = js_expr($t, $q, $fi)
           js_emit_rel("BL", "PRINT")
         }
+      } sinon si ($head == "affect" ou $head == "affect_ast") {
+        # Format RIR : "affect slot N = <expr>" ou "affect_ast slot N = <expr>"
+        # Tokens : [index, "affect", "slot", N, "=", ...expr...]
+        $slot = entier($t[3])
+        $q = js_expr($t, 5, $fi)
+        js_emit(stroff(0, 31, js_slotoff($slot)))
+      } sinon si ($head == "expr") {
+        # Expression statement : évaluer et ignorer le résultat
+        $q = js_expr($t, 3, $fi)
       } sinon { js_erreur("op non couverte : " + $head); retour 0 }
     }
     $j = $j + 1
@@ -23426,19 +23454,15 @@ fn js_eligible($rir: chaine) -> entier {
       $ok = 0
       si ($head == "saut_si_faux_abstrait" ou $head == "saut_si_faux" ou $head == "saut"
           ou $head == "retour" ou $head == "retour_abstrait"
-          ou $head == "afficher" ou $head == "afficher_abstrait") { $ok = 1 }
+          ou $head == "afficher" ou $head == "afficher_abstrait"
+          ou $head == "affect" ou $head == "affect_ast" ou $head == "expr") { $ok = 1 }
       si ($ok == 0) { retour js_erreur("op refusée : " + $head) }
-      si (($head == "afficher" ou $head == "afficher_abstrait") et $t[4] == "bin"
-          et ($t[5] == "<" ou $t[5] == "<=" ou $t[5] == ">" ou $t[5] == ">="
-              ou $t[5] == "==" ou $t[5] == "!=")) {
-        retour js_erreur("comparaison affichée (vrai/faux non couvert)")
-      }
       $k = 1
       tant_que ($k < longueur($t)) {
         $w = $t[$k]
         si ($w == "(" ou $w == ")") { }
         sinon si ($w == "f" ou $w == "s" ou $w == "b" ou $w == "c"
-                  ou $w == "/" ou g4_pos($w, "/") >= 0
+                  ou g4_pos($w, "/") >= 0
                   ou or_dummy2($w) == 1) {
           retour js_erreur("jeton refusé : " + $w)
         }
@@ -27165,6 +27189,36 @@ si ($mc_cmd == "verif" ou $mc_cmd == "rir" ou $mc_cmd == "tokens" ou $mc_cmd == 
   quitter(0)
 }
 
+# ── elf : émettre l'ELF aarch64 sur stdout (contrat C0) ──────────────────
+# `rose elf SOURCE.rose` produit l'ELF natif sur stdout, exactement comme
+# `C0_h.elf SOURCE.rose > ELF`. C'est la voie pour le build sans cargo :
+# `"$C0" "$SOURCE" > "$ELF.tmp"`.
+si ($mc_cmd == "elf") {
+  si ($mc_n < 2) { cli_err("rose elf : quel programme ?"); quitter(1) }
+  $mc_src = argument(1)
+  si (longueur(lire_texte($mc_src)) == 0) { cli_err("rose: fichier introuvable : " + $mc_src); quitter(1) }
+  $mc_res = lsrc_lire_programme($mc_src)
+  si (longueur($mc_res) < 3 ou sous_chaine($mc_res, 0, 3) != "OK|") {
+    cli_err(sous_chaine($mc_res, 4, longueur($mc_res)))
+    quitter(1)
+  }
+  $mc_rir = sous_chaine($mc_res, 3, longueur($mc_res))
+  si (mc_aot_soutenable($mc_rir) == 0) {
+    cli_err("rose elf : programme hors sous-ensemble natif (RIR non émettable)")
+    quitter(1)
+  }
+  $mc_elf = ea_rir_vers_elf($mc_rir)
+  si (longueur($mc_elf) < 4 ou sous_chaine($mc_elf, 0, 3) != "OK|") {
+    $mc_detail = ""
+    si (longueur($mc_elf) > 4) { $mc_detail = sous_chaine($mc_elf, 4, longueur($mc_elf)) }
+    cli_err("rose elf : programme hors sous-ensemble natif" + $mc_detail)
+    quitter(1)
+  }
+  $mc_bin = sous_chaine($mc_elf, 3, longueur($mc_elf))
+  ecrire_bytes("/dev/stdout", $mc_bin)
+  quitter(0)
+}
+
 # ═══════════ WASM_SELF:DÉBUT — `rose wasm` (commande officielle) ═══════════
 # Le binaire Rust 0.1.73 expose `rose wasm lib.wasm` (inspection d'un module)
 # et `rose transpile … --cible wasm` (émission). `rose help wasm` n'a pas
@@ -29901,8 +29955,8 @@ fn mc_aot_soutenable($rir: chaine) -> entier {
     si (sous_chaine($rir, $i, $i + 8) == "flottant") { retour 0 }
     $i = $i + 1
   }
-  si (g4_pos($rir, "hasard") >= 0) { retour 0 }
-  si (g4_pos($rir, "lire_texte") >= 0) { retour 0 }
+  # `hasard` et `lire_texte` sont supportés par l'émetteur (g5_emit_hasard,
+  # g5_emit_lire). Ne plus les refuser.
   # `bin ^ entier A entier B` : B >= 60 depasse l'ABI G5 (n<<3 sur 64 bits).
   $p = g4_pos($rir, "bin ^")
   tant_que ($p >= 0 et $p < $n) {
