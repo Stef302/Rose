@@ -1,0 +1,14 @@
+rir
+fonction principal
+  retour vide
+  n_slots 0
+  noms
+  ops
+    0000 expr (app afficher (s "Hello from Rose self-hosted!"))
+    0001 expr (app afficher (s "2 + 3 ="))
+    0002 expr (app afficher (n 5))
+fonction $principal
+  retour vide
+  n_slots 0
+  noms
+  ops

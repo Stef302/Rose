@@ -1,0 +1,1 @@
+Rose 0.1.99 — langage de programmation en français (maths exactes, exécution interprétée, AOT, compilation autonome)

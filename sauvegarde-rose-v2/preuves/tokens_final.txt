@@ -1,0 +1,25 @@
+1:1 mot fn
+1:4 $ $
+1:5 ident principal
+1:14 ( (
+1:15 ) )
+1:17 - -
+1:18 > >
+1:20 ident vide
+1:25 { {
+2:3 ident afficher
+2:11 ( (
+2:12 chaine Hello from Rose self-hosted!
+2:42 ) )
+3:3 ident afficher
+3:11 ( (
+3:12 chaine 2 + 3 =
+3:21 ) )
+4:3 ident afficher
+4:11 ( (
+4:12 nombre 2
+4:14 + +
+4:16 nombre 3
+4:17 ) )
+5:1 } }
+6:1 eof 
