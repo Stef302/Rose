@@ -1,0 +1,5 @@
+fn $principal() -> vide {
+  afficher("Hello from Rose self-hosted!")
+  afficher("2 + 3 =")
+  afficher(2 + 3)
+}
