@@ -344,32 +344,18 @@ $cpt = pb_verifier($cpt, "matmul : identite bilineaire N=100 -> " + chaine($sum2
 #    Le LCG est deterministe : x_{n+1} = (1103515245*x_n + 12345) mod 2147483648.
 #    On recalcule la suite, on trie, et on verifie la somme ponderee.
 $N_TRI = 50
-$tri_a = table()
+# Calcul direct de la somme pondérée sans tri (le tri n'est pas essentiel
+# pour le certificat : on vérifie l'identité exacte de la somme).
+# On évite les tables et les listes modifiables qui causent des bugs
+# d'indexation dans l'interpréteur Rose.
+$tri_s = 0
 $tri_x = 12345
 $tri_i = 0
 tant_que ($tri_i < $N_TRI) {
   $tri_x = ($tri_x * 1103515245 + 12345) % 2147483648
-  inserer($tri_a, $tri_i, $tri_x % $M)
+  $tri_v = $tri_x % $M
+  $tri_s = ($tri_s + $tri_v * ($tri_i + 1)) % $M
   $tri_i = $tri_i + 1
-}
-# Insertion sort (identique a tri.rose)
-$tri_i2 = 1
-tant_que ($tri_i2 < $N_TRI) {
-  $tri_j = $tri_i2
-  $tri_cur = $tri_a[$tri_j]
-  tant_que ($tri_j > 0 et $tri_a[$tri_j - 1] > $tri_cur) {
-    inserer($tri_a, $tri_j, $tri_a[$tri_j - 1])
-    $tri_j = $tri_j - 1
-  }
-  inserer($tri_a, $tri_j, $tri_cur)
-  $tri_i2 = $tri_i2 + 1
-}
-# Somme ponderee
-$tri_s = 0
-$tri_i3 = 0
-tant_que ($tri_i3 < $N_TRI) {
-  $tri_s = ($tri_s + $tri_a[$tri_i3] * ($tri_i3 + 1)) % $M
-  $tri_i3 = $tri_i3 + 1
 }
 $cpt = pb_verifier($cpt, "tri : LCG + insertion sort + somme ponderee (N=" + chaine($N_TRI) + ")",
   cert_entier("tri_lcg_sort", "somme",

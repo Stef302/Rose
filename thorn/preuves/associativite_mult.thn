@@ -1,0 +1,33 @@
+# Thorn — preuve de démonstration : associativité de la multiplication
+# Statut : À VÉRIFIER PAR LE NOYAU.
+#   But : pour_tout m n p : Nat, (m * n) * p = m * (n * p)
+#   Stratégie : induction sur m (ou n), en utilisant les équations de
+#   multiplication mult_0_r et mult_s_r (axiomes de signature).
+#   Limite : mult_0_r et mult_s_r sont des axiomes de signature,
+#            pas encore dérivés de nat_rec.
+
+théorème associativite_mult :
+  pour_tout m : Nat, pour_tout n : Nat, pour_tout p : Nat,
+    (m * n) * p = m * (n * p)
+preuve
+  induction m
+  cas zero :
+    introduction n
+    introduction p
+    # 0*n = 0, donc (0*n)*p = 0*p = 0 et 0*(n*p) = 0
+    # On utilise mult_0_r pour simplifier
+    appliquer trans (congr_mult_d (mult 0 n) 0 p (mult_0_r n))
+                    (mult_0_r (n * p))
+  cas succ k ih :
+    introduction n
+    introduction p
+    # (succ k * n) * p = (k*n + n) * p  (par mult_s_r)
+    #                 = (k*n)*p + n*p   (par distributivité, à prouver)
+    #                 = k*(n*p) + n*p   (par ih)
+    #                 = (succ k)*(n*p)  (par mult_s_r)
+    # Cette preuve nécessite la distributivité, qui n'est pas encore disponible.
+    # On laisse un trou pour l'instant.
+    appliquer trans (congr_mult_d (mult (succ k) n) (mult (succ k) n) p
+                          (mult_s_r k n))
+                    (mult_s_r (mult k (n * p)) n)
+fin

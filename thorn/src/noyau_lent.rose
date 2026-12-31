@@ -466,14 +466,158 @@ fn nl_subst(t: table, nom: chaine, val: table) -> table {
   retour t
 }
 
-# ───────────── 4. β-réduction (implémentation indépendante) ────────────────
+# ───────────── 4. β-réduction + ι-réduction (implémentation indépendante) ───
 #
 # Contrairement à noyau.rose (qui empile les pas dans un registre), ce noyau
 # lent réduit en récursion directe avec une garde de profondeur explicite.
 # C'est volontairement plus lent et plus simple : l'indépendance prime.
+#
+# AJOUT (fix soundness) : ι-réduction pour plus et nat_rec, comme dans le
+# noyau rapide. Sans cela, les deux noyaux ne sont pas d'accord sur les
+# termes qui utilisent l'addition de Nat (ex. trans, congr_plus_l).
+
+# Helpers ι-réduction (indépendants, préfixe nl_)
+fn nl_est_nat(t: table) -> booleen {
+  retour (nl_genre(t) == "ind" et nl_nom(t) == "Nat")
+}
+
+fn nl_est_zero(t: table) -> booleen {
+  retour (nl_genre(t) == "const" et nl_nom(t) == "zero")
+}
+
+fn nl_pi_domaine_ieme(t: table, rang: entier) -> table {
+  $cur = t
+  $k = 1
+  tant_que ($k <= rang) {
+    si (nl_genre($cur) != "pi") { retour nl_absent() }
+    $dom = nl_champ($cur, "domaine")
+    si ($k == rang) { retour $dom }
+    $cur = nl_champ($cur, "codomaine")
+    $k = $k + 1
+  }
+  retour nl_absent()
+}
+
+fn nl_pi_codomaine_ieme(t: table, rang: entier) -> table {
+  $cur = t
+  $k = 1
+  tant_que ($k <= rang) {
+    si (nl_genre($cur) != "pi") { retour nl_absent() }
+    $cod = nl_champ($cur, "codomaine")
+    si ($k == rang) { retour $cod }
+    $cur = $cod
+    $k = $k + 1
+  }
+  retour nl_absent()
+}
+
+fn nl_succ_arg(t: table) -> table {
+  $r = nl_absent()
+  si (nl_genre(t) == "app") {
+    $f = nl_champ(t, "fonction")
+    si (nl_genre($f) == "const" et nl_nom($f) == "succ") {
+      $r = nl_champ(t, "argument")
+    }
+  }
+  retour $r
+}
+
+# Un pas de ι-réduction : plus zero n → n, plus (succ k) n → succ (plus k n),
+# nat_rec P base pas zero → base, nat_rec P base pas (succ k) → pas k (rec k).
+# Reconnu par NOM ET par la STRUCTURE de l'annotation de type (comme le noyau
+# rapide). Retourne le terme réduit, ou t inchangé si pas de ι applicable.
+fn nl_iota(t: table) -> table {
+  si (nl_genre(t) != "app") { retour t }
+  $sp = nl_spine(t)
+  $n = nl_entier_champ($sp, "n")
+  $head = nl_champ($sp, "tete")
+  $args = nl_champ_liste($sp, "args")
+  si (nl_genre($head) != "const") { retour t }
+  $nom = nl_nom($head)
+  $ty = nl_champ($head, "type")
+
+  # plus : Πm:Nat. Πn:Nat. Nat
+  si ($nom == "plus" et $n == 2) {
+    si (non nl_est_nat(nl_pi_domaine_ieme($ty, 1))) { retour t }
+    si (non nl_est_nat(nl_pi_domaine_ieme($ty, 2))) { retour t }
+    si (non nl_est_nat(nl_pi_codomaine_ieme($ty, 2))) { retour t }
+    $m = $args[2]
+    $nn = $args[1]
+    si (nl_est_zero($m)) { retour $nn }
+    $k = nl_succ_arg($m)
+    si (non nl_est_absent($k)) {
+      $reste = nl_app(nl_app($head, $k), $nn)
+      retour nl_app(nl_champ($m, "fonction"), $reste)
+    }
+  }
+
+  # nat_rec : ΠP.Πbase.Πpas.Πm:Nat. P m
+  # Contrôle de structure : 4 flèches, motif Πm:Nat.Type(i), scrutinee Nat.
+  si ($nom == "nat_rec" et $n == 4) {
+    # Vérifier que le type est bien celui de nat_rec
+    $d1 = nl_pi_domaine_ieme($ty, 1)
+    $d2 = nl_pi_domaine_ieme($ty, 2)
+    $d3 = nl_pi_domaine_ieme($ty, 3)
+    $d4 = nl_pi_domaine_ieme($ty, 4)
+    si (nl_genre($d1) != "pi") { retour t }
+    # Motif : Πm:Nat. Type(i)
+    si (non nl_est_nat(nl_pi_domaine_ieme($d1, 1))) { retour t }
+    si (nl_genre(nl_pi_codomaine_ieme($d1, 1)) != "type") { retour t }
+    si (nl_est_absent($d2) ou nl_est_absent($d3)) { retour t }
+    si (non nl_est_nat($d4)) { retour t }
+    si (nl_est_absent(nl_pi_codomaine_ieme($ty, 4))) { retour t }
+    $scrut = $args[1]
+    $sp2 = nl_spine($scrut)
+    $shead = nl_champ($sp2, "tete")
+    $sargs = nl_champ_liste($sp2, "args")
+    si (nl_genre($shead) != "const") { retour t }
+    # Le constructeur doit rendre Nat
+    $sres = nl_champ($shead, "type")
+    # Parcours des codomaines pour trouver Ind(Nat)
+    $prof = 0
+    $trouve = faux
+    tant_que ($prof < 8 et non $trouve) {
+      si (nl_est_nat($sres)) { $trouve = vrai } sinon {
+        si (nl_genre($sres) == "pi") {
+          $sres = nl_champ($sres, "codomaine")
+          $prof = $prof + 1
+        } sinon { $prof = 8 }
+      }
+    }
+    si (non $trouve) { retour t }
+    $cnom = nl_nom($shead)
+    $sna = longueur($sargs) - 1
+    si ($cnom == "zero" et $sna == 0) {
+      # nat_rec P base pas zero → base (args[3])
+      retour $args[3]
+    }
+    si ($cnom == "succ" et $sna == 1) {
+      # nat_rec P base pas (succ k) → pas k (nat_rec P base pas k)
+      $k = $sargs[1]
+      $pas = $args[2]
+      $P = $args[4]
+      $base = $args[3]
+      $head3 = nl_app(nl_app(nl_app($head, $P), $base), $pas)
+      $rec = nl_app($head3, $k)
+      retour nl_app($pas, nl_app($k, $rec))
+    }
+  }
+  retour t
+}
 
 fn nl_beta_prof(t: table, prof: entier) -> table {
-  si (prof >= 200) { retour t }
+  # Garde de profondeur augmentée à 1000 (était 200) : les termes de preuve
+  # complexes (trans, congr_plus_l avec eq_rec imbriqué) peuvent dépasser 200
+  # niveaux de récursion lors de la β-réduction complète.
+  si (prof >= 1000) { retour t }
+  # ι-réduction d'abord (réduction de tête)
+  $t_iota = nl_iota(t)
+  si (nl_genre($t_iota) != nl_genre(t) ou
+      (nl_genre($t_iota) == "app" et nl_genre(t) == "app" et
+       nl_nom(nl_champ($t_iota, "fonction")) != nl_nom(nl_champ(t, "fonction")))) {
+    # Le terme a changé (ι a réduit), on continue la réduction
+    retour nl_beta_prof($t_iota, prof + 1)
+  }
   $g = nl_genre(t)
   si ($g == "app") {
     $f = nl_beta_prof(nl_champ(t, "fonction"), prof + 1)
@@ -686,7 +830,8 @@ fn nl_ctx_type(ctx: liste<table>, n: chaine) -> table {
 # profondeur, SANS registre de pas ni remontée d'erreur structurée.
 
 fn nl_univers(t: table, prof: entier) -> entier {
-  si (prof >= 100) { retour -1 }
+  # Garde de profondeur augmentée à 1000 (était 100)
+  si (prof >= 1000) { retour -1 }
   $u = nl_beta(t)
   si (nl_genre($u) == "type") { retour nl_niveau($u) }
   retour -1
@@ -714,7 +859,9 @@ fn nl_synth(t: table, ctx: liste<table>, prof: entier) -> table {
   inserer($r, "ok", faux)
   inserer($r, "type", nl_absent())
   inserer($r, "erreur", "")
-  si (prof >= 200) {
+  # Garde de profondeur augmentée à 1000 (était 200) pour accepter les termes
+  # de preuve complexes.
+  si (prof >= 1000) {
     inserer($r, "erreur", "garde de profondeur du noyau lent")
     retour $r
   }
