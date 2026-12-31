@@ -5018,6 +5018,13 @@ fn lsrc_em_fonction($nom: chaine, $ps: chaine, $ra: chaine, $corps: chaine,
 
 # Avec registre de sources (noms[i] -> sources[i]) : aucun accès disque pour
 # les imports, diagnostics d'import exacts, cycle-safe.
+# Accès par blocs de 128 caractères pour éviter l'indexation O(i) sur $src[$i]
+fn lsrc_bch($blocs: liste<chaine>, $i: entier) -> chaine {
+  $b = partie_entiere($i / 128) + 1
+  $blk = $blocs[$b]
+  retour $blk[$i - ($b - 1) * 128]
+}
+
 fn lsrc_lire_programme_reg($chemin: chaine, $noms: liste<chaine>,
                       $sources: liste<chaine>) -> chaine {
   $err = [""]
@@ -5074,11 +5081,6 @@ inserer($cles, "table", 1)
 # Sous G5, `$s[$i]` rebalaye la chaîne depuis son début : O(i) par accès.
 # On pré-découpe `$src` en blocs de 128 points de code ; l'indexation d'une
 # liste étant O(1), chaque lecture ne porte que sur un bloc court (O(128)).
-fn lsrc_bch($blocs: liste<chaine>, $i: entier) -> chaine {
-  $b = partie_entiere($i / 128) + 1
-  $blk = $blocs[$b]
-  retour $blk[$i - ($b - 1) * 128]
-}
 
 $blocs = [""]
 $bd = 0
@@ -5108,7 +5110,7 @@ tant_que ($i < $N) {
     $ok = 1
     tant_que ($ok == 1) {
       si ($i >= $N) { $ok = 0 }
-      sinon si (ordre($src[$i]) == 10) { $ok = 0 }
+      sinon si (ordre(lsrc_bch($blocs, $i)) == 10) { $ok = 0 }
       sinon { $i = $i + 1 }
     }
   }
@@ -5123,7 +5125,7 @@ tant_que ($i < $N) {
       $ok = 1
       tant_que ($ok == 1) {
         si ($i >= $N) { $ok = 0 }
-        sinon si (ordre($src[$i]) == 10) { $ok = 0 }
+        sinon si (ordre(lsrc_bch($blocs, $i)) == 10) { $ok = 0 }
         sinon { $i = $i + 1 }
       }
     }
@@ -5132,7 +5134,7 @@ tant_que ($i < $N) {
     $ok = 1
     tant_que ($ok == 1) {
       si ($i >= $N) { $ok = 0 }
-      sinon si (ordre($src[$i]) == 10) { $ok = 0 }
+      sinon si (ordre(lsrc_bch($blocs, $i)) == 10) { $ok = 0 }
       sinon { $i = $i + 1 }
     }
   }
@@ -5146,7 +5148,7 @@ tant_que ($i < $N) {
       $ok = 1
       tant_que ($ok == 1) {
         si ($i >= $N) { $ok = 0 }
-        sinon si (ordre($src[$i]) == 33 et non ($i + 1 < $N et ordre($src[$i + 1]) == 61)) {
+        sinon si (ordre(lsrc_bch($blocs, $i)) == 33 et non ($i + 1 < $N et ordre(lsrc_bch($blocs, $i + 1)) == 61)) {
           $txt = $txt + "!"
           $i = $i + 1
         } sinon { $ok = 0 }
@@ -5164,11 +5166,11 @@ tant_que ($i < $N) {
       $okq = 1
       tant_que ($okq == 1) {
         si ($j >= $N) { $okq = 0 }
-        sinon si (ordre($src[$j]) == 32 ou ordre($src[$j]) == 9 ou ordre($src[$j]) == 13) { $j = $j + 1 }
+        sinon si (ordre(lsrc_bch($blocs, $j)) == 32 ou ordre(lsrc_bch($blocs, $j)) == 9 ou ordre(lsrc_bch($blocs, $j)) == 13) { $j = $j + 1 }
         sinon { $okq = 0 }
       }
       $suit_paren = 0
-      si ($j < $N et ordre($src[$j]) == 40) { $suit_paren = 1 }
+      si ($j < $N et ordre(lsrc_bch($blocs, $j)) == 40) { $suit_paren = 1 }
       $ouvre_si = 0
       si ($est_debut == 1 et $suit_paren == 1) { $ouvre_si = 1 }
       si ($ouvre_si == 0) {
@@ -5192,11 +5194,11 @@ tant_que ($i < $N) {
     tant_que ($ok == 1) {
       si ($i >= $N) { $ok = 0 }
       sinon {
-        $cc = ordre($src[$i])
+        $cc = ordre(lsrc_bch($blocs, $i))
         si ($cc == 92) {
           si ($i + 1 >= $N) { $ok = 0 }
           sinon {
-            $nx = ordre($src[$i + 1])
+            $nx = ordre(lsrc_bch($blocs, $i + 1))
             si ($nx == 110) { $buf = $buf + "\n" }
             sinon si ($nx == 116) { $buf = $buf + "\t" }
             sinon si ($nx == 92 ou $nx == 34 ou $nx == 39) { $buf = $buf + sous_chaine($src, $i + 1, $i + 2) }
@@ -5210,7 +5212,7 @@ tant_que ($i < $N) {
         }
         sinon {
           si ($cc == 10) { $lnr = $lnr + 1 }
-          $buf = $buf + $src[$i]
+          $buf = $buf + lsrc_bch($blocs, $i)
           $i = $i + 1
         }
       }
@@ -5223,8 +5225,8 @@ tant_que ($i < $N) {
     $ok = 1
     tant_que ($ok == 1) {
       si ($i >= $N) { $ok = 0 }
-      sinon si (lsrc_est_chiffre(ordre($src[$i]))) {
-        $txt = $txt + $src[$i]
+      sinon si (lsrc_est_chiffre(ordre(lsrc_bch($blocs, $i)))) {
+        $txt = $txt + lsrc_bch($blocs, $i)
         $i = $i + 1
       }
       sinon { $ok = 0 }
@@ -5232,7 +5234,7 @@ tant_que ($i < $N) {
     $point_ok = 0
     si ($i < $N) {
       si ($i + 1 < $N) {
-        si (ordre($src[$i]) == 46 et lsrc_est_chiffre(ordre($src[$i + 1]))) { $point_ok = 1 }
+        si (ordre(lsrc_bch($blocs, $i)) == 46 et lsrc_est_chiffre(ordre(lsrc_bch($blocs, $i + 1)))) { $point_ok = 1 }
       }
     }
     si ($point_ok == 1) {
@@ -5242,8 +5244,8 @@ tant_que ($i < $N) {
       $ok = 1
       tant_que ($ok == 1) {
         si ($i >= $N) { $ok = 0 }
-        sinon si (lsrc_est_chiffre(ordre($src[$i]))) {
-          $txt = $txt + $src[$i]
+        sinon si (lsrc_est_chiffre(ordre(lsrc_bch($blocs, $i)))) {
+          $txt = $txt + lsrc_bch($blocs, $i)
           $i = $i + 1
         }
         sinon { $ok = 0 }
@@ -5271,8 +5273,8 @@ tant_que ($i < $N) {
       $ok = 1
       tant_que ($ok == 1) {
         si ($i >= $N) { $ok = 0 }
-        sinon si (lsrc_est_suite(ordre($src[$i]))) {
-          $nu = $nu + $src[$i]
+        sinon si (lsrc_est_suite(ordre(lsrc_bch($blocs, $i)))) {
+          $nu = $nu + lsrc_bch($blocs, $i)
           $i = $i + 1
         }
         sinon { $ok = 0 }
@@ -5285,8 +5287,8 @@ tant_que ($i < $N) {
     $ok = 1
     tant_que ($ok == 1) {
       si ($i >= $N) { $ok = 0 }
-      sinon si (lsrc_est_suite(ordre($src[$i]))) {
-        $nu = $nu + $src[$i]
+      sinon si (lsrc_est_suite(ordre(lsrc_bch($blocs, $i)))) {
+        $nu = $nu + lsrc_bch($blocs, $i)
         $i = $i + 1
       }
       sinon { $ok = 0 }
@@ -5306,9 +5308,9 @@ tant_que ($i < $N) {
   sinon si ($c == 58 et $suiv == 58) { joindre($gen, "::"); joindre($x, "::"); joindre($gl, $lnr); $i = $i + 2; $dernier = "autre" }
   sinon si ($c == 178) { joindre($gen, "^"); joindre($x, "^"); joindre($gl, $lnr); joindre($gen, "nombre"); joindre($x, "2"); joindre($gl, $lnr); $i = $i + 1; $dernier = "nombre" }
   sinon si ($c == 179) { joindre($gen, "^"); joindre($x, "^"); joindre($gl, $lnr); joindre($gen, "nombre"); joindre($x, "3"); joindre($gl, $lnr); $i = $i + 1; $dernier = "nombre" }
-  sinon si (lsrc_uni($c) != "") { joindre($gen, lsrc_uni($c)); joindre($x, $src[$i]); joindre($gl, $lnr); $i = $i + 1; $dernier = "autre" }
+  sinon si (lsrc_uni($c) != "") { joindre($gen, lsrc_uni($c)); joindre($x, lsrc_bch($blocs, $i)); joindre($gl, $lnr); $i = $i + 1; $dernier = "autre" }
   sinon si (lsrc_car($c) != "") {
-    joindre($gen, lsrc_car($c)); joindre($x, $src[$i]); joindre($gl, $lnr); $i = $i + 1
+    joindre($gen, lsrc_car($c)); joindre($x, lsrc_bch($blocs, $i)); joindre($gl, $lnr); $i = $i + 1
     si ($c == 41) { $dernier = "rparen" }
     sinon si ($c == 93) { $dernier = "rbracket" }
     sinon si ($c == 94) { $dernier = "chapeau" }
@@ -15880,110 +15882,145 @@ fn mc_menu_texte() -> chaine {
 
 # ── tokens : lexer minimal (ligne:colonne type texte) ────────────────────
 fn mc_tokens_du($src: chaine) -> chaine {
-  $out = ""
+  $out_p = [""]
   $n = longueur($src)
+  # Découpage en blocs pour éviter l'indexation O(i) sur $src[$i]
+  $blocs = [""]
+  $bd = 0
+  tant_que ($bd < $n) {
+    $bf = $bd + 128
+    si ($bf > $n) { $bf = $n }
+    joindre($blocs, sous_chaine($src, $bd, $bf))
+    $bd = $bf
+  }
   $i = 0
   $l = 1
   $col = 1
   tant_que ($i < $n) {
-    $c = $src[$i]
+    $c = lsrc_bch($blocs, $i)
     $o = ordre($c)
     si ($o == 10) { $l = $l + 1; $col = 1; $i = $i + 1 }
     sinon si ($o == 32 ou $o == 9 ou $o == 13) { $col = $col + 1; $i = $i + 1 }
     sinon si ($o == 35) {
-      tant_que ($i < $n et ordre($src[$i]) != 10) { $i = $i + 1; $col = $col + 1 }
+      tant_que ($i < $n et ordre(lsrc_bch($blocs, $i)) != 10) { $i = $i + 1; $col = $col + 1 }
     }
     sinon si ($o == 34) {
       $dl = $l
       $dc = $col
       $i = $i + 1
       $col = $col + 1
-      $txt = ""
-      tant_que ($i < $n et ordre($src[$i]) != 34) {
-        $txt = $txt + $src[$i]
+      $txt_p = [""]
+      tant_que ($i < $n et ordre(lsrc_bch($blocs, $i)) != 34) {
+        joindre($txt_p, lsrc_bch($blocs, $i))
         $i = $i + 1
         $col = $col + 1
       }
+      $txt = lsrc_rnat_join($txt_p, 1, longueur($txt_p))
       si ($i < $n) { $i = $i + 1; $col = $col + 1 }
-      $out = $out + chaine($dl) + ":" + chaine($dc) + " chaine " + $txt + "\n"
+      joindre($out_p, chaine($dl) + ":" + chaine($dc) + " chaine " + $txt + "\n")
     }
     sinon si ($o >= 48 et $o <= 57) {
       $dl = $l
       $dc = $col
-      $txt = ""
-      tant_que ($i < $n et ordre($src[$i]) >= 48 et ordre($src[$i]) <= 57) {
-        $txt = $txt + $src[$i]
+      $txt_p = [""]
+      tant_que ($i < $n et ordre(lsrc_bch($blocs, $i)) >= 48 et ordre(lsrc_bch($blocs, $i)) <= 57) {
+        joindre($txt_p, lsrc_bch($blocs, $i))
         $i = $i + 1
         $col = $col + 1
       }
-      $out = $out + chaine($dl) + ":" + chaine($dc) + " nombre " + $txt + "\n"
+      $txt = lsrc_rnat_join($txt_p, 1, longueur($txt_p))
+      joindre($out_p, chaine($dl) + ":" + chaine($dc) + " nombre " + $txt + "\n")
     }
     sinon si (lsrc_est_suite($o)) {
       $dl = $l
       $dc = $col
-      $txt = ""
-      tant_que ($i < $n et lsrc_est_suite(ordre($src[$i]))) {
-        $txt = $txt + $src[$i]
+      $txt_p = [""]
+      tant_que ($i < $n et lsrc_est_suite(ordre(lsrc_bch($blocs, $i)))) {
+        joindre($txt_p, lsrc_bch($blocs, $i))
         $i = $i + 1
         $col = $col + 1
       }
+      $txt = lsrc_rnat_join($txt_p, 1, longueur($txt_p))
       $ty = "ident"
       si ($txt == "fn" ou $txt == "retour" ou $txt == "si" ou $txt == "sinon" ou $txt == "tant_que" ou $txt == "vrai" ou $txt == "faux") { $ty = "mot" }
-      $out = $out + chaine($dl) + ":" + chaine($dc) + " " + $ty + " " + $txt + "\n"
+      joindre($out_p, chaine($dl) + ":" + chaine($dc) + " " + $ty + " " + $txt + "\n")
     }
-    sinon si ($c == ">" et $i + 1 < $n et ordre($src[$i + 1]) == 62) {
-      $out = $out + chaine($l) + ":" + chaine($col) + " >> >>\n"
+    sinon si ($c == ">" et $i + 1 < $n et ordre(lsrc_bch($blocs, $i + 1)) == 62) {
+      joindre($out_p, chaine($l) + ":" + chaine($col) + " >> >>\n")
       $i = $i + 2
       $col = $col + 2
     }
     sinon {
-      $out = $out + chaine($l) + ":" + chaine($col) + " " + $c + " " + $c + "\n"
+      joindre($out_p, chaine($l) + ":" + chaine($col) + " " + $c + " " + $c + "\n")
       $i = $i + 1
       $col = $col + 1
     }
   }
-  $out = $out + chaine($l) + ":1 eof \n"
+  joindre($out_p, chaine($l) + ":1 eof \n")
+  $out = lsrc_rnat_join($out_p, 1, longueur($out_p))
   retour $out
 }
 
 # ── ast : sous-ensemble « >> expression constante » ──────────────────────
 fn mc_ast_du($src: chaine) -> chaine {
-  $out = "programme\n"
+  $out_p = ["programme"]
   $n = longueur($src)
+  # Découpage en blocs pour éviter l'indexation O(i) sur $src[$i]
+  $blocs = [""]
+  $bd = 0
+  tant_que ($bd < $n) {
+    $bf = $bd + 128
+    si ($bf > $n) { $bf = $n }
+    joindre($blocs, sous_chaine($src, $bd, $bf))
+    $bd = $bf
+  }
   $l = 0
   tant_que ($l < $n) {
     $fin = $l
-    tant_que ($fin < $n et ordre($src[$fin]) != 10) { $fin = $fin + 1 }
+    tant_que ($fin < $n et ordre(lsrc_bch($blocs, $fin)) != 10) { $fin = $fin + 1 }
     $ligne = sous_chaine($src, $l, $fin)
     $l = $fin + 1
     $p = 0
     $m = longueur($ligne)
-    tant_que ($p < $m et (ordre($ligne[$p]) == 32 ou ordre($ligne[$p]) == 9)) { $p = $p + 1 }
+    # Découpage de la ligne en blocs aussi
+    $lblocs = [""]
+    $lbd = 0
+    tant_que ($lbd < $m) {
+      $lbf = $lbd + 128
+      si ($lbf > $m) { $lbf = $m }
+      joindre($lblocs, sous_chaine($ligne, $lbd, $lbf))
+      $lbd = $lbf
+    }
+    tant_que ($p < $m et (ordre(lsrc_bch($lblocs, $p)) == 32 ou ordre(lsrc_bch($lblocs, $p)) == 9)) { $p = $p + 1 }
     si ($p + 1 < $m et sous_chaine($ligne, $p, $p + 2) == ">>") {
       $p = $p + 2
-      tant_que ($p < $m et (ordre($ligne[$p]) == 32 ou ordre($ligne[$p]) == 9)) { $p = $p + 1 }
-      si ($p < $m et ordre($ligne[$p]) == 34) {
+      tant_que ($p < $m et (ordre(lsrc_bch($lblocs, $p)) == 32 ou ordre(lsrc_bch($lblocs, $p)) == 9)) { $p = $p + 1 }
+      si ($p < $m et ordre(lsrc_bch($lblocs, $p)) == 34) {
         $q = $p + 1
-        $txt = ""
-        tant_que ($q < $m et ordre($ligne[$q]) != 34) { $txt = $txt + $ligne[$q]; $q = $q + 1 }
-        $out = $out + "afficher (s \"" + $txt + "\")\n"
+        $txt_p = [""]
+        tant_que ($q < $m et ordre(lsrc_bch($lblocs, $q)) != 34) { joindre($txt_p, lsrc_bch($lblocs, $q)); $q = $q + 1 }
+        $txt = lsrc_rnat_join($txt_p, 1, longueur($txt_p))
+        joindre($out_p, "afficher (s \"" + $txt + "\")\n")
       } sinon {
-        $a = ""
-        tant_que ($p < $m et ordre($ligne[$p]) >= 48 et ordre($ligne[$p]) <= 57) { $a = $a + $ligne[$p]; $p = $p + 1 }
-        tant_que ($p < $m et (ordre($ligne[$p]) == 32 ou ordre($ligne[$p]) == 9)) { $p = $p + 1 }
+        $a_p = [""]
+        tant_que ($p < $m et ordre(lsrc_bch($lblocs, $p)) >= 48 et ordre(lsrc_bch($lblocs, $p)) <= 57) { joindre($a_p, lsrc_bch($lblocs, $p)); $p = $p + 1 }
+        $a = lsrc_rnat_join($a_p, 1, longueur($a_p))
+        tant_que ($p < $m et (ordre(lsrc_bch($lblocs, $p)) == 32 ou ordre(lsrc_bch($lblocs, $p)) == 9)) { $p = $p + 1 }
         si ($p < $m et longueur($a) > 0) {
-          $op = $ligne[$p]
+          $op = lsrc_bch($lblocs, $p)
           $p = $p + 1
-          tant_que ($p < $m et (ordre($ligne[$p]) == 32 ou ordre($ligne[$p]) == 9)) { $p = $p + 1 }
-          $b = ""
-          tant_que ($p < $m et ordre($ligne[$p]) >= 48 et ordre($ligne[$p]) <= 57) { $b = $b + $ligne[$p]; $p = $p + 1 }
-          $out = $out + "afficher (bin " + $op + " (n " + $a + ") (n " + $b + "))\n"
+          tant_que ($p < $m et (ordre(lsrc_bch($lblocs, $p)) == 32 ou ordre(lsrc_bch($lblocs, $p)) == 9)) { $p = $p + 1 }
+          $b_p = [""]
+          tant_que ($p < $m et ordre(lsrc_bch($lblocs, $p)) >= 48 et ordre(lsrc_bch($lblocs, $p)) <= 57) { joindre($b_p, lsrc_bch($lblocs, $p)); $p = $p + 1 }
+          $b = lsrc_rnat_join($b_p, 1, longueur($b_p))
+          joindre($out_p, "afficher (bin " + $op + " (n " + $a + ") (n " + $b + "))\n")
         } sinon {
-          $out = $out + "afficher (n " + $a + ")\n"
+          joindre($out_p, "afficher (n " + $a + ")\n")
         }
       }
     }
   }
+  $out = lsrc_rnat_join($out_p, 1, longueur($out_p))
   retour $out
 }
 
@@ -18017,11 +18054,13 @@ fn g5_cps($s: chaine) -> liste<entier> {
   retour $r
 }
 
-fn g5_elf($g5_code_patche: liste<entier>) -> chaine {
+fn g5_elf($g5_code_patche: liste<entier> -> chaine {
   $base = 4194304
   $heap = 1610612736
   $code_off = 176
-  $fsz = $code_off + 4 * longueur($g5_code_patche)
+  # FIX : $g5_code_patche a un résiduel en index 0 (initialisation [0:entier]
+  # de g5_patch). On écrit le code depuis l'index 1.
+  $fsz = $code_off + 4 * (longueur($g5_code_patche) - 1)
   $parts = [""]
   joindre($parts, caractere(127) + "ELF" + caractere(2) + caractere(1) + caractere(1) + caractere(0))
   $z = 0
@@ -18057,7 +18096,7 @@ fn g5_elf($g5_code_patche: liste<entier>) -> chaine {
   # donc 32 mots par morceau : ~5 600 morceaux seulement, soit ~32x moins de
   # copies dans la reduction. Les octets emis sont strictement identiques.
   $nchunks = 0
-  $i = 0
+  $i = 1
   tant_que ($i < longueur($g5_code_patche)) {
     $chunk = ""
     $j = 0
@@ -22263,7 +22302,11 @@ fn g5_parse($src: chaine) -> entier {
 
 fn g5_patch() -> liste<entier> {
   $out = [0 : entier]
-  $i = 0
+  # FIX : $g5_code est initialisé globally avec [0 : entier], donc l'index 0
+  # contient un mot nul résiduel. On commence à l'index 1 pour que le code
+  # émis commence au prologue de $principal. Le résiduel de $out (index 0)
+  # est sauté dans g5_elf qui écrit le code depuis l'index 1.
+  $i = 1
   tant_que ($i < longueur($g5_code)) {
     $m = $g5_meta[$i]
     si ($m == "") {
@@ -27687,8 +27730,8 @@ fn emettre_elf_print($sortie: chaine, $texte: chaine, $code_sortie: chaine, $exp
   $nb_vars = 0
   $var_noms = [""]
   $var_vals = [""]
-  $out = ""
-  $ELFMAG = "ELF"
+  $out_p = [""]
+  $ELFMAG = "ELF"
   $ELFCLASS64 = 2
   $ELFDATA2LSB = 1
   $EV_CURRENT = 1
@@ -27872,87 +27915,87 @@ fn emettre_elf_print($sortie: chaine, $texte: chaine, $code_sortie: chaine, $exp
     $fsz = $nb_code + $lg_txt + $nb_pad8 + 8 * $nb_vars
 
     # --- ELF header (x86_64) ---
-    $out = $out + $ELFMAG
-    $out = $out + octet_brut(2)
-    $out = $out + octet_brut(1)
-    $out = $out + octet_brut(1)
-    $out = $out + octet_brut(0)
+    joindre($out_p, $ELFMAG)
+    joindre($out_p, octet_brut(2))
+    joindre($out_p, octet_brut(1))
+    joindre($out_p, octet_brut(1))
+    joindre($out_p, octet_brut(0))
     $i = 0
-    tant_que ($i < 8) { $out = $out + octet_brut(0); $i = $i + 1 }
-    $out = $out + u16le(2)
-    $out = $out + u16le(62)
-    $out = $out + u32le(1)
-    $out = $out + u64le(4198400)
-    $out = $out + u64le(64)
-    $out = $out + u64le(0)
-    $out = $out + u32le(0)
-    $out = $out + u16le(64)
-    $out = $out + u16le(56)
-    $out = $out + u16le(1)
-    $out = $out + u16le(64)
-    $out = $out + u16le(0)
-    $out = $out + u16le(0)
+    tant_que ($i < 8) { joindre($out_p, octet_brut(0)); $i = $i + 1 }
+    joindre($out_p, u16le(2))
+    joindre($out_p, u16le(62))
+    joindre($out_p, u32le(1))
+    joindre($out_p, u64le(4198400))
+    joindre($out_p, u64le(64))
+    joindre($out_p, u64le(0))
+    joindre($out_p, u32le(0))
+    joindre($out_p, u16le(64))
+    joindre($out_p, u16le(56))
+    joindre($out_p, u16le(1))
+    joindre($out_p, u16le(64))
+    joindre($out_p, u16le(0))
+    joindre($out_p, u16le(0))
 
     # --- program header ---
-    $out = $out + u32le(1)
-    $out = $out + u32le(5)
-    $out = $out + u64le(4096)
-    $out = $out + u64le(4198400)
-    $out = $out + u64le(4198400)
-    $out = $out + u64le($fsz)
-    $out = $out + u64le($fsz)
-    $out = $out + u64le(4096)
+    joindre($out_p, u32le(1))
+    joindre($out_p, u32le(5))
+    joindre($out_p, u64le(4096))
+    joindre($out_p, u64le(4198400))
+    joindre($out_p, u64le(4198400))
+    joindre($out_p, u64le($fsz))
+    joindre($out_p, u64le($fsz))
+    joindre($out_p, u64le(4096))
 
     # --- padding to 4096 ---
-    $pad = 4096 - longueur($out)
+    $pad = 4096 - longueur(lsrc_rnat_join($out_p, 1, longueur($out_p)))
     $i = 0
-    tant_que ($i < $pad) { $out = $out + octet_brut(0); $i = $i + 1 }
+    tant_que ($i < $pad) { joindre($out_p, octet_brut(0)); $i = $i + 1 }
 
     # --- code : write(text) ---
     # mov rax, 1
-    $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(192) + octet_brut(1) + octet_brut(0) + octet_brut(0) + octet_brut(0)
+    joindre($out_p, octet_brut(72) + octet_brut(199) + octet_brut(192) + octet_brut(1) + octet_brut(0) + octet_brut(0) + octet_brut(0))
     # mov rdi, 1
-    $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(199) + octet_brut(1) + octet_brut(0) + octet_brut(0) + octet_brut(0)
+    joindre($out_p, octet_brut(72) + octet_brut(199) + octet_brut(199) + octet_brut(1) + octet_brut(0) + octet_brut(0) + octet_brut(0))
     # mov rsi, data_addr
-    $out = $out + octet_brut(72) + octet_brut(190)
-    $out = $out + u64le($data_addr)
+    joindre($out_p, octet_brut(72) + octet_brut(190))
+    joindre($out_p, u64le($data_addr))
     # mov rdx, len_texte
-    $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(194)
-    $out = $out + u32le($lg_txt)
+    joindre($out_p, octet_brut(72) + octet_brut(199) + octet_brut(194))
+    joindre($out_p, u32le($lg_txt))
     # syscall
-    $out = $out + octet_brut(15) + octet_brut(5)
+    joindre($out_p, octet_brut(15) + octet_brut(5))
 
     # --- code : compute exit code ---
     si ($est_op == 1 et $op_n2 <= 4095) {
       # mov rax, n1
-      $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(192)
-      $out = $out + u32le($op_n1)
+      joindre($out_p, octet_brut(72) + octet_brut(199) + octet_brut(192))
+      joindre($out_p, u32le($op_n1))
       # add/sub rax, n2
       si ($op_sym == "+") {
-        $out = $out + octet_brut(72) + octet_brut(5)
-        $out = $out + u32le($op_n2)
+        joindre($out_p, octet_brut(72) + octet_brut(5))
+        joindre($out_p, u32le($op_n2))
       } sinon {
-        $out = $out + octet_brut(72) + octet_brut(45)
-        $out = $out + u32le($op_n2)
+        joindre($out_p, octet_brut(72) + octet_brut(45))
+        joindre($out_p, u32le($op_n2))
       }
       # mov rdi, rax
-      $out = $out + octet_brut(72) + octet_brut(135) + octet_brut(199)
+      joindre($out_p, octet_brut(72) + octet_brut(135) + octet_brut(199))
     } sinon {
       # mov rdi, code
-      $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(199)
-      $out = $out + u32le($code)
+      joindre($out_p, octet_brut(72) + octet_brut(199) + octet_brut(199))
+      joindre($out_p, u32le($code))
     }
     # mov rax, 60
-    $out = $out + octet_brut(72) + octet_brut(199) + octet_brut(192)
-    $out = $out + u32le(60)
+    joindre($out_p, octet_brut(72) + octet_brut(199) + octet_brut(192))
+    joindre($out_p, u32le(60))
     # syscall
-    $out = $out + octet_brut(15) + octet_brut(5)
+    joindre($out_p, octet_brut(15) + octet_brut(5))
 
     # --- data : texte + padding + vars u64 ---
-    $out = $out + $texte
+    joindre($out_p, $texte)
     $ip = 0
     tant_que ($ip < $nb_pad8) {
-      $out = $out + octet_brut(0)
+      joindre($out_p, octet_brut(0))
       $ip = $ip + 1
     }
     $vi = 1
@@ -27974,16 +28017,17 @@ fn emettre_elf_print($sortie: chaine, $texte: chaine, $code_sortie: chaine, $exp
         }
       }
       si ($vvnum == 0) { $vv = "0" }
-      $out = $out + u64le(entier($vv))
+      joindre($out_p, u64le(entier($vv)))
       $vi = $vi + 1
     }
 
     # --- ecrire ---
-    $iq = longueur($out)
+    $iq = longueur(lsrc_rnat_join($out_p, 1, longueur($out_p)))
     tant_que ($iq < 4096 + $fsz) {
-      $out = $out + octet_brut(0)
+      joindre($out_p, octet_brut(0))
       $iq = $iq + 1
     }
+    $out = lsrc_rnat_join($out_p, 1, longueur($out_p))
     ecrire_bytes($sortie, $out)
     >> "rose: " + $sortie + " produit (binaire ELF x86_64, " + chaine(longueur($out)) + " octets)"
     retour 0

@@ -1,0 +1,24 @@
+# Thorn — preuve de démonstration : commutativité de la multiplication
+# Statut : À VÉRIFIER PAR LE NOYAU.
+#   But : pour_tout m n : Nat, m * n = n * m
+#   Stratégie : induction sur m, en utilisant mult_0_r et mult_s_r.
+#   Limite : nécessite la distributivité et l'associativité, pas encore prouvées.
+
+théorème commutativite_mult :
+  pour_tout m : Nat, pour_tout n : Nat, (mult m n) = (mult n m)
+preuve
+  induction m
+  cas zero :
+    introduction n
+    # 0*n = 0 et n*0 = 0 (mult_0_r)
+    appliquer trans (mult_0_r n) (symm (mult_0_r n))
+  cas succ k ih :
+    introduction n
+    # succ k * n = k*n + n  (par mult_s_r)
+    #            = n*k + n   (par ih)
+    #            = n * succ k (par mult_s_r, symétrie)
+    # Nécessite la commutativité de l'addition aussi.
+    appliquer trans (mult_s_r k n)
+                    (trans (congr_plus_d (mult k n) (mult n k) n (ih n))
+                           (symm (mult_s_r n k)))
+fin

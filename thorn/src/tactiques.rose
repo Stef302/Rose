@@ -143,6 +143,25 @@ fn ta_plus_symbole() -> table {
 }
 fn ta_plus(m: table, n: table) -> table {  retour ta_ap2(ta_plus_symbole(), m, n)  }
 
+# ── Multiplication (signature, comme plus) ────────────────────────────────
+fn ta_mult_symbole() -> table {
+  retour noy_const("mult", noy_pi("m", ta_nat(), noy_pi("n", ta_nat(), ta_nat())))
+}
+fn ta_mult(m: table, n: table) -> table {  retour ta_ap2(ta_mult_symbole(), m, n)  }
+
+# Équations computationnelles de × (récursion sur le SECOND argument).
+fn ta_mult0r_symbole() -> table {
+  $ty = noy_pi("n", ta_nat(),
+                  ta_eq(ta_nat(), ta_mult(noy_var("n"), ta_zero()), ta_zero()))
+  retour noy_const("mult_0_r", $ty)
+}
+fn ta_multsr_symbole() -> table {
+  $ty = noy_pi("n", ta_nat(), noy_pi("m", ta_nat(),
+                  ta_eq(ta_nat(), ta_mult(noy_var("n"), ta_succ(noy_var("m"))),
+                        ta_plus(ta_mult(noy_var("n"), noy_var("m")), noy_var("n")))))
+  retour noy_const("mult_s_r", $ty)
+}
+
 # Format d'égalité CANONIQUE, identique à celui produit par analyse.rose :
 #     ind("=", [a, b])      (deux paramètres)
 # Le paramètre A est conservé dans la signature pour ne pas réécrire tous les
@@ -374,6 +393,9 @@ fn ta_symbole(nom: chaine) -> table {
   si (nom == "zero" ou nom == "0") { retour ta_zero() }
   si (nom == "succ") { retour ta_succ_symbole() }
   si (nom == "plus") { retour ta_plus_symbole() }
+  si (nom == "mult") { retour ta_mult_symbole() }
+  si (nom == "mult_0_r") { retour ta_mult0r_symbole() }
+  si (nom == "mult_s_r") { retour ta_multsr_symbole() }
   si (nom == "refl") { retour ta_refl_symbole() }
   si (nom == "eq_rec") { retour ta_eqrec_symbole() }
   si (nom == "nat_rec") { retour ta_natrec_symbole() }

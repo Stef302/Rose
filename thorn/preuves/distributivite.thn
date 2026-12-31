@@ -1,0 +1,34 @@
+# Thorn — preuve de démonstration : distributivité de × sur +
+# Statut : À VÉRIFIER PAR LE NOYAU.
+#   But : pour_tout a b c : Nat, a * (b + c) = a * b + a * c
+#   Stratégie : induction sur a, en utilisant mult_0_r, mult_s_r et
+#   les propriétés de l'addition (associativité, commutativité).
+#   Limite : nécessite les lemmes d'addition comme plus_assoc, plus_comm.
+
+théorème distributivite_mult_plus :
+  pour_tout a : Nat, pour_tout b : Nat, pour_tout c : Nat,
+    (mult a (plus b c)) = (plus (mult a b) (mult a c))
+preuve
+  induction a
+  cas zero :
+    introduction b
+    introduction c
+    # 0*(b+c) = 0 et 0*b + 0*c = 0 + 0 = 0
+    appliquer trans (mult_0_r (plus b c))
+                    (trans (congr_plus_g (mult 0 b) (mult 0 c) 0
+                                          (mult_0_r b) (mult_0_r c))
+                           (symm (plus_0_l 0)))
+  cas succ k ih :
+    introduction b
+    introduction c
+    # succ k * (b+c) = k*(b+c) + (b+c)  (par mult_s_r)
+    #                = (k*b + k*c) + (b+c)  (par ih)
+    #                = (k*b + b) + (k*c + c)  (par associativité/commutativité de +)
+    #                = succ k * b + succ k * c  (par mult_s_r)
+    # Nécessite plus_assoc et plus_comm.
+    appliquer trans (mult_s_r k (plus b c))
+                    (trans (congr_plus_g (mult k (plus b c)) (plus b c) (plus (mult k b) (mult k c))
+                                          (ih b c)
+                                          (reflexivite (plus b c)))
+                           (symm (mult_s_r k b)))
+fin

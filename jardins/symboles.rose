@@ -93,7 +93,7 @@ fn symboles_hex($hex: chaine) -> entier {
 # Codepoints : capitales U+0391–U+03A9, minuscules U+03B1–U+03C9,
 # variantes U+03D0–U+03F5.
 fn symboles_grec() -> liste<chaine> {
-  retour [
+  $resultat = [
     "Α|Alpha|U+0391|grec",
     "α|alpha|U+03B1|grec",
     "Β|Bêta|U+0392|grec",
@@ -176,12 +176,13 @@ fn symboles_grec() -> liste<chaine> {
     "ϼ|Rhô barré archaïque|U+03FC|grec",
     "϶|Epsilon lunaire renversé archaïque|U+03F6|grec"
   ]
+  retour $resultat
 }
 
 # ── Section MATHS — ensemble curaté des opérateurs les plus utiles ───────────
 # Bloc Unicode « Mathematical Operators » U+2200–U+22FF.
 fn symboles_maths() -> liste<chaine> {
-  retour [
+  $resultat = [
     "∀|pour tout|U+2200|maths",
     "∂|dérivée partielle|U+2202|maths",
     "∃|il existe|U+2203|maths",
@@ -231,12 +232,13 @@ fn symboles_maths() -> liste<chaine> {
     "⊼|non et|U+22BC|maths",
     "⊽|non ou|U+22BD|maths"
   ]
+  retour $resultat
 }
 
 # ── Section FLÈCHES — ensemble curaté ────────────────────────────────────────
 # Blocs « Arrows » U+2190–U+21FF.
 fn symboles_fleches() -> liste<chaine> {
-  retour [
+  $resultat = [
     "←|flèche gauche|U+2190|flèches",
     "↑|flèche haut|U+2191|flèches",
     "→|flèche droite|U+2192|flèches",
@@ -264,11 +266,12 @@ fn symboles_fleches() -> liste<chaine> {
     "⇔|double flèche gauche-droite|U+21D4|flèches",
     "⇕|double flèche haut-bas|U+21D5|flèches"
   ]
+  retour $resultat
 }
 
 # ── Section BASE — signes de base & empruntés (Latin-1, ponctuation, divers) ─
 fn symboles_base() -> liste<chaine> {
-  retour [
+  $resultat = [
     "°|degré|U+00B0|base",
     "±|plus moins|U+00B1|base",
     "×|multiplication|U+00D7|base",
@@ -309,6 +312,7 @@ fn symboles_base() -> liste<chaine> {
     "☑|case cochée|U+2611|base",
     "☒|case croix|U+2612|base"
   ]
+  retour $resultat
 }
 
 # ── Agrégation ───────────────────────────────────────────────────────────────
@@ -331,7 +335,8 @@ fn symboles_toutes() -> liste<chaine> {
 }
 
 fn symboles_categories() -> liste<chaine> {
-  retour ["grec", "maths", "flèches", "base"]
+  $resultat = ["grec", "maths", "flèches", "base"]
+  retour $resultat
 }
 
 # symboles_par_categorie(cat) : les symboles dont le champ catégorie == cat.

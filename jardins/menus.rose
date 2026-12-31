@@ -418,7 +418,7 @@ fn mn_jauge($num: entier, $den: entier, $n: entier, $t: entier) -> chaine {
 # Le coin, l'emblème et le plein format sont tous rééchantillonnés depuis ces
 # deux grilles : UNE source, plusieurs tailles.
 fn mn_rose_ascii() -> liste<chaine> {
-  retour [
+  $resultat = [
     "               ^'             ",
     "          ;<' [r1-^'`         ",
     "       ~^<<^>?{x?~_+;<+;      ",
@@ -441,10 +441,11 @@ fn mn_rose_ascii() -> liste<chaine> {
     "               `Yp            ",
     "              +____+^         "
   ]
+  retour $resultat
 }
 
 fn mn_rose_teinte_source() -> liste<chaine> {
-  retour [
+  $resultat = [
     "               rr             ",
     "          rrr rrrrrrr         ",
     "       rrrrrrrrrrrrrrrrr      ",
@@ -467,6 +468,7 @@ fn mn_rose_teinte_source() -> liste<chaine> {
     "               vvv            ",
     "              vvvvvvv         "
   ]
+  retour $resultat
 }
 
 fn mn_rose_largeur() -> entier { retour 30 }
@@ -564,7 +566,7 @@ fn mn_rose_rendu($t: entier, $cw: entier, $ch: entier, $rendu: chaine) -> liste<
 # marque). La FORME est indépendante de $t : elle est calculée une fois ici,
 # et seule la teinte est animée par image.
 fn mn_coin_bits() -> liste<chaine> {
-  retour [
+  $resultat = [
     "  ⢀⣤⣸⣧⣄⡀ ",
     " ⢰⣿⣿⣿⣿⣿⣿⡂",
     "⣀ ⢿⣿⣿⣿⣿⣿⠧",
@@ -572,10 +574,11 @@ fn mn_coin_bits() -> liste<chaine> {
     " ⠘⠻⠿⢻⡇⠛⠃ ",
     "    ⢸⣇⡀  "
   ]
+  retour $resultat
 }
 
 fn mn_coin_cls() -> liste<chaine> {
-  retour [
+  $resultat = [
     "  rrrrrr ",
     " rrrrrrrr",
     "v rrrrrrr",
@@ -583,10 +586,11 @@ fn mn_coin_cls() -> liste<chaine> {
     " vvvvvvv ",
     "    vvv  "
   ]
+  retour $resultat
 }
 
 fn mn_coin_fin_bits() -> liste<chaine> {
-  retour [
+  $resultat = [
     " ⢀⣼⣄ ",
     " ⣿⣿⣿⡇",
     "⡀⢿⣿⣿⡿",
@@ -594,10 +598,11 @@ fn mn_coin_fin_bits() -> liste<chaine> {
     " ⠻⢻⠘ ",
     "  ⢸⡀ "
   ]
+  retour $resultat
 }
 
 fn mn_coin_fin_cls() -> liste<chaine> {
-  retour [
+  $resultat = [
     " rrr ",
     " rrrr",
     "vrrrr",
@@ -605,10 +610,11 @@ fn mn_coin_fin_cls() -> liste<chaine> {
     " vvv ",
     "  vv "
   ]
+  retour $resultat
 }
 
 fn mn_embleme_bits() -> liste<chaine> {
-  retour [
+  $resultat = [
     "     ⣀⣀⣤⣤⣠⣿⣧⣤⣤⣀⣀    ",
     "   ⢠⣿⣻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡧  ",
     "   ⠘⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣤⡀",
@@ -617,10 +623,11 @@ fn mn_embleme_bits() -> liste<chaine> {
     "     ⠘⠛⠛  ⣿⣿        ",
     "         ⢀⣿⣿⣀⣀      "
   ]
+  retour $resultat
 }
 
 fn mn_embleme_cls() -> liste<chaine> {
-  retour [
+  $resultat = [
     "     rrrrrrrrrrr    ",
     "   rrrrrrrrrrrrrrr  ",
     "   rrrrrrrrrrrrrrrrr",
@@ -629,6 +636,7 @@ fn mn_embleme_cls() -> liste<chaine> {
     "     vvv  vv        ",
     "         vvvvv      "
   ]
+  retour $resultat
 }
 
 # Anime une forme précalculée : teinte pétales (rouge) / tige (vert), vague
